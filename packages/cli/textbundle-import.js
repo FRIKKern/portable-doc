@@ -76,7 +76,8 @@ function assetName(href) {
   return name.startsWith('assets/') ? name : null;
 }
 
-function readInfo(bytes) {
+/** info.json's `bytes` as an object; {} when it is not one. */
+export function readInfo(bytes) {
   try {
     const info = JSON.parse(bytes.toString('utf8'));
     return info && typeof info === 'object' && !Array.isArray(info) ? info : {};
@@ -88,14 +89,18 @@ function readInfo(bytes) {
 /**
  * A TextBundle folder or TextPack `file` as { doc, notices, assets: [{ name, data }] } or { error }: text.md read
  * as a Markdown note (convert), info.json's creatorIdentifier as meta.generator, and each assets/ file the note
- * references named `<stem>-assets/<file>`, its address ./<stem>-assets/<file>. `limits`: the import's work limits.
+ * references named `<stem>-assets/<file>`, its address ./<stem>-assets/<file>. `limits`: the import's work limits
+ * (or its meter). `files`: the bundle already read, a Map of bundle name to bytes (a Bear backup's), read instead of `file`.
  */
-export function readTextBundle(file, { ids = false, stem = path.basename(file, path.extname(file)), limits } = {}) {
+export function readTextBundle(file, { ids = false, stem = path.basename(file, path.extname(file)), limits, files: given } = {}) {
   const meter = meterFor(limits);
   let files;
   let read;
   try {
-    if (fs.statSync(file).isDirectory()) {
+    if (given) {
+      files = given;
+      read = (name) => files.get(name) ?? undefined;
+    } else if (fs.statSync(file).isDirectory()) {
       const names = folderBundle(file, meter);
       files = new Map(names.map((name) => [name, null]));
       read = (name) => (files.has(name) ? readFile(file, name) : undefined);
