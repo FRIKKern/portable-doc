@@ -8,6 +8,7 @@ import path from 'node:path';
 import { LINT_EXAMPLES as EXAMPLES, LINT_RULES } from '../../packages/cli/check-sarif.js';
 import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
+import { fixTags } from '../../packages/cli/lint-tags.js';
 import { shown } from '../../packages/cli/words.js';
 
 /** Each rule's example, kept with check --sarif's rule metadata so lint --explain prints the same ones. */
@@ -36,7 +37,9 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   const left = lint(clone(example.fixed), shown, options);
   if (left.length) throw new Error(`lint rule ${rule}: its fixed example still gives ${left.map((p) => p.rule).join(', ')}`);
   const fixing = clone(example.fails);
-  const { fixes } = fixDoc(fixing, new Set(), options.terms, options.headingCase);
+  // Tags first, as lint --fix renames them.
+  const fixes = fixTags({ blocks: fixing }, options.tags);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,

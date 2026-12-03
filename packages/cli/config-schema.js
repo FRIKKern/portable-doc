@@ -52,6 +52,12 @@ export function configSchema() {
             additionalProperties: { enum: SEVERITIES },
             description: 'A lint rule to "error", "warning" (the default) or "off"; check --fail-on error fails only on errors.',
           },
+          tags: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string', minLength: 1 },
+            description: 'The team\'s allowed tags, such as ["ops", "billing"]: tag-unknown names each other tag in meta.tags or a #tag node with the closest one (ops/oncall counts under ops); off without them.',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },
