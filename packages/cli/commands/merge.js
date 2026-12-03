@@ -13,6 +13,9 @@ import { UsageError, isRenderable, jsonText, number, parseArgs, parseDoc, read, 
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { eachBlock, outline } from './outline.js';
+import { renameClashes } from '../move-section-core.js';
+
+export { renameClashes };
 import { writeToc } from './toc.js';
 
 export const order = 9.8;
@@ -49,23 +52,6 @@ unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number
 change, or a file that cannot be written (nothing is written).`;
 
 export const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks', '--title-page': 'titlePage=', '--toc': 'toc', '--depth': 'depth=' };
-
-/** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
-export function renameClashes(blocks, used, input, base = '/blocks') {
-  const renames = [];
-  eachBlock(blocks, (b, path) => {
-    if (typeof b.id !== 'string' || b.id === '') return;
-    if (used.has(b.id)) {
-      let n = 2;
-      while (used.has(`${b.id}-${n}`)) n++;
-      const to = `${b.id}-${n}`;
-      renames.push({ input, path: base + path.slice('/blocks'.length), from: b.id, to });
-      b.id = to;
-    }
-    used.add(b.id);
-  });
-  return renames;
-}
 
 /** The heading --headings puts above one input's blocks, or null: the doc's title, else the file name without .json. */
 function titleHeading(file, doc, level, used) {
