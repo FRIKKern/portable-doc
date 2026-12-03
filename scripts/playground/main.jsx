@@ -30,6 +30,7 @@ import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.
 import { folderIndex, searchFolder } from './folder-search.js';
 import { folderLinks, linkedHere } from './folder-links.js';
 import { moveAcross, undoMove } from './folder-move.js';
+import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -391,6 +392,11 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
   // Folder links: every doc's links checked against the folder, each edit reading again only the doc it changed.
   const linksKept = useRef(null);
   const folderLinkView = useMemo(() => (linksKept.current = folder ? folderLinks(folder, linksKept.current) : null), [folder]);
+  // Folder tags: every tag with its count, each edit reading again only the doc it changed; a picked tag filters the file list.
+  const tagsKept = useRef(null);
+  const tagsView = useMemo(() => (tagsKept.current = folder ? tagsPanel(folder, tagsKept.current) : null), [folder]);
+  const [pickedTag, setPickedTag] = useState(null);
+  const listedDocs = useMemo(() => (tagsView ? new Set(shownDocs(folder, tagsView, pickedTag)) : null), [folder, tagsView, pickedTag]);
   // lint's options with an Open folder: linked-heading-id counts the links of every doc in it, as lint <folder> does.
   const lintHere = useMemo(() => (folderLinkView ? { ...lintOptions, linkedAnchors: linkedHere(folder, folderLinkView.read) } : lintOptions), [lintOptions, folder, folderLinkView]);
   const selectTo = useRef(null);
@@ -554,6 +560,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
     const read = await readFolder(list);
     if (!read.docs.length) return setStatus(read.message || 'The folder holds no doc the playground opens.');
     setMarkdownMode(null);
+    setPickedTag(null);
     setFolder(read);
     take('typed', read.docs[0].text);
     setExampleId('');
@@ -982,8 +989,22 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
                   )) : <li className="pg-hint">No section holds those words.</li>}
                 </ul>
               ) : null}
+              {tagsView?.rows[0] ? (
+                <details className="pg-tags" open data-state="folder-tags">
+                  <summary>Tags</summary>
+                  <ul className="pg-errors" aria-label="Tags in the folder">
+                    {tagsView.rows.map((row) => (
+                      <li key={row.tag} data-depth={row.depth} style={{ paddingInlineStart: `${row.depth * 1.25}em` }}>
+                        <button type="button" className="pg-show" aria-pressed={pickedTag === row.tag} title={pickedTag === row.tag ? 'Show every doc again' : `Show only the docs tagged ${row.tag}`} onClick={() => setPickedTag((picked) => pickTag(picked, row.tag))}>{pickedTag === row.tag ? <strong>#{row.name}</strong> : `#${row.name}`}</button>{' '}
+                        <span className="pg-hint">{row.count}</span>
+                        {row.similar[0] ? <span className="pg-hint" data-state="tag-similar" title="portable-doc tags --similar groups these: they differ only by case, a plural s or a hyphen"> · similar: {row.similar.map((t) => `#${t}`).join(', ')}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               <ul className="pg-errors" aria-label="Docs in the folder">
-                {folder.docs.map((doc, index) => (
+                {folder.docs.map((doc, index) => [doc, index]).filter(([, index]) => listedDocs?.has(index) ?? true).map(([doc, index]) => (
                   <li
                     key={doc.path}
                     onDragOver={(e) => index !== folder.open && !editingMarkdown && isHeadingDrag(e) && e.preventDefault()}

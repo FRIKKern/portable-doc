@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 216 changes · portable-doc lsp renames a tag across the workspace: rename on a #tag or a meta.tags entry rewrites it in every doc, nested tags included ([#1904](https://github.com/FRIKKern/portable-doc/pull/1904))
+- **Today** · 218 changes · The playground shows the tags of an opened folder: a Tags panel lists each tag with its count, a click filters the file list, and similar tags are flagged ([#1905](https://github.com/FRIKKern/portable-doc/pull/1905))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
