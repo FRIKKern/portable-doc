@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -201,6 +201,23 @@ function jiraWords(jira) {
   return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
 }
 
+/**
+ * Typst markup's words: each backslash escape as its character (a \ before a space or a line end, a
+ * line break, as a space), a raw block's and a raw span's code and a string's text as written; outside
+ * them, the markup toTypst writes read away (#calls, <labels>, * _ $ [ ] and heading and list marks
+ * at a line start). Markup a doc's words made would be read away too, and those words not found.
+ */
+function typstWords(typ) {
+  const kept = [];
+  const hold = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  const text = typ
+    .replace(/^(`{3,})[^\n]*\n([\s\S]*?)\n\1$/gm, (_, fence, src) => hold(src))
+    .replace(/\\(\S)|\\(?=\s)|`([^`\n]*)`|"((?:\\.|[^"\\])*)"/g, (_, ch, raw, s) => (ch !== undefined ? hold(ch) : raw !== undefined ? hold(raw) : s !== undefined ? ` ${hold(s.replace(/\\(.)/g, '$1'))} ` : ' '))
+    .replace(/^[ \t]*(?:=+|[-+]|\d+\.)(?: [☐☒])?(?= |$)/gm, ' ')
+    .replace(/#[\w.]*|<[\p{L}\p{N}_:.-]+>|[*_$[\]]/gu, ' ');
+  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -265,6 +282,7 @@ const READERS = {
   rst: rstWords,
   org: orgWords,
   jira: jiraWords,
+  typst: typstWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };

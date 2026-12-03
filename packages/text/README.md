@@ -480,6 +480,28 @@ and a line-start `#`; a backslash, an `&` of a reference and an icon such as
 zero-width space. Nothing is fetched or read. `portable-doc render --format
 jira` prints it.
 
+## Typst
+
+`toTypst(doc)` writes the doc as Typst markup for papers and reports:
+`#set document(title:, author:)` and `#set text(lang:)` from the doc's title and
+meta, the title shown big unless the first heading says it; `=` to `======`
+headings with an `<id>` label; `*strong*`, `_emph_`, `#strike`, `#underline`,
+raw spans and `#link("url")[words]`, a link to a section of the doc as
+`#link(<id>)[words]` when one heading holds that id (else its words: Typst
+stops on a label it cannot find); `-` and `+` lists nested by indent, checklist
+items as ☐ and ☒, a start as the first item's number; `#table` with a
+`table.header` row; raw blocks fenced with backticks, the fence longer than any
+run of backticks in the code; maths as `$ … $` (displayed) or `$…$`, written
+from the TeX's common commands (`\frac`, `\sqrt`, `^`, `_`, Greek letters, `\le`
+and the other symbols the plain-text writer knows), else the TeX as a string in
+quotes; `#figure(image("path", alt:), caption:)` for an image file in the doc's
+folder, a link for any other address; `#footnote[…]` at each `[n]` marker; and
+callouts as a `#block` with a stroke, the tone's label in bold. Text Typst would
+read as markup gets a backslash before it (`\ # * _ $ @ < [ ] ~ "`, a backtick,
+`//`, `--` and the like, and a line-start `= - + /` or `1.`); a string escapes
+`\` and `"`. Nothing is fetched or read. `portable-doc render --format typst`
+prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

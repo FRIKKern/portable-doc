@@ -42,7 +42,7 @@
     "format": { "tool": "format", "flags": {
       "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
       "--staged": { "none": "git" }, "--since": { "none": "git" } } },
-    "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": { "none": "gap" } } },
+    "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": "format" } },
     "graph": { "tool": "graph", "flags": {
       "--to": "to", "--orphans": "orphans", "--root-doc": "root",
       "--json": { "none": "format" }, "--dot": { "none": "format" }, "--mermaid": { "none": "format" },
@@ -69,7 +69,7 @@
       "--rules": { "none": "gap" }, "--explain": { "none": "gap" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" } } },
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": "like", "--keep-text": "keep_text", "--list": { "none": "gap" } } },
     "outline": { "tool": "outline", "flags": {
-      "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": { "none": "gap" }, "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
+      "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": "markdown", "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
     "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" } } },
     "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
@@ -83,7 +83,7 @@
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
-      "--format": { "none": "gap" }, "--list": { "none": "tool" }, "--replace": { "none": "gap" } } },
+      "--format": "format", "--list": { "none": "tool" }, "--replace": { "none": "gap" } } },
     "set": { "tool": "set_doc", "flags": {
       "--doc": { "none": "tool" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--block": { "none": "gap" }, "--type": { "none": "gap" } } },
