@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
 import { untilStopped } from '../convert-watch.js';
+import { dryRows, printDry, staged } from '../dry-run.js';
 import { INPUT_FORMATS } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -29,13 +30,13 @@ const PASSED = [
   ['--front-matter', 'render', false, ['markdown']], ['--callouts', 'render', true, ['markdown']], ['--round-trip', 'render', false, ['markdown']], ['--section', 'render', true],
   ['--wikilinks', 'render', true, ['html', 'markdown']], ['--man-section', 'render', true, ['man']], ['--name', 'render', true, ['man']], ['--language', 'render', true, ['ipynb']], ['--force', 'render'],
 ];
-export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '--json': 'json', '--strict': 'strict', '--watch': 'watch', '--prune': 'prune', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
+export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '--json': 'json', '--strict': 'strict', '--watch': 'watch', '--prune': 'prune', '--dry-run': 'dryRun', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
 
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
-export const usage = `Usage: portable-doc convert <input> <output> [--from ${Object.keys(FROM).join('|')}] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [--watch [--prune]] [import and render options]
-       portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [--watch [--prune]] [import and render options]
+export const usage = `Usage: portable-doc convert <input> <output> [--from ${Object.keys(FROM).join('|')}] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [--watch [--prune]] [--dry-run [--json]] [import and render options]
+       portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [--watch [--prune]] [--dry-run [--json]] [import and render options]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
 The formats come from the endings: each one import reads, as --from lists them, and .json (a doc, not imported) on the way in;
@@ -51,6 +52,9 @@ not rendered) on the way out. --from and --to name them instead.
                         within 150 ms count once), writing its output only when the bytes differ; one line per
                         change, input -> output: n notices, written or unchanged. Runs until Ctrl-C (exit 0)
   --prune               with --watch: a deleted input's output is removed too, else it is left and named
+  --dry-run             convert as usual but write nothing; one line per input, input (from -> to) -> output: new,
+                        changed or same, its notices by code, each image it would write under it, and a total
+                        (--json: { ok, files: [{ input, format, output, state, notices, attachments }], others })
 Import options: --ids, --allow-svg, --keep-data-images, --whole-page (html), --all-cells (ipynb).
 Render options: --standalone, --template, --social, --base-url and --heading-ids (html), --width (text), --links and
 --images (markdown, text), --front-matter, --callouts and --round-trip (markdown), --wikilinks (html, markdown),
@@ -245,6 +249,22 @@ function watching(input, output, opts, io, hooks) {
   return untilStopped({ root: path.dirname(input), recursive: false, pick: only, inputs: [input], target: () => output, reconvert: (file) => reconvert(file, output, from, to, args, io), prune: opts.prune, io, ...hooks });
 }
 
+/** --dry-run: convert as run does, the output staged in a temporary folder and its --report rows heard; then list what it wrote there. */
+function dryRun(input, output, opts, io) {
+  const many = fs.existsSync(input) && isFolder(input);
+  const from = many ? undefined : pick('from', opts.from, input);
+  const to = many ? plan(input, output, opts).to : pick('to', opts.to, output);
+  if (from === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
+  return staged(output, async (out, real, tmp) => {
+    const rows = [];
+    const quiet = { ...io, stdout: () => {}, stderr: (t) => io.stderr(t.split(shown(out)).join(shown(output))) };
+    const code = many ? await folder(input, out, { ...opts, json: true }, quiet, rows) : await converted(input, out, from, to, passed(opts, from, to), quiet, rows);
+    const inputs = rows.map((r) => ({ input: r.input, format: `${from ?? formatOf(FROM, r.input)} -> ${to}`, output: r.output, notices: r.notices }));
+    printDry(dryRows(inputs, tmp, real), code === 0 || code === 3, opts.json, io);
+    return code;
+  });
+}
+
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
@@ -252,11 +272,15 @@ export async function run(args, io, hooks = {}) {
   const [input, output] = files;
   if (input === '-') throw new UsageError('convert reads a file, not stdin');
   if (output !== '-' && sameFile(input, output)) throw new UsageError('the output would overwrite the input');
-  if (!opts.report && (opts.json || opts.strict)) throw new UsageError(`${opts.json ? '--json' : '--strict'} goes with --report`);
+  if (!opts.report && (opts.strict || (opts.json && !opts.dryRun))) throw new UsageError(`${opts.strict ? '--strict' : '--json'} goes with --report`);
+  if (opts.dryRun && output === '-') throw new UsageError('--dry-run lists the files convert would write, so the output must be a file');
+  const both = opts.dryRun && ['watch', 'report'].find((k) => opts[k]);
+  if (both) throw new UsageError(`--dry-run and --${both} do not go together`);
   if (opts.report && output === '-') throw new UsageError('--report prints on stdout, so the output must be a file');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.watch && output === '-') throw new UsageError('--watch writes the output again on each save, so it needs a file, not stdout');
   if (opts.watch && opts.report) throw new UsageError('--watch and --report do not go together');
+  if (opts.dryRun) return dryRun(input, output, opts, io);
   const rows = opts.report ? [] : undefined;
   let code;
   if (fs.existsSync(input) && isFolder(input)) code = await folder(input, output, opts, io, rows);
@@ -321,6 +345,12 @@ that lost something are not buried in stderr. \`--json\` prints \`{ files: [{
 input, output, notices, losses }] }\` instead, \`notices\` a code's count and
 each loss \`{ path, reason }\`; \`--strict\` exits 1 when any file has a notice
 or a loss. The conversion itself is the same.
+
+\`--dry-run\` converts as usual into a temporary folder and writes nothing:
+one line per input, \`notes/a.md (markdown -> html) -> site/a.html: new, 0
+notices\`, each image it would write beside the output under it, and a total;
+\`--json\` gives the rows as import's \`--dry-run\` does. The output must be
+a file or folder, not stdout, and \`--watch\` and \`--report\` do not go with it.
 
 \`--watch\` keeps the output current while you write: after the first
 conversion it watches the input file, or the input folder, as

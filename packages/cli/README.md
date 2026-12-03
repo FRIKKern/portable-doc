@@ -1272,6 +1272,16 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+`--dry-run` (with `-o`, for any input) imports as usual into a temporary
+folder and writes nothing where `-o` points: it prints one line per input,
+`notes/a.md (markdown) -> docs/a.json: new, 2 notices (link_to_doc 2)`,
+with the format it was read as, the doc, `new`, `changed` or `same` by
+its bytes and its notices by code, then each image or attachment it would
+write under it (`+ docs/a-images/….png: new`) and a total, so a big
+migration can be checked first. `--json` prints `{ ok, files: [{ input,
+format, output, state, notices, attachments }], others }`. It does not go
+with `--watch`, `--check` or `--report`.
+
 `import notes/ -o docs/ --watch` imports the folder, then watches it as
 [`watch`](#watch) does (saves within 150 ms count as one, so an editor that
 saves by rename reads as one change) and imports each saved note again, one
@@ -1401,6 +1411,12 @@ that lost something are not buried in stderr. `--json` prints `{ files: [{
 input, output, notices, losses }] }` instead, `notices` a code's count and
 each loss `{ path, reason }`; `--strict` exits 1 when any file has a notice
 or a loss. The conversion itself is the same.
+
+`--dry-run` converts as usual into a temporary folder and writes nothing:
+one line per input, `notes/a.md (markdown -> html) -> site/a.html: new, 0
+notices`, each image it would write beside the output under it, and a total;
+`--json` gives the rows as import's `--dry-run` does. The output must be
+a file or folder, not stdout, and `--watch` and `--report` do not go with it.
 
 `--watch` keeps the output current while you write: after the first
 conversion it watches the input file, or the input folder, as

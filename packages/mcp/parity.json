@@ -28,7 +28,7 @@
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" },
       "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" },
       "--cache": { "none": "file" }, "--cache-file": { "none": "file" }, "--stdin-filename": { "none": "file" }, "--annotation-limit": { "none": "format" }, "--profile": { "none": "format" } } },
-    "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" }, "--watch": { "none": "file" }, "--prune": { "none": "file" } } },
+    "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" }, "--watch": { "none": "file" }, "--prune": { "none": "file" }, "--dry-run": { "none": "file" } } },
     "diff": { "tool": "diff", "flags": {
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
@@ -64,7 +64,7 @@
       "--check": { "none": "file" }, "--keep-links": { "none": "file" }, "--verbose": { "none": "file" },
       "--watch": { "none": "file" }, "--prune": { "none": "file" }, "--notion": { "none": "file" }, "--no-notion": { "none": "file" }, "--drafts": { "none": "file" }, "--published-only": { "none": "file" },
       "--sheet": { "none": "file" }, "--all-sheets": { "none": "file" }, "--no-head": { "none": "file" },
-      "--report": { "none": "gap" }, "--strict": { "none": "gap" } } },
+      "--report": { "none": "gap" }, "--strict": { "none": "gap" }, "--dry-run": { "none": "file" } } },
     "links": { "tool": "links", "flags": {
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
