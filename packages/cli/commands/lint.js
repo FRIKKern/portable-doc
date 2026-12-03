@@ -8,6 +8,7 @@
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
+import { compactLines, formatOf } from '../format-compact.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
@@ -19,7 +20,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -39,6 +40,10 @@ One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
+  --format compact   print one line per problem, file:line:col: warning lint/rule: message, sorted
+             by file and line, for vim's quickfix list, grep and editors' problem matchers (a note
+             or stdin at 1:1); a file it cannot read or parse is a line too, error read/<kind>.
+             With --fix, only with --write, so the lines point into the fixed file
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
              link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
@@ -61,7 +66,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -99,6 +104,14 @@ export function only(value) {
 
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
+/** --format compact's lines for lint's docs: a file that failed is a read/<kind> line; only a .json file read from disk has the lines --sarif gives, a note or stdin is at 1:1. */
+function compactOf(docs) {
+  const problems = docs.flatMap((d) => (d.error
+    ? [{ file: d.file, check: 'read', rule: d.error.kind, path: '', message: d.error.message, line: d.error.line, column: d.error.column }]
+    : d.problems.map((p) => ({ file: d.file, check: 'lint', rule: p.rule, path: p.path, message: p.message }))));
+  return compactLines(problems, new Map(docs.filter((d) => d.source && d.source !== '-' && !isNote(d.source)).map((d) => [d.file, d.source])));
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.rules || opts.explain !== undefined) {
@@ -108,6 +121,9 @@ export async function run(args, io) {
     return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
+  const compact = formatOf(opts.format) === 'compact';
+  if (compact && opts.json) throw new UsageError('--format compact cannot be used with --json');
+  if (compact && opts.fix && !opts.write) throw new UsageError('--format compact goes with --fix only with --write, so its lines point into the fixed file');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
@@ -130,16 +146,17 @@ export async function run(args, io) {
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
-      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      if (!compact) io.stderr(`${input.name}: ${input.failure.message}\n`);
       docs.push({ file: input.name, error: input.failure });
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, source: file, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
+  if (compact) say(compactOf(docs));
   // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
-  if (one && failed) say(opts.json ? jsonText(docs) : '');
+  else if (one && failed) say(opts.json ? jsonText(docs) : '');
   else if (one) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
   else say(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join(''));
   return failed ? 2 : found ? 1 : 0;
@@ -213,7 +230,10 @@ name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
 runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with \`--ignore\`. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
-\`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
+\`--json\` prints a list of \`{ file, problems }\`. \`--format compact\` prints
+\`file:line:col: warning lint/rule: message\` lines, sorted by file and line,
+as \`check --format compact\` does (a note or stdin at 1:1; with \`--fix\`
+only with \`--write\`). Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a \`package.json\` in the folder) exits 2, and
 with \`--json\` a file that failed is a row \`{ file, error: { kind, message } }\`,

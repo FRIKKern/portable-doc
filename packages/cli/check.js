@@ -10,6 +10,7 @@ import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { explainAll } from './explain-text.js';
+import { compactLines, formatOf } from './format-compact.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -82,11 +83,13 @@ function explainedJson(errors, doc) {
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
  * With `opts.summary` the doc counts and the errors per code follow the results.
- * `opts.markdown` prints one Markdown report of the invalid docs. `opts.quiet` leaves valid docs out; `opts.maxErrors` (1 to 1000) lists at most that many errors per doc, the rest counted.
+ * `opts.markdown` prints one Markdown report of the invalid docs; `opts.format` 'compact' one file:line:col line per error. `opts.quiet` leaves valid docs out; `opts.maxErrors` (1 to 1000) lists at most that many errors per doc, the rest counted.
  */
 export async function check(command, files, opts, io, loaded) {
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   if (opts.markdown && (opts.json || opts.github)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--github'}`);
+  const compact = formatOf(opts.format) === 'compact';
+  if (compact && (opts.json || opts.github)) throw new UsageError(`--format compact cannot be used with ${opts.json ? '--json' : '--github'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
   const config = loaded || opts.noConfig ? null : readConfig();
@@ -97,13 +100,13 @@ export async function check(command, files, opts, io, loaded) {
   for (const file of inputs) {
     const input = loaded ? file : await load(file, io);
     if (input.failure) {
-      results.push({ file: input.name, ok: false, failure: input.failure });
+      results.push({ file: input.name, ok: false, failure: input.failure, source: loaded ? input.name : file });
       continue;
     }
     const result = validate(input.doc);
     const all = result.ok ? [] : result.errors;
     const errors = all.slice(0, max);
-    results.push({ file: input.name, ok: result.ok, errors, more: (result.more ?? 0) + all.length - errors.length, doc: input.doc });
+    results.push({ file: input.name, ok: result.ok, errors, more: (result.more ?? 0) + all.length - errors.length, doc: input.doc, source: loaded ? input.name : file });
   }
   const code = results.some((r) => r.failure) ? 2 : results.every((r) => r.ok) ? 0 : 1;
   const sum = opts.summary ? summary(results) : undefined;
@@ -119,6 +122,15 @@ export async function check(command, files, opts, io, loaded) {
   }
   if (opts.markdown) {
     io.stdout(markdownReport(results, sum));
+    return code;
+  }
+  if (compact) {
+    // A file it cannot read or parse is a line too, at its bad JSON's spot or 1:1; stdin is at 1:1.
+    const problems = results.flatMap((r) => (r.failure
+      ? [{ file: r.file, check: 'read', rule: r.failure.kind, path: '', message: r.failure.message, line: r.failure.line, column: r.failure.column }]
+      : r.errors.map((e) => ({ file: r.file, check: 'validate', rule: e.code, path: e.path, message: e.message }))));
+    io.stdout(compactLines(problems, new Map(results.filter((r) => !r.failure && r.source !== '-').map((r) => [r.file, r.source]))));
+    if (sum) io.stdout(summaryLines(sum).map((l) => `${l}\n`).join(''));
     return code;
   }
   if (opts.github) {

@@ -176,6 +176,7 @@ export function placer() {
     if (!files.has(file)) {
       try {
         const text = readUtf8(file).replace(/^\uFEFF/, '');
+        JSON.parse(text); // pointerOffsets needs JSON: a working-tree file under --staged may not be
         files.set(file, { text, at: pointerOffsets(text) });
       } catch {
         files.set(file, null);

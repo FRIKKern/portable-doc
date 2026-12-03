@@ -14,6 +14,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { compactLines, formatOf } from '../format-compact.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
@@ -22,7 +23,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file] | --format compact] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -44,6 +45,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --gitlab print the problems as a GitLab Code Quality report: an issue per problem with its
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
+  --format compact   print one line per problem, file:line:col: severity check/rule: message, sorted
+           by file and line, for vim's quickfix list, grep and editors' problem matchers: the line
+           and column --sarif gives (1:1 when not known), lint a warning and the others an error
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links, budget
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
@@ -61,7 +65,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -118,7 +122,8 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
-  const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
+  const compact = formatOf(opts.format) === 'compact';
+  const forms = ['json', 'github', 'sarif', 'junit', 'gitlab', 'format'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
@@ -149,9 +154,9 @@ export async function run(args, io) {
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
-  const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
-  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
+  const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
+  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list, a report or compact lines.
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
@@ -159,7 +164,7 @@ export async function run(args, io) {
       failed = true;
       const f = input.failure;
       if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
-      else if (opts.json || report) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
+      else if (opts.json || report || compact) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
@@ -181,7 +186,8 @@ export async function run(args, io) {
         return 2;
       }
     }
-  } else if (opts.json) io.stdout(jsonText(problems));
+  } else if (compact) io.stdout(compactLines(problems, sources));
+  else if (opts.json) io.stdout(jsonText(problems));
   else if (opts.github) io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
   else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
   return failed ? 2 : problems.length ? 1 : 0;
@@ -326,4 +332,27 @@ check-docs:
     when: always
     reports:
       codequality: gl-code-quality.json
-\`\`\``;
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/ --format compact
+content/broken.json:6:15: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:20:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+\`\`\`
+
+\`--format compact\` prints one line per problem in the classic
+\`file:line:col: severity check/rule: message\` form that vim's quickfix list
+(\`:cexpr system('npx portable-doc check content/ --format compact')\`),
+\`grep\` and editors' problem matchers read, so no script has to turn
+\`--json\` into it. The line and column are the ones \`--sarif\` gives, where
+the problem's block starts, and 1:1 when that is not known (a file that does
+not parse at a known place); lint is a \`warning\`, the others an \`error\`.
+The lines are sorted by file, then line, and a message stays on one line,
+a newline in it shown as \`\\u000a\`. A file it cannot read or parse is a line
+too (\`read/json\`), no count lines follow, and the exit code stays the same.
+\`lint\` and \`validate\` take \`--format compact\` too. For VS Code,
+\`examples/vscode/.vscode/tasks.json\` holds a task whose problem matcher
+reads these lines into the Problems panel: copy it into your project's
+\`.vscode\` folder and run Tasks: Run Task, portable-doc check, and the open
+doc's problems are listed at their lines; its README says how to check a
+whole folder.`;

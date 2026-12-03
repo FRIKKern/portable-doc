@@ -48,3 +48,10 @@ outline lists the headings, nested by level.
 
 VS Code needs a generic LSP client extension; give it the same command, `npx portable-doc lsp --stdio`,
 for JSON files. See [`lsp`](../../packages/cli/README.md#lsp).
+
+Without a language server, [.vscode/tasks.json](.vscode/tasks.json) runs
+`portable-doc check --format compact` on the open file as a task (Tasks: Run Task, portable-doc
+check), and its problem matcher puts each `file:line:col: severity check/rule: message` line in the
+Problems panel at the block's line: validate and links problems as errors, lint as warnings. To
+check a whole folder, put the folder, such as `docs/`, in place of `"${file}"` in its command.
+See [`check`](../../packages/cli/README.md#check).

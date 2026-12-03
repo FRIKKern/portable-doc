@@ -117,6 +117,9 @@ request shows it on the file. A file that cannot be loaded gets one annotation,
 with its line and column when known; a valid doc prints `file: ok`. In the
 message `%`, CR and LF are escaped, and in `file` and `title` also `:`
 and `,`, as GitHub's workflow commands ask. It cannot be given with `--json`.
+`--format compact` prints `file:line:col: error validate/code: message`
+lines instead, sorted by file and line, as `check --format compact` does,
+for vim's quickfix list, `grep` and editors' problem matchers.
 
 ```console
 $ npx portable-doc validate --github content/
@@ -2249,7 +2252,10 @@ name is a usage error that lists the rules. `--only image-alt,alt-filename`
 runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with `--ignore`. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
-`--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
+`--json` prints a list of `{ file, problems }`. `--format compact` prints
+`file:line:col: warning lint/rule: message` lines, sorted by file and line,
+as `check --format compact` does (a note or stdin at 1:1; with `--fix`
+only with `--write`). Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a `package.json` in the folder) exits 2, and
 with `--json` a file that failed is a row `{ file, error: { kind, message } }`,
@@ -2410,6 +2416,29 @@ check-docs:
     reports:
       codequality: gl-code-quality.json
 ```
+
+```console
+$ npx portable-doc check content/ --format compact
+content/broken.json:6:15: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:20:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+```
+
+`--format compact` prints one line per problem in the classic
+`file:line:col: severity check/rule: message` form that vim's quickfix list
+(`:cexpr system('npx portable-doc check content/ --format compact')`),
+`grep` and editors' problem matchers read, so no script has to turn
+`--json` into it. The line and column are the ones `--sarif` gives, where
+the problem's block starts, and 1:1 when that is not known (a file that does
+not parse at a known place); lint is a `warning`, the others an `error`.
+The lines are sorted by file, then line, and a message stays on one line,
+a newline in it shown as `\u000a`. A file it cannot read or parse is a line
+too (`read/json`), no count lines follow, and the exit code stays the same.
+`lint` and `validate` take `--format compact` too. For VS Code,
+`examples/vscode/.vscode/tasks.json` holds a task whose problem matcher
+reads these lines into the Problems panel: copy it into your project's
+`.vscode` folder and run Tasks: Run Task, portable-doc check, and the open
+doc's problems are listed at their lines; its README says how to check a
+whole folder.
 
 ## Report
 
