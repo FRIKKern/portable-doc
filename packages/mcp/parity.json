@@ -40,7 +40,7 @@
       "--max-errors": { "none": "gap" } } },
     "feed": { "tool": "feed", "flags": {
       "--base-url": "base_url", "--format": "format", "--title": "title", "--author": "author", "--limit": "limit", "--ext": "ext", "--content": "content",
-      "--output": { "none": "file" }, "-o": { "none": "file" } } },
+      "--output": { "none": "file" }, "-o": { "none": "file" }, "--per-tag": { "none": "file" }, "--tags": { "none": "file" } } },
     "find": { "tool": "find", "flags": { "--type": "type", "--regex": "regex", "--json": { "none": "format" }, "--files": { "none": "file" } } },
     "format": { "tool": "format", "flags": {
       "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
