@@ -115,6 +115,8 @@ const KEEPS_ADDRESS = {
   email: (u) => WEB.test(u),
   slack: (u) => WEB.test(u),
   discord: (u) => WEB.test(u),
+  // Speech says an image as its alt text, no address.
+  ssml: () => false,
   latex: (u) => WEB.test(u) || (!/^[/\\~|"]/.test(u) && !/(^|[/\\])\.\.([/\\]|$)/.test(u)),
 };
 const sized = (u, k) => Number.isInteger(u[k]) && u[k] > 0;

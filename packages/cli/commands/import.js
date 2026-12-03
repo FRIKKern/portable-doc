@@ -117,6 +117,11 @@ A GitHub or GitLab wiki clone (Home.md and _Sidebar.md at its top; --from github
 folder: each page a doc at its path (Install-Guide.md as Install-Guide.json), titled by its name; [[Page Name]] and
 [[words|Page Name]] links to its doc (./Install-Guide.json; any case, spaces as hyphens, any subfolder); _Sidebar.md's
 links in order as each page's meta.order and as index.json; _Sidebar and _Footer are no docs (wiki_page_left_out).
+A Docsify site (index.html setting window.$docsify, and _sidebar.md) or a VuePress site (.vuepress/config.js or .ts at
+its top or under docs/) imports too, -o a folder: each page a doc at its path, README.md its folder's home; links between
+pages (/guide/a, a.md, #/guide/a, a.html) to their docs; the sidebar, _sidebar.md's links or VuePress's when it is a
+plain literal, as each page's meta.order and index.json. The config is read as text, never run: a sidebar it builds
+gives the folder order (site_sidebar_unread). _sidebar, _navbar and _coverpage are no docs (site_page_left_out).
 A Joplin RAW export folder (<id>.md items ending in id: and type_: lines) imports too, -o a folder: one doc per note
 under its notebook's folder, its first line the title, tags and dates as meta, :/<id> resources copied to <doc>-files/.
 A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
