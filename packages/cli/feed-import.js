@@ -17,6 +17,7 @@ import path from 'node:path';
 import { importMeta, meterFor, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { isFolder } from './check.js';
+import { FEED_ROOT } from './import-formats.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -25,8 +26,6 @@ import { shown } from './words.js';
 export const MAX_ENTRIES = 10_000;
 /** The largest feed file read, in bytes. */
 export const MAX_FEED = 256 * 1024 * 1024;
-
-const ROOT = /^﻿?\s*(?:(?:<\?[^<>]*\?>|<!--(?:(?!-->)[^])*-->|<!DOCTYPE[^<>[]*(?:\[[^\]]*\])?\s*>)\s*)*<(rss|feed)[\s/>]/i;
 
 /** A .rss or .atom file, or a .xml one whose root element is <rss> or <feed> (a Confluence page is not). */
 export function isFeed(file) {
@@ -37,7 +36,7 @@ export function isFeed(file) {
     const fd = fs.openSync(file, 'r');
     try {
       const head = Buffer.alloc(4096);
-      return ROOT.test(head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString('utf8'));
+      return FEED_ROOT.test(head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString('utf8'));
     } finally {
       fs.closeSync(fd);
     }
