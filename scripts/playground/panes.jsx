@@ -2,7 +2,7 @@
 // every other text format of the formats table: LaTeX, Confluence, man page and more; what changed
 // since the doc was opened, every block with its path, lint's problems and each section's readability) and the box that
 // turns pasted Markdown into a doc, and the Find pane.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { compareWith, secondDoc } from './compare.js';
 import { ACCEPT } from './file-types.js';
@@ -16,6 +16,7 @@ import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { copyOf, downloadOf, emailHtmlOf, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
+import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 
 // The text tabs come from the formats table (packages/cli/text-formats.js), so a writer added there is a tab here.
 const WRITERS = writerRowsOf();
@@ -162,13 +163,13 @@ function Blocks({ view, onJump }) {
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
  * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
- * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
+ * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }; `lintOptions` are lint's, from the Settings.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '' }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions }) {
   const [tab, setTab] = useState('render');
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
@@ -179,7 +180,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   };
   const onKeyDown = (event) => {
     const at = TABS.findIndex(([id]) => id === tab);
-    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    const next = { next: at + 1, previous: at - 1, first: 0, last: TABS.length - 1 }[actionOf('tabs', event, MAC)];
     if (next === undefined) return;
     event.preventDefault();
     choose(TABS[(next + TABS.length) % TABS.length][0]);
@@ -308,7 +309,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
-        {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}
+        {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} options={lintOptions} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-readability" aria-labelledby="pg-tab-readability" hidden={tab !== 'readability'} tabIndex={0}>
         {tab === 'readability' ? <Readability view={view} onJump={onJump} /> : null}
@@ -402,5 +403,48 @@ export function FindPane({ doc, onJump, onReplace }) {
         {found.more > 0 ? <li className="pg-errors-more">{found.more} more {found.more === 1 ? 'block' : 'blocks'}, not listed</li> : null}
       </ul>
     </>
+  );
+}
+
+/** The Shortcuts panel: every row of the shortcuts table, grouped by pane, in the reader's platform's keys. */
+export function ShortcutsPanel({ onClose }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const dialog = box.current;
+    if (dialog?.showModal) dialog.showModal();
+    else dialog?.setAttribute('open', '');
+  }, []);
+  const close = () => (box.current?.open && box.current.close ? box.current.close() : onClose());
+  return (
+    <dialog
+      ref={box}
+      className="pg-shortcuts"
+      aria-labelledby="pg-shortcuts-title"
+      data-state="shortcuts"
+      onClose={onClose}
+      onKeyDown={(event) => {
+        if (actionOf('shortcuts', event, MAC) !== 'close') return;
+        event.preventDefault();
+        close();
+      }}
+    >
+      <h2 id="pg-shortcuts-title">Keyboard shortcuts</h2>
+      {shortcutGroups(MAC).map((group) => (
+        <section key={group.pane} aria-label={group.label}>
+          <h3>{group.label}</h3>
+          <table>
+            <tbody>
+              {group.rows.map((row) => (
+                <tr key={row.keys}>
+                  <td><kbd>{row.keys}</kbd></td>
+                  <td>{row.does}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <button type="button" autoFocus onClick={close}>Close</button>
+    </dialog>
   );
 }

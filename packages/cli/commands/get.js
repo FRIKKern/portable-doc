@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc get`: print the blocks, found by block path or id, as JSON, Markdown, text or HTML.
+// `portable-doc get`: print the blocks, found by block path or id, as JSON, CSV or any text format render writes.
 
 import { UsageError, closest, isRenderable, load, parseArgs } from '../shared.js';
 import { isTabular } from '../csv-import.js';
@@ -7,23 +7,29 @@ import { getText } from '../get-many.js';
 import { shown } from '../words.js';
 import { eachBlock } from './outline.js';
 import { anchorKeys, byAnchor } from '../anchor-key.js';
+import { orList, pieceNames, renderOnly, wrapList } from '../formats.js';
 
 export const order = 7.7;
 export const synopsis = '<file> <path-or-id>';
-export const summary = 'print one block, by its block path or id, as JSON, Markdown, text or HTML';
-export const usage = `Usage: portable-doc get <file> <path-or-id>... [--format json|markdown|text|html|csv | --path]
+export const summary = 'print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes';
+// html, markdown, text and every other text row of the formats table (formats.js), so a writer added there is here too.
+const PIECES = pieceNames();
+const OTHERS = PIECES.filter((name) => !['html', 'markdown', 'text'].includes(name));
+export const usage = `Usage: portable-doc get <file> <path-or-id>... [--format json|${PIECES.join('|')}|csv | --path]
 
 Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links and diff print
 them, or else the block whose id is the argument, or else the heading whose page anchor it is
 (#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin. Several keys print each
 block in key order: JSON as a list, --path a line each, other formats apart by a blank line.
-  --format <f>   json (the default), markdown, text, html (as render --format html writes it) or csv (a table or sheet)
+  --format <f>   json (the default), markdown, text, html (as render --format html writes it), csv (a table
+                 or sheet), or the block alone as a doc of its own, as render writes it:
+${wrapList(OTHERS, 17)}
   --path         print only the block's path, such as /blocks/3/body/0, for a script to pass on
 Exit: 0 printed, 1 a key names no block (the rest still print; names the nearest path, id or anchor),
 2 usage error, unreadable file, bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
 export const flags = { '--format': 'format=', '--path': 'path' };
-const FORMATS = ['json', 'markdown', 'text', 'html', 'csv'];
+const FORMATS = ['json', ...PIECES, 'csv'];
 
 /** The block in `blocks` at block path `key`, else the first whose id is `key`: { block } or { near }, the closest path or id. */
 export function getBlock(blocks, key) {
@@ -50,7 +56,8 @@ export async function run(args, io) {
   if (keys.includes('')) throw new UsageError('give a block path or id');
   if (opts.path && opts.format !== undefined) throw new UsageError('--path prints a path, so it takes no --format');
   const format = opts.format ?? 'json';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, or csv for a table, not "${shown(format)}"`);
+  if (renderOnly(format)) throw new UsageError(renderOnly(format));
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, csv for a table, or ${orList(OTHERS)}, not "${shown(format)}"`);
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(file, io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
@@ -100,4 +107,8 @@ JSON as a list, \`--path\` a line each, other formats apart by a blank line; a k
 is named on stderr with its nearest, the rest still print, and the exit is 1.
 \`--format csv\` prints a table or sheet block as CSV (\`get report.json sales --format csv > sales.csv\`):
 its head, then each row, CRLF line ends, a text cell starting with \`=\`, \`+\`, \`-\` or \`@\` given a
-leading \`'\` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.`;
+leading \`'\` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+Every other text format \`render --format\` writes (\`latex\`, \`asciidoc\`, \`rst\`, \`slack\` and the rest of
+its table) prints the block alone as a doc of its own, as \`render\` writes that doc
+(\`get guide.json '#install' --format latex\`); \`docx\` and \`slides\` make a file of a whole doc, so
+they are a usage error naming \`render\`.`;

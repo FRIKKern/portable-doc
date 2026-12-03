@@ -1,7 +1,7 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
 // beside its HTML, Markdown and text, live checks with @portable-doc/validate,
 // and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validate } from '@portable-doc/validate';
 import { renderPortableDocument } from '../../packages/react/src/index.ts';
@@ -24,9 +24,12 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
-import { FindPane, MarkdownBox, Outputs, save } from './panes.jsx';
+import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
+import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
+import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
+import { SettingsPane } from './settings-pane.jsx';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
@@ -41,7 +44,6 @@ const DRAG_TYPE = 'application/x-portable-doc-heading';
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
 const LONG_LINK = 8000;
-const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
 // The doc's errors in plain words, each with its path, as the Check pane lists them.
@@ -124,6 +126,28 @@ function Checks({ view, onJump, onJumpTo }) {
   );
 }
 
+// The Check pane's budget rows: each limit the Settings' budget sets that a valid doc passes, as
+// portable-doc check lists them. A click selects the doc or the section in the JSON.
+function Budget({ problems, onJump }) {
+  if (!problems.length) return null;
+  return (
+    <>
+      <div className="pg-banner pg-bad" data-state="over-budget"><strong>Over budget: {problems.length} {problems.length === 1 ? 'problem' : 'problems'}.</strong> From the Settings' budget, counted as portable-doc check counts it.</div>
+      <ol className="pg-errors">
+        {problems.map((problem, index) => (
+          <li key={`${index}:${problem.path}`}>
+            <code className="pg-error-code">budget {problem.rule}</code>
+            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(problem.path)}>
+              <code className="pg-error-path">{problem.path || '(the doc)'}</code>
+              <span className="pg-error-text">{problem.message}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 // The Check pane's last line: the doc's words, headings, links and reading time, as portable-doc
 // stats counts them. While the JSON does not parse it keeps the last good numbers, tagged.
 function Size({ view }) {
@@ -164,9 +188,10 @@ function Outline({ headings, onJump, onExport, onMove }) {
     refocus.current = true;
   };
   const keyMove = (event, path) => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const where = actionOf('outline', event, MAC);
+    if (!where) return;
     event.preventDefault();
-    move(path, event.key === 'ArrowUp' ? 'up' : 'down');
+    move(path, where);
   };
   const ours = (event) => dragged.current !== null && [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
@@ -252,12 +277,21 @@ function Links({ links, onJump }) {
   );
 }
 
-function App({ examples, initial }) {
+function App({ examples, initial, startSettings }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
+  // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
+  const [settingsText, setSettingsText] = useState(startSettings.text);
+  const settings = useMemo(() => readSettings(settingsText), [settingsText]);
+  const lintOptions = useMemo(() => lintOptionsOf(settings.config), [settings]);
+  useEffect(() => storeSettings(pageStorage(), settingsText), [settingsText]);
+  useEffect(() => {
+    if (startSettings.error) setStatus(`The link's settings are not used: ${startSettings.error}.`);
+  }, []);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { list: [], more: 0 } }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
+  const [showKeys, setShowKeys] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -296,6 +330,16 @@ function App({ examples, initial }) {
     }, EDIT_SNAPSHOT_MS);
   }, [settled]);
   useEffect(() => () => clearTimeout(editTimer.current), []);
+  // ? opens the Shortcuts panel from anywhere but a text field, where it types a ?.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
+      event.preventDefault();
+      setShowKeys(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const versionAt = (index) => {
     const version = versions.list?.[index];
     return version ? { version, when: `the version from ${draftAge(version.at, Date.now())}` } : null;
@@ -340,12 +384,16 @@ function App({ examples, initial }) {
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
-    const onHash = () =>
-      take('link', location.hash).then((entered) => {
+    const onHash = () => {
+      const { hash, field } = splitSettings(location.hash);
+      const linked = field === null ? {} : settingsFromLink(field);
+      return take('link', hash).then((entered) => {
         if (!entered) return;
+        if (linked.text) setSettingsText(linked.text);
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -439,7 +487,7 @@ function App({ examples, initial }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId));
+      hash = withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -456,7 +504,8 @@ function App({ examples, initial }) {
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
     const broken = parsed.ok ? '' : ` The JSON does not parse (${where}${parsed.error.message}); the link opens it as typed.`;
     const kind = isExampleHash(hash) ? ' It is an example link: it opens the example as it ships.' : '';
-    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${long}${broken}`);
+    const carried = splitSettings(hash).field === null ? '' : ' It carries the settings.';
+    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${carried}${long}${broken}`);
   };
   const onKeyDown = (event) => {
     plainPaste.current = plainPasteKey(event);
@@ -469,18 +518,18 @@ function App({ examples, initial }) {
       else download.current?.();
       return;
     }
-    if (event.key === 'Escape') {
+    const action = actionOf('editor', event, MAC);
+    if (action === 'leave') {
       tabOut.current = true;
       return;
     }
-    if (event.key === 'Shift') return;
-    const plainTab = event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (!plainTab || tabOut.current) {
+    if (comboOf(event, MAC) === 'Shift') return;
+    if ((action !== 'indent' && action !== 'outdent') || tabOut.current) {
       tabOut.current = false;
       return;
     }
     event.preventDefault();
-    shiftLines(event.currentTarget, event.shiftKey);
+    shiftLines(event.currentTarget, action === 'outdent');
   };
   // Puts the editor's selection at start..end and scrolls its line into view; focus false leaves the focus where it is.
   const selectIn = (area, start, end, focus = true) => {
@@ -611,7 +660,7 @@ function App({ examples, initial }) {
     if (!area) return null;
     const parsed = parseJson(area.value);
     if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
-    const fixed = lintFixOf(parsed.value);
+    const fixed = lintFixOf(parsed.value, lintOptions);
     if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
     const next = pretty(fixed.doc);
     replaceRange(area, 0, area.value.length, next);
@@ -689,6 +738,7 @@ function App({ examples, initial }) {
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
+        <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
@@ -697,6 +747,7 @@ function App({ examples, initial }) {
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
+      {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
@@ -763,12 +814,17 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <Budget problems={view.doc && !view.parseError && view.checks.length === 0 ? budgetOf(view.doc, settings.config) : []} onJump={jump} />
             <Size view={view} />
+          </section>
+          <section className="pg-pane pg-settings-pane" aria-labelledby="pg-settings">
+            <h2 id="pg-settings">Settings</h2>
+            <SettingsPane text={settingsText} settings={settings} onText={setSettingsText} say={setStatus} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
@@ -791,7 +847,7 @@ function App({ examples, initial }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} />
       </div>
     </>
   );
@@ -809,9 +865,12 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
-  const initial = await opening(examples, location.hash);
+  const { hash, field } = splitSettings(location.hash);
+  const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} />);
+  const linked = field === null ? {} : settingsFromLink(field);
+  const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} />);
 }
 
 start();

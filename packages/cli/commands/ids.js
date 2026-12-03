@@ -70,6 +70,8 @@ export function fillIds(doc) {
   const all = blocks(doc);
   const taken = new Set(all.filter(({ block }) => hasId(block)).map(({ block }) => block.id));
   const added = [];
+  // Each type's next number to try: taken only grows, so every number below it stays taken.
+  const next = new Map();
   for (const { block, path } of all) {
     if (hasId(block)) continue;
     const base = isHeading(block) ? slug(toPlainText([block]).trim()) : '';
@@ -77,7 +79,12 @@ export function fillIds(doc) {
     if (base !== '') {
       id = base;
       for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-    } else for (let n = 1; id === undefined || taken.has(id); n++) id = `${slug(block.type) || 'block'}-${n}`;
+    } else {
+      const type = slug(block.type) || 'block';
+      let n = next.get(type) ?? 1;
+      for (id = `${type}-${n}`; taken.has(id); ) id = `${type}-${++n}`;
+      next.set(type, n + 1);
+    }
     taken.add(id);
     setId(block, id);
     added.push({ path, id });

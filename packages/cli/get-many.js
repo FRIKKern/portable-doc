@@ -3,6 +3,7 @@
 
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { tableCsv } from './csv-import.js';
+import { pieceText } from './formats.js';
 import { jsonText, renderHtml } from './shared.js';
 
 const ended = (text) => (text.endsWith('\n') ? text : `${text}\n`);
@@ -16,7 +17,9 @@ async function blockText({ block, path }, format, asPath) {
   }
   if (format === 'json') return { text: jsonText(block) };
   if (format === 'csv') return { text: tableCsv(block) };
-  return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
+  if (format === 'markdown' || format === 'text') return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
+  // Any other text format: the block alone as a doc of its own, as render --format writes that doc.
+  return { text: pieceText(format, { blocks: [block] }) };
 }
 
 /**

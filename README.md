@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 44 changes · import reads a Google Keep Takeout folder into one doc per note: title, labels as tags, ISO dates, checklists and attachments; trashed notes skipped ([#1450](https://github.com/FRIKKern/portable-doc/pull/1450))
+- **Today** · 48 changes · The playground takes a portable-doc.json: paste or open one and its lint rules, terms, heading case and budget apply to the Lint tab and the Check pane ([#1457](https://github.com/FRIKKern/portable-doc/pull/1457))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
