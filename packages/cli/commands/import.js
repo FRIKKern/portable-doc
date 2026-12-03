@@ -14,6 +14,7 @@ import { isFeed, runFeed } from '../feed-import.js';
 import { isJoplin, runJoplin } from '../joplin-import.js';
 import { isKeep, runKeep } from '../keep-import.js';
 import { isMedium, runMedium } from '../medium-import.js';
+import { isMhtml, runMhtml } from '../mhtml-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -394,6 +395,7 @@ export async function run(args, io) {
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
+  if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
