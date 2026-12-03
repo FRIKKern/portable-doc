@@ -4,12 +4,13 @@
 
 import { toExcerpt } from '@portable-doc/text';
 import { sectionKey } from '../../cli/commands/excerpt.js';
+import { MAX_EXCERPT_DOCS, excerptSets } from '../excerpt-sets.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 310;
 export const help = "give a doc's first words on one line, for a meta description, feed or search snippet";
-export const flow = 'packages/cli/commands/excerpt.js + toExcerpt ─► { excerpt }';
-export const readme = "| `excerpt` | `doc`, optional `words` (1 to 500; 40 when neither `words` nor `chars` is given), optional `chars` (20 to 1000), optional `section` (a top-level heading's id or anchor, `#install` too) | `{ excerpt }`, the line `portable-doc excerpt --json` writes for the doc: the first words of its readable text on one line, ending in `…` when it cut, code, tables, the toc, images and dividers left out, a link keeping its words and a list its items' words; `chars` counts `…` and graphemes and cuts after a whole word, never inside an emoji, and given both the shorter cut wins; `section` excerpts only the blocks under that heading; a doc with no words gives `''`; a `words` or `chars` out of range or not a whole number, or a `section` the doc has not (naming the closest and every section), is `InvalidParams` |";
+export const flow = 'packages/cli/commands/excerpt.js + toExcerpt ─► { excerpt }, or excerpt-sets.js + indexListing ─► { items, tags? }';
+export const readme = "| `excerpt` | `doc`, optional `words` (1 to 500; 40 when neither `words` nor `chars` is given), optional `chars` (20 to 1000), optional `section` (a top-level heading's id or anchor, `#install` too) | `{ excerpt }`, the line `portable-doc excerpt --json` writes for the doc: the first words of its readable text on one line, ending in `…` when it cut, code, tables, the toc, images and dividers left out, a link keeping its words and a list its items' words; `chars` counts `…` and graphemes and cuts after a whole word, never inside an emoji, and given both the shorter cut wins; `section` excerpts only the blocks under that heading; a doc with no words gives `''`; `docs` (1 to 500 `{ name, doc }`, names relative file names such as `guide/setup.json`) instead of `doc` gives `{ items: [{ path, title, excerpt, date, updated, tags, words, minutes, draft }] }`, the listing `portable-doc excerpt --index` writes for a folder holding those docs under those names (its `docs` as `items`, `path` the name), newest `date` first, undated last, then by path, for an agent writing an index or tag page; optional `drafts` (`true` keeps the docs whose `meta.draft` is true) and `by_tag` (`true` adds `tags`, each tag, sorted, with its docs' paths) go with `docs`; a `words` or `chars` out of range or not a whole number, or a `section` the doc has not (naming the closest and every section), is `InvalidParams`, as are `doc` and `docs` together, `section` with `docs`, and `drafts` or `by_tag` without `docs` |";
 
 export const schema = {
   annotations: LOCAL,
@@ -17,7 +18,11 @@ export const schema = {
     "Give a PortableDoc's first words on one line, as portable-doc excerpt --json does, for a meta description, a feed item or a search snippet, without reading the whole doc. " +
     "Gives { excerpt }: the first words of the doc's readable text, ending in … when it cut; code, tables, the toc, images and dividers are left out, a link keeps its words and a list its items' words. " +
     'words (1 to 500) sets how many words, 40 when neither words nor chars is given; chars (20 to 1000) caps the characters, … included, cut after a whole word and never inside an emoji; given both, the shorter cut wins. ' +
-    "section (a top-level heading's id or anchor, #install too) excerpts only the blocks under that heading. A doc with no words gives ''.",
+    "section (a top-level heading's id or anchor, #install too) excerpts only the blocks under that heading. A doc with no words gives ''. " +
+    `Send docs, 1 to ${MAX_EXCERPT_DOCS} { name, doc } entries named by relative file names such as guide/setup.json, instead of doc to list a set of docs for an index or tag page: ` +
+    'it gives { items: [{ path, title, excerpt, date, updated, tags, words, minutes, draft }] }, as portable-doc excerpt --index writes it for a folder holding those docs under those names, path the name, ' +
+    'newest meta.date first, undated last, then by path; words and chars cut each excerpt. drafts: true keeps the docs whose meta.draft is true (left out otherwise); ' +
+    'by_tag: true adds tags, { tag: [paths] } sorted by tag. doc and docs together, section with docs, and drafts or by_tag without docs are InvalidParams.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -25,14 +30,37 @@ export const schema = {
       words: { type: 'integer', minimum: 1, maximum: 500, description: 'at most this many words (40 when neither words nor chars is given)' },
       chars: { type: 'integer', minimum: 20, maximum: 1000, description: 'at most this many characters, … included, cut after a whole word' },
       section: { type: 'string', description: "only the blocks under the top-level heading with this id or anchor, such as install or #install" },
+      docs: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_EXCERPT_DOCS,
+        items: {
+          type: 'object',
+          properties: { name: { type: 'string', minLength: 1, description: "The doc's relative file name, such as guide/setup.json; its item carries it as path" }, doc: DOC },
+          required: ['name', 'doc'],
+          additionalProperties: false,
+        },
+        description: 'Instead of doc: the docs to list together, as excerpt --index lists a folder',
+      },
+      drafts: { type: 'boolean', description: 'with docs, true keeps the docs whose meta.draft is true (left out otherwise)' },
+      by_tag: { type: 'boolean', description: 'with docs, true adds tags: each tag, sorted, with the paths of its docs' },
     },
-    required: ['doc'],
+    required: [],
     additionalProperties: false,
   },
 };
 
 export function handler(args, size) {
-  checkDoc(args.doc, size);
+  const [one, many] = [Object.hasOwn(args, 'doc'), Object.hasOwn(args, 'docs')];
+  if (one && many) throw bad('doc and docs cannot be used together: send one doc, or the docs as { name, doc } entries');
+  if (!one && !many) throw bad('excerpt needs doc, or docs');
+  for (const key of ['drafts', 'by_tag']) {
+    if (!Object.hasOwn(args, key)) continue;
+    if (!many) throw bad(`${key} goes with docs, the list of docs to list`);
+    if (typeof args[key] !== 'boolean') throw bad(`${key} must be true or false`);
+  }
+  if (many && Object.hasOwn(args, 'section')) throw bad('section cannot go with docs: a listing excerpts each whole doc');
+  if (one) checkDoc(args.doc, size);
   const words = Object.hasOwn(args, 'words') ? args.words : Object.hasOwn(args, 'chars') ? undefined : 40;
   const want = { ...(words === undefined ? {} : { words }), ...(Object.hasOwn(args, 'chars') ? { chars: args.chars } : {}) };
   if (Object.hasOwn(args, 'section') && typeof args.section !== 'string') throw bad('section must be a heading id or anchor, such as install');
@@ -42,6 +70,7 @@ export function handler(args, size) {
     if (error instanceof TypeError) throw bad(`${error.message.replace(/^toExcerpt: /, '')}, not ${JSON.stringify(error.message.includes('chars') ? args.chars : args.words)}`);
     throw error;
   }
+  if (many) return result(excerptSets(args.docs, size, want, { drafts: args.drafts === true, byTag: args.by_tag === true }), false, 'excerpt');
   let options = want;
   if (Object.hasOwn(args, 'section')) {
     const cut = sectionKey(args.doc, args.section);

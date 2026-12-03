@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 135 changes · render --standalone --print writes a print-ready page: a cover with the title, author and date, a page break before each h1 and h2, page numbers and link addresses after links ([#1714](https://github.com/FRIKKern/portable-doc/pull/1714))
+- **Today** · 137 changes · MCP excerpt takes a list of docs and gives the listing excerpt --index writes for them, newest first, drafts and by-tag optional ([#1706](https://github.com/FRIKKern/portable-doc/pull/1706))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
