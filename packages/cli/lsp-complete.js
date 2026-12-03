@@ -9,7 +9,7 @@ const FIELD = 5;
 const ENUM_MEMBER = 20;
 
 // The containers open at `offset`, each its opening offset, and the string `offset` is in (its opening quote), or null.
-function scan(text, offset) {
+export function scan(text, offset) {
   const open = [];
   let string = null;
   for (let i = 0; i < offset; i++) {

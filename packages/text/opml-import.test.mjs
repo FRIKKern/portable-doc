@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
+import { fromOpml } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+
+const WORKFLOWY = `<?xml version="1.0"?>
+<opml version="2.0">
+  <head>
+    <title>Garden &amp; plans</title>
+    <dateCreated>Mon, 30 Nov 2026 10:00:00 GMT</dateCreated>
+  </head>
+  <body>
+    <outline text="Beds" _note="Start in spring.">
+      <outline text="Dig the &lt;b&gt;rows&lt;/b&gt;" />
+      <outline text="Soil">
+        <outline text="Compost">
+          <outline text="Leaves">
+            <outline text="Oak" />
+          </outline>
+        </outline>
+      </outline>
+    </outline>
+    <outline text="Tasks">
+      <outline text="Buy seeds" _complete="true" />
+      <outline text="Seed catalog" type="link" url="https://example.com/seeds" />
+    </outline>
+  </body>
+</opml>
+`;
+
+test('a Workflowy OPML imports its title and date, two h2s, an h3, a note, marks, nested lists, a checklist and a link', () => {
+  const { doc, notices } = fromOpml(WORKFLOWY);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Garden & plans');
+  assert.deepEqual(doc.meta, { date: '2026-11-30' });
+  const leaf = (value) => [t(value)];
+  const nest = (value, list) => ({ content: [t(value)], children: [list] });
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: [t('Beds')] },
+    { type: 'paragraph', content: [t('Start in spring.')] },
+    { type: 'list', ordered: false, items: [[t('Dig the '), { type: 'strong', children: [t('rows')] }]] },
+    { type: 'heading', level: 3, content: [t('Soil')] },
+    {
+      type: 'list',
+      ordered: false,
+      items: [nest('Compost', { type: 'list', ordered: false, items: [nest('Leaves', { type: 'list', ordered: false, items: [leaf('Oak')] })] })],
+    },
+    { type: 'heading', level: 2, content: [t('Tasks')] },
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('Buy seeds')], checked: true }] },
+    { type: 'list', ordered: false, items: [[{ type: 'link', href: 'https://example.com/seeds', children: [t('Seed catalog')] }]] },
+  ]);
+});
+
+test('Markdown signs in outline text stay text, and OmniOutliner _status reads as a checklist', () => {
+  const opml = '<opml><body><outline text="# not *a* heading [x]" _status="unchecked"/><outline text="done" _status="checked"/></body></opml>';
+  const { doc } = fromOpml(opml);
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: false, task: true, items: [{ content: [t('# not *a* heading [x]')], checked: false }, { content: [t('done')], checked: true }] },
+  ]);
+});
+
+test('a file whose root is not <opml> is refused with a plain message, by fromOpml and by import', () => {
+  assert.deepEqual(fromOpml('<html><body><p>hi</p></body></html>').failure, { kind: 'opml', message: 'not an OPML file: its root element is <html>, not <opml>' });
+  assert.deepEqual(fromOpml('just words').failure, { kind: 'opml', message: 'not an OPML file: it has no <opml> root element' });
+  assert.equal(importText('outline.opml', '<html></html>', { ids: true }).failure.kind, 'opml');
+  const read = importText('outline.opml', WORKFLOWY);
+  assert.equal(read.doc.title, 'Garden & plans');
+  assert.equal(read.doc.blocks.filter((b) => b.type === 'heading' && b.level === 2).length, 2);
+});
+
+test('hostile OPML is cut by the work meter: 10,000 deep, a 500 kB line and 10,000 repeats each finish under 1 s', () => {
+  const deep = `<opml><body>${'<outline text="x">'.repeat(10_000)}${'</outline>'.repeat(10_000)}</body></opml>`;
+  const cut = underBudget(1000, () => fromOpml(deep));
+  assert.ok(validate(cut.doc).ok);
+  const codes = cut.notices.map((n) => n.code);
+  assert.ok(codes.includes('import_work_spent'), codes.join());
+  assert.ok(codes.includes('opml_nesting_flattened'), codes.join());
+
+  const long = underBudget(1000, () => fromOpml(`<opml><body><outline text="${'word '.repeat(100_000)}"/></body></opml>`));
+  assert.ok(validate(long.doc).ok);
+  assert.equal(long.doc.blocks[0].type, 'list');
+
+  const many = underBudget(1000, () => fromOpml(`<opml><body>${'<outline text="a"/>'.repeat(10_000)}</body></opml>`));
+  assert.ok(validate(many.doc).ok);
+  assert.equal(many.doc.blocks[0].items.length, 10_000);
+});
+
+test('a tiny budget cuts the parse, and the rest of the outline is kept as one plain paragraph', () => {
+  const opml = `<opml><body>${Array.from({ length: 50 }, (_, i) => `<outline text="item ${i}"/>`).join('\n')}</body></opml>`;
+  const { doc, notices } = fromOpml(opml, { budget: 500 });
+  assert.ok(validate(doc).ok);
+  assert.ok(notices.some((n) => n.code === 'import_work_spent'));
+  assert.ok(JSON.stringify(doc).includes('item 49'));
+});
