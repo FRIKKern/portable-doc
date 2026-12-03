@@ -5,12 +5,13 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mergeRedirects, readRedirects, redirectsText } from '../anchor-redirects.js';
 import { anchors as headingAnchors } from '../anchors.js';
 import { unusedAnchors } from '../anchors-unused.js';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, distance, isNote, isRenderable, jsonText, parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
+import { UsageError, closest, distance, isNote, isRenderable, jsonText, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -19,6 +20,7 @@ export const order = 7.05;
 export const synopsis = '<file-or-folder>...';
 export const summary = 'list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to';
 export const usage = `Usage: portable-doc anchors <file-or-folder>... [--since <ref>] [--json] [--check]
+       portable-doc anchors <file-or-folder>... --since <ref> --redirects <file> [--redirects-format json|js] [--merge]
        portable-doc anchors <file-or-folder>... --unused [--ignore-toc] [--min-level N] [--json]
 
 Each doc's heading anchors (as render --heading-ids writes them) and block ids, the names a
@@ -30,6 +32,13 @@ Each doc's heading anchors (as render --heading-ids writes them) and block ids, 
   --json     print a list of { file, anchors: [{ anchor, heading }] }; with --since
              { file, removed: [{ anchor, was, closest }] } per doc that lost any, deleted: true for a deleted doc
   --check    with --since, exit 1 when any anchor was removed
+  --redirects <file>  with --since, also write a map of { doc, from, to }: each removed anchor with one
+             clear new anchor (none tied, as links --check --fix picks), doc its path from the top of
+             the repository. A tied one is named on stderr and left out, as is one with no new anchor
+  --redirects-format json|js  json (the default), or js: a small script for each page of a docs site
+             that, on load, swaps an old #anchor in the address for its new one (history.replaceState)
+  --merge    with --redirects, add to the map already in that file (json or js) instead of
+             replacing it: an older entry that led to a now-removed anchor leads on to its new one
   --unused   name each heading anchor and block id that no doc given links to, top-level headings
              first: a #name within its doc, a relative address's #name (guide.json#install) and a
              [[Doc#Heading]] across docs, resolved as links --check resolves them, and the items
@@ -39,7 +48,7 @@ Each doc's heading anchors (as render --heading-ids writes them) and block ids, 
   --min-level N  with --unused, leave out headings above level N (1 to 6; 2 skips h1s)
 Exit: 0 listed or nothing removed, 1 an anchor was removed under --check, 2 usage error, unreadable file, bad JSON, not a doc, not in a git repository or no such commit.`;
 
-export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=' };
+export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--redirects': 'redirects=', '--redirects-format': 'redirectsFormat=', '--merge': 'merge', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=' };
 
 export const MAX_DOCS = 10000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -61,7 +70,10 @@ export function namesOf(doc) {
 // headings would otherwise cost hours (each guess is length x length per name compared).
 export const MAX_GUESS_WORK = 10_000_000;
 
-/** The anchor `name` (gone from `now`) most likely became: a new heading at its place, else a close new name, else a near one. */
+/**
+ * The anchor `name` (gone from `now`) most likely became: a new heading at its place, else a close new name, else a near
+ * one. When two names tie for it, ctx.ties gets name → both (the first is still the guess).
+ */
 function likely(name, then, now, ctx) {
   const was = then.get(name);
   const same = was.heading !== null && ctx.atPath.get(was.path);
@@ -71,24 +83,31 @@ function likely(name, then, now, ctx) {
     return ctx.work >= 0;
   };
   let best;
+  let tied = [];
   let score = 0.5;
   for (const n of ctx.added) {
     if (!near(n)) return null;
     const s = distance(name, n) / Math.max(name.length, n.length);
-    if (s < score) [best, score] = [n, s];
+    if (s < score) [best, score, tied] = [n, s, [n]];
+    else if (s === score && best !== undefined) tied.push(n);
   }
-  if (best !== undefined) return best;
+  if (best !== undefined) return tie(ctx, name, tied), best;
   const names = [...now.keys()];
   for (const n of names) if (!near(n)) return null;
-  return closest(name, names) ?? null;
+  const guess = closest(name, names);
+  const off = (n) => distance(name.toLowerCase(), n.toLowerCase());
+  if (guess !== undefined && ctx.ties) tie(ctx, name, names.filter((n) => off(n) === off(guess)));
+  return guess ?? null;
 }
 
-/** What `then` had that `now` has not: [{ anchor, was, closest }]. */
-export function removedSince(then, now) {
+const tie = (ctx, name, names) => names.length > 1 && ctx.ties?.set(name, names);
+
+/** What `then` had that `now` has not: [{ anchor, was, closest }]; `ties` (a Map) gets each anchor whose closest is not one clear match. */
+export function removedSince(then, now, ties = undefined) {
   const added = [...now.keys()].filter((n) => !then.has(n));
   const atPath = new Map();
   for (const n of added) if (now.get(n).heading !== null && !atPath.has(now.get(n).path)) atPath.set(now.get(n).path, n);
-  const ctx = { added, atPath, work: MAX_GUESS_WORK };
+  const ctx = { added, atPath, ties, work: MAX_GUESS_WORK };
   return [...then.keys()].filter((n) => !now.has(n)).map((n) => ({ anchor: n, was: then.get(n).heading, closest: likely(n, then, now, ctx) }));
 }
 
@@ -166,6 +185,9 @@ export async function run(args, io) {
   if (!inputs.length) throw new UsageError('give a file or folder');
   if (inputs.includes('-')) throw new UsageError('anchors reads files, not stdin');
   if (opts.check && opts.since === undefined) throw new UsageError('--check goes with --since <ref>');
+  if (opts.redirects !== undefined && opts.since === undefined) throw new UsageError('--redirects goes with --since <ref>');
+  if (opts.redirects === undefined && (opts.merge || opts.redirectsFormat !== undefined)) throw new UsageError(`${opts.merge ? '--merge' : '--redirects-format'} goes with --redirects <file>`);
+  if (opts.redirectsFormat !== undefined && !['json', 'js'].includes(opts.redirectsFormat)) throw new UsageError(`--redirects-format takes json or js, not ${shown(opts.redirectsFormat)}`);
   if (opts.unused && opts.since !== undefined) throw new UsageError('--unused lists what is there now: leave out --since');
   if (!opts.unused && (opts.ignoreToc || opts.minLevel !== undefined)) throw new UsageError(`${opts.ignoreToc ? '--ignore-toc' : '--min-level'} goes with --unused`);
   if (opts.minLevel !== undefined && !/^[1-6]$/.test(opts.minLevel)) throw new UsageError(`--min-level takes a whole number from 1 to 6, not ${shown(opts.minLevel)}`);
@@ -179,6 +201,7 @@ export async function run(args, io) {
   let failed = false;
   const listed = [];
   const read = [];
+  const redirects = [];
   for (const file of files) {
     if (opts.unused && tooBig(file)) {
       failed = true;
@@ -206,8 +229,13 @@ export async function run(args, io) {
       failed = true;
       io.stderr(`${input.name}@${shown(opts.since)}: ${old.failure}\n`);
     } else if (old.doc) {
-      const removed = removedSince(namesOf(old.doc), now);
+      const ties = new Map();
+      const removed = removedSince(namesOf(old.doc), now, ties);
       if (removed.length) listed.push({ file: input.name, removed });
+      for (const { anchor, closest: to } of opts.redirects === undefined ? [] : removed) {
+        if (ties.has(anchor)) io.stderr(`${input.name}: #${shown(anchor)} has no one clear new anchor (${ties.get(anchor).map((n) => `#${shown(n)}`).join(' or ')}), left out of the redirects\n`);
+        else if (to) redirects.push({ doc: rel, from: anchor, to });
+      }
     }
   }
   if (repo) {
@@ -233,8 +261,31 @@ export async function run(args, io) {
     const line = (d, r) => `${d.file}: #${shown(r.anchor)} removed${r.was === null ? '' : ` (was "${shown(r.was)}")`}${r.closest ? `, likely now #${shown(r.closest)}` : ''}\n`;
     io.stdout(listed.map((d) => (d.deleted ? `${d.file}: deleted since ${shown(opts.since)}\n` : '') + d.removed.map((r) => line(d, r)).join('')).join(''));
   }
+  if (opts.redirects !== undefined && !failed && !writeRedirects(opts, redirects, io)) return 2;
   if (failed) return 2;
   return opts.check && listed.length ? 1 : 0;
+}
+
+/** Write the --redirects file, merged with the one there under --merge; false (named on stderr) when it cannot be. */
+function writeRedirects(opts, added, io) {
+  let earlier = [];
+  if (opts.merge && fs.existsSync(opts.redirects)) {
+    let text;
+    try {
+      text = readUtf8(opts.redirects);
+    } catch (error) {
+      return io.stderr(`${shown(opts.redirects)}: cannot read: ${readWords(error)}\n`), false;
+    }
+    const map = readRedirects(text);
+    if (map.error) return io.stderr(`${shown(opts.redirects)}: ${map.error}, so --merge cannot add to it\n`), false;
+    earlier = map.entries;
+  }
+  try {
+    fs.writeFileSync(opts.redirects, redirectsText(mergeRedirects(earlier, added), opts.redirectsFormat));
+  } catch (error) {
+    return io.stderr(`${shown(opts.redirects)}: cannot write: ${writeWords(error)}\n`), false;
+  }
+  return true;
 }
 
 export const readme = `## Anchors
@@ -266,6 +317,17 @@ that lost any (\`deleted: true\` for a deleted one), or without \`--since\`
 \`{ file, anchors: [{ anchor, heading }] }\`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
+
+\`--redirects <file>\` keeps those outside links working: it also writes a map of
+\`{ doc, from, to }\`, one for each removed anchor with one clear new anchor (none
+tied, the rule \`links --check --fix\` uses), \`doc\` the doc's path from the top
+of the repository. A tied one is named on stderr and left out. With
+\`--redirects-format js\` the file is a small script instead, no network and no
+eval: loaded on a page whose path ends with the doc's (\`/docs/guide\`,
+\`/docs/guide.html\` or \`/guide/\` for \`docs/guide.json\`), it swaps an old
+\`#install\` in the address for \`#installation\` with \`history.replaceState\`.
+\`--merge\` adds to the map already in the file, so redirects pile up across
+releases: an older entry that led to an anchor removed now leads on to its new one.
 
 \`--unused\` names the sections a reader can reach only by scrolling: each
 heading anchor and block id that no doc given links to, grouped by doc, top-level
