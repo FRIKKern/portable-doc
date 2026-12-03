@@ -3,6 +3,7 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { VIEWS, diffView } from '../diff-ids.js';
+import { diffSets, isSet } from '../diff-sets.js';
 import { DOC, LOCAL, bad, checkDoc, result, viewOf } from '../tool-kit.js';
 
 export const order = 70;
@@ -15,20 +16,29 @@ export const schema = {
   description:
     'Compare two PortableDocs block by block, as portable-doc diff --json does: match the blocks, then name what was added, removed, moved and changed. ' +
     'Gives { same, summary: { added, removed, moved, changed, doc }, changes: [{ kind, type, id, from, to, fields }] }: kind is doc, added, removed, moved or changed; from and to are block indexes in a and b; ' +
-    'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it. With ignore_ids: true, blocks match and compare with every block id left out, nested ones too, as portable-doc diff --ignore-ids does, so a doc whose ids were filled again gives same: true; each change still names its block id, from a for a removed block and from b for the rest. view text, markdown or html gives { same, text }, { same, markdown } or { same, html } instead: exactly what portable-doc diff --text, --markdown or --html prints for files named a and b, a unified diff of the plain text, a Markdown list for a review comment, or one HTML page with the changed words marked, to show a person; ignore_ids works with each.',
+    'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it. With ignore_ids: true, blocks match and compare with every block id left out, nested ones too, as portable-doc diff --ignore-ids does, so a doc whose ids were filled again gives same: true; each change still names its block id, from a for a removed block and from b for the rest. view text, markdown or html gives { same, text }, { same, markdown } or { same, html } instead: exactly what portable-doc diff --text, --markdown or --html prints for files named a and b, a unified diff of the plain text, a Markdown list for a review comment, or one HTML page with the changed words marked, to show a person; ignore_ids works with each. ' +
+    'a and b may instead each be a list of 1 to 200 { name, doc }, a set of docs before and after a reorganisation: that gives { added, removed, moved: [{ from, to, summary }], changed: [{ name, summary, changes }], same }, as portable-doc diff --json gives for two folders holding those docs under those names, a doc only in a and one only in b paired as a move; ignore_ids applies to each pair and view gives each changed doc\'s text, markdown or html in place of its changes. A doc on one side and a list on the other is InvalidParams.',
   inputSchema: {
     type: 'object',
-    properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' }, ignore_ids: { type: 'boolean', default: false, description: 'true matches and compares blocks without their ids, nested ones too' }, view: { type: 'string', enum: VIEWS, default: 'rows', description: 'rows (the change rows), text, markdown or html: what portable-doc diff --text, --markdown or --html prints, as { same, text | markdown | html }' } },
+    properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array; or the docs before, a list of { name, doc }' }, b: { ...DOC, description: 'The doc after, or the docs after, the same shape as a' }, ignore_ids: { type: 'boolean', default: false, description: 'true matches and compares blocks without their ids, nested ones too' }, view: { type: 'string', enum: VIEWS, default: 'rows', description: 'rows (the change rows), text, markdown or html: what portable-doc diff --text, --markdown or --html prints, as { same, text | markdown | html }' } },
     required: ['a', 'b'],
     additionalProperties: false,
   },
 };
 
-export function handler(args, size) {
-  checkDoc(args.a, size, 'a');
-  checkDoc(args.b, size, 'b');
+export async function handler(args, size) {
+  const sets = isSet(args.a);
+  if (sets !== isSet(args.b)) throw bad('a and b must both be docs or both be lists of { name, doc }, not one of each');
+  if (!sets) {
+    checkDoc(args.a, size, 'a');
+    checkDoc(args.b, size, 'b');
+  }
   if (Object.hasOwn(args, 'ignore_ids') && typeof args.ignore_ids !== 'boolean') throw bad('ignore_ids must be true or false');
   const view = viewOf(args);
+  if (sets) {
+    const reply = await diffSets(args.a, args.b, size, view, args.ignore_ids === true);
+    return result(reply, Boolean(reply.error), 'diff');
+  }
   const shown = diffView(args.a, args.b, view, args.ignore_ids === true);
   return result(shown, Boolean(shown.error), 'diff');
 }
