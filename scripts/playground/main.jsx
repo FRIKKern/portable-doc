@@ -16,7 +16,7 @@ import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortc
 import { blockPathOf, setBlock, setField } from './block-form.js';
 import { nameOf, outputsOf } from './outputs.js';
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
-import { headingsOf } from './outline.js';
+import { headingsOf, moveSection } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
@@ -33,6 +33,9 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
+
+// The drag data a heading carries in the Outline: its JSON pointer.
+const DRAG_TYPE = 'application/x-portable-doc-heading';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -136,9 +139,35 @@ function Size({ view }) {
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
 // them as a linked Markdown list, as `portable-doc outline --markdown` prints it. Each top-level
 // heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
-function Outline({ headings, onJump, onExport }) {
+// The selected heading's Move up and Move down (or Alt+Up, Alt+Down, or a drag onto another heading)
+// move it with its section among same-level headings under the same parent (moveSection in outline.js).
+function Outline({ headings, onJump, onExport, onMove }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const dragged = useRef(null);
+  const list = useRef(null);
+  const refocus = useRef(false);
+  // After a move the outline catches up with the doc; the moved heading keeps the keyboard focus.
+  useEffect(() => {
+    if (!refocus.current || !selected) return;
+    refocus.current = false;
+    [...(list.current?.querySelectorAll('li') ?? [])].find((li) => li.dataset.path === selected)?.querySelector('.pg-jump')?.focus();
+  }, [headings]);
+  // One move at a time: until the outline has caught up, its paths still name the old places.
+  const move = (path, where) => {
+    if (refocus.current) return;
+    const to = onMove?.(path, where);
+    if (!to) return;
+    setSelected(to);
+    refocus.current = true;
+  };
+  const keyMove = (event, path) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    move(path, event.key === 'ArrowUp' ? 'up' : 'down');
+  };
+  const ours = (event) => dragged.current !== null && [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
   const copy = async () => {
     const n = headings.length;
@@ -151,13 +180,42 @@ function Outline({ headings, onJump, onExport }) {
         <label title="Number each heading 1, 1.1, 1.2 as outline --numbered does"><input type="checkbox" data-state="outline-numbered" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} /> Numbered</label>{' '}
         <span role="status" data-state="contents-copied">{copied}</span>
       </p>
-      <ul className="pg-outline">
+      <ul className="pg-outline" ref={list}>
         {headings.map((heading, index) => (
-          <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
-            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+          <li
+            key={`${index}:${heading.path}`}
+            data-path={heading.path}
+            className={heading.path === selected ? 'pg-selected' : undefined}
+            style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}
+            draggable={Boolean(onMove)}
+            onDragStart={(e) => {
+              dragged.current = heading.path;
+              e.dataTransfer.setData(DRAG_TYPE, heading.path);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragEnd={() => (dragged.current = null)}
+            onDragOver={(e) => ours(e) && e.preventDefault()}
+            onDrop={(e) => {
+              if (!ours(e)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const from = dragged.current;
+              dragged.current = null;
+              if (from !== heading.path) move(from, heading.path);
+            }}
+            onKeyDown={(e) => keyMove(e, heading.path)}
+          >
+            <button type="button" className="pg-jump" title="Select it in the JSON; Alt+Up and Alt+Down move its section" onClick={() => (setSelected(heading.path), onJump(heading.path))}>
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
+            {onMove && heading.path === selected ? (
+              <span className="pg-move">
+                {' '}
+                <button type="button" data-state="move-up" aria-label={`Move section ${heading.text} up`} title="Move this heading and its blocks above the previous heading of its level (Alt+Up)" onClick={() => move(heading.path, 'up')}>Move up</button>{' '}
+                <button type="button" data-state="move-down" aria-label={`Move section ${heading.text} down`} title="Move this heading and its blocks below the next heading of its level (Alt+Down)" onClick={() => move(heading.path, 'down')}>Move down</button>
+              </span>
+            ) : null}
             {onExport && isExportable(heading.path) ? (
               <select className="pg-export" data-state="export-section" aria-label={`Export section ${heading.text}`} title="Save this heading and its blocks as a doc of their own" value="" onChange={(e) => onExport(heading.path, e.target.value)}>
                 <option value="">Export section…</option>
@@ -389,9 +447,9 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
-  // Puts the editor's selection at start..end and scrolls its line into view.
-  const selectIn = (area, start, end) => {
-    area.focus();
+  // Puts the editor's selection at start..end and scrolls its line into view; focus false leaves the focus where it is.
+  const selectIn = (area, start, end, focus = true) => {
+    if (focus) area.focus();
     area.setSelectionRange(start, end);
     const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
     if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, start).line - 1) * lineHeight - area.clientHeight / 3);
@@ -423,6 +481,23 @@ function App({ examples, initial }) {
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
+  };
+  // Move a heading's section in the Outline: one edit through the browser's own, so Undo takes it back
+  // and the Changes tab shows moved blocks; the editor's selection follows the heading. The heading's new path, or null.
+  const moveHeading = (path, where) => {
+    const area = editor.current;
+    if (!area) return null;
+    const moved = moveSection(area.value, path, where);
+    if (moved.error) {
+      setStatus(`Cannot move that section: ${moved.error}.`);
+      return null;
+    }
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    const range = rangeOfPointer(area.value, moved.path);
+    if (range) selectIn(area, range.start, range.end, false);
+    setFieldsPath(moved.path);
+    setStatus(`Moved the heading and ${moved.count - 1} block${moved.count === 2 ? '' : 's'} under it.`);
+    return moved.path;
   };
   // Export section: the heading at `path` and its blocks saved as their own doc in `format`, links
   // out of it pointing at the doc's own download name; the editor's doc stays as it is.
@@ -657,7 +732,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} />
+            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} onMove={moveHeading} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
