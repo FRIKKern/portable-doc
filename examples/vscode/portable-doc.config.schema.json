@@ -48,6 +48,39 @@
             "title"
           ],
           "description": "The case heading-case holds headings to."
+        },
+        "severity": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "heading-jump",
+              "image-alt",
+              "link-words",
+              "empty-paragraph",
+              "duplicate-anchor",
+              "bare-url",
+              "long-paragraph",
+              "alt-filename",
+              "link-vague",
+              "table-head",
+              "long-sentence",
+              "repeated-word",
+              "link-ambiguous",
+              "heading-empty",
+              "heading-case",
+              "insecure-link",
+              "alt-long",
+              "terms"
+            ]
+          },
+          "additionalProperties": {
+            "enum": [
+              "error",
+              "warning",
+              "off"
+            ]
+          },
+          "description": "A lint rule to \"error\", \"warning\" (the default) or \"off\"; check --fail-on error fails only on errors."
         }
       },
       "additionalProperties": false,

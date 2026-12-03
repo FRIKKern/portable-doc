@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { offRules } from '../config-parse.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
@@ -66,7 +67,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+  const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');

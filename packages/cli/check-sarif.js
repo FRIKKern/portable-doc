@@ -215,7 +215,7 @@ export function sarifLog(problems, checks, sources) {
     return {
       ruleId: id,
       ...(index.has(id) ? { ruleIndex: index.get(id) } : {}),
-      level: p.check === 'lint' ? 'warning' : 'error',
+      level: p.severity ?? (p.check === 'lint' ? 'warning' : 'error'),
       message: { text: p.message },
       locations: [{ physicalLocation, ...logical }],
     };

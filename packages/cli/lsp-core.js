@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
+import { offRules } from './config-parse.js';
 import { errorOffset } from './json.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint.js';
 import { detailText, typeDetail } from './commands/types.js';
@@ -100,7 +101,7 @@ export const frame = (message) => {
 export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
-    return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+    return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
   } catch {
     return { ignore: new Set(), maxWords: maxWords(undefined), maxSentenceWords: maxSentenceWords(undefined), terms: undefined, headingCase: undefined };
   }
@@ -152,7 +153,7 @@ export function diagnostics(text, file, held = null, today = utcToday()) {
     ...(result.ok ? [] : result.errors.map((e) => ({ check: 'validate', rule: e.code, path: e.path, severity: ERROR, message: e.message }))),
     ...lint(Array.isArray(doc) ? doc : doc.blocks, o)
       .filter((p) => !o.ignore.has(p.rule))
-      .map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
+      .map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: o.severity?.[p.rule] === 'error' ? ERROR : WARNING, message: p.message })),
     ...budgetProblems(doc, text, file).map((p) => ({ check: 'budget', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
   ];
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));

@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { anchorsOf } from '../cli/doc-anchors.js';
 import { eachBlock } from '../cli/block-walk.js';
 import { fragment, links } from '../cli/link-list.js';
+import { withSeverity } from '../cli/config-parse.js';
 import { lint } from '../cli/lint-core.js';
 import { shown } from '../cli/shown.js';
 import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
@@ -19,9 +20,9 @@ export function validateRows(doc) {
   return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
 }
 
-/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms and heading case. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase } = {}) =>
-  lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase }).filter((p) => !skip.has(p.rule));
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms and heading case, and `severity` on each rule lint.severity (`severity`) sets. */
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, severity } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {
@@ -39,7 +40,7 @@ export function ownLinks(doc) {
 }
 
 /**
- * The checks in `run` (in check's order) on `doc`: { valid, counts, problems: [{ check, rule, path, message }], skipped }.
+ * The checks in `run` (in check's order) on `doc`: { valid, counts, problems: [{ check, rule, path, message, severity? }], skipped }.
  * `rows` gives a check's rows past validate's: lint at its defaults and the doc's own links unless given. A doc
  * that does not validate skips the rest, each named in skipped with why.
  */
@@ -50,7 +51,7 @@ export function checkRows(doc, run = ['validate', 'lint', 'links'], rows = {}) {
   const skipped = {};
   const add = (check, found) => {
     counts[check] = found.length;
-    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
+    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message, ...(p.severity ? { severity: p.severity } : {}) });
   };
   let valid;
   if (run.includes('validate')) {

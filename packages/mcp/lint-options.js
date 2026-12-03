@@ -6,11 +6,14 @@ import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli
 import { fixDoc } from '../cli/lint-fix.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
 import { termsWrong } from '../cli/lint-terms.js';
+import { offRules } from '../cli/config-parse.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
+// portable-doc.json's lint.severity, which only the config argument gives, so it is kept under a symbol and no tool reads an argument it does not take.
+export const SEVERITY = Symbol('severity');
 
 const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 // An echoed name stops at 100 characters, never half an emoji.
@@ -40,7 +43,8 @@ function skipped(args) {
 
 // The rules to leave out, the long-paragraph and long-sentence limits, the team's terms and heading case `args` asks for.
 function options(args) {
-  const skip = skipped(args);
+  const severity = args[SEVERITY];
+  const skip = offRules(skipped(args), severity);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
   const maxSentenceWords = Object.hasOwn(args, 'max_sentence_words') ? args.max_sentence_words : MAX_SENTENCE_WORDS;
@@ -50,7 +54,7 @@ function options(args) {
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
   const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
-  return { skip, maxWords, maxSentenceWords, terms, headingCase };
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, severity };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
