@@ -154,7 +154,7 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these eighteen writers, each writing a string of its kind', async () => {
+test('the registry holds these nineteen writers, each writing a string of its kind', async () => {
   const { WRITERS } = await registry();
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
@@ -166,6 +166,7 @@ test('the registry holds these eighteen writers, each writing a string of its ki
     'reStructuredText',
     'Org',
     'AsciiDoc',
+    'DocBook',
     'Slack messages',
     'Discord messages',
     'search chunks',
@@ -178,7 +179,7 @@ test('the registry holds these eighteen writers, each writing a string of its ki
   ]);
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
+    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);

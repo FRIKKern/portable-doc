@@ -3,7 +3,8 @@
 // once, under its own number n. Markdown, plain text, Confluence, a man page and HTML keep the
 // marker as [n] and write the notes numbered where the block is; LaTeX writes \footnote[n],
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
-// [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again. A marker
+// [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again; DocBook a
+// <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and the email writer.
@@ -132,6 +133,12 @@ const FORMATS = {
     plain: (s) => unBackslash(s.replace(/\{empty\}/g, '')),
     markers: (o) => own(o.replace(/^(?:\{empty\})?\[\d+\] .*$/gm, ''), /footnote:fn-(\d+)\[|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`footnote:fn-${n}\\[((?:\\\\.|[^\\]\\\\])+)\\]`), o) ?? first(new RegExp(`^(?:\\{empty\\})?\\[${n}\\] (.*)$`, 'm'), o),
+  },
+  // A note no marker placed is a paragraph opening [n], which is no marker.
+  docbook: {
+    plain: unHtml,
+    markers: (o) => own(o.replace(/<para>\[\d+\] /g, ''), /<footnote(?:ref)? (?:xml:id|linkend)="fn-(\d+)"|\[(\d+)\]/g),
+    note: (o, n) => first(new RegExp(`<footnote xml:id="fn-${n}"><para>([\\s\\S]*?)</para></footnote>`), o) ?? first(new RegExp(`<para>\\[${n}\\] ([\\s\\S]*?)</para>`), o),
   },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
