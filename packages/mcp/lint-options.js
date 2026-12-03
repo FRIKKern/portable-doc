@@ -4,12 +4,13 @@ import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
+import { fixTags } from '../cli/lint-tags.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
 import { termsWrong } from '../cli/lint-terms.js';
 import { offRules } from '../cli/config-parse.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
-import { DICTIONARY, SEVERITY } from './lint-config.js';
+import { DICTIONARY, SEVERITY, TAGS } from './lint-config.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -55,7 +56,9 @@ function options(args) {
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
   // config's lint.dictionaries and lint.words, made one Set by withConfig under a symbol; never a JSON argument.
   const dictionary = args[DICTIONARY] instanceof Set ? args[DICTIONARY] : undefined;
-  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity };
+  // config's lint.tags, checked by the CLI's reader; never a JSON argument of its own.
+  const tags = Array.isArray(args[TAGS]) ? args[TAGS] : undefined;
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
@@ -100,7 +103,9 @@ function row({ rule, path, message }) {
 export function lintFix(args, linkedAnchors) {
   const opts = { ...options(args), linkedAnchors };
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors);
+  // Tags first, as lint --fix renames them: a rename moves no block.
+  const fixes = fixTags(copy, opts.tags, opts.skip);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors).fixes) fixes.push(f);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

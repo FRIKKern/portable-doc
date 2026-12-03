@@ -2867,6 +2867,15 @@ within two edits: `"recieve" is in no dictionary, used 2 times; did you mean
 letter or all in capitals (`API`) are left alone, and so is a hyphenated
 word whose parts are known.
 
+`tag-unknown` is off until `lint.tags` in `portable-doc.json` lists the team's
+tags, such as `{ "tags": ["ops", "billing"] }`, so a free-typed tag (`Ops` beside
+`ops`, `billling`) does not split a topic. Each tag in `meta.tags` or a `#tag`
+node outside the list is named with the closest allowed tag: one that differs only
+by case, a hyphen or a plural s, as `tags --similar` groups them, else the nearest
+by edits. A nested tag counts when its parent is listed (`ops/oncall` under
+`ops`). `--fix` renames a tag when exactly one allowed tag is that near (within
+two edits), everywhere in the doc, as `tags --rename` does.
+
 `linked-heading-id` names a heading with no `id` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
 edits them. Links are found and resolved as `links --check` does: a `#install`

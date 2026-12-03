@@ -7,6 +7,7 @@ import path from 'node:path';
 import { resolved } from './commands/links.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
+import { fixTags } from './lint-tags.js';
 import { anchorLinks } from './lint-linked.js';
 import { UsageError, isRenderable, jsonText, load, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -58,9 +59,9 @@ export async function linkedByFile(files, io) {
 /**
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
- * `linkedAnchors` as fixDoc takes it.
+ * `linkedAnchors` as fixDoc takes it; `tags` the allowed tags (lint.tags), each other one with a clear closest renamed to it.
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -69,7 +70,9 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   const lossy = lossyAt(raw.text);
   if (lossy) return { name: input.name, failure: { kind: 'lossy', message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
   const before = target.diff ? structuredClone(input.doc) : undefined;
-  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors);
+  // Tags first: a rename moves no block, so both keep the paths of the doc as read.
+  const fixes = fixTags(input.doc, tags, skip);
+  for (const f of fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors).fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;

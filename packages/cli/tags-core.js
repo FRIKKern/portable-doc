@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The tags of docs, alone: nothing Node-only, so the playground bundles it for its folder's Tags panel;
-// `portable-doc tags` (commands/tags.js) lists, groups and rewrites tags with the same code.
+// `portable-doc tags` (commands/tags.js) lists, groups and rewrites tags with the same code, and lint's
+// tag-unknown (lint-tags.js) finds and renames them with it too.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 
@@ -53,4 +54,31 @@ export function similar(rows) {
     groups.get(key).push({ tag, count });
   }
   return [...groups.values()].filter((g) => g.length > 1).map((tags) => ({ uses: tags.reduce((n, t) => n + t.count, 0), tags })).sort((a, b) => b.uses - a.uses);
+}
+
+const under = (tag, old) => tag === old || tag.startsWith(`${old}/`);
+
+/** Rename `from` to `to` (or remove it when `to` is null) in `doc`, in place: [{ at, before, after }]. */
+export function retag(doc, from, to) {
+  const changes = [];
+  const found = [...tagsOf(doc)].filter((t) => under(t.tag, from));
+  // Back to front, so a node taken out of a list leaves the earlier indexes as they were.
+  for (const t of found.filter((t) => !t.meta).reverse()) {
+    const after = to === null ? null : to + t.tag.slice(from.length);
+    if (after === null) t.list.splice(t.index, 1);
+    else if (typeof t.node.name === 'string') t.node.name = after;
+    else t.node.attrs.name = after;
+    changes.unshift({ at: t.at, before: `#${t.tag}`, after: after === null ? null : `#${after}` });
+  }
+  const metaChanges = [];
+  if (found.some((t) => t.meta)) {
+    const next = [];
+    for (const tag of doc.meta.tags) {
+      const after = typeof tag !== 'string' || !under(tag, from) ? tag : to === null ? null : to + tag.slice(from.length);
+      if (after !== tag) metaChanges.push({ at: '/meta/tags', before: tag, after });
+      if (after !== null && !next.includes(after)) next.push(after);
+    }
+    doc.meta.tags = next;
+  }
+  return [...metaChanges, ...changes];
 }

@@ -37,6 +37,7 @@ export const LINT_RULES = {
   spelling: ['A word in none of the team\'s dictionaries (portable-doc.json lint.dictionaries) or lint.words', 'Fix the spelling, or add the word to lint.words.'],
   'footnote-unused': ['A note of the footnote block has no [n] marker in the doc', 'Refer to the note or remove it; --fix-footnotes with --fix removes it and renumbers the rest.'],
   'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
+  'tag-unknown': ['A tag is not in the team\'s allowed tags (portable-doc.json lint.tags)', 'Rename it to the allowed tag named, or add it to lint.tags; lint --fix renames it when exactly one allowed tag is within two edits.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
@@ -50,8 +51,8 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
 
 /**
  * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
- * maxSentenceWords as --max-sentence-words, terms and headingCase as portable-doc.json lint.terms and
- * lint.headingCase, dictionary the Set lint.dictionaries' files make); `flags` and
+ * maxSentenceWords as --max-sentence-words, terms, headingCase and tags as portable-doc.json lint.terms,
+ * lint.headingCase and lint.tags, dictionary the Set lint.dictionaries' files make); `flags` and
  * `config` say how to give those options on the command line. The docs site's Lint rules page and
  * lint --explain print them; a test holds each to failing with exactly its rule and its fix to passing.
  */
@@ -110,6 +111,12 @@ export const LINT_EXAMPLES = {
   'footnote-missing': {
     fails: [para('High water is at six.[1] Low water is at noon.[2]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }] }],
     fixed: [para('High water is at six.[1] Low water is at noon.[2]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }, { text: 'Neap tides run lower.' }] }],
+  },
+  'tag-unknown': {
+    options: { tags: ['tides', 'harbour'] },
+    config: { lint: { tags: ['tides', 'harbour'] } },
+    fails: [para('High water is at six. ', { type: 'tag', name: 'Tides' })],
+    fixed: [para('High water is at six. ', { type: 'tag', name: 'tides' })],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

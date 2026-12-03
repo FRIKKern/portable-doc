@@ -47,11 +47,11 @@ export function readSettings(text) {
   }
 }
 
-/** lint's options from a config (null: the defaults): { skip, maxWords, maxSentenceWords, terms, headingCase }, skip the rules left out. */
+/** lint's options from a config (null: the defaults): { skip, maxWords, maxSentenceWords, terms, headingCase, tags }, skip the rules left out. */
 export function lintOptionsOf(config) {
   const lint = config?.lint ?? {};
   const skip = lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []);
-  return { skip, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase };
+  return { skip, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, tags: lint.tags };
 }
 
 /** `doc`'s budget problems under a config, { rule, path, message } as check lists them; budget.paths is left out, as a pasted doc has no folder. */
