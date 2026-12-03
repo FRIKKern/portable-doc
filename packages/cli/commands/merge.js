@@ -14,15 +14,17 @@ import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { eachBlock, outline } from './outline.js';
 import { renameClashes } from '../move-section-core.js';
+import { backHref, isOutput, topicFile, topicParts, topicTags } from '../merge-topics.js';
 
 export { renameClashes };
 import { writeToc } from './toc.js';
 
 export const order = 9.8;
-export const synopsis = '<file> <file>... [-o file]';
+export const synopsis = '<file> <file>... [-o file] [--by-tag tag] [--all-tags]';
 export const summary = 'join docs into one, renaming block ids that would clash';
 export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n] [--nest]]
        [--title-page t] [--toc [--depth n]] [--keep-links]
+       [--by-tag tag] [--all-tags] [--sections] [--by-date]
 
 Writes one doc whose blocks are each input's blocks in order; the first doc's title, meta and
 other keys are kept; each key or meta key of a later input left out is one line on stderr
@@ -46,12 +48,23 @@ to another (b.json, b.json#setup) or to its own #name becomes that place's #anch
                         heading, as toc writes it; with --headings it lists those headings
   --depth <n>           the toc block's depth, 1 to 6
   --keep-links          leave every address as it was
-Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level or --depth not
-1 to 6, --level or --nest without --headings, --depth without --toc, an empty --title-page),
+  --by-tag <tag>        a topic doc: each input doc whose meta.tags hold the tag, in the given order,
+                        under a heading linking back to its file (as --headings writes it), after
+                        a paragraph naming the tag and the number of parts; titled the tag (or
+                        --title); the -o file, or anything under the -o folder, is never read
+  --all-tags            a topic doc for every tag, each written to <tag>.json in the -o folder
+                        (default topics), a nested tag in a folder of its own; one line each on stdout
+  --sections            with --by-tag or --all-tags, also each top-level section whose heading
+                        holds the #tag, from docs not taken whole, joined under one heading a doc
+  --by-date             with --by-tag or --all-tags, the parts oldest first by meta.date or
+                        meta.published; undated ones last
+Exit: 0 written, 1 no input doc carries the --by-tag tag, 2 usage error (fewer than two docs, or
+none with --by-tag or --all-tags, -o naming an input, --level or --depth not 1 to 6, --level
+or --nest without --headings, --depth without --toc, an empty --title-page),
 unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written (nothing is written).`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks', '--title-page': 'titlePage=', '--toc': 'toc', '--depth': 'depth=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks', '--title-page': 'titlePage=', '--toc': 'toc', '--depth': 'depth=', '--by-tag': 'byTag=', '--all-tags': 'allTags', '--sections': 'sections', '--by-date': 'byDate' };
 
 /** The heading --headings puts above one input's blocks, or null: the doc's title, else the file name without .json. */
 function titleHeading(file, doc, level, used) {
@@ -128,20 +141,8 @@ function expand(args, io) {
   return files;
 }
 
-export async function run(args, io) {
-  const { files: given, opts } = parseArgs(flags, args);
-  const files = expand(given, io);
-  if (files.length < 2) throw new UsageError(given.some((f) => f !== '-' && isFolder(f)) ? 'merge takes two or more docs; a folder counts each .json in it' : 'merge takes two or more files');
-  if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin (-) can be given once');
-  if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
-  if (opts.level !== undefined && !opts.headings) throw new UsageError('--level goes with --headings');
-  if (opts.nest && !opts.headings) throw new UsageError('--nest goes with --headings');
-  const level = number('--level', opts.level, { max: 6, fallback: 2 });
-  if (opts.depth !== undefined && !opts.toc) throw new UsageError('--depth goes with --toc');
-  const depth = number('--depth', opts.depth, { max: 6 });
-  if (opts.titlePage !== undefined && opts.titlePage.trim() === '') throw new UsageError('--title-page takes a title');
-  const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
-  if (output !== null && files.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
+/** Each input read as a doc, [{ name, doc, file }], or the exit code after a line on stderr. */
+async function readDocs(files, io) {
   const docs = [];
   for (const file of files) {
     const raw = await read(file, io);
@@ -153,6 +154,11 @@ export async function run(args, io) {
     if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
     docs.push({ ...input, file });
   }
+  return docs;
+}
+
+/** `docs` joined in order, each block id free, each link between them relinked: { blocks, parts, renames, held, relinks, used }. */
+function join(docs, opts, level) {
   const used = new Set();
   const renames = [];
   const held = [];
@@ -172,6 +178,83 @@ export async function run(args, io) {
     for (const b of list) blocks.push(b);
   }
   const relinks = inputs ? relinkInputs(blocks, inputs) : [];
+  return { blocks, parts, renames, held, relinks, used };
+}
+
+/** --by-tag and --all-tags: one topic doc per tag, from the parts topicParts finds, joined as merge joins docs. */
+function topicDoc(docs, tag, opts, { level, depth, output }) {
+  const parts = topicParts(docs, tag, { withSections: opts.sections, byDate: opts.byDate });
+  if (!parts.length) return null;
+  const joined = join(parts, { ...opts, headings: true }, level);
+  // Each part's heading links back to the doc it came from.
+  for (const [i, p] of joined.parts.entries()) if (p.first) p.first.content[0].marks = [{ type: 'link', href: backHref(output, parts[i].file) }];
+  const blocks = joined.blocks;
+  const n = parts.length;
+  blocks.unshift({ type: 'paragraph', content: [{ type: 'text', value: `Everything tagged #${tag}: ${n} ${n === 1 ? 'part' : 'parts'}.` }] });
+  if (opts.toc) {
+    blocks.splice(1, 0, { type: 'toc' });
+    writeToc(blocks, { depth });
+  }
+  return { doc: { title: opts.title ?? tag, blocks }, ...joined };
+}
+
+/** Write the topic doc of --by-tag, or each one --all-tags finds; the exit code. */
+function writeTopics(docs, opts, { level, depth, output }, io) {
+  const tags = opts.allTags ? topicTags(docs, opts.sections) : [opts.byTag];
+  const taken = new Set();
+  let code = 0;
+  for (const tag of tags) {
+    const out = opts.allTags ? topicFile(output, tag, taken) : output;
+    const topic = topicDoc(docs, tag, opts, { level, depth, output: out });
+    if (topic === null) return io.stderr(`no input doc carries the tag ${shown(tag)}${opts.sections ? '' : ' in meta.tags; --sections reads #tag headings too'}\n`), 1;
+    const text = jsonText(topic.doc);
+    if (out === null) io.stdout(text);
+    else {
+      try {
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, text);
+      } catch (error) {
+        io.stderr(`${shown(out)}: cannot write: ${writeWords(error)}\n`);
+        code = 2;
+        continue;
+      }
+    }
+    if (opts.allTags) io.stdout(`${shown(out)}: ${topic.parts.length} ${topic.parts.length === 1 ? 'part' : 'parts'} tagged ${shown(tag)}\n`);
+    if (topic.renames.length) io.stderr(topic.renames.map((r) => `${r.input}: ${shown(r.path)}: id ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
+    if (topic.relinks.length) io.stderr(topic.relinks.map((r) => `${r.input}: ${shown(r.path)}: link ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
+  }
+  return code;
+}
+
+export async function run(args, io) {
+  const { files: given, opts } = parseArgs(flags, args);
+  const topics = opts.byTag !== undefined || Boolean(opts.allTags);
+  if (opts.byTag !== undefined && opts.allTags) throw new UsageError('--by-tag and --all-tags cannot go together');
+  if (!topics && (opts.sections || opts.byDate)) throw new UsageError(`${opts.sections ? '--sections' : '--by-date'} goes with --by-tag or --all-tags`);
+  if (opts.byTag !== undefined && (opts.byTag.trim() === '' || opts.byTag.startsWith('#'))) throw new UsageError('--by-tag takes a tag, without its #');
+  if (topics && opts.titlePage !== undefined) throw new UsageError('--title-page does not go with --by-tag or --all-tags');
+  if (opts.allTags && opts.title !== undefined) throw new UsageError('--all-tags titles each topic doc with its tag; --title goes with --by-tag');
+  if (opts.allTags && opts.output === '-') throw new UsageError('--all-tags writes a folder; -o names it');
+  if (topics && given.includes('-')) throw new UsageError('--by-tag and --all-tags read files and folders, not stdin');
+  // A topic doc is never read back in as one of its own parts.
+  const out = opts.allTags ? (opts.output ?? 'topics') : opts.output;
+  const files = expand(given, io).filter((f) => !topics || out === undefined || out === '-' || !isOutput(f, out));
+  if (topics && !files.length) throw new UsageError('give a file or folder holding tagged docs');
+  if (!topics && files.length < 2) throw new UsageError(given.some((f) => f !== '-' && isFolder(f)) ? 'merge takes two or more docs; a folder counts each .json in it' : 'merge takes two or more files');
+  if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin (-) can be given once');
+  if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
+  if (opts.level !== undefined && !opts.headings && !topics) throw new UsageError('--level goes with --headings');
+  if (opts.nest && !opts.headings && !topics) throw new UsageError('--nest goes with --headings');
+  const level = number('--level', opts.level, { max: 6, fallback: 2 });
+  if (opts.depth !== undefined && !opts.toc) throw new UsageError('--depth goes with --toc');
+  const depth = number('--depth', opts.depth, { max: 6 });
+  if (opts.titlePage !== undefined && opts.titlePage.trim() === '') throw new UsageError('--title-page takes a title');
+  const output = out === undefined || out === '-' ? null : out;
+  if (output !== null && files.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
+  const docs = await readDocs(files, io);
+  if (typeof docs === 'number') return docs;
+  if (topics) return writeTopics(docs, opts, { level, depth, output }, io);
+  const { blocks, parts, renames, held, relinks, used } = join(docs, opts, level);
   // The title page and toc come after relinking, so their #anchors are left as written.
   if (opts.titlePage !== undefined) {
     const [h1, list] = titlePage(opts.titlePage.trim(), parts, blocks, used);
@@ -253,4 +336,14 @@ handbook made of several docs opens with its parts. \`--toc\` puts a \`toc\`
 block after that list, else after the first top-level heading, filled as
 \`portable-doc toc\` fills it, so \`toc --check\` finds it up to date;
 \`--depth n\` sets its depth. With \`--headings\` the toc lists each input's
-heading with its sections under it.`;
+heading with its sections under it.
+
+\`--by-tag billing\` builds one topic page from a folder: every doc whose
+\`meta.tags\` hold \`billing\`, in the folder's order (\`--by-date\`: oldest
+\`meta.date\` first), each under a heading that links back to its file, after
+a paragraph naming the tag and the number of parts. \`--sections\` adds each
+top-level section whose heading holds \`#billing\` from the other docs. Ids and
+links are joined as above, and \`--toc\` puts a contents block after the
+opening paragraph. \`--all-tags\` writes such a page for every tag, to
+\`topics/<tag>.json\` (or the \`-o\` folder); the page or folder written is
+never read as a part. Exit 1 when no doc carries the \`--by-tag\` tag.`;

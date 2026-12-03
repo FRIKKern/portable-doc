@@ -92,7 +92,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
-| [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
+| [`merge <file> <file>... [-o file] [--by-tag tag] [--all-tags]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
@@ -3748,6 +3748,16 @@ block after that list, else after the first top-level heading, filled as
 `portable-doc toc` fills it, so `toc --check` finds it up to date;
 `--depth n` sets its depth. With `--headings` the toc lists each input's
 heading with its sections under it.
+
+`--by-tag billing` builds one topic page from a folder: every doc whose
+`meta.tags` hold `billing`, in the folder's order (`--by-date`: oldest
+`meta.date` first), each under a heading that links back to its file, after
+a paragraph naming the tag and the number of parts. `--sections` adds each
+top-level section whose heading holds `#billing` from the other docs. Ids and
+links are joined as above, and `--toc` puts a contents block after the
+opening paragraph. `--all-tags` writes such a page for every tag, to
+`topics/<tag>.json` (or the `-o` folder); the page or folder written is
+never read as a part. Exit 1 when no doc carries the `--by-tag` tag.
 
 ## Hook
 
