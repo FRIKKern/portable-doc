@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 56 changes · portable-doc starts fast: --version and --help load no command file, and a command's module loads only when it runs, from a checked manifest ([#1478](https://github.com/FRIKKern/portable-doc/pull/1478))
+- **Today** · 57 changes · The playground copies the doc, or a selected section, as rich text: Copy as rich text puts email-style HTML and plain text on the clipboard, so it pastes formatted into Google Docs, Word or an email ([#1479](https://github.com/FRIKKern/portable-doc/pull/1479))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
