@@ -726,6 +726,19 @@ export function fromPlainText(text: string, limits?: Partial<ImportLimits>): {
 };
 
 /**
+ * An RTF file (WordPad, TextEdit, old Word) as a doc: \par paragraphs and \line breaks; \b, \i, \strike
+ * and \ul marks; a paragraph in a style named heading 1 to 6, or at \outlinelevel 0 to 5, a heading;
+ * \pntext and \listtext paragraphs list items; \trowd … \cell … \row table rows; a HYPERLINK field a link
+ * (never fetched); \info's title and author the title and meta.author. \'hh text is read in the \ansicpg
+ * code page, \uN with its \ucN fallback skipped. \pict and \object are left out with a notice; any other
+ * group keeps its text. Every token is charged to the import's work meter. Never throws.
+ */
+export function fromRtf(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; meta?: { author: string }; blocks: Block[] };
+  notices: ({ code: 'rtf_object_skipped'; path: string; line: number; kind: 'pict' | 'object'; count: number } | ImportNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

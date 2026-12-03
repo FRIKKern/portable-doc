@@ -10,7 +10,7 @@ import { fuzzSeeds, randomHtml, randomMarkdown } from './import-fuzz.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { NOTICE_CODES, NOTICE_CODES_END, NOTICE_CODES_START, noticeCode, noticeCodesMarkdown } from './notice-codes.js';
 import {
-  IMPORT_WORK, fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, readHtml, readMarkdown, readMdx,
+  IMPORT_WORK, fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, readHtml, readMarkdown, readMdx,
   toAsciiDoc, toConfluence, toDocBook, toEmailHtml, toLatex, toMarkdown, toOpml, toOrg, toRst, toWikitext,
 } from './index.js';
 
@@ -65,6 +65,7 @@ const IMPORTERS = {
     ],
   },
   text: { read: (s, l) => fromPlainText(s, l), write: md, samples: ['Title\n\n- one\n- two\n\nSome words here.\n'] },
+  rtf: { read: (s, l) => fromRtf(s, l), write: md, samples: ['{\\rtf1 {\\pict\\pngblip 00}{\\object 00}Some {\\b words}.\\par}'] },
 };
 
 // Random texts each importer that says it never throws takes (import-fuzz.mjs), from a small run of the fuzz's seeds.

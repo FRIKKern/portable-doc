@@ -27,6 +27,7 @@ import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
+import { folderIndex, searchFolder } from './folder-search.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -343,6 +344,12 @@ function App({ examples, initial, startSettings, startFlavor }) {
   const [folder, setFolder] = useState(null);
   const folderInput = useRef(null);
   const headingTo = useRef(null);
+  // Folder search: the folder's section index, each edit indexing only the doc it changed; a query reads the index alone.
+  const searchKept = useRef(null);
+  const searchIndex = useMemo(() => (searchKept.current = folder ? folderIndex(folder, searchKept.current) : null), [folder]);
+  const [folderQuery, setFolderQuery] = useState('');
+  const folderHits = useMemo(() => searchFolder(searchIndex, folderQuery), [searchIndex, folderQuery]);
+  const selectTo = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
@@ -352,6 +359,13 @@ function App({ examples, initial, startSettings, startFlavor }) {
     if (!heading) return;
     headingTo.current = null;
     heading.scrollIntoView({ block: 'start' });
+  }, [view]);
+  // A folder search hit in another doc selects its heading in the JSON once that doc is in the editor.
+  useEffect(() => {
+    if (!selectTo.current || !folder || editor.current?.value !== folder.docs[folder.open].text) return;
+    const path = selectTo.current;
+    selectTo.current = null;
+    jump(path);
   }, [view]);
   useEffect(() => {
     if (!altFor.current || altFor.current !== fieldsPath || blockAt(view.doc, fieldsPath)?.type !== 'image') return;
@@ -509,6 +523,16 @@ function App({ examples, initial, startSettings, startFlavor }) {
     headingTo.current = heading;
     take('typed', next.docs[index].text);
     setStatus(`Opened ${next.docs[index].path}.`);
+  };
+  // A folder search hit: its doc opened, the preview at its heading and the heading selected in the JSON.
+  const openHit = (hit) => {
+    if (hit.index === folder.open) {
+      openDoc(hit.index, hit.anchor);
+      if (hit.pointer !== null) jump(hit.pointer);
+      return;
+    }
+    selectTo.current = hit.pointer;
+    openDoc(hit.index, hit.anchor);
   };
   const undoInDoc = () => {
     const back = undoIn(folder, text);
@@ -871,6 +895,17 @@ function App({ examples, initial, startSettings, startFlavor }) {
                 <button type="button" onClick={() => setFolder(null)}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
+              <input type="search" className="pg-find" data-state="folder-search-box" value={folderQuery} onChange={(event) => setFolderQuery(event.target.value)} placeholder="Search every doc in the folder" aria-label="Search every doc in the folder" disabled={editingMarkdown || !searchIndex?.index} title={searchIndex?.index ? 'Ranks each heading section as portable-doc search does' : 'The folder is past the folder limits, so it is not indexed'} />
+              {folderQuery.trim() && searchIndex?.index ? (
+                <ul className="pg-errors" aria-label="Folder search results" data-state="folder-search">
+                  {folderHits.length ? folderHits.map((hit) => (
+                    <li key={`${hit.file}#${hit.path ?? ''}`}>
+                      <button type="button" className="pg-show" disabled={editingMarkdown} title="Open the doc at this heading" onClick={() => openHit(hit)}>{hit.anchor === null ? hit.file : `${hit.file}#${hit.anchor}`}</button>{' '}
+                      <span className="pg-hint">{hit.heading ?? '(before the first heading)'}{hit.snippet ? ` · ${hit.snippet}` : ''}</span>
+                    </li>
+                  )) : <li className="pg-hint">No section holds those words.</li>}
+                </ul>
+              ) : null}
               <ul className="pg-errors" aria-label="Docs in the folder">
                 {folder.docs.map((doc, index) => (
                   <li key={doc.path}>
