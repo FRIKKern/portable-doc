@@ -12,6 +12,9 @@ import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
+import { moved } from '../move-section-core.js';
+
+export { moved };
 
 export const order = 8.6;
 export const synopsis = '<old> <new> [file...] [--write]';
@@ -53,22 +56,6 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** A prefix ends with / or is a whole scheme and host, so /docs never matches /docs-old. */
 const SITE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i;
 export const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
-
-/** `href` with <old> swapped for <new>, its #fragment kept; null when it is not <old>.
- * With `prefix`, any `href` under <old> moves under <new>, the rest of it kept. */
-export function moved(href, from, to, prefix = false) {
-  if (prefix) {
-    if (!href.startsWith(from)) return null;
-    const rest = href.slice(from.length);
-    if (!from.endsWith('/') && rest !== '' && !/^[/?#]/.test(rest)) return null;
-    if (to.endsWith('/') && rest.startsWith('/')) return to + rest.slice(1);
-    if (!to.endsWith('/') && rest !== '' && !/^[/?#]/.test(rest)) return `${to}/${rest}`;
-    return to + rest;
-  }
-  if (href === from) return to;
-  if (!from.includes('#') && href.startsWith(`${from}#`)) return to + href.slice(from.length);
-  return null;
-}
 
 /**
  * Write each place's new address (`places`: [{ sets, to }], as addresses gives them with a `to`) into `doc` and
