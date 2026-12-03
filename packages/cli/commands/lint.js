@@ -13,6 +13,7 @@ import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
+import { offRules, withSeverity } from '../lint-severity.js';
 import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -41,7 +42,7 @@ One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
-  --format compact   print one line per problem, file:line:col: warning lint/rule: message, at the
+  --format compact   print one line per problem, file:line:col: severity lint/rule: message (warning, or lint.severity's), at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
@@ -61,7 +62,7 @@ A note is read as import reads it, so block paths in the output are its imported
              diff prints it, block by block with changed words marked; exit 1 when a doc would change
   --diff[=json]   with --dry-run; or with -o or --write, after writing, print the same; =json (with
              --dry-run) prints diff --json's object, a list of them for more than one doc
-  --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --no-config  leave portable-doc.json out: its lint choices (lint.severity's too) and exclude globs (a flag given wins over it anyway)
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -96,6 +97,13 @@ export function ignored(value) {
   return new Set(names);
 }
 
+/** The rules to leave out for lint options `o` (withLint's): --ignore's or --only's, and those lint.severity turns off. */
+export function skipOf(o) {
+  const skip = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  for (const rule of offRules(o.severity)) skip.add(rule);
+  return skip;
+}
+
 /** --only's value as the rules to leave out: every rule it does not name; an unknown name is a usage error that lists the rules. */
 export function only(value) {
   const names = value.split(',').map((n) => n.trim());
@@ -105,7 +113,8 @@ export function only(value) {
   return skip;
 }
 
-const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
+// With lint.severity set, each line names its problem's severity after the rule.
+const line = (file) => (p) => `${file}: ${p.rule}${p.severity ? ` (${p.severity})` : ''} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, bareDiff(args));
@@ -122,7 +131,7 @@ export async function run(args, io) {
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  const ignore = skipOf(o);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -151,7 +160,8 @@ export async function run(args, io) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
+    const found = lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule));
+    docs.push({ file: input.name, problems: withSeverity(found, o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -235,7 +245,14 @@ each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
 runs just those rules, so a team can turn on one rule at a time; it takes
-the same names, and cannot go with \`--ignore\`. \`--json\` prints a list of
+the same names, and cannot go with \`--ignore\`. \`lint.severity\` in
+\`portable-doc.json\` gives a rule a severity, \`"error"\`, \`"warning"\` (every
+rule's default) or \`"off"\` (left out and left unfixed, whatever \`--only\`
+says), such as \`{ "heading-jump": "error", "long-sentence": "warning" }\`; with it
+set each problem names its severity, \`notes.json: heading-jump (error) at
+/blocks/3: …\` in text, \`severity\` in \`--json\` and \`error\` or \`warning\` in
+\`--format compact\`, and \`check --fail-on error\` fails on errors only. An
+unknown rule or value is a config error. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
 \`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a

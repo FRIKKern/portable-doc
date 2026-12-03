@@ -6,6 +6,7 @@ import { BUDGET_KEYS } from './budget.js';
 import { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
+import { SEVERITIES } from './lint-severity.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -39,6 +40,12 @@ export function configSchema() {
             anyOf: [{ type: 'string', minLength: 1 }, { type: 'object', additionalProperties: { type: 'string', minLength: 1 } }],
           },
           headingCase: { enum: HEADING_CASES, description: 'The case heading-case holds headings to.' },
+          severity: {
+            type: 'object',
+            propertyNames: { enum: RULES },
+            additionalProperties: { enum: SEVERITIES },
+            description: 'Each lint rule\'s severity: "error", "warning" (a rule not named) or "off"; check --fail-on error fails on errors only.',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

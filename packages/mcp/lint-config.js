@@ -6,6 +6,7 @@
 import { BUDGET_KEYS } from '../cli/budget.js';
 import { parseConfig } from '../cli/config.js';
 import { UsageError } from '../cli/shared.js';
+import { SEVERITY } from './lint-options.js';
 import { bad } from './tool-kit.js';
 
 // portable-doc.json's lint keys, each as the argument the lint tool takes.
@@ -17,7 +18,7 @@ export function configSchema(budget) {
     type: 'object',
     description:
       'a portable-doc.json as an object, such as { "lint": { "ignore": ["long-paragraph"], "terms": { "e-mail": "email" } } }, applied as the CLI applies the file: ' +
-      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file) and lint.headingCase${budget ? ', and budget' : ''}; ` +
+      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase and lint.severity (each lint row then has its severity)${budget ? ', and budget' : ''}; ` +
       `exclude and format are checked and left alone${budget ? ', and so is budget.paths, as one doc has no folder' : ', and so is budget'}. ` +
       'An unknown key or a wrong value is InvalidParams with the reader\'s own message. A separate argument given beside it wins: ignore or only replaces both of its rule lists',
   };
@@ -43,6 +44,8 @@ export function withConfig(args, budget = false) {
     if (lint.ignore !== undefined) out.ignore = lint.ignore;
     if (lint.only !== undefined) out.only = lint.only;
   }
+  // lint.severity has no argument of its own, so it rides on a symbol: the tools weigh their lint rows by it and leave its off rules out.
+  if (lint.severity !== undefined) out[SEVERITY] = lint.severity;
   for (const [key, argument] of Object.entries(ARGUMENTS)) if (lint[key] !== undefined && !Object.hasOwn(args, argument)) out[argument] = lint[key];
   if (budget && config.budget && !Object.hasOwn(args, 'budget')) out.budget = Object.fromEntries(BUDGET_KEYS.filter((k) => config.budget[k] !== undefined).map((k) => [k, config.budget[k]]));
   return out;
