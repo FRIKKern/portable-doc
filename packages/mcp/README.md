@@ -41,7 +41,7 @@ MCP client ──stdio──► portable-doc-mcp
                         convert    ─► the import tool's handler ─► the doc ─► the render tool's handler, never a fetch ─► { <the format's key>, notices, images? }
                         new        ─► portable-doc new --template ─► { doc }
                         set_doc    ─► portable-doc set --doc ─► { doc, changed }
-                        check      ─► lint-config.js (config, as portable-doc.json) + packages/cli/commands/check.js validate + lint-options.js lint + the doc's own #anchors and [[wikilinks]] ─► { ok, counts, problems }
+                        check      ─► lint-config.js (config, as portable-doc.json) + check-core.js (validate + lint-options.js lint + the doc's own #anchors and [[wikilinks]]) ─► { ok, counts, problems }
                         words      ─► packages/cli/commands/words.js wordList ─► { words: [{ word, count, path }], more? }
                         terms      ─► packages/cli/commands/terms.js suggest ─► { groups: [{ winner, spellings: [{ spelling, count, first: { name, path } }] }], more? }
                         excerpt    ─► packages/cli/commands/excerpt.js + toExcerpt ─► { excerpt }
