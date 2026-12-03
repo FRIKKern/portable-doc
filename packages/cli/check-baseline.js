@@ -17,7 +17,12 @@ export function readBaseline(file) {
   } catch (error) {
     return { error: `${shown(file)}: cannot be read as a baseline (${shown(error.message)}); check --write-baseline ${shown(file)} writes one` };
   }
-  if (!Array.isArray(data) || !data.every(isEntry)) return { error: `${shown(file)}: a baseline is a list of { file, check, rule, path, fingerprint }, as check --write-baseline writes it` };
+  return baselineOf(data, file);
+}
+
+/** The entries in `data`, a baseline's parsed JSON, or { error } in plain words naming it as `name` when it is not one. */
+export function baselineOf(data, name) {
+  if (!Array.isArray(data) || !data.every(isEntry)) return { error: `${shown(name)}: a baseline is a list of { file, check, rule, path, fingerprint }, as check --write-baseline writes it` };
   return { entries: data };
 }
 
