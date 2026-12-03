@@ -32,7 +32,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
-| [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
+| [`new [file] [--title T] [--template NAME [--set name=value]...] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -266,6 +266,13 @@ team keeps itself: a doc whose strings may hold `{{title}}` and `{{date}}`
 (today, `YYYY-MM-DD`), each filled. The filled doc must pass `validate`, or
 the first error is printed, nothing is written and it exits 2; so does a file
 that cannot be read.
+
+A template may ask for more than a title: a runbook's `{{service}}` or
+`{{owner}}`. `--set service=billing --set owner=ada`, once per name, fills
+each, with the value as text, never read as JSON or Markdown. A `{{name}}` no
+`--set` fills is a usage error naming each one and the template, and nothing
+is written, unless `--keep-placeholders` keeps them as written. `--list`
+shows the names a team template needs from `--set`.
 
 ```console
 $ npx portable-doc new failover.json --template runbook --title "DB failover"

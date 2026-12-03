@@ -5,6 +5,7 @@
 import { starter } from '../../cli/commands/new.js';
 import { like } from '../../cli/like.js';
 import { closest } from '../../cli/shared.js';
+import { NAME } from '../../cli/template-file.js';
 import { TEMPLATES } from '../../cli/templates.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 import { clip } from '../section.js';
@@ -23,6 +24,7 @@ export const schema = {
     'Start a PortableDoc from a starter, as portable-doc new does: guide (intro, contents, two sections with steps and a code block), changelog (a heading per version with added and fixed lists), meeting (date, attendees, agenda, decisions and actions to check off) or starter (a heading, a paragraph, a list and a callout, the default). ' +
     'The title is the doc title and its first heading. A date (YYYY-MM-DD) fills the YYYY-MM-DD placeholder the meeting starter holds. ' +
     'like, a doc, starts from that doc\'s shape instead, as portable-doc new --like does: each heading at its level with its text, each toc, each callout and checklist with placeholder words, every other block left out and every block a new id; the title is the like doc\'s unless title is given, which also replaces a heading reading its title. keep_text: true keeps paragraphs and callout and checklist words. like with template is refused. ' +
+    'set, an object of name to text, is portable-doc new --set name=value: it fills each {{name}} a template holds, as text; the starters here hold none, so it fills nothing yet, and a name that is not letters, digits, _ or -, a value that is not a string, title (give title), or set with like is refused. ' +
     'Gives { doc }, which passes validate; edit it with apply_ops and set_doc.',
   inputSchema: {
     type: 'object',
@@ -32,6 +34,7 @@ export const schema = {
       date: { description: 'A date, YYYY-MM-DD, for the starter\'s date placeholder', type: 'string' },
       like: { ...DOC, description: 'A doc whose outline the new doc copies: headings, toc, callouts and checklists emptied, new ids (not with template)' },
       keep_text: { type: 'boolean', default: false, description: 'With like: true keeps paragraphs, and callout and checklist words' },
+      set: { type: 'object', additionalProperties: { type: 'string' }, description: 'Each {{name}} a template holds, filled with its value as text, as new --set name=value (not with like)' },
     },
     required: [],
     additionalProperties: false,
@@ -60,10 +63,23 @@ function shapedLike(args, size, title) {
 export function handler(args, size) {
   if (args.title !== undefined && typeof args.title !== 'string') throw bad(`title must be a string, got ${JSON.stringify(args.title)}`);
   if (args.date !== undefined && (typeof args.date !== 'string' || !DATE.test(args.date))) throw bad(`date must be YYYY-MM-DD, got ${JSON.stringify(typeof args.date === 'string' ? clip(args.date) : args.date)}`);
+  checkSet(args.set, args.like);
   const shaped = shapedLike(args, size, args.title);
   const made = shaped ?? template(args);
   const doc = args.date === undefined ? made : { ...made, blocks: dated(made.blocks, args.date) };
   return result({ doc }, false, 'new');
+}
+
+/** InvalidParams for a set new --set would refuse; the built-in starters hold no {{name}}, so a good set fills nothing. */
+function checkSet(set, likeDoc) {
+  if (set === undefined) return;
+  if (typeof set !== 'object' || set === null || Array.isArray(set)) throw bad('set must be an object of name to text');
+  if (likeDoc !== undefined) throw bad('give set with a template, not with like');
+  for (const [name, value] of Object.entries(set)) {
+    if (!NAME.test(name)) throw bad(`set names letters, digits, _ or -, got ${JSON.stringify(clip(name))}`);
+    if (name === 'title') throw bad('give the title as title, not in set');
+    if (typeof value !== 'string') throw bad(`set.${name} must be a string, got ${JSON.stringify(value)?.slice(0, 40)}`);
+  }
 }
 
 /** The starter or template doc args names, titled. */

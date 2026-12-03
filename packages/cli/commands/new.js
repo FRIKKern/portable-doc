@@ -10,12 +10,12 @@ import { UsageError, closest, jsonText, load, parseArgs, writeWords } from '../s
 import { like } from '../like.js';
 import { skeleton } from '../skeleton.js';
 import { TEMPLATES } from '../templates.js';
-import { fromTemplateFile } from '../template-file.js';
+import { NAME, fromTemplateFile } from '../template-file.js';
 import { allTemplatesList, teamTemplates, tooBig } from '../team-templates.js';
 import { shown } from '../words.js';
 
 export const order = 1.2;
-export const synopsis = '[file] [--title T] [--template NAME] [--list] [--force]';
+export const synopsis = '[file] [--title T] [--template NAME [--set name=value]...] [--list] [--force]';
 export const summary = 'write a starter doc that validates, to try the other commands on';
 export const usage = `Usage: portable-doc new [file] [--title T] [--template ${[...Object.keys(TEMPLATES), 'list'].join('|')} | --from DOC | --like DOC [--keep-text]] [--force]
        portable-doc new --list
@@ -29,8 +29,13 @@ callout, to the file, or to stdout for no file or "-". The doc passes validate.
                        ending .json or holding a / is a template file; in a team
                        or file template {{title}} and {{date}} (today, YYYY-MM-DD)
                        are filled and the doc must validate
+  --set <name=value>   with --template: fill each {{name}} in a team or file
+                       template with value, as text; give it once per name; a
+                       {{name}} left unfilled is a usage error naming it
+  --keep-placeholders  with --template: keep each unfilled {{name}} as written
   --list               print every template name, where it comes from (its file,
-                       or built-in) and its meta.description or first heading
+                       or built-in), its meta.description or first heading, and
+                       the names it needs from --set
   --from <DOC>         copy DOC's headings (level and text, not ids), each with one
                        empty paragraph to fill in; keeps DOC's title unless --title
   --like <DOC>         start from DOC's shape: each heading (level and text), each toc,
@@ -41,12 +46,35 @@ callout, to the file, or to stdout for no file or "-". The doc passes validate.
   --keep-text          with --like: keep paragraphs, and callout and checklist words
   --force              overwrite the file when it exists
 Exit: 0 written, 2 usage error, unknown template (with the closest name), a template
-file that cannot be read, is over 32 MiB or does not validate once filled, a templates
+file that cannot be read, is over 32 MiB, has a {{name}} no --set fills (without
+--keep-placeholders) or does not validate once filled, a templates
 folder that cannot be read or holds over 200 templates, a --from or
 --like doc that cannot be read or has no headings, the file exists (without --force) or
 cannot be written.`;
 
-export const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--like': 'like=', '--keep-text': 'keepText', '--list': 'list', '--force': 'force' };
+export const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--like': 'like=', '--keep-text': 'keepText', '--set': 'set=', '--keep-placeholders': 'keep', '--list': 'list', '--force': 'force' };
+
+/** `args` with each --set name=value taken out: { args, set }, set an object of name → value. */
+function takeSets(args) {
+  const rest = [];
+  const set = new Map();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') return { args: rest.concat(args.slice(i)), set: Object.fromEntries(set) };
+    if (arg !== '--set' && !arg.startsWith('--set=')) {
+      rest.push(arg);
+      continue;
+    }
+    const pair = arg === '--set' ? args[++i] : arg.slice('--set='.length);
+    const eq = pair === undefined ? -1 : pair.indexOf('=');
+    const name = eq === -1 ? '' : pair.slice(0, eq);
+    if (!NAME.test(name)) throw new UsageError(`--set needs name=value, a name of letters, digits, _ or -${pair === undefined ? '' : `, got ${shown(pair)}`}`);
+    if (name === 'title') throw new UsageError('give the title with --title, not --set title=');
+    if (set.has(name)) throw new UsageError(`--set ${shown(name)} given twice`);
+    set.set(name, pair.slice(eq + 1));
+  }
+  return { args: rest, set: Object.fromEntries(set) };
+}
 
 const text = (value) => [{ type: 'text', value }];
 
@@ -63,20 +91,28 @@ export function starter(title = 'Untitled') {
   };
 }
 
-/** The template `name` (a file, a team's own, or built-in), titled `title`: { doc }, { error }, or a UsageError naming the closest template. */
-function shaped(name, title = 'Untitled') {
-  if (name.endsWith('.json') || /[/\\]/.test(name)) return fromTemplateFile(name, { title });
+/** The template `name` (a file, a team's own, or built-in), titled `title`, its {{name}}s filled from `fill`: { doc }, { error }, or a UsageError. */
+function shaped(name, title = 'Untitled', fill = {}) {
+  const filled = (file) => {
+    const made = fromTemplateFile(file, { title, ...fill });
+    if (!made.missing) return made;
+    const flags = made.missing.map((word) => `--set ${word}=VALUE`).join(' ');
+    throw new UsageError(`template ${shown(name)} needs ${made.missing.map((word) => `{{${word}}}`).join(', ')}; give ${flags}, or --keep-placeholders`);
+  };
+  if (name.endsWith('.json') || /[/\\]/.test(name)) return filled(name);
   const team = teamTemplates();
   if (team.error) return team;
   const file = team.templates.get(name);
-  if (file !== undefined) return tooBig(file) ? { error: tooBig(file) } : fromTemplateFile(path.relative(process.cwd(), file), { title });
+  if (file !== undefined) return tooBig(file) ? { error: tooBig(file) } : filled(path.relative(process.cwd(), file));
   if (Object.hasOwn(TEMPLATES, name)) return { doc: TEMPLATES[name].make(title) };
   const near = closest(name, [...team.templates.keys(), ...Object.keys(TEMPLATES)]);
   throw new UsageError(`unknown template ${shown(name)}${near === undefined ? '' : `\nDid you mean ${near}?`}`);
 }
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const taken = takeSets(args);
+  const { files, opts } = parseArgs(flags, taken.args);
+  if ((Object.keys(taken.set).length || opts.keep) && opts.template === undefined) throw new UsageError('--set and --keep-placeholders are for --template');
   if (files.length > 1) throw new UsageError('new takes one file');
   if (opts.from !== undefined && opts.template !== undefined) throw new UsageError('give --from or --template, not both');
   if (opts.like !== undefined && (opts.from !== undefined || opts.template !== undefined)) throw new UsageError('give --like, --from or --template, one of them');
@@ -101,7 +137,7 @@ export async function run(args, io) {
     if (made === null) return io.stderr(`${input.name}: no headings to copy; --from keeps a doc's headings and empties their sections\n`), 2;
   } else if (opts.template === undefined) made = starter(opts.title);
   else {
-    const shape = shaped(opts.template, opts.title);
+    const shape = shaped(opts.template, opts.title, { set: taken.set, keep: opts.keep === true });
     if (shape.error) return io.stderr(`${shape.error}\n`), 2;
     made = shape.doc;
   }
@@ -146,6 +182,13 @@ team keeps itself: a doc whose strings may hold \`{{title}}\` and \`{{date}}\`
 (today, \`YYYY-MM-DD\`), each filled. The filled doc must pass \`validate\`, or
 the first error is printed, nothing is written and it exits 2; so does a file
 that cannot be read.
+
+A template may ask for more than a title: a runbook's \`{{service}}\` or
+\`{{owner}}\`. \`--set service=billing --set owner=ada\`, once per name, fills
+each, with the value as text, never read as JSON or Markdown. A \`{{name}}\` no
+\`--set\` fills is a usage error naming each one and the template, and nothing
+is written, unless \`--keep-placeholders\` keeps them as written. \`--list\`
+shows the names a team template needs from \`--set\`.
 
 \`\`\`console
 $ npx portable-doc new failover.json --template runbook --title "DB failover"
