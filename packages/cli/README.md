@@ -90,7 +90,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format] [--pre-push]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
+| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -2950,8 +2950,11 @@ commit, and reports and fails only on problems whose fingerprint, the one
 problems left. A doc added since has only new problems. Links are judged on the
 folder now, both sides. Every output form takes it: `--json` prints
 `{ problems, old }`, and `--format compact`, `--sarif`, `--junit` and
-`--gitlab` put the last line on stderr. It cannot go with `--since`,
-`--staged` or a baseline, and `portable-doc.json`'s baseline is not used with it.
+`--gitlab` put the last line on stderr. It cannot go with `--since` or
+a baseline, and `portable-doc.json`'s baseline is not used with it. With
+`--staged` it checks the staged docs instead, against the merge base of the
+ref and `HEAD`, as the pre-commit hook `hook install --new-only` writes runs
+`check --staged --new-since HEAD`.
 
 ```console
 $ npx portable-doc check content/ --cache
@@ -3559,6 +3562,17 @@ with a note. `--append` keeps a pre-push hook not ours, as for pre-commit;
 `hook uninstall --pre-push` and `hook status --pre-push` act on that hook
 only. A plain `hook status` reports the pre-push hook too when there is one,
 on a second line; its exit stays the pre-commit hook's.
+
+`hook install --new-only` makes either hook refuse only the problems a commit
+or push adds, so a repo with old problems and no baseline can still edit its
+old docs. The pre-commit hook runs `npx portable-doc check --staged --new-since
+HEAD` (before the first commit, plain `check --staged`), the pre-push hook
+`check --new-since` instead of `--since`, each holding the docs against how
+they were then (see [Check](#check)); a problem whose fingerprint was already
+there lets the commit through. `hook status` prints `installed (new-only)` for
+such a hook. When the `portable-doc.json` at the top of the checkout sets a
+baseline, `install` says so on stderr and writes the hook without
+`--new-only`, so the baseline keeps doing that work.
 
 ```console
 $ npx portable-doc hook status
