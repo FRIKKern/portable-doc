@@ -2982,7 +2982,11 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. Completion offers
+doc it gives validates. On a link to a relative `.json` doc in its
+folder, Convert to wikilink puts `[[Title#Heading]]` in its place (the file
+name when titles clash), the link's words as its alias; on a wikilink that
+resolves, Convert to relative link puts `./page.json#anchor` there with the
+same words. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,
