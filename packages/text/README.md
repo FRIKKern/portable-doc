@@ -285,6 +285,21 @@ mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
 
+## Citations
+
+`citeDoc(doc, references, { style })` turns the doc's `[@key]` citations (inline
+code, as import keeps Pandoc's) into references from `references`, a doc whose
+block ids are the keys, as `fromBibtex` writes one: `'numeric'` (the default)
+numbers each key by its first use, `[1]` and `[2, 1]`; `'author-year'` writes
+`(Knuth 1984; Lamport 1994)` from each entry's opening `Authors (year)`;
+`[-@key]` is the year alone and a locator such as `, p. 4` is kept. Each label
+links to its entry under a References heading added at the end, the cited
+entries in number order or sorted. It makes only text, link, heading and
+paragraph nodes, so every writer escapes them as its own. A citation of a key
+the references doc has not is kept as written and named in `missing`.
+`toLatex(doc, { bibliography: { name, keys } })` instead writes each citation of
+those keys as `\cite{key}` and ends with `\bibliography{name}`.
+
 ## LaTeX
 
 `toLatex(doc)` writes the doc as a LaTeX article for `pdflatex`: the article

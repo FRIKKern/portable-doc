@@ -16,6 +16,7 @@ import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { barChart, chart, stat, stats } from './latex-data.js';
 import { cellContent, tableParts } from './confluence.js';
+import { parseCitation } from './citations.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 /** Text with every LaTeX special character escaped. */
@@ -113,6 +114,15 @@ function leaf(n, c, linked) {
   return url === undefined ? out : href(url, out);
 }
 
+// A bibliography key \cite takes as written.
+const BIB_KEY = /^[A-Za-z0-9_:.+/-]+$/;
+// With the bibliography option, a citation of keys it holds as \cite{key}, a locator as \cite[p. 4]{key}; else null.
+function cites(value, c) {
+  const items = c.bib ? parseCitation(value) : null;
+  if (!items || !items.every((it) => c.bib.keys.has(it.key) && BIB_KEY.test(it.key))) return null;
+  return items.map((it) => `${esc(it.prefix)}\\cite${it.suffix.trim() ? `[${esc(it.suffix.replace(/^\s*,?\s*/, '').trim())}]` : ''}{${it.key}}`).join('; ');
+}
+
 /** Inline content as LaTeX, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
@@ -127,7 +137,7 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'em': case 'italic': return wrap('\\emph', kids());
     case 'strike': case 's': case 'strikethrough': return wrap('\\sout', kids());
     case 'underline': return kids();
-    case 'code': return wrap('\\texttt', esc(codeValue(n)));
+    case 'code': return cites(codeValue(n), c) ?? wrap('\\texttt', esc(codeValue(n)));
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return words((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), c);
     case 'blockref': return esc(`^${str(n.anchor)}`);
@@ -413,6 +423,8 @@ const babelOf = (doc) => {
  * The document as a LaTeX article: a preamble (with babel in the language of meta.lang, when babel
  * names it), the doc's title (when it has one) and its blocks. \maketitle shows the title unless
  * the first block is a heading that says it already, so the title is shown once.
+ * With `{ bibliography: { name, keys } }` each [@key] citation whose keys are all in `keys` is \cite{key},
+ * and \bibliographystyle{plain} with \bibliography{name} (a name not of letters, digits, _ and -: references) end it.
  * With `{ body: true }`, the blocks alone, to place in a document of your own. Throws a TypeError
  * when `body` is not true or false.
  */
@@ -423,8 +435,10 @@ export function toLatex(doc, options) {
   // The first footnote block at the top: each [n] in the text is its nth note.
   const noteBlock = all.find((b) => isMap(b) && b.type === 'footnote') ?? null;
   const notes = noteBlock ? asList(noteBlock.notes).map((n) => (isMap(n) ? str(n.text) : '')) : null;
-  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set() };
-  const out = parasOf(all.map((b) => block(b, c)));
+  const given = isMap(options) && isMap(options.bibliography) ? options.bibliography : null;
+  const bib = given && { keys: new Set(asList(given.keys instanceof Set ? [...given.keys] : given.keys)), name: /^[A-Za-z0-9_-]+$/.test(str(given.name)) ? str(given.name) : 'references' };
+  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set(), bib };
+  const out = parasOf([...all.map((b) => block(b, c)), bib ? `\\bibliographystyle{plain}\n\\bibliography{${bib.name}}` : '']);
   if (bodyOnly) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) ? oneLine(esc(doc.title)) : '';
   const top = title ? `\\title{${title}}\n\\date{}\n` : '';

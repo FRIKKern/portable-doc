@@ -192,7 +192,21 @@ export function toEmailHtml(doc: Doc | unknown): string;
  * verbatim, equations their TeX as written, and each [n] marker its footnote. Every special
  * character is escaped outside math and verbatim. Throws a TypeError when `body` is not a boolean.
  */
-export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): string;
+export function toLatex(doc: Doc | unknown, options?: { body?: boolean; bibliography?: { name?: string; keys: Iterable<string> } }): string;
+
+/**
+ * The doc with its [@key] citations (inline code, as import keeps Pandoc's) as references from
+ * `references`, a doc whose block ids are the keys: 'numeric' [1] and [2, 1] by first use, or
+ * 'author-year' (Knuth 1984; Lamport 1994); [-@key] the year alone. Each label links to its entry
+ * under a References heading added at the end. A citation of a key the references doc has not is
+ * kept as written and named in `missing`, once a key, at most 100 (`more` counts the rest).
+ */
+export function citeDoc(doc: Doc | unknown, references: Doc | unknown, options?: { style?: 'numeric' | 'author-year' }): {
+  doc: Doc | unknown;
+  keys: Set<string>;
+  missing: { key: string; path: string }[];
+  more: number;
+};
 
 /**
  * The document as Confluence storage format, the XHTML a Confluence page body is saved as:
