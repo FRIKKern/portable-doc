@@ -7,7 +7,7 @@ export type Doc = Block[] | { blocks: Block[] };
 export interface TextOptions {
   /**
    * Documents to show in place of `embed` blocks, keyed by the block's
-   * `target`. A target with no entry shows as `↪ target`.
+   * `target`. A target with no entry shows as `↪ target`, a web address as a link to it.
    */
   embeds?: Record<string, Doc>;
   /**
