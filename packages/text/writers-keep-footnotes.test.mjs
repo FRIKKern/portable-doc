@@ -6,7 +6,8 @@
 // [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again; DocBook a
 // <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Typst #footnote[…]<fn-n>, then
 // #footnote(<fn-n>); DITA an <fn id="fn-n">,
-// then an <xref type="fn"> to it; Jira keeps the marker as
+// then an <xref type="fn"> to it; RTF a \chftn and its {\footnote}, numbered in the order they come, then
+// that number raised; Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
 // writes each note as an fnN. paragraph at the end; BBCode keeps the marker as typed and writes the
 // notes as a [list=1] at the end; MJML keeps the marker as typed and writes the notes as an
@@ -19,7 +20,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
@@ -158,6 +159,19 @@ const FORMATS = {
     plain: unHtml,
     markers: (o) => [...o.replace(/<p>\[\d+\] /g, '').matchAll(/<fn id="fn-(\d+)"|<xref href="#[^"/]*\/fn-(\d+)" type="fn"\/>|\[(\d+)\]/g)].map((m) => m[1] ?? m[2] ?? `[${m[3]}]`),
     note: (o, n) => first(new RegExp(`<fn id="fn-${n}">([\\s\\S]*?)</fn>`), o) ?? first(new RegExp(`<p>\\[${n}\\] ([\\s\\S]*?)</p>`), o),
+  },
+  // RTF, read by rtfText: a \chftn and its {\footnote} where a note first comes, numbered in that order as a word
+  // processor numbers them, then that number raised; a note no marker placed a paragraph opening [n], no marker.
+  rtf: {
+    plain: rtfText,
+    markers: (o) => {
+      let k = 0;
+      return [...o.replace(/\\fs20 \[\d+\] /g, '').matchAll(/\{\\super\\chftn\}\{\\footnote|\{\\super (\d+)\}|\[(\d+)\]/g)].map((m) => m[1] ?? (m[2] ? `[${m[2]}]` : `${++k}`));
+    },
+    note: (o, n) => {
+      const at = [...o.matchAll(/\{\\footnote\\plain\\f0\\fs20 \{\\super\\chftn\} /g)][n - 1];
+      return at ? group(o, at.index).slice(at[0].length - 1) : first(new RegExp(`\\\\fs20 \\[${n}\\] (.*)\\\\par$`, 'm'), o);
+    },
   },
   // OPML: plain text's markers and notes, each note its own outline "n. words", read from the attributes.
   opml: {

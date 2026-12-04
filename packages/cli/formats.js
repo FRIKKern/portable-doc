@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toRevealJs, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
+import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toRevealJs, toRtf, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toOdt } from './odt.js';
@@ -65,6 +65,11 @@ export const FORMATS = [
     // Not a playground tab yet. MCP writes the default flavour, phpBB's.
     name: 'bbcode', writer: '@portable-doc/text toBBCode', about: 'BBCode for phpBB, vBulletin, Steam and game forums', key: 'bbcode', ending: 'txt', mcp: true, options: [], flags: ['--bbcode-flavor'],
     write: (doc, o = {}) => toBBCode(doc, { flavor: o.bbcodeFlavor ?? 'phpbb' }),
+  },
+  {
+    // Not a playground tab yet. Text, not a zip: no picture is embedded, so it reads no file.
+    name: 'rtf', writer: '@portable-doc/text toRtf', about: 'Rich Text Format for WordPad, TextEdit and any word processor', key: 'rtf', ending: 'rtf', mcp: true, options: [], flags: [],
+    write: (doc) => toRtf(doc),
   },
   {
     // For text-to-speech; not a playground tab yet.

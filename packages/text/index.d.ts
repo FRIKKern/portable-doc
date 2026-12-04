@@ -348,6 +348,15 @@ export function toTextile(doc: Doc | unknown): string;
 export function toBBCode(doc: Doc | unknown, options?: { flavor?: 'phpbb' | 'steam' }): string;
 
 /**
+ * The document as Rich Text Format for WordPad, TextEdit and any word processor: a font table, a colour
+ * table and a stylesheet of Normal, heading 1 to 6 (with \outlinelevel), Quote and Code; {\info} with
+ * the title, author and date; \b \i \ul \strike marks and \f2 code; HYPERLINK fields for safe
+ * addresses; \pntext lists indented by depth; \trowd tables with a bold head row; \chftn footnotes.
+ * Every character of the doc's text is escaped (\ { } with a backslash, past 127 as \uN?). Deterministic.
+ */
+export function toRtf(doc: Doc | unknown): string;
+
+/**
  * The document as SSML 1.1 for text-to-speech (Azure, Google, Polly): one <speak> with xml:lang from
  * meta.lang (en-US when it has none); headings as strong emphasis with a 600 ms pause before and 300 ms
  * after; paragraphs as <p>; each list item an <s>, numbered ones read with their number; code as

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
 import { MARKDOWN_FLAVORS, toMarkdown } from './index.js';
 import { isMap, str } from './util.js';
 
@@ -23,7 +23,7 @@ const AS_TEXT = 'writes the source as a paragraph, its lines joined or broken by
 // diagram form or with the language mermaid. Dropping a diagram's words is never excused. This
 // list only shrinks: each row must excuse a case in this run.
 const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'DocBook', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages'].map((w) => [w, 'source', `${w} ${AS_TEXT}`]),
+  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'DocBook', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages'].map((w) => [w, 'source', `${w} ${AS_TEXT}`]),
 ];
 // Writers this test does not read for code, each with why; every writer is still held to the words.
 const UNREAD = {
@@ -93,6 +93,8 @@ const READERS = {
   jira: pattern(/\{(?:code(?::(?<lang>[\w+#-]+))?|noformat)\}\n(?<body>[\s\S]*?)\n\{(?:code|noformat)\}/g),
   textile: pattern(/<pre><code class="(?<lang>[^"]*)">(?<body>[\s\S]*?)<\/code><\/pre>|^bc\. (?<alt>.*)$/gm, unescape),
   bbcode: pattern(/\[code\](?<body>[\s\S]*?)\[\/code\]/g, (s) => s.replace(/\[\u200b(?=\/code)/gi, '[')),
+  // RTF: a paragraph in the Code style, a \line between lines, its text read by rtfText.
+  rtf: pattern(/^\\pard\\plain\\s8[^ ]* (?<body>.*)\\par$/gm, rtfText),
   // .. code-block:: mermaid, or sphinxcontrib-mermaid's .. mermaid:: directive.
   rst: pattern(/^(?<ind>[ \t]*)\.\. (?:code-block:: (?<lang>\S+)|(?<style>mermaid)::)\n\n(?<body>(?:\k<ind> {3}.*(?:\n|$)|\n(?=\k<ind> {3}))*)/gm, (s, ind) => trimEnds(dedent(s, ind).replace(/^ {3}/gm, '')), (g) => g.style ?? g.lang ?? null),
 };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, BBCode, SSML, MJML, reveal.js, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, BBCode, RTF, SSML, MJML, reveal.js, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
@@ -14,7 +14,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toAsciiDoc, toBBCode, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toMjml, toOpml, toOrg, toPlainText, toRevealJs, toRst, toSsml, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
+import { fromMarkdown, toAsciiDoc, toBBCode, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toMjml, toOpml, toOrg, toPlainText, toRevealJs, toRst, toRtf, toSsml, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -57,6 +57,9 @@ export const WRITERS = [
   { name: 'Textile', package: '@portable-doc/text', export: 'toTextile', writes: 'textile', write: (blocks) => ({ output: toTextile(blocks) }) },
   // BBCode for forums, phpBB's flavour: a zero-width space after an escaped [ parts no word.
   { name: 'BBCode', package: '@portable-doc/text', export: 'toBBCode', writes: 'bbcode', write: (blocks) => ({ output: toBBCode(blocks) }) },
+  // Rich Text Format for word processors: its \uN? escapes hold every letter past ASCII, so the tests read
+  // its text through rtfText below.
+  { name: 'RTF', package: '@portable-doc/text', export: 'toRtf', writes: 'rtf', write: (blocks) => ({ output: toRtf(blocks) }) },
   // SSML for text-to-speech, read through ssmlText below. It says a table's size and head row, not its
   // body cells, and a code block's size, not its source: those paths are listed as lost.
   { name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }) },
@@ -157,6 +160,21 @@ function ssmlSummarised(blocks) {
   walk(blocks, '/blocks');
   return out;
 }
+
+// A group of the header: the font, colour and style tables and {\info}, a group inside each.
+const RTF_HEAD = /\{\\(?:fonttbl|colortbl|stylesheet|info)(?:\\[\s\S]|[^{}\\]|\{(?:\\[\s\S]|[^{}\\])*\})*\}/g;
+const RTF_ENDS = { par: '\n', line: '\n', row: '\n', cell: '\t', tab: '\t' };
+/**
+ * An RTF file's body as the text a word processor shows: the header's tables and {\info} left out,
+ * each \uN? its UTF-16 unit, a \'hh byte its character (Latin-1), \{ \} \\ their character, \par \line \row a line end, \cell \tab a tab,
+ * any other control word, a brace and a line end of the file nothing. A field's address stays.
+ */
+export const rtfText = (rtf) =>
+  rtf
+    .replace(RTF_HEAD, '')
+    .replace(/\\u(-?\d+)\?|\\'([0-9a-f]{2})|\\([\\{}])|\\([a-z]+)(-?\d+)? ?|\\\*|[{}\r\n]/g, (_, u, byte, ch, word) =>
+      u !== undefined ? String.fromCharCode(Number(u) < 0 ? Number(u) + 65536 : Number(u)) : byte !== undefined ? String.fromCharCode(parseInt(byte, 16)) : ch ?? RTF_ENDS[word] ?? '',
+    );
 
 /** Each line's text of toChunks's JSON lines, a blank line between them: plain text, section by section. */
 export const chunkText = (jsonl) => jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line).text).join('\n\n');

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toMarkdown } from './index.js';
 import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
@@ -112,6 +112,8 @@ const READERS = {
   jira: pattern(/\{(?:code(?::[\w+#-]+)?|noformat)\}\n(?<body>[\s\S]*?)\n\{(?:code|noformat)\}/g),
   textile: pattern(/<pre><code class="(?<lang>[^"]*)">(?<body>[\s\S]*?)<\/code><\/pre>|^bc\. (?<alt>.*)$/gm),
   bbcode: pattern(/\[code\](?<body>[\s\S]*?)\[\/code\]/g, (s) => s.replace(/\[\u200b(?=\/code)/gi, '[')),
+  // RTF: a paragraph in the Code style, a \line between lines, its text read by rtfText.
+  rtf: pattern(/^\\pard\\plain\\s8[^ ]* (?<body>.*)\\par$/gm, rtfText),
   rst: pattern(/^(?<ind>[ \t]*)\.\. code-block:: (?<lang>\S+)\n\n(?<body>(?:\k<ind> {3}.*(?:\n|$)|\n(?=\k<ind> {3}))*)/gm, (s) => trimEnds(s.replace(/^ {3}/gm, ''))),
 };
 

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, docbookText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, docbookText, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { asList, isMap, nonblank } from './util.js';
 
 const STATS = ['stats', 'stat-grid'];
@@ -96,6 +96,7 @@ const READ = {
   typst: escapes,
   textile: entities,
   bbcode: (s) => zws(s.replace(/\[\/?[a-z*]+(?:=[^\]]*)?\]/g, '')),
+  rtf: rtfText,
   ssml: ssmlText,
   mjml: (s) => entities(tags(s)),
   revealjs: (s) => entities(tags(s)),

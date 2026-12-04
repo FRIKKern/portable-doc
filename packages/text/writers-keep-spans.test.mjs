@@ -75,7 +75,7 @@ const ALL = [
 const MERGES = {
   ...Object.fromEntries(['HTML', 'HTML page', 'HTML with field and embed blocks', 'reveal.js', 'MJML', 'email', 'Confluence'].map((w) => [w, htmlCells])),
   Word: docxCells,
-  ...Object.fromEntries(['LaTeX', 'AsciiDoc', 'DocBook', 'DITA', 'wikitext', 'Typst', 'Textile'].map((w) => [w, null])),
+  ...Object.fromEntries(['LaTeX', 'AsciiDoc', 'DocBook', 'DITA', 'wikitext', 'Typst', 'Textile', 'RTF'].map((w) => [w, null])),
 };
 // Writers whose format cannot merge cells, each with why: they must spread them.
 const SPREADS = {
@@ -101,7 +101,7 @@ const CARRIES = ['round-trip Markdown', 'editor source'];
 // must excuse a table in this run.
 const PLAIN = 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph';
 const EXCUSED = [
-  ...['Confluence', 'MJML', 'reveal.js', 'LaTeX', 'wikitext', 'AsciiDoc', 'DocBook', 'Typst', 'DITA', 'Textile'].map((w) => [w, 'merged', `${PLAIN}: no merged cells yet`]),
+  ...['Confluence', 'MJML', 'reveal.js', 'LaTeX', 'wikitext', 'AsciiDoc', 'DocBook', 'Typst', 'DITA', 'Textile', 'RTF'].map((w) => [w, 'merged', `${PLAIN}: no merged cells yet`]),
   ...['man page', 'reStructuredText', 'Org', 'Jira', 'BBCode', 'SSML'].map((w) => [w, 'spread', `${PLAIN}, not its table form; the spaces before a row's first cell can go`]),
   ...['Slack messages', 'Discord messages'].flatMap((w) => ['words', 'spread'].map((a) => [w, a, "the chat writer's table reads no spans: a covered cell's words show"])),
   ...['words', 'spread'].map((a) => ['editor export', a, "the editor's Markdown reads no spans: a covered cell's words show"]),

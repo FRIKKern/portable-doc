@@ -619,6 +619,28 @@ marker) has a zero-width space after it, so no forum reads it as a tag, and
 each `[/code` in code has one too. Nothing is fetched or read. `portable-doc
 render --format bbcode` prints it, `--bbcode-flavor steam` for Steam.
 
+## RTF
+
+`toRtf(doc)` writes the doc as Rich Text Format, which WordPad, TextEdit and any
+word processor open with no zip and no Office. The header holds a font table (a
+serif, a sans and a monospace), a colour table and a stylesheet of Normal,
+heading 1 to 6 (each with its `\outlinelevel`, so the word processor shows an
+outline), Quote and Code; `{\info}` holds the title, the author and, when
+`meta.date` opens with a date, its day. `\b`, `\i`, `\ul` and `\strike` are the
+marks and `\f2` code; a link to a safe address is a `HYPERLINK` field (a `#`
+link, or an address holding a `"`, is its words alone); list items are `\pntext`
+bullets, numbers from the list's start or checklist boxes (`☐`, `☒`), a quarter
+inch deeper for each list an item is in, a block under an item at its words'
+indent; tables are `\trowd` rows with even `\cellx` widths and a bold `\trhdr`
+head row; code is in the Code style, a `\line` between its lines; a callout is
+a bordered paragraph led by its label in bold; a footnote marker is a `\chftn`
+with its `{\footnote}`; and an image is its alt text and address, no picture
+embedded. Every character of the doc's text is escaped: `\`, `{` and `}` with a
+backslash, each UTF-16 unit past 127 as `\uN?`, so no text opens a control word
+or a group. No clock is read: the same doc gives the same bytes. Nothing is
+fetched or read. `portable-doc render --format rtf` prints it; `fromRtf` reads it
+back.
+
 ## SSML
 
 `toSsml(doc)` writes the doc as SSML 1.1 for text-to-speech services (Azure,

@@ -2,14 +2,14 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, fromRtf for RTF, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WRITERS, chunkText, docbookText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
-import { fromAsciiDoc, fromHtml, fromMarkdown, toEmailHtml, toMarkdown } from './index.js';
+import { fromAsciiDoc, fromHtml, fromMarkdown, fromRtf, toEmailHtml, toMarkdown } from './index.js';
 import { inlineText } from './inline.js';
 
 // Markup of every format, as words.
@@ -321,6 +321,8 @@ const READERS = {
   mjml: mjmlWords,
   revealjs: mjmlWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
+  // RTF: read back by the RTF import, so a word that opened a control word or a group is caught.
+  rtf: (output) => blocksText(fromRtf(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };
 
