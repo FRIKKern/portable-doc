@@ -79,6 +79,7 @@ published before `@portable-doc/cli`.
 | [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
+| [`translations [folder] [--source <lang>] [--json] [--check]`](#translations) | check a docs folder kept in several languages for missing, incomplete and stale translations |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
@@ -2309,6 +2310,35 @@ changed since the export is left alone; each is listed on stderr. Exit 0 when
 written, 1 when the translated doc does not validate (its errors are listed and
 nothing is written), 2 for a usage error, an unreadable file, bad JSON or a file
 that is not a doc.
+
+## Translations
+
+```console
+$ npx portable-doc translations docs
+layout suffix, source en
+lang  done  missing  incomplete  stale
+de    0     1        0           1
+nb    1     0        1           0
+
+missing     de  faq.de.json  no translation of faq.json
+stale       de  guide.de.json  guide.json changed its words in 3f2a9c1
+incomplete  nb  guide.nb.json  lacks "Upgrading"
+```
+
+Docs kept in several languages fall behind quietly. `translations` reads a
+folder kept as `guide.json` beside `guide.nb.json` and `guide.de.json`, or as
+top-level `en/`, `nb/` and `de/` folders named by language tags (`portable-doc.json`'s
+`translations.layout`, `"suffix"` or `"folders"`, overrides the guess), pairs
+each source doc (`--source`, default `en`) with its translations and, for each
+language that has any, names the source docs with no translation, the
+translations lacking sections the source has or holding extra ones (headings
+matched by id, else by place among the headings of their level), and, in a git
+repository, the translations whose newest commit is older than the source's
+newest commit that changed its words; a commit that only reorders keys or
+re-indents does not count. git runs without a shell.
+
+`--check` exits 1 on any problem, for CI. `--json` prints `{ languages, problems }`;
+the MCP `translations` tool gives the same for docs sent to it, without the git part.
 
 ## Excerpt
 

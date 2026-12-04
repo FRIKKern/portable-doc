@@ -69,6 +69,11 @@ const paperDocs = [{ name: 'a.json', doc: cites('knuth1984') }, { name: 'b.json'
 for (const { name, doc } of paperDocs) write(papers, name, doc);
 const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => ({ id, type: 'paragraph', text: id })) };
 const REFS = write(tmp, 'refs.json', refs);
+// guide.nb.json lacks the Tide section and moorings has no nb: a temp folder outside git, so nothing is stale.
+const intl = path.join(tmp, 'intl');
+fs.mkdirSync(intl);
+const intlDocs = [{ name: 'guide.json', doc: guide }, { name: 'guide.nb.json', doc: { ...guide, blocks: guide.blocks.slice(0, 7) } }, { name: 'moorings.json', doc: moorings }];
+for (const { name, doc } of intlDocs) write(intl, name, doc);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -167,6 +172,7 @@ const PAIRS = {
     cli_: (r) => r.map(({ docs: files, ...rest }) => ({ ...rest, names: files.map(base) })), tool_: (r) => r.tags },
   tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
   toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
+  translations: { cli: [intl, '--json'], tool: { docs: intlDocs }, shape: [] },
   tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
   types: { cli: ['heading', '--json'], tool: { type: 'heading' }, shape: ['extra: the tool adds old names, aliases and examples, as types --example prints'],
     tool_: pick(['type', 'tier', 'fields']) },
