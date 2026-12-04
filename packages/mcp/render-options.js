@@ -4,7 +4,7 @@
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { blockSchema } from '@portable-doc/validate';
 import { nearestType } from './explain-words.js';
-import { clip, missed, section } from './section.js';
+import { clip, missed, section } from '../cli/doc-section.js';
 
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;

@@ -5,7 +5,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
-import { clip } from './section.js';
+import { clip } from '../cli/doc-section.js';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { VIEWS } from './diff-ids.js';
 

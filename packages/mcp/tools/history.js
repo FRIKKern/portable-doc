@@ -4,7 +4,7 @@
 
 import { cellBudget } from '../../cli/diff-core.js';
 import { measurePair, sectionRows, versionOf } from '../../cli/history-core.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 import { LOCAL, bad, isMap, result } from '../tool-kit.js';
 
 export const MAX_HISTORY_VERSIONS = 200;

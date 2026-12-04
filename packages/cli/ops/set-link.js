@@ -3,8 +3,8 @@
 // as the links tool lists them (link marks, link nodes, an action's href, an image's src), so a dead
 // address the links tool found is fixed with one op. A refusal says why in `reason`, and a `from`
 // the block does not hold lists the `addresses` it does, so the caller can fix the op from the reply.
-import { addresses } from '../../cli/link-list.js';
-import { safeUrl } from '../../text/util.js';
+import { addresses } from '../link-list.js';
+import { safeUrl } from '@portable-doc/text';
 import { exactKeys, isString, refusal, same } from './terms.js';
 import { blocksWithId } from './tree.js';
 

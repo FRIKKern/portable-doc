@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validCardInline, validTableInline } from './ops/inline.js';
+import { validCardInline, validTableInline } from '../cli/ops/inline.js';
 
 const text = (value) => ({ type: 'text', value });
 const EVERY = [

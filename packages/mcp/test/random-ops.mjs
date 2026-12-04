@@ -1,6 +1,6 @@
-import { tableSafety } from '../ops/intents.js';
-import { RAISED, normalizeRenderShapes } from '../ops/persist.js';
-import { project } from '../ops/table.js';
+import { tableSafety } from '../../cli/ops/intents.js';
+import { RAISED, normalizeRenderShapes } from '../../cli/ops/persist.js';
+import { project } from '../../cli/ops/table.js';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;

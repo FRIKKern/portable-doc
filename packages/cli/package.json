@@ -5,9 +5,9 @@
   "type": "module",
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
-  "scripts": { "prepack": "node ../../scripts/generate-cli-man.mjs man" },
+  "scripts": { "prepack": "node ../../scripts/generate-cli-man.mjs man", "man": "node ../../scripts/generate-cli-man.mjs man" },
   "directories": { "man": "man" },
-  "files": ["*.js", "bin", "commands", "templates", "json-shapes", "man"],
+  "files": ["*.js", "bin", "commands", "ops", "templates", "json-shapes", "man"],
   "bin": { "portable-doc": "./bin/portable-doc.mjs" },
   "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js" },
   "dependencies": {

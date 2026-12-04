@@ -4,7 +4,7 @@
 
 import { validate } from '@portable-doc/validate';
 import { retag, similar as similarGroups, tagRows } from '../../cli/commands/tags.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_TAGS_DOCS = 500;

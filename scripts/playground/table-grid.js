@@ -5,7 +5,7 @@
 // columns and rows they name. Each edit returns a new block; the block given is not changed. Sort,
 // transpose and drop empty rows are `portable-doc table`'s own edits (packages/cli/table-core.js).
 
-import * as tableOps from '../../packages/mcp/ops/table.js';
+import * as tableOps from '../../packages/cli/ops/table.js';
 import { Refused, editTableWith } from '../../packages/cli/table-core.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
