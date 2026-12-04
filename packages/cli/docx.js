@@ -50,6 +50,29 @@ const bodyOf = (b) => (Array.isArray(b.content) && b.content.length ? b.content 
 const para = (inner, props = '') => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inner}</w:p>`;
 const styled = (style, inner, extra = '') => para(inner, `<w:pStyle w:val="${style}"/>${extra}`);
 
+const spanInt = (v, min) => {
+  const n = typeof v === 'string' && /^[+-]?\d+$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && n >= min ? n : null;
+};
+// A table's spans over its body rows as the renderer takes them, each [row, col, rows, cols]: clamped to the
+// table, a 1x1 one dropped, and taken in order until the cells they cover would pass the table's own.
+function tableSpans(spans, lens) {
+  let left = lens.reduce((n, l) => n + l, 0);
+  const out = [];
+  for (const s of asList(spans).filter(isMap)) {
+    const [r0, c0] = [spanInt(s.row, 0), spanInt(s.col, 0)];
+    if (r0 === null || c0 === null || r0 >= lens.length || c0 >= lens[0] || c0 >= lens[r0]) continue;
+    const [rs, cs] = [Math.min(spanInt(s.rowspan, 1) ?? 1, lens.length - r0), Math.min(spanInt(s.colspan, 1) ?? 1, lens[0] - c0)];
+    let cells = 0;
+    for (let r = r0; r < r0 + rs; r++) cells += Math.max(Math.min(c0 + cs, lens[r]) - c0, 0);
+    if (rs * cs === 1) continue;
+    if (Math.max(cells, rs) > left) break;
+    left -= Math.max(cells, rs);
+    out.push([r0, c0, rs, cs]);
+  }
+  return out;
+}
+
 /**
  * The doc as .docx bytes. `base` is the folder a local image's address is read from; with `files: false`
  * no file is read and a local image is its alt text. A data: image is packed in either way.
@@ -127,16 +150,27 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     if (!head.length && asList(b.columns).length) head = asList(b.columns).map((c) => (isMap(c) ? (c.text ?? c.key ?? '') : c));
     const cols = rows.reduce((n, r) => Math.max(n, cellsOf(r).length), head.length);
     if (cols === 0) return '';
-    const cell = (c, bold) => {
+    const cell = (c, bold, span = 1, merge = '') => {
       const content = isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c;
-      return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9026 / cols)}" w:type="dxa"/></w:tcPr>${para(inline(content, { bold }))}</w:tc>`;
+      return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9026 / cols) * span}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${merge}</w:tcPr>${para(inline(content, { bold }))}</w:tc>`;
     };
-    const row = (cells, isHead) => `<w:tr>${isHead ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${Array.from({ length: cols }, (_, i) => cell(cells[i] ?? '', isHead)).join('')}</w:tr>`;
+    // Merged cells as the renderer merges them: an origin spans its columns (gridSpan) and rows (vMerge);
+    // a cell it covers is left out, or, in its first column below, continues it.
+    const body = rows.map(cellsOf);
+    const origin = new Map();
+    const hidden = new Map(); // "r,c" → the columns a covered cell continues, 0 when it is left out
+    for (const [r0, c0, rs, cs] of tableSpans(b.spans, body.map((r) => r.length))) {
+      if (!origin.has(`${r0},${c0}`)) origin.set(`${r0},${c0}`, [rs, cs]);
+      for (let r = r0; r < r0 + rs; r++) for (let c = c0; c < Math.min(c0 + cs, cols); c++) if ((r !== r0 || c !== c0) && !hidden.has(`${r},${c}`)) hidden.set(`${r},${c}`, c === c0 ? cs : 0);
+    }
+    const bodyCell = (r, c, k = `${r},${c}`, [rs, cs] = origin.get(k) ?? [1, 1]) =>
+      hidden.has(k) ? (hidden.get(k) ? cell('', false, hidden.get(k), '<w:vMerge/>') : '') : cell(body[r][c] ?? '', false, cs, rs > 1 ? '<w:vMerge w:val="restart"/>' : '');
+    const row = (cells, isHead, r) => `<w:tr>${isHead ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${Array.from({ length: cols }, (_, i) => (isHead ? cell(cells[i] ?? '', true) : bodyCell(r, i))).join('')}</w:tr>`;
     const border = (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="A0A0A0"/>`;
     const props = `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders></w:tblPr>`;
     const grid = `<w:tblGrid>${`<w:gridCol w:w="${Math.floor(9026 / cols)}"/>`.repeat(cols)}</w:tblGrid>`;
     // A table followed straight by another merges with it in Word; the empty paragraph keeps them apart.
-    return `<w:tbl>${props}${grid}${head.length ? row(head, true) : ''}${rows.map((r) => row(cellsOf(r), false)).join('')}</w:tbl>${para('')}`;
+    return `<w:tbl>${props}${grid}${head.length ? row(head, true) : ''}${body.map((r, i) => row(r, false, i)).join('')}</w:tbl>${para('')}`;
   }
 
   // A local or data: png, jpeg or gif packed in at its width and height (the block's, else the picture's), scaled
