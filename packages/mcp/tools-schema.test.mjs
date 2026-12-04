@@ -55,6 +55,7 @@ const SAMPLES = {
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
   check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]] } },
   cite: { base: { docs: NAMED } },
+  config: { base: { config: { extends: './shared.json', lint: { maxWords: 120 } } }, args: { files: [{ 'shared.json': { extends: 'strict' } }] } },
   concat: { base: { docs: [DOC, DOC] }, args: { tag: ['billing'] }, with: { tag: { docs: [NAMED[0], { name: 'b.json', doc: DOC }] } } },
   convert: {
     base: { text: MARKDOWN, from: 'markdown', to: 'markdown' },
@@ -78,6 +79,7 @@ const SAMPLES = {
   explain: { base: { errors: [{ code: ERROR_CODE, path: '/blocks/0' }] }, args: { doc: [DOC] } },
   feed: { base: { docs: NAMED, base_url: 'https://example.com/' }, args: { title: ['Harbour news'], author: ['Harbour office'], ext: ['.html', '/'], tags: [['harbour']] }, with: { tags: { per_tag: true } } },
   find: { base: { doc: DOC, text: 'water' }, args: { regex: ['wat.r'], type: ['paragraph'] }, with: { regex: { text: undefined } } },
+  format: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   get: { base: { doc: DOC, key: 'start' }, args: { key: ['start', '/blocks/2'], keys: [['start', '/blocks/0']] }, with: { keys: { key: undefined } } },
   graph: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }] }, args: { to: ['b.json'], root: ['a.json'], from: ['a.json'] } },
   history: { base: { versions: [{ label: 'v1', doc: DOC }, { label: 'v2', doc: DOC }] }, args: { section: ['start', '/blocks/2'] } },
