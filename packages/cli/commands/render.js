@@ -27,6 +27,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
+import { footnotesError, placeFootnotes } from '../render-footnotes.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -49,7 +50,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [--footnotes end|section|inline [--footnotes-restart]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -114,6 +115,11 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --references <doc>    with --cite: the references doc, inside the doc's folder; else the one
                         portable-doc.json's "references" names
   --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
+  --footnotes <f>       where the notes go, in every format: end (the default) after the doc; section
+                        after each top-level section, under a Notes line; inline as [note text] in
+                        place of each marker. LaTeX, Typst, DocBook, DITA, RTF, AsciiDoc, Org, rst,
+                        wikitext and odt keep their real footnotes, so inline is section there
+  --footnotes-restart   with --footnotes section: number each section's notes from 1
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -123,7 +129,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--footnotes': 'footnotes=', '--footnotes-restart': 'footnotesRestart', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -165,6 +171,8 @@ export async function run(args, io) {
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
+  const footnotesProblem = footnotesError(opts.footnotes, opts.footnotesRestart);
+  if (footnotesProblem) throw new UsageError(footnotesProblem);
   const citeProblem = citeError(opts, format);
   if (citeProblem) throw new UsageError(citeProblem);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -212,6 +220,7 @@ export async function run(args, io) {
     if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
     ({ doc, bibliography } = cited);
   }
+  doc = placeFootnotes(doc, { mode: opts.footnotes, restart: opts.footnotesRestart, format });
   let resolve = null;
   if (opts.wikilinks !== undefined) {
     const docs = [];
