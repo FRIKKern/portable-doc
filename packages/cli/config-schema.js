@@ -143,6 +143,7 @@ export function configSchema() {
       },
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
       editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
+      issueUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', description: 'An http or https address of a page\'s Report a problem with this page link, {title} the doc\'s title, {path} its path from the repo\'s root and {url} the page\'s --base-url address, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}&body={url}": render --standalone shows it beside Edit this page.' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

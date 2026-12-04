@@ -965,6 +965,12 @@ $ cat notes.json | npx portable-doc render --format text
   holding `{path}` such as `"https://forge.example.com/edit/main/{path}"`,
   an Edit this page link follows, `{path}` the doc's path from the repo's root,
   URL-encoded. A doc from stdin gets a date only from `meta.updated`.
+  With `issueUrl`, an http or https address such as
+  `"https://forge.example.com/issues/new?title={title}&body={url}"`, a
+  Report a problem with this page link follows, `{title}` the doc's title,
+  `{path}` its path as above and `{url}` the page's address from
+  `--base-url` (empty without), each URL-encoded; it is a plain link, so
+  nothing is sent.
   `--no-footer` leaves the footer out.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
