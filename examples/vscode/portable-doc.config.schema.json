@@ -109,6 +109,10 @@
               "link-self",
               "heading-long",
               "link-local",
+              "callout-empty",
+              "list-single-item",
+              "table-wide",
+              "image-heavy",
               "alt-long",
               "terms"
             ]
@@ -154,6 +158,24 @@
             "minLength": 1
           },
           "description": "The team's own hosts links may go to though only its network reaches them, such as [\"build.internal\", \"*.corp.example\", \"10.0.0.5\"]: link-local leaves them alone."
+        },
+        "maxColumns": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 30,
+          "description": "The most columns a table may have before table-wide warns (default 7)."
+        },
+        "maxCellWords": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "The most words a table cell may hold before table-wide warns (default 60)."
+        },
+        "maxKB": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 20000,
+          "description": "The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc's folder, or a data: image in MCP and the playground."
         }
       },
       "additionalProperties": false,
@@ -319,6 +341,10 @@
           "link-self",
           "heading-long",
           "link-local",
+          "callout-empty",
+          "list-single-item",
+          "table-wide",
+          "image-heavy",
           "alt-long",
           "terms"
         ]

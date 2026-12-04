@@ -15,6 +15,8 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
+import { localImageBytes } from '../lint-image-file.js';
+import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
 import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
@@ -53,11 +55,17 @@ heading ending in . : ; or , (heading-punctuation; not an ellipsis, etc., e.g., 
 one alt text on images of different sources (alt-repeated), a link to the doc itself, its
 first heading or the heading of the section it sits in (link-self; toc links left alone; the
 doc's file, or the --stdin-filename one, names its own ./doc.json links), a heading of more
-than portable-doc.json's lint.headingMaxWords words (heading-long; 12 by default, 3 to 50)
-and a link or image to localhost, a loopback, private or link-local address, a .local, .internal, .lan or
+than portable-doc.json's lint.headingMaxWords words (heading-long; 12 by default, 3 to 50),
+a link or image to localhost, a loopback, private or link-local address, a .local, .internal, .lan or
 .home.arpa name or a file: path (link-local; read from the address alone, so
 2130706433 and 0x7f.1 count as 127.0.0.1; nothing looked up or fetched; lint.allowHosts
-exempts the team's own hosts).
+exempts the team's own hosts), a callout or expandable whose body has no words
+(callout-empty; a title alone does not count), a bullet or numbered list of one item
+with nothing under it (list-single-item; not a checklist, nor a list in a table, a step
+or a list item), a table of more than lint.maxColumns columns (default 7) or with a cell of
+more than lint.maxCellWords words (default 60) (table-wide) and a local image file in the doc's
+folder over lint.maxKB kilobytes (image-heavy, default 500; web and data: images not weighed,
+nothing fetched).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -71,6 +79,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
+             callout-empty, list-single-item, table-wide, image-heavy,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
@@ -78,6 +87,7 @@ A note is read as import reads it, so block paths in the output are its imported
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
+             make a list of one item a paragraph (its marks and id kept),
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              naming each fix on stderr; print the
@@ -185,7 +195,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, fileName: file === '-' ? io.stdinFilename : file }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -305,6 +315,17 @@ matches its own host, and one with a leading \`*.\` its subdomains too. Every
 card or an action, is named with its host and the closest allowed one.
 Relative links, \`#anchors\` and \`mailto:\` are never flagged, nothing is
 fetched, and \`--fix\` leaves it to you.
+
+\`table-wide\` names a table of more than \`lint.maxColumns\` columns (default 7,
+from 3 to 30) and a table with a cell of more than \`lint.maxCellWords\` words
+(default 60): in email, chat and on a phone they scroll sideways or read as a
+wall of text, so split the table or make it a list. \`image-heavy\` names an
+image whose \`src\` is a local file inside the doc's folder, resolved as \`images\`
+resolves it, that weighs more than \`lint.maxKB\` kilobytes (default 500, from 50
+to 20,000). A path out of the folder is never read, web and \`data:\` images are
+not weighed and nothing is fetched; MCP lint and the playground, which have no
+files, weigh \`data:\` images by their decoded size instead. \`check --cache\`
+lints a doc with a local image again each run, as its file may have changed.
 
 \`linked-heading-id\` names a heading with no \`id\` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
