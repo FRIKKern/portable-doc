@@ -16,8 +16,8 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const UPPER = /\p{Lu}/u;
 const LOWER = /\p{Ll}/u;
 
-// The heading's text leaves a reader sees, in order, code and maths left out: { holder, key }.
-function leaves(b) {
+/** The heading's text leaves a reader sees, in order, code and maths left out: { holder, key }. */
+export function leaves(b) {
   const out = [];
   const walk = (v, depth) => {
     if (depth > 64) return;
