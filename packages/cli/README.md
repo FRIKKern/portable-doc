@@ -69,6 +69,7 @@ published before `@portable-doc/cli`.
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
+| [`goals [folder]`](#goals) | list the writing targets in portable-doc.json with the words written, days left and state |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
@@ -1946,7 +1947,35 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--goals` prints, in place of the counts, the writing targets in
+`portable-doc.json` as `portable-doc goals` prints them, from the folder
+given or the working one (`--json` as `goals --json`; `--today` sets
+the day to count from); it cannot go with the other views or `--no-config`.
 An unreadable file or bad JSON exits 2 and gets no row.
+
+## Goals
+
+```console
+$ npx portable-doc goals docs --today 2026-12-04
+guides/install.json: 1200 of 1500 words (80%), 7 days left to 2026-12-11, on track, owner @ana
+```
+
+Writing targets kept beside the docs, not in a spreadsheet: `goals` in
+`portable-doc.json` is a list of `{ path, section?, words, due?, owner? }`,
+the path from that file's folder and inside it, words from 1 to 1,000,000 and
+due a day as `YYYY-MM-DD`. `portable-doc goals` prints one line per goal:
+the doc's words now, counted as `stats` counts them (with `section`, only that
+top-level section's, named by its heading's text or its block path such as
+`/blocks/4`), the percent of the target, the days left to due and a state:
+`met`, `overdue` (past due and not met), `behind` (fewer words than a
+straight line from 0 on the goal's start to all of them on the due day needs;
+the start is the day git first shows the goal's path in `portable-doc.json`,
+else today) or `on track`. The owner is shown as written. `--json` prints
+`[{ path, section, owner, target, words, percent, due, daysLeft, start, state }]`;
+`--overdue` lists only the overdue goals and exits 1 when there is one, for a
+CI step; `--today` sets the day to count from. `stats --goals` prints the
+same lines, and `report` adds them as a Goals section. A goal whose doc or
+section cannot be read is named on stderr and exits 2.
 
 ## Find
 
@@ -3478,7 +3507,10 @@ problems, links in and out) that sorts by a click on a column head, each row
 opening on its problems with their block paths, and the lists of dead links
 and orphans. With a `budget` in `portable-doc.json`, each row opens on
 the percent of its size budget the doc uses, as `stats` shows it, and in
-JSON each doc gains `budget: { words, minutes, sections }`. It needs no
+JSON each doc gains `budget: { words, minutes, sections }`. With `goals`
+in `portable-doc.json`, a Goals section lists each writing target as
+`portable-doc goals` prints it, and the JSON gains `goals`, as
+`goals --json` gives them; `--today` sets the day they count from. It needs no
 script and no outside file and carries the
 Content-Security-Policy `render --standalone` uses, so it opens offline.
 `--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
@@ -4127,7 +4159,10 @@ the file's folder such as `import refs.bib` writes, makes `check`'s links check
 resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
 its block ids and report a key it lacks as `missing`; a references doc it cannot
 read exits 2. `"journal": "journal"` is the folder, from the file's folder,
-`new --daily` writes the day's note into; see New above. The file is checked strictly: bad JSON, an
+`new --daily` writes the day's note into; see New above. `"goals": [{ "path":
+"guides/install.json", "words": 1500, "due": "2026-12-11" }]` sets writing targets,
+each path inside the file's folder, that `goals`, `stats --goals` and `report` show
+progress toward; see Goals above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 Many repos can share one set of rules with `extends`: `"strict"` or

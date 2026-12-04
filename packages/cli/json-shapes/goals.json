@@ -1,0 +1,20 @@
+{
+  "description": "goals [folder] --json: each writing target in portable-doc.json with its words now, percent, days left to due and state",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["path", "section", "owner", "target", "words", "percent", "due", "daysLeft", "start", "state"],
+    "properties": {
+      "path": {"type": "string"},
+      "section": {"type": ["string", "null"]},
+      "owner": {"type": ["string", "null"]},
+      "target": {"type": "integer"},
+      "words": {"type": "integer"},
+      "percent": {"type": "integer"},
+      "due": {"type": ["string", "null"]},
+      "daysLeft": {"type": ["integer", "null"]},
+      "start": {"type": "string"},
+      "state": {"enum": ["met", "on track", "behind", "overdue"]}
+    }
+  }
+}

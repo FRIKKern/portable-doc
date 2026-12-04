@@ -59,6 +59,8 @@ const RUNS = {
   explain: { args: (d) => ['explain', d, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },
   formats: { args: () => ['formats', '--json'] },
+  // With goals in a portable-doc.json beside the samples, so the rows are real.
+  goals: { args: (d) => (fs.writeFileSync(path.join(d, 'portable-doc.json'), JSON.stringify({ goals: [{ path: 'a.json', words: 10, due: '2026-12-31', owner: '@ana' }, { path: 'b.json', section: 'Tides', words: 2 }] })), ['goals', d, '--json', '--today', '2026-12-04']) },
   graph: { args: (d) => ['graph', d, '--json'] },
   history: { args: (d) => ['history', `${d}/a.json`, '--json'], git: true },
   images: { args: (d) => ['images', d, '--json'] },

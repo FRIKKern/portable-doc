@@ -14,6 +14,7 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf } from '../config.js';
 import { esc } from '../diff-html.js';
 import { changedFiles } from '../changed-docs.js';
 import { stats } from '../doc-stats.js';
+import { goalLine, goalRows, goalsToday } from '../goals.js';
 import { orphansOf } from '../graph-map.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
 import { newLine, reportMarkdown } from '../report-markdown.js';
@@ -25,7 +26,7 @@ export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems]
-                       [--new-since <ref>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
+                       [--new-since <ref>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]] [--today <date>]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
@@ -33,7 +34,8 @@ the docs as graph does, then writes one standalone HTML page: a summary line (do
 orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
 sorted by a click on a column head, each row opening on its problems with their block paths, and the
 lists of dead links and orphans. With a budget in portable-doc.json, each doc's row opens on the
-percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
+percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). With goals in
+portable-doc.json, a Goals section lists each as portable-doc goals does (JSON: goals, as goals --json). No script, no outside assets, render --standalone's
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
   --json                 write the same data as JSON: { summary, docs, deadLinks, orphans }
@@ -51,12 +53,13 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
+  --today <date>         the day goals count from, as YYYY-MM-DD (default today in UTC)
 ${PICK_USAGE}
 ${CONFIG_HELP}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
 an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=', '--today': 'today=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -193,6 +196,9 @@ const problemItem = (p) => `<li>${where(p)}</li>`;
 // With a baseline, the problems it holds back in a row, after its new ones.
 const heldLine = (n) => (n ? `<p>${plural(n, 'baselined problem')} not listed.</p>` : '');
 
+// portable-doc.json's goals, one line each as goals prints them.
+const goalsSection = (rows) => `<h2>Goals</h2>\n<ul>\n${rows.map((r) => `<li>${esc(goalLine(r))}</li>`).join('\n')}\n</ul>\n`;
+
 // --show-baselined: the baseline's problems, closed until clicked.
 const baselinedSection = (list) => `<h2>Baselined problems</h2>
 <details class="baselined"><summary>${plural(list.length, 'problem')} the baseline accepts</summary>
@@ -223,7 +229,7 @@ ${lead}<p class="summary">${plural(s.docs, 'doc')}; ${problems}; ${plural(s.orph
 <div class="rows"><div class="head">${heads}</div>
 ${rows.join('\n')}
 </div></div>
-<h2>Dead links</h2>
+${data.goals ? goalsSection(data.goals) : ''}<h2>Dead links</h2>
 ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.path || '(root)')}</code>: ${esc(d.message)}</li>`), 'No dead links.')}
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
@@ -242,6 +248,7 @@ export async function run(args, io) {
   if (newSince && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError('--new-since holds the docs against the ref instead of a baseline: leave out --baseline');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
   const config = configOf(opts);
+  const today = goalsToday(opts.today);
   const lintOptions = lintOptionsOf({}, config);
   const baseline = newSince ? null : baselineFor(opts.baseline, config);
   if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
@@ -272,6 +279,7 @@ export async function run(args, io) {
   const all = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
   const listed = only && new Set([...files].filter(([, f]) => only.has(path.resolve(f))).map(([name]) => name));
   const data = newSince ? newSinceData(all, docs, listed, at, opts.newSince, lintOptions) : all;
+  if (config?.goals?.length) data.goals = await goalRows(config, today, io);
   const base = output === null ? process.cwd() : path.dirname(path.resolve(output));
   const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: newSince ? null : listed }) : reportPage(data);
   if (output === null) io.stdout(out);
@@ -301,7 +309,10 @@ problems, links in and out) that sorts by a click on a column head, each row
 opening on its problems with their block paths, and the lists of dead links
 and orphans. With a \`budget\` in \`portable-doc.json\`, each row opens on
 the percent of its size budget the doc uses, as \`stats\` shows it, and in
-JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
+JSON each doc gains \`budget: { words, minutes, sections }\`. With \`goals\`
+in \`portable-doc.json\`, a Goals section lists each writing target as
+\`portable-doc goals\` prints it, and the JSON gains \`goals\`, as
+\`goals --json\` gives them; \`--today\` sets the day they count from. It needs no
 script and no outside file and carries the
 Content-Security-Policy \`render --standalone\` uses, so it opens offline.
 \`--json\` writes the same data as \`{ summary, docs, deadLinks, orphans }\`.

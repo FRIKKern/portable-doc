@@ -16,6 +16,7 @@ import { folderLines, folderOf, folderTable, grouped, sinceFolderLines, sinceFol
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
 import { UsageError, jsonText, load, number, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
+import { listGoals } from './goals.js';
 
 // The counting lives in doc-stats.js, with no file access, so the playground bundles the same code.
 export { stats };
@@ -23,7 +24,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N]] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N]] [--authors [--by-doc] [--emails]] [--goals [--today <date>]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -60,6 +61,10 @@ ${PICK_USAGE}
   --by-doc     with --authors, then one line per doc: its top author and their words of the doc's;
                --json { authors, docs: [{ file, author, words, total }] }
   --emails     with --authors, each author's email addresses too, --json as emails: [...]
+  --goals      in place of the counts, goals' lines: each writing target in the portable-doc.json found
+               from the folder given (default the working one) with its words, percent, days left and
+               state, as portable-doc goals prints them; --json as goals --json
+  --today <date>  with --goals, the day to count from, as YYYY-MM-DD (default today in UTC)
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
   --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
                links, images; a total row when more than one doc (not with --json or --sections)
@@ -70,7 +75,7 @@ shows the percent of its limits it uses (budget words 95%, minutes 41%), --json 
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
 
-export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
+export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=', '--goals': 'goals', '--today': 'today=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 export function total(list) {
@@ -188,6 +193,12 @@ export async function run(args, io) {
   if ((opts.byDoc || opts.emails) && !opts.authors) throw new UsageError(`${opts.byDoc ? '--by-doc' : '--emails'} goes with --authors`);
   if (opts.by !== undefined) checkBy(files, opts);
   else if (opts.depth !== undefined) throw new UsageError('--depth goes with --by folder');
+  if (opts.goals) {
+    const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'since', 'by', 'authors', 'noConfig'].find((k) => opts[k] !== undefined && opts[k] !== false);
+    if (other) throw new UsageError(`--goals cannot be used with --${other === 'noConfig' ? 'no-config' : other}`);
+    return listGoals(files, { json: opts.json, today: opts.today }, io);
+  }
+  if (opts.today !== undefined) throw new UsageError('--today goes with --goals');
   if (opts.authors) return runAuthors(files, opts, io);
   if (opts.since !== undefined) return runSince(files, opts, io);
   const config = opts.noConfig ? null : readConfig();
@@ -360,4 +371,8 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, \`--json\` as \`folders: [{ folder, then, now, delta }]\`
 beside \`since\` and \`total\`. It cannot go with \`--csv\`, \`--sections\`,
 \`--readability\`, \`--top\`, \`--near\` or \`--authors\`, nor read stdin.
+\`--goals\` prints, in place of the counts, the writing targets in
+\`portable-doc.json\` as \`portable-doc goals\` prints them, from the folder
+given or the working one (\`--json\` as \`goals --json\`; \`--today\` sets
+the day to count from); it cannot go with the other views or \`--no-config\`.
 An unreadable file or bad JSON exits 2 and gets no row.`;

@@ -27,6 +27,7 @@ const every = {
   index: 'search.json',
   references: 'references.json',
   journal: 'journal',
+  goals: [{ path: 'guides/install.json', section: 'Setup', words: 1500, due: '2026-12-11', owner: '@ana' }],
   extends: 'strict',
 };
 const keys = (o) => Object.keys(o).sort();

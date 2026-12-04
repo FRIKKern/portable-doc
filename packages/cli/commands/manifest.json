@@ -24,6 +24,7 @@
   {"name":"toc","order":7.1,"synopsis":"<file...> [--check] [--write] [--staged] [--since <ref>]","summary":"write or refresh a doc's toc block from its headings"},
   {"name":"tree","order":7.2,"synopsis":"[file]","summary":"list every block, nested ones too, with its block path"},
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
+  {"name":"goals","order":7.505,"synopsis":"[folder]","summary":"list the writing targets in portable-doc.json with the words written, days left and state"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
   {"name":"index","order":7.615,"synopsis":"<file or folder...>","summary":"write the search index of a folder as one JSON file a static site loads, ranked as search ranks"},

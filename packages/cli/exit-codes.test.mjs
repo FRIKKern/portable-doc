@@ -128,6 +128,8 @@ const CASES = [
   ['formats', 'usage', ['--reads', '--writes']],
   ['config', 'ok', [tmp]],
   ['config', 'unset key', ['--key', 'lint.only', tmp], /unset/],
+  ['goals', 'ok', [tmp]],
+  ['goals', 'usage', [missing]],
   ['config', 'ok', ['--check', tmp]],
 ];
 
