@@ -20,6 +20,7 @@ import { links } from './link-list.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
+import { fixDates } from './lint-dates.js';
 
 // Word fix rounds at most: a terms list that turns words round in a ring ({ "a": "b", "b": "a" }) never settles.
 const WORD_ROUNDS = 8;
@@ -120,15 +121,16 @@ function pinLinked(blocks, counts) {
  * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words;
  * `headingCase` the team's heading case, 'sentence' or 'title' (none recased when unset);
  * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted);
- * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset).
+ * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset);
+ * `dates` { format, lang }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that form.
  */
-export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined) {
+export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, dates = {}) {
   // First, so its path is the doc's as given: the footnote block stays where it is.
   const fixes = footnotes && !skip.has('footnote-unused') ? fixFootnotes(blocks) : [];
   // First too, so each id is the anchor the links reach in the doc as given.
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given.
-  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation');
+  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (dates.format !== undefined && !skip.has('date-format'));
   const before = wording ? anchors(outline(blocks)) : [];
   // Again until a round fixes nothing, so a second fix finds nothing: a recased heading can make a
   // term ("node setup" -> "Node Setup"), a term a doubled word, and "the the the" loses one word a round.
@@ -139,6 +141,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
       ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
       ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
       ...(skip.has('heading-punctuation') ? [] : fixHeadingPunctuation(blocks)),
+      ...(skip.has('date-format') ? [] : fixDates(blocks, dates.format, dates.lang)),
     ];
     if (!found.length) break;
     for (const fix of found) words.push(fix);

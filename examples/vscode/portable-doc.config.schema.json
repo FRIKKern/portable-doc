@@ -113,6 +113,7 @@
               "list-single-item",
               "table-wide",
               "image-heavy",
+              "date-format",
               "alt-long",
               "terms"
             ]
@@ -158,6 +159,17 @@
             "minLength": 1
           },
           "description": "The team's own hosts links may go to though only its network reaches them, such as [\"build.internal\", \"*.corp.example\", \"10.0.0.5\"]: link-local leaves them alone."
+        },
+        "dateFormat": {
+          "enum": [
+            "iso",
+            "long",
+            "us-long",
+            "dmy",
+            "dmy-dot",
+            "mdy"
+          ],
+          "description": "The form date-format holds dates in a doc's words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset."
         },
         "maxColumns": {
           "type": "integer",
@@ -305,6 +317,77 @@
       "type": "string",
       "minLength": 1,
       "description": "A profile, \"strict\" or \"relaxed\", or the path, from this file's folder and under the git root, of a shared portable-doc.json: its keys are merged under this file's own (objects key by key, lists replaced)."
+    },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A kind of doc and its sections.",
+        "properties": {
+          "match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ],
+            "description": "Globs, from this file's folder, of the docs of this kind, such as \"rfcs/**\"; a doc whose meta.kind names it is one too."
+          },
+          "sections": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "description": "A section the doc has, in the order listed.",
+              "properties": {
+                "heading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The heading, matched case-insensitively."
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6,
+                  "description": "The level the heading must be at; any without it."
+                },
+                "aliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Other headings that count as this section."
+                },
+                "optional": {
+                  "type": "boolean",
+                  "description": "Not reported when missing; still held to its order and minWords."
+                },
+                "minWords": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The fewest words the section may hold, up to the next heading as deep or shallower."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The sections a doc of this kind has, in order."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sections"
+        ]
+      },
+      "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
     }
   },
   "additionalProperties": false,
@@ -345,6 +428,7 @@
           "list-single-item",
           "table-wide",
           "image-heavy",
+          "date-format",
           "alt-long",
           "terms"
         ]

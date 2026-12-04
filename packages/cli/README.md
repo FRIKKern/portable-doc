@@ -3262,6 +3262,22 @@ or `--no-config` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP `check` takes the same limits as its `budget` argument.
 
 ```json
+{ "kinds": { "rfc": { "match": "rfcs/**", "sections": [{ "heading": "Problem" }, { "heading": "Proposal", "minWords": 50 }, { "heading": "Alternatives", "optional": true }] } } }
+```
+
+`kinds` in `portable-doc.json` adds a check, `structure`: each doc of a kind
+(one its `match` globs take, from the config's folder, or one whose
+`meta.kind` names it) must have the kind's sections in the order listed. A
+section is the first heading whose text is its `heading` or one of its
+`aliases`, case-insensitive, at its `level` when it gives one. Its rules:
+`missing-section` (a section not `optional` is not there),
+`section-order`, `short-section` (fewer words than its `minWords`, up to
+the next heading as deep or shallower) and `unknown-kind` (a `meta.kind`
+the config does not define), each message naming the kind and the heading, in
+every output form. Without kinds the check does not run; `--skip structure`
+leaves it out.
+
+```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
 ```
 
