@@ -345,7 +345,9 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  */
 export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread, row: given } = {}, rows = TEXT_READS) {
   const row = given ?? formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread });
+  // Whether a file sits beside this one (a man page's SEE ALSO links it); only asked, never read.
+  const beside = typeof file === 'string' ? (name) => fs.existsSync(path.join(path.dirname(file), name)) : undefined;
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread, beside });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
