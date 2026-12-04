@@ -3,15 +3,18 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { dataImageFile, writeDataImages } from '../data-images.js';
+import { fieldSrc, images } from '../doc-assets.js';
 import { fileImageSize } from '../image-file.js';
 import { sizeWords, unusedImages } from '../images-unused.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { isRelative, target } from './links.js';
+
+// The walk lives in doc-assets.js, shared with the MCP assets tool.
+export { images };
 
 export const order = 8.55;
 export const synopsis = '[file...]';
@@ -53,39 +56,7 @@ const MAX_EXTRACT_BYTES = 20 * 1024 * 1024;
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
-const TYPES = new Set(['image', 'figure', 'field-image']);
 const unset = (v) => v === undefined || v === null || v === '';
-
-// A field-image's value: an address, a JSON object text with a url, or an object with a url or src.
-function fieldSrc(value) {
-  if (isMap(value)) return [value.url, value.src].find((v) => typeof v === 'string') ?? '';
-  if (typeof value !== 'string') return '';
-  const t = value.trim();
-  if (t.startsWith('{')) {
-    try {
-      const u = JSON.parse(t).url;
-      if (typeof u === 'string' && u) return u;
-    } catch {
-      /* the string itself */
-    }
-  }
-  return t;
-}
-
-/** Every image under `blocks`, in document order: { path, type, src, alt, width, height, block }; width and height null when unset. */
-export function images(blocks) {
-  const out = [];
-  eachBlock(blocks, (b, at) => {
-    if (!TYPES.has(b.type)) return;
-    const field = b.type === 'field-image';
-    const src = field ? fieldSrc(b.value) : typeof b.src === 'string' ? b.src : null;
-    if (src === null) return; // a figure without a src of its own: its child image is listed itself
-    const alt = [field ? b.label : b.type === 'figure' ? (b.alt ?? b.caption) : b.alt].find((v) => typeof v === 'string') ?? '';
-    const dim = (v) => (unset(v) || field ? null : v);
-    out.push({ path: at, type: b.type, src, alt, width: dim(b.width), height: dim(b.height), block: b });
-  });
-  return out;
-}
 
 const fromRoot = (src, root) => root !== undefined && src.startsWith('/') && !src.startsWith('//');
 const isLocal = (src, root) => isRelative(src) || fromRoot(src, root);
