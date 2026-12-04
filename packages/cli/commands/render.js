@@ -282,7 +282,7 @@ export function section(doc, wanted) {
 }
 
 // The page's title: the doc's own title when it has one, else its file name, else a plain word for stdin.
-const titleOf = (doc, file) => {
+export const titleOf = (doc, file) => {
   const title = doc !== null && typeof doc === 'object' && !Array.isArray(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
   return title || (file && file !== '-' ? path.basename(file) : 'Portable Doc');
 };

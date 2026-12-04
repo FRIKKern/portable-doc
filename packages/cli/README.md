@@ -3729,6 +3729,16 @@ once from its text and its last diagnostics; a doc gets at most 500
 diagnostics, the most severe, after one Information at its top giving the
 total. `"lsp": { "debounceMs": 300, "maxProblems": 500 }` in
 `portable-doc.json` sets both; a `debounceMs` of 0 checks at each change.
+The command `portable-doc.preview`, given `{ uri, format }` of an open doc,
+returns `{ format, output }`: its text, saved or not, as `render` writes it,
+for a preview pane beside the JSON. `html`, the default, is `render --format
+html --standalone` (the React renderer, its stylesheet inline); any other text
+format is `render --format <name>`, and one that makes a file (`docx`) is
+refused with the text formats named. Images stay their addresses and nothing is
+fetched. A doc that does not validate returns `{ format, problems }` instead.
+When a previewed doc is checked again after typing, the server sends the
+notification `portable-doc/previewChanged` with `{ uri }`, so the editor
+asks again.
 With `"references": "refs.json"` in `portable-doc.json`, typing `[@` in a
 citation offers each key of that doc with its entry's first words (`Lamport, L.
 (1994). LaTeX…`), filtered as typed; hover on a cited key shows its entry's full
