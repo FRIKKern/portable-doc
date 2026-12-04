@@ -19,7 +19,8 @@
   "commands": {
     "anchors": { "tool": "anchors", "flags": {
       "--since": "before", "--json": { "none": "format" }, "--check": { "none": "format" }, "--redirects": { "none": "file" }, "--redirects-format": { "none": "file" }, "--merge": { "none": "file" },
-      "--unused": { "none": "file" }, "--ignore-toc": { "none": "gap" }, "--min-level": { "none": "gap" } } },
+      "--unused": { "none": "file" }, "--ignore-toc": { "none": "gap" }, "--min-level": { "none": "gap" },
+      "--rename": { "none": "gap" }, "--to": { "none": "gap" }, "--keep-id": { "none": "gap" }, "--dry-run": { "none": "gap" } } },
     "apply": { "tool": "apply_ops", "flags": { "--ops": "ops", "--dry-run": "diff", "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--diff": "diff", "--diff-out": { "none": "file" } } },
     "blame": { "tool": "blame", "flags": { "--deep": "deep", "--section": "section", "--json": { "none": "format" } } },
     "book": { "tool": "book", "flags": {
