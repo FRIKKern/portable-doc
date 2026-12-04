@@ -375,6 +375,18 @@ words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
 
+A team's best runbook or RFC becomes its next template with
+`--save-template rfc --from docs/rfc-12.json`: it writes `rfc.json` into the
+templates folder `portable-doc.json` names (a usage error when none is set),
+for `--template rfc`. Each heading keeps its words; every other block keeps its
+type, its words replaced by a hint (`[Write the problem here]` under a
+Problem heading when `meta.lang` is `en`, else nothing) unless
+`--keep-words`; links to other docs stay. Block ids, `meta.date`,
+`meta.author` and checklist ticks go. `--placeholders title,owner` writes
+`{{title}}` and `{{owner}}` where the doc's title and `meta.owner` appear in
+the title, meta and headings, for `--set` to fill. It prints one line of what
+was kept and removed, and refuses a template that exists unless `--force`.
+
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
 journal/2026-12-03.json
