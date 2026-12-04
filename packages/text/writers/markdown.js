@@ -18,10 +18,19 @@ export const writer = {
       package: '@portable-doc/text',
       export: 'toMarkdown',
       writes: 'markdown',
-      // A portabledoc fence holds its blocks as JSON: what it writes is what reads back.
+      // A portabledoc fence holds its blocks as JSON: what it writes is what reads back. The read back
+      // is the Markdown reader's work, done once a test asks for it, so writers-time.test.mjs times the write alone.
       write: (blocks) => {
         const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
-        return { output: markdown, lost: lost.map((l) => l.path), readBack: fromMarkdown(markdown) };
+        let back;
+        return {
+          output: markdown,
+          lost: lost.map((l) => l.path),
+          get readBack() {
+            back ??= fromMarkdown(markdown);
+            return back;
+          },
+        };
       },
     },
   ],

@@ -68,6 +68,8 @@ folder over lint.maxKB kilobytes (image-heavy, default 500; web and data: images
 nothing fetched). With lint.dateFormat
 (iso, long, us-long, dmy, dmy-dot or mdy), a date in the doc's words in another form (date-format;
 04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
+A paragraph that shows Markdown as typed, **bold**, __bold__, [words](https://...) or lines
+starting # , - , * or 1. (two of them, or one # heading), is literal-markdown (code left alone).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -82,7 +84,7 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, alt-long, terms
+             date-format, literal-markdown, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -93,6 +95,9 @@ A note is read as import reads it, so block paths in the output are its imported
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
+             read a paragraph of Markdown typed as text as Markdown when every word stays
+             (its id on the first block), give an image with no alt its caption or its figure's
+             (a "Figure 3:" label off),
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes

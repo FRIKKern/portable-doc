@@ -20,6 +20,7 @@ const ROWS = [
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
+  ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
@@ -49,8 +50,10 @@ const ROWS = [
   ['move-section', ['move-section', 'guide.json', '#install', 'notes.json', '--root', '.'], ['guide.json', 'notes.json']],
   ['new', ['new', 'out/new.json'], ['out/']],
   ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site'], ['out/']],
+  ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site', '--tag-pages'], ['out/']],
   ['relink', ['relink', './notes.json', './notes-2.json', 'guide.json', '--write'], ['guide.json']],
   ['rename', ['rename', 'notes.json', 'out/notes.json', '--root', '.'], ['notes.json', 'guide.json', 'out/']],
+  ['append', ['append', 'guide.json', '--from', 'swap.md', '--under', '#install', '--write'], ['guide.json']],
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],
   ['replace', ['replace', 'tide', 'river', 'guide.json', '--write'], ['guide.json']],
   ['report', ['report', 'guide.json', 'notes.json', '-o', 'out/report.html', '--no-config'], ['out/']],
@@ -64,13 +67,14 @@ const ROWS = [
   ['related', ['related', 'guide.json', 'notes.json', '--write'], ['guide.json', 'notes.json']],
   ['redact', ['redact', 'guide.json', '-o', 'out/guide.json'], ['out/']],
   ['tags', ['tags', '--rename', 'harbour', 'port', 'notes.json', '--write'], ['notes.json']],
+  ['tags', ['tags', '.', '--index', '--out', 'out'], ['out/']],
   ['terms', ['terms', '--suggest', 'mail.md', '--write'], ['portable-doc.json']],
   ['toc', ['toc', 'guide.json', '--write'], ['guide.json']],
   ['upgrade', ['upgrade', 'old.json', '--write'], ['old.json']],
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'vars', 'versions', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.

@@ -289,6 +289,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
+| `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -1759,6 +1760,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `wikitext` | MediaWiki page | `.wiki`, `.mediawiki` | `formats/wikitext.js` | yes |
 | `opml` | OPML outline | `.opml` | `formats/opml.js` | yes |
 | `quarto` | Quarto document | `.qmd` | `formats/quarto.js` | yes |
+| `marp` | Marp or Slidev deck | `.marp`, `.md` | `formats/marp.js` | yes |
 | `docbook` | DocBook 5 | `.dbk`, `.xml` | `formats/docbook.js` | yes |
 | `text` | Plain text note | `.txt` | `../cli/import-formats/text.js` | yes |
 | `zim` | Zim wiki page | `.txt` | `formats/zim.js` | yes |
@@ -1773,6 +1775,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
+| `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
@@ -1793,6 +1796,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `medium` | Medium export folder | a folder | `../cli/import-formats/medium.js` | no |
 | `notion` | Notion export folder | a folder | `../cli/import-formats/notion.js` | no |
 | `confluence-html` | Confluence space HTML export folder | a folder | `../cli/import-formats/confluence-html.js` | no |
+| `bundle` | portable-doc bundle (.pdoc.zip) | `.zip` | `../cli/import-formats/bundle.js` | no |
 <!-- import-formats:end -->
 
 ## Import notices

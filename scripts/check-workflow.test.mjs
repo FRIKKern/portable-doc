@@ -26,8 +26,15 @@ function jobs() {
 
 // Each job is pinned whole (comment lines aside): a step-level if:, an `|| true` or an `exit 0` could make a
 // job report success without running what it should. A deliberate change to the workflow updates these too.
+// Where each job runs: the owner's Studio only when the repository variable USE_STUDIO_RUNNER is 'true' and the
+// code is this repository's own (a push, or a pull request whose head branch lives here); everything else,
+// a fork's pull request above all, runs on ubuntu-latest. Pinned whole so the fork guard cannot quietly go.
+const RUNS_ON =
+  "    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('[\"self-hosted\",\"studio-pd\"]') || 'ubuntu-latest' }}";
+
 const STEPS = [
   '    steps:',
+  '      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"',
   '      - uses: actions/checkout@v5',
   '        with:',
   '          fetch-depth: 0',
@@ -46,7 +53,7 @@ test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, and one red 
     jobs().test,
     [
       '    name: test ${{ matrix.shard }}/2',
-      '    runs-on: ubuntu-latest',
+      RUNS_ON,
       '    strategy:',
       '      fail-fast: false',
       '      matrix:',
@@ -68,7 +75,7 @@ test('the job named check needs every other job, always runs, runs no repo code,
     [
       '    if: always()',
       '    needs: [test]',
-      '    runs-on: ubuntu-latest',
+      RUNS_ON,
       '    steps:',
       '      - env:',
       '          NEEDS: ${{ toJSON(needs) }}',
@@ -79,6 +86,14 @@ test('the job named check needs every other job, always runs, runs no repo code,
     ].join('\n'),
   );
   assert.doesNotMatch(text, /continue-on-error/);
+});
+
+test('every job runs on the Studio only for this repository\'s own code with the variable on, else on ubuntu-latest', () => {
+  const lines = text.split('\n').filter((l) => /^\s*runs-on:/.test(l));
+  assert.deepEqual(lines, [RUNS_ON, RUNS_ON]);
+  // The trigger stays push to main and pull_request: pull_request_target would hand a fork's code a token and the
+  // Studio's label, so it must never appear here.
+  assert.doesNotMatch(text, /pull_request_target|workflow_run/);
 });
 
 test('the shards together list every test file exactly once', () => {
@@ -105,6 +120,19 @@ test('a shard that is not I/N with 1 <= I <= N is refused, before anything runs'
     assert.equal(r.status, 1, arg);
     assert.equal(r.stderr, `test-files: ${arg} is not --shard=I/N with 1 <= I <= N\n`, arg);
     assert.equal(r.stdout, '', arg);
+  }
+});
+
+test('TEST_CONCURRENCY must be a whole number from 1 up, and is refused before anything runs', () => {
+  for (const bad of ['0', '-1', '1.5', 'six', ' 6', '6 ']) {
+    const r = spawnSync(process.execPath, ['scripts/test-files.mjs'], { cwd: root, encoding: 'utf8', env: { ...process.env, TEST_CONCURRENCY: bad } });
+    assert.equal(r.status, 1, bad);
+    assert.equal(r.stderr, `test-files: TEST_CONCURRENCY=${bad} is not a whole number from 1 up\n`, bad);
+    assert.equal(r.stdout, '', bad);
+  }
+  for (const good of ['1', '6', '']) {
+    const r = spawnSync(process.execPath, ['scripts/test-files.mjs', '--shard=1/2'], { cwd: root, encoding: 'utf8', env: { ...process.env, TEST_CONCURRENCY: good } });
+    assert.equal(r.status, 0, `${JSON.stringify(good)}: ${r.stderr}`);
   }
 });
 

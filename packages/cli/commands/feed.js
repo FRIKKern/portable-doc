@@ -7,6 +7,8 @@ import { toExcerpt, toPlainText } from '@portable-doc/text';
 import { anchors, slug } from '../anchors.js';
 import { isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { varsFor } from '../config.js';
+import { fillVars } from '../vars.js';
 import { UsageError, isRenderable, jsonText, load, number, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -227,9 +229,11 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${why}\n`);
       continue;
     }
-    const made = feedEntry(input.doc, path.relative(folder, file).split(path.sep).join('/'), root, ext);
+    // portable-doc.json's vars filled in each entry, never in the doc's file.
+    const doc = fillVars(input.doc, varsFor(file)).doc;
+    const made = feedEntry(doc, path.relative(folder, file).split(path.sep).join('/'), root, ext);
     if (made.left === 'undated') io.stderr(`${shown(file)}: ${LEFT_OUT.undated}\n`);
-    if (made.entry) entries.push({ ...made.entry, tags: tagsOf(input.doc) });
+    if (made.entry) entries.push({ ...made.entry, tags: tagsOf(doc) });
   }
   if (failed) return 2;
   const title = opts.title ?? (path.basename(path.resolve(folder)) || 'Feed');
