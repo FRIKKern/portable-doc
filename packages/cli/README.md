@@ -46,7 +46,7 @@ published before `@portable-doc/cli`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
-| [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
+| [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
@@ -265,7 +265,7 @@ docs: ok, 12 docs in docs, none fails validate
 ```
 
 Checks a repo's setup in one run, one line per check: `ok`, or the problem
-and the command that fixes it; it writes nothing. The checks are listed in
+and the command that fixes it; without `--fix` it writes nothing. The checks are listed in
 `portable-doc doctor --help`. A bad `portable-doc.json` is shown with the
 config reader's own message (see [A config file](#a-config-file)); the hook is
 judged as `hook status` judges it (see [Hook](#hook)). Most fixes are
@@ -274,6 +274,20 @@ The docs count looks at no more than 10,000 files, so a huge repo stays fast.
 `--docs <folder>` names the docs folder (default `docs`); `--json` prints
 `{ checks: [{ name, ok, detail, fix }] }`. Exit 0 when every check passes, 1
 when any fails.
+
+`--fix` repairs what the checks find, each by the code of the command that
+owns it, and prints one line a step: `wrote`, `skipped` (and why) or
+`refused`. A missing `portable-doc.json` gets init's default one, a missing
+hook what `hook install --check` writes, a missing editor setting init's
+`json.schemas` entry and schema file, an empty docs folder init's starter
+doc, a missing baseline `check --write-baseline` to the configured file, and
+a missing templates or journal folder is made. An unknown key in
+`portable-doc.json` is never removed: the step is refused, naming the closest
+known key. A pre-commit hook not ours, or a baseline file that is not one, is
+refused without `--yes`. `--dry-run` prints the steps and writes nothing;
+`--only <step>` runs one of them. With `--json` the output also holds
+`steps: [{ step, file, done, why }]`, and the checks are as they are after
+the repairs. Exit 1 when a step was refused.
 
 ## New
 
@@ -813,6 +827,17 @@ $ cat notes.json | npx portable-doc render --format text
   words in brackets. The print rules are inline CSS, so the page's
   Content-Security-Policy is unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
+- `--standalone --search` adds a search box at the top of the page, for a
+  long manual or runbook: typing ranks the page's sections as `portable-doc
+  search` does and lists up to ten, each with its heading and a snippet; the
+  arrow keys move through them, and Enter or a click scrolls to the section
+  and marks the words for a moment. The doc's search index, built as
+  `portable-doc index` builds it, and the reader are inline, so the page
+  needs no server and no network, and its Content-Security-Policy allows the
+  one more script by its hash. With scripts off, and in print, the box is
+  hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
+  refused (exit 2), naming its size:
+  `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and

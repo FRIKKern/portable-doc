@@ -1,8 +1,21 @@
 {
-  "description": "doctor --json: each setup check, whether it passed, what it found and the command that fixes it",
+  "description": "doctor --json: each setup check, whether it passed, what it found and the command that fixes it; with --fix also each repair step, the checks then as they are after it",
   "type": "object", "additionalProperties": false,
   "required": ["checks"],
   "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["step", "file", "done", "why"],
+        "properties": {
+          "step": {"type": "string", "enum": ["config", "hook", "editor", "doc", "baseline", "templates", "journal"]},
+          "file": {"type": ["string", "null"]},
+          "done": {"type": "string", "enum": ["wrote", "would write", "skipped", "refused"]},
+          "why": {"type": ["string", "null"]}
+        }
+      }
+    },
     "checks": {
       "type": "array",
       "items": {

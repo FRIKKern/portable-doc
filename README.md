@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 113 changes · import reads WikiCreole 1.0 pages (.creole, convert --from creole, MCP import, the playground): headings, bold, italic, underline, sup, sub and mono marks, page and web links, bare addresses, images, nested lists, |= tables, {{{ }}} code, \\ breaks and dividers ([#2210](https://github.com/FRIKKern/portable-doc/pull/2210))
+- **Today** · 117 changes · render --standalone --search adds an offline search box to a single-page doc that ranks its sections as search does and jumps to them ([#2231](https://github.com/FRIKKern/portable-doc/pull/2231))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
