@@ -62,8 +62,9 @@ test('a format file planted in a folder is in the table at its order, by its fil
     await bad('eta', "export const format = { order: 1, id: 'eta', name: 'E', ends: ['e'], read: () => ({}) };\nexport const helper = () => 1;\n", 'exports helper besides its format');
     await bad('theta', "export const format = { id: 'theta', name: 'T', ends: ['t'], read: () => ({}) };\n", 'format.order is a number');
     await bad('iota', "export const format = { order: 1, id: 'iota', name: 'I', ends: ['.I'], read: () => ({}) };\n", 'format.ends lists its endings, lowercase with no dot');
-    await bad('kappa', "export const format = { order: 1, id: 'kappa', name: 'K', ends: ['k'], reader: () => ({}) };\n", "format has keys import's table does not know: reader");
-    assert.throws(() => formatRows([['x/one.js', { format: { order: 1, id: 'one', name: 'One', ends: ['one'] } }], ['y/one.js', { format: { order: 2, id: 'one', name: 'One', ends: ['one'] } }]]), /two format files give the id one/);
+    await bad('lambda', "export const format = { order: 1, id: 'lambda', name: 'L', ends: ['l'] };\n", 'format reads a file');
+    await bad('kappa', "export const format = { order: 1, id: 'kappa', name: 'K', ends: ['k'], read: () => ({}), reader: () => ({}) };\n", "format has keys import's table does not know: reader");
+    assert.throws(() => formatRows([['x/one.js', { format: { order: 1, id: 'one', name: 'One', ends: ['one'], folder: false, read: () => ({}) } }], ['y/one.js', { format: { order: 2, id: 'one', name: 'One', ends: ['one'], read: () => ({}) } }]]), /two format files give the id one/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -86,7 +87,7 @@ function sources(dir = root, found = []) {
     if (entry.isDirectory()) {
       if (/(^|\/)(node_modules|dist|\.git)$|^packages\/editor$|^packages\/text\/formats$|^packages\/cli\/import-formats$|^(?!packages|scripts)[^/]+$/.test(name)) continue;
       sources(at, found);
-    } else if (/\.(?:js|mjs|jsx)$/.test(entry.name) && !/\.test\.mjs$/.test(entry.name)) found.push(name);
+    } else if (/\.(?:[cm]?js|jsx|ts|tsx)$/.test(entry.name) && !/\.test\.mjs$|\.d\.ts$/.test(entry.name)) found.push(name);
   }
   return found;
 }
@@ -95,11 +96,34 @@ test('no source lists an import format by hand: no row outside the format folder
   const files = sources();
   assert.ok(files.includes('packages/cli/import-formats.js') && files.includes('scripts/playground/file-types.js') && files.length > 300, `read ${files.length} files`);
   // A row is an object with an id and its endings, as a format file's `format` is.
-  const ROW = /\{[^{}]*\bid:\s*['"][a-z0-9-]+['"][^{}]*\bends:\s*\[/;
-  const rows = files.filter((file) => ROW.test(fs.readFileSync(path.join(root, file), 'utf8')));
+  const ROW = [/\{[^{}]*\bid:\s*['"][a-z0-9-]+['"][^{}]*\bends:\s*\[/, /\{[^{}]*\bends:\s*\[[^\]]*\][^{}]*\bid:\s*['"][a-z0-9-]+['"]/];
+  const rows = files.filter((file) => ROW.some((re) => re.test(fs.readFileSync(path.join(root, file), 'utf8'))));
   assert.deepEqual(rows, [], 'an import format written as a row outside its own file. Fix: move it to packages/text/formats/<id>.js (a @portable-doc/text reader) or packages/cli/import-formats/<id>.js, exporting `format`');
   const table = fs.readFileSync(path.join(root, 'packages/cli/import-formats.js'), 'utf8');
-  assert.doesNotMatch(table, /from\s+['"]@portable-doc\/text['"]|\bfrom[A-Z]\w*\(/, 'import-formats.js reads no format itself: each format file imports its own reader');
+  const imports = [...table.matchAll(/^import\b[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+  assert.deepEqual(imports, ['#import-format-files'], 'import-formats.js reads no format itself: each format file imports its own reader');
+  assert.doesNotMatch(table, /\bfrom[A-Z]\w*\(/, 'import-formats.js calls no reader');
   const readers = Object.keys(text).filter((name) => /^(?:from|read)[A-Z]/.test(name) && typeof text[name] === 'function');
   assert.deepEqual(readers.filter((name) => !ROOT_READERS.includes(name)), [], "a reader exported from @portable-doc/text's root. Fix: leave it out of index.js and index.d.ts; its format file (packages/text/formats/<id>.js) is how import, convert, MCP and the playground reach it");
+});
+
+// import-format-files.js waits (a top-level await) on every format file, and import-formats.js on it: a
+// format file whose imports lead back to either never loads, and the CLI exits with nothing said.
+test('no format file reaches import-formats.js or import-format-files.js through its imports', () => {
+  const cli = path.join(root, 'packages/cli');
+  const WAITS = new Set(['import-formats.js', 'import-format-files.js'].map((f) => path.join(cli, f)));
+  const specs = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map((m) => m[1] ?? m[2]);
+  const bad = [];
+  for (const start of formatFiles().map((url) => fileURLToPath(url))) {
+    const seen = new Set();
+    const walk = (file, via) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      if (WAITS.has(file)) return bad.push(`${[...via, file].map((f) => path.relative(root, f).split(path.sep).join('/')).join(' -> ')}`);
+      if (!fs.existsSync(file)) return;
+      for (const spec of specs(file)) walk(path.resolve(path.dirname(file), spec), [...via, file]);
+    };
+    walk(start, []);
+  }
+  assert.deepEqual(bad, [], 'Fix: import the helper from import-kit.js (packages/cli) or format-kit.js (packages/text), not from import-formats.js');
 });

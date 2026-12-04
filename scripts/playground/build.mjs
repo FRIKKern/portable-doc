@@ -25,24 +25,30 @@ export function formatFilesModule(files = formatFiles()) {
   ].join('\n');
 }
 
+/**
+ * esbuild's buildSync for code that reaches import's table (packages/cli/import-formats.js, as the
+ * playground's file-types.js does): `options` with #import-format-files taken by formatFilesModule's
+ * module, written to a temporary folder for the build and removed after it. A plain buildSync of such
+ * code fails on import-format-files.js's node: imports, naming them.
+ */
+export function browserBuildSync(options) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-playground-formats-'));
+  const formats = path.join(dir, 'format-files.js');
+  fs.writeFileSync(formats, formatFilesModule());
+  try {
+    return buildSync({ ...options, alias: { ...options.alias, '#import-format-files': formats } });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // One minified IIFE: React, react-dom/client, the react package from its TSX
 // source, the validator and the error words. A classic script, so the page also
 // works opened from disk (browsers refuse module scripts over file://). No
 // source map and no paths in the output, so the same inputs give the same bytes.
 /** `cap`: the doc cap baked in, DOC_CAP_BYTES unless a test asks for a smaller one. */
 export function bundlePlayground({ cap = DOC_CAP_BYTES } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-playground-formats-'));
-  const formats = path.join(dir, 'format-files.js');
-  fs.writeFileSync(formats, formatFilesModule());
-  try {
-    return bundle(cap, formats);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function bundle(cap, formats) {
-  const result = buildSync({
+  const result = browserBuildSync({
     absWorkingDir: root,
     entryPoints: ['scripts/playground/main.jsx'],
     bundle: true,
@@ -51,7 +57,6 @@ function bundle(cap, formats) {
     target: ['es2022'],
     jsx: 'automatic',
     loader: { '.md': 'text' },
-    alias: { '#import-format-files': formats },
     define: { 'process.env.NODE_ENV': '"production"', 'globalThis.PLAYGROUND_DOC_CAP': String(cap) },
     minify: true,
     sourcemap: false,

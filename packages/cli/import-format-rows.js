@@ -9,7 +9,7 @@ const KEYS = new Set(['order', 'id', 'from', 'name', 'ends', 'text', 'browser', 
 /**
  * The rows of `files`, [file name, module] pairs, as import's table: each module's `format`, frozen, in
  * `order` and then by id. A file that is not one format named for its id, with an order, a name, its
- * endings and a way to read, throws naming the file.
+ * endings and (but a folder format) a way to read, throws naming the file.
  */
 export function formatRows(files) {
   const rows = files.map(([file, module]) => {
@@ -26,6 +26,7 @@ export function formatRows(files) {
     if (typeof row.name !== 'string' || !row.name) fail('format.name says what the format is, in words');
     if (!Array.isArray(row.ends) || row.ends.some((end) => typeof end !== 'string' || end !== end.toLowerCase() || end.startsWith('.'))) fail('format.ends lists its endings, lowercase with no dot');
     if (row.folder ? row.ends.length : !row.ends.length) fail(row.folder ? 'a folder format has no endings' : 'format.ends names at least one ending');
+    if (!row.folder && typeof row.read !== 'function' && !(row.module && row.is && row.run)) fail('format reads a file: `read`, or `module`, `is` and `run` for one Node reads');
     const unknown = Object.keys(row).filter((key) => !KEYS.has(key));
     if (unknown.length) fail(`format has keys import's table does not know: ${unknown.join(', ')}`);
     return Object.freeze(row);

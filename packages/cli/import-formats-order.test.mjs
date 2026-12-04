@@ -112,7 +112,7 @@ test('the formats are in the order they were, a format added since anywhere amon
 test('each format that was in the table has the row it had', () => {
   for (const id of ORDER) {
     const { read, root, ...row } = INPUT_FORMATS.find((r) => r.id === id);
-    const plain = Object.fromEntries(Object.entries(row).filter(([key]) => !['id', 'order', 'help', 'sample', 'readme'].includes(key)));
+    const plain = Object.fromEntries(Object.entries(row).filter(([key]) => !['id', 'order', 'help', 'sample'].includes(key)));
     assert.deepEqual({ ...plain, ...(read ? { read: true } : {}), ...(root ? { root: true } : {}) }, ROWS[id], id);
   }
 });

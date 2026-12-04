@@ -1,8 +1,8 @@
-// housekeeping.yml pushes to main. Builder code (packages/mcp/tools/*.js and what it imports) runs when the
-// MCP tool table is generated, so it must never run in a job that holds a write token: a job with any write
-// permission runs no node, npm or npx and sets up no Node; every generator runs in a contents: read job, and
-// a failing one fails the run. The push job takes exactly the files the generate job uploads, and every
-// action is pinned to a commit.
+// housekeeping.yml pushes to main. Builder code (packages/mcp/tools/*.js, the import format files and what
+// they import) runs when the MCP tool table and the import formats table are generated, so it must never run
+// in a job that holds a write token: a job with any write permission runs no node, npm or npx and sets up no
+// Node; every generator runs in a contents: read job, and a failing one fails the run. The push job takes
+// exactly the files the generate job uploads, and every action is pinned to a commit.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';

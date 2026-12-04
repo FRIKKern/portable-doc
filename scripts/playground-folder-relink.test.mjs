@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildSync } from 'esbuild';
 import { main } from '../packages/cli/index.js';
 import { relinkAcross, relinkPlan, undoRelink } from './playground/folder-relink.js';
+import { browserBuildSync as buildSync } from './playground/build.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const link = (value, href) => ({ type: 'text', value, marks: [{ type: 'link', href }] });

@@ -16,7 +16,7 @@ import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 
 const here = (file) => new URL(file, import.meta.url);
 const FILES = INPUT_FORMATS.filter((row) => !row.folder);
-// A text each row with a root rule takes under its own ending; every other row takes any text there.
+// A text each row with a root rule takes under its own ending (these, else the row's own `sample`); every other row takes any text there.
 const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', zim: 'Content-Type: text/x-zim-wiki\n\n====== Hi ======\n' };
 const XML = {
   feed: '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>\n',
@@ -67,7 +67,7 @@ test('import reads every text row by its endings, convert takes every file row, 
   for (const row of TEXT_READS) {
     for (const end of row.ends) {
       if (end === 'xml') continue;
-      assert.equal(formatOf(`doc.${end}`, ROOTED[row.id] ?? '', TEXT_READS), row, `import: .${end}`);
+      assert.equal(formatOf(`doc.${end}`, ROOTED[row.id] ?? row.sample ?? '', TEXT_READS), row, `import: .${end}`);
     }
   }
   const from = fromFormats();
@@ -77,7 +77,7 @@ test('import reads every text row by its endings, convert takes every file row, 
     assert.ok(named.includes(row.from ?? row.id), `convert --help: ${row.id}`);
   }
   assert.deepEqual(Object.keys(FORMATS), TEXT_READS.map((row) => row.id));
-  for (const row of TEXT_READS) assert.equal(formatOf(`doc.${FORMATS[row.id].ext}`, ROOTED[row.id] ?? '', TEXT_READS), row, `MCP: ${row.id}`);
+  for (const row of TEXT_READS) assert.equal(formatOf(`doc.${FORMATS[row.id].ext}`, ROOTED[row.id] ?? row.sample ?? '', TEXT_READS), row, `MCP: ${row.id}`);
 });
 
 test('the playground reads every browser-safe row by each of its endings and names the command for the others', () => {
