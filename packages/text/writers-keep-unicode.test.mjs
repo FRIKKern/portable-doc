@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toChatMessages, toMarkdown, toPlainText } from './index.js';
 
 // What a writer may not keep whole, each with why: [writer, doc, why]. This list only shrinks: each
@@ -73,7 +73,8 @@ function short(want, got) {
 /** What `writer` breaks of `doc`: a list of plain lines, empty when it keeps all. */
 function breaks(writer, blocks) {
   const { output, lost = [] } = writer.write(blocks);
-  const view = writer.writes === 'jsonl' ? chunkText(output) : output;
+  // RTF writes each UTF-16 unit as a decimal \uN?, a pair as two: its text is read by rtfText.
+  const view = writer.writes === 'jsonl' ? chunkText(output) : writer.writes === 'rtf' ? rtfText(output) : output;
   const kept = textsIn(blocks).filter(([path]) => !lost.some((l) => path === l || path.startsWith(`${l}/`)));
   const out = short(clusterCounts(kept.map(([, v]) => v).join('\n')), clusterCounts(view)).map((c) => `splits or drops ${c}`);
   if (LONE.test(view)) out.push('writes a lone surrogate');

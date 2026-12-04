@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
 import { toEmailHtml } from './index.js';
@@ -66,6 +66,8 @@ const SHOWS = {
   Textile: LABEL,
   // BBCode has no callout: a [quote] led by its label in [b].
   BBCode: LABEL,
+  // RTF: a bordered paragraph led by its label in bold.
+  RTF: LABEL,
   // SSML: its label as the first sentence, as plain text's.
   SSML: LABEL,
   // MJML: an <mj-text> with a left border in the tone's colour, led by its label in <strong>.
@@ -121,6 +123,9 @@ const markupText = (s) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => point(parseInt(n, 16)))
     .replace(/&(\w+);/g, (_, e) => ENTITIES[e] ?? ' ');
 
+/** A writer's output as words are read from it: an HTML or XML output's text, RTF's text (rtfText), any other as written. */
+const textOf = (writer, output) => (writer.writes === 'rtf' ? rtfText(output) : writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' ? markupText(output) : output);
+
 // Fields that hold no words of a callout's content or body: names, addresses, settings.
 const NOT_WORDS = new Set(['type', '_type', 'id', 'tone', 'href', 'src', 'url', 'lang', 'marks', 'attrs', 'align', 'role', 'style', 'mode', 'kind']);
 /** Every string of `x` but its settings, in order. */
@@ -161,7 +166,7 @@ function markupWords(writer, b) {
   if (!bare.has(key)) {
     const empty = { type: 'callout', ...(b.tone !== undefined && { tone: b.tone }), ...(b.collapsible === true && { collapsible: true }) };
     const { output } = writer.write([empty]);
-    bare.set(key, new Set(wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' ? markupText(output) : output)));
+    bare.set(key, new Set(wordsIn(textOf(writer, output))));
   }
   return bare.get(key);
 }
@@ -182,7 +187,7 @@ function wrongs(writer, b) {
     if (titleOf(read) !== titleOf(b)) found.push('title');
     return found;
   }
-  const words = wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' ? markupText(output) : output);
+  const words = wordsIn(textOf(writer, output));
   const head = shows === LABEL ? [TONE_LABELS[tone], ...title] : title;
   if (shows !== LABEL) {
     if (!shows.kinds[tone].includes(shows.read(output))) found.push(wrongTone);

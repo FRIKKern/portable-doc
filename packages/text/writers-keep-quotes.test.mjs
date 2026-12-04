@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { fieldOf } from './read-aliases.js';
@@ -57,6 +57,7 @@ const DECODE = {
   discord: escaped,
   typst: escaped,
   rst: (s) => s.replace(/\\(.)/g, '$1'),
+  rtf: rtfText,
   // A <nowiki> run is read as it stands: its < is no tag.
   wikitext: (s) => markup(s.replace(/<nowiki>([\s\S]*?)<\/nowiki>/g, (_, x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;'))),
   // <url|text> is a link's text; any other <…> is markup.
@@ -110,6 +111,8 @@ const QUOTE = {
   Org: dashed(/#\+BEGIN_QUOTE\n([\s\S]*?)#\+END_QUOTE/i, '— '),
   Jira: dashed(/\{quote\}([\s\S]*?)\{quote\}/, '— '),
   BBCode: dashed(/\[quote\]([\s\S]*?)\[\/quote\]/, '— '),
+  // RTF: paragraphs in the Quote style, indented a half inch on both sides; the source the last, after an em dash.
+  RTF: dashed(/((?:^\\pard\\plain\\s7[^ ]*\\ri720.*\n?)+)/m, '\\u8212? '),
   Textile: dashed(/^bq\. ((?:.+\n?)+)/m, '— '),
   wikitext: dashed(/<blockquote>([\s\S]*?)<\/blockquote>/, '<br />— '),
   Confluence: dashed(/<blockquote>([\s\S]*?)<\/blockquote>/, '<p>— '),

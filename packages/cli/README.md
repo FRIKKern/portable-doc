@@ -682,6 +682,16 @@ $ cat notes.json | npx portable-doc render --format text
   `[h1]` to `[h3]`, `[strike]`, `[olist]`, `[table]` and `[hr]`. A `[` of the
   text that could open a tag has a zero-width space after it, so no forum reads
   it as a tag. `-o` and `--section` work as for html.
+- `--format rtf` prints the doc as Rich Text Format, which WordPad, TextEdit and
+  any word processor open: a stylesheet of Normal, heading 1 to 6 (with outline
+  levels, so the word processor shows an outline), Quote and Code; the title,
+  author and date in the file's info; bold, italic, underline, strike and code
+  marks; HYPERLINK fields for safe addresses (a `#` link is its words); lists
+  with bullets, numbers or checklist boxes, indented by depth; tables with a
+  bold head row; code in a monospace font; a callout as a bordered paragraph
+  led by its label in bold; footnotes as real footnotes; and an image as its alt
+  text and address, no picture embedded. Every character of the text is
+  escaped, so none opens a control word. `-o` and `--section` work as for html.
 - `--format ssml` prints the doc as SSML for text-to-speech services (Azure,
   Google, Polly): one `<speak>` with `xml:lang` from `meta.lang`, headings in
   `<emphasis level="strong">` with a pause before and after, paragraphs as `<p>`,

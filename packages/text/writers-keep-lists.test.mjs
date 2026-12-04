@@ -33,6 +33,7 @@ const UNREAD = {
   Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
   Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its lists (* and # by level, ☐ and ☒ boxes; a start other than 1 is not kept)',
   BBCode: 'no BBCode reader here yet: packages/text/bbcode.test.mjs pins its lists ([list] and [list=1] round [*] items, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
+  RTF: 'fromRtf reads every list flat, its items at one level: packages/text/rtf.test.mjs pins its lists (\\pntext bullets, numbers from the start and ☐ ☒ boxes, \\li a quarter inch deeper for each list an item is in)',
   SSML: 'speech has no list: each item is a sentence, a nested list\'s items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)',
   'reveal.js': 'no reveal.js reader here yet: its lists are the MJML writer\'s (<ul> and <ol> of <li>, nested lists inside an item, ☐ and ☒ boxes), packages/text/revealjs.test.mjs pins their fragments',
   MJML: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its lists (<ul> and <ol> of <li> in an <mj-text>, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',

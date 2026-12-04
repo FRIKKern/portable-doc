@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml, toMarkdown } from './index.js';
 import { fieldOf } from './read-aliases.js';
@@ -76,6 +76,8 @@ const MARKS = {
   'man page': { mark: /^\\f\[B\](.+)\\f\[R\]$/m },
   wikitext: { mark: /^'''(.+)'''$/m },
   BBCode: { mark: /^\[b\](.+)\[\/b\]$/m },
+  // RTF: a paragraph of the summary in a {\b } group.
+  RTF: { mark: /^\\pard\\plain\\s0[^ ]* \{\\b (.*)\}\\par$/m },
   MJML: STRONG,
   'reveal.js': STRONG,
   SSML: { mark: /<p>([^\n]*?)<\/p>/ },
@@ -95,8 +97,8 @@ const entities = (s) =>
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => point(parseInt(n, 16)))
     .replace(/&(\w+);/g, (_, e) => ENTITIES[e] ?? ' ');
 const MARKUP = new Set(['html', 'xml', 'ssml', 'mjml', 'revealjs', 'docbook', 'dita']);
-/** An output's text: in markup, a CDATA section's words kept (Confluence's code) and tags as spaces; entities as their characters everywhere. */
-const textOf = (writer, s) => entities(MARKUP.has(writer.writes) ? s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, ' $1 ').replace(/<[^>]*>/g, ' ') : s);
+/** An output's text: RTF's by rtfText; in markup, a CDATA section's words kept (Confluence's code) and tags as spaces; entities as their characters everywhere. */
+const textOf = (writer, s) => (writer.writes === 'rtf' ? rtfText(s) : entities(MARKUP.has(writer.writes) ? s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, ' $1 ').replace(/<[^>]*>/g, ' ') : s));
 
 // Fields that hold no words of an expandable's body: names, addresses, settings.
 const NOT_WORDS = new Set(['type', '_type', 'id', 'tone', 'href', 'src', 'url', 'lang', 'language', 'marks', 'attrs', 'align', 'role', 'style', 'mode', 'kind']);

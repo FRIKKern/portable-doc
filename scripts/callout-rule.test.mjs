@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from './lib/fixture-cases.mjs';
-import { WRITERS, chunkText, docbookText, opmlText, ssmlText } from './lib/writers.mjs';
+import { WRITERS, chunkText, docbookText, opmlText, rtfText, ssmlText } from './lib/writers.mjs';
 import { KEEP_BYTES } from './write-shared-cases.mjs';
 
 /**
@@ -98,6 +98,7 @@ const textOf = (writer, blocks) => {
   if (writer.writes === 'docbook' || writer.writes === 'dita') return docbookText(output);
   if (writer.writes === 'opml') return opmlText(output);
   if (writer.writes === 'ssml') return ssmlText(output);
+  if (writer.writes === 'rtf') return rtfText(output);
   // MJML's and reveal.js's words are HTML, read as an HTML writer's.
   return writer.writes === 'html' || writer.writes === 'mjml' || writer.writes === 'revealjs' ? output.replace(/<[^>]*\balt="([^"]*)"[^>]*>/g, ' $1 ').replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]) : output;
 };
@@ -125,7 +126,7 @@ const alone = (writer) => (isRoundTrip(writer) ? cases.filter(({ callout }) => c
 const inPlace = (writer) => cases.filter(({ name }) => small.has(name) && !(isRoundTrip(writer) && deepCase.has(name)));
 
 test('React and the text writers show a callout\'s content, then every block of its body, each once', (t) => {
-  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'SSML', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages', 'search chunks', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
+  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'SSML', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages', 'search chunks', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
   t.diagnostic(READERS.map((w) => `${w.name}: in place ${inPlace(w).length} of ${cases.length}, alone ${alone(w).length} of ${cases.length}`).join('; '));
   const wrong = [];
   const judge = (writer, { name, path, callout }, where, at) => {

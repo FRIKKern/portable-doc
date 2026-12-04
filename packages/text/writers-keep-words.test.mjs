@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
@@ -46,8 +46,8 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const CHAT = ['Slack messages', 'Discord messages'];
 // Search chunks write each section's plain text.
 const CHUNKS = 'search chunks';
-// LaTeX, Confluence, Slack Block Kit, the chat messages, search chunks, the man page, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira, Typst, DITA, Textile, BBCode, SSML, MJML, reveal.js, PowerPoint and OpenDocument read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'SSML', 'MJML', 'reveal.js', POWERPOINT.name, OPENDOCUMENT.name, SLACK_KIT.name, ...CHAT, CHUNKS, ...HTML, 'editor export'];
+// LaTeX, Confluence, Slack Block Kit, the chat messages, search chunks, the man page, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira, Typst, DITA, Textile, BBCode, RTF, SSML, MJML, reveal.js, PowerPoint and OpenDocument read each of these fields as plain text does, so they lose them where plain text does.
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'SSML', 'MJML', 'reveal.js', POWERPOINT.name, OPENDOCUMENT.name, SLACK_KIT.name, ...CHAT, CHUNKS, ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases; a diff's header lines, by the diff one). A row's fourth item, when there, narrows it to the words it holds true for. Each row must excuse a word in this run, so a stale row turns the test red.
@@ -147,7 +147,7 @@ const withoutIdsBut = (x, carried) =>
  */
 function writtenWords(writer, blocks) {
   const { output, lost = [], readBack } = writer.write(blocks);
-  const words = new Set(wordsIn(writer.writes === 'html' || writer.writes === 'mjml' || writer.writes === 'revealjs' ? htmlText(output) : writer.writes === 'jsonl' ? chunkText(output) : output));
+  const words = new Set(wordsIn(writer.writes === 'html' || writer.writes === 'mjml' || writer.writes === 'revealjs' ? htmlText(output) : writer.writes === 'jsonl' ? chunkText(output) : writer.writes === 'rtf' ? rtfText(output) : output));
   if (readBack) for (const [w] of textWords(withoutIdsBut(readBack, idsIn(blocks)))) words.add(w);
   return { words, lost };
 }

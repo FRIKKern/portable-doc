@@ -316,6 +316,7 @@ export { toTypst } from './typst.js';
 export { toDita } from './dita.js';
 export { toTextile } from './textile.js';
 export { toBBCode } from './bbcode.js';
+export { toRtf } from './rtf.js';
 export { toSsml } from './ssml.js';
 export { toMjml } from './mjml.js';
 export { toRevealJs } from './revealjs.js';
