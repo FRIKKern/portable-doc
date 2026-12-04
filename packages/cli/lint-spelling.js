@@ -89,13 +89,10 @@ function known(key, dictionary) {
 }
 
 /**
- * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
- * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
- * with its count and up to three suggestions. Words with a digit, single letters and words in
- * capitals (API) are left alone.
+ * The words spellingProblems names under `blocks`: Map folded word → { word (as first written), path, count }.
+ * `portable-doc words --unknown` reads them here, so its list is the rule's.
  */
-export function spellingProblems(blocks, dictionary, show = String) {
-  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+export function unknownWords(blocks, dictionary) {
   const unknown = new Map();
   for (const { path, holder, key } of spots(blocks)) {
     for (const [w] of holder[key].replace(ADDRESS, ' ').matchAll(WORD)) {
@@ -106,6 +103,25 @@ export function spellingProblems(blocks, dictionary, show = String) {
       else if (!known(k, dictionary)) unknown.set(k, { word: w, path, count: 1 });
     }
   }
+  return unknown;
+}
+
+/** Is a word of `dictionary` within one edit of folded `word`. */
+export function oneEditFrom(word, dictionary) {
+  const all = lengths(dictionary);
+  for (let n = word.length - 1; n <= word.length + 1; n++) for (const w of all.get(n) ?? []) if (editsApart(word, w) <= 1) return true;
+  return false;
+}
+
+/**
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
+ * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
+ * with its count and up to three suggestions. Words with a digit, single letters and words in
+ * capitals (API) are left alone.
+ */
+export function spellingProblems(blocks, dictionary, show = String) {
+  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+  const unknown = unknownWords(blocks, dictionary);
   const out = [];
   let asked = 0;
   for (const [k, { word, path, count }] of unknown) {
