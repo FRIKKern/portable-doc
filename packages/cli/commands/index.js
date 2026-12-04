@@ -9,13 +9,14 @@ import { MAX_DOCS, indexBuilder, tooBig } from '../index-file.js';
 import { loadDoc } from '../load-doc.js';
 import { INDEX_FORMAT, INDEX_VERSION } from '../search-reader.js';
 import { UsageError, parseArgs, sameFile, writeWords } from '../shared.js';
+import { sitemapPages, writeSitemap } from '../sitemap.js';
 import { shown } from '../words.js';
 import { EXT, feedRoot } from './feed.js';
 
 export const order = 7.615;
 export const synopsis = '<file or folder...>';
 export const summary = 'write the search index of a folder as one JSON file a static site loads, ranked as search ranks';
-export const usage = `Usage: portable-doc index <file | folder...> [-o out] [--base-url <url>] [--ext .html]
+export const usage = `Usage: portable-doc index <file | folder...> [-o out] [--base-url <url>] [--ext .html] [--sitemap [--force]]
 
 Builds the index search builds, each doc split into its heading sections with words folded and
 common words left out as search does, and writes it as one compact JSON file: each doc's path,
@@ -27,10 +28,14 @@ A folder stands for every .json doc and .md or .markdown note under it. At most 
   -o, --output <f>   the file to write (stdout when not given); inside the folder it is not read as a doc
   --base-url <url>   give each doc a page address: its path under the folder, under this http or https address
   --ext <e>          what replaces .json, .md or .markdown in each address: .html (the default), another .ext or /
+  --sitemap          with --base-url and -o: also write sitemap.xml beside the index, each page's address and the day
+                     its doc last changed (its last git commit, else its file's time), and robots.txt naming it; a doc
+                     with meta.draft or meta.noindex true is left out
+  --force            with --sitemap: overwrite a robots.txt already there (else it is kept as it is)
 Exit: 0 written, 2 usage error, unreadable file, bad JSON, a file that is not a doc, over 10,000 docs,
 an index over 20 MB or an output that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--base-url': 'baseUrl=', '--ext': 'ext=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--base-url': 'baseUrl=', '--ext': 'ext=', '--sitemap': 'sitemap', '--force': 'force' };
 
 const hashOf = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
@@ -59,8 +64,8 @@ export function isCurrent(saved, files) {
   }
 }
 
-/** The docs under `inputs`, as [{ file, rel }]: rel the path under its folder, or a lone file's name. */
-const docsOf = (inputs) => inputs.flatMap((input) => (isFolder(input) ? docsAndNotes(input).map((file) => ({ file, rel: path.relative(input, file) })) : [{ file: input, rel: path.basename(input) }]));
+/** The docs under `inputs`, as [{ file, rel, dir }]: rel the path under folder dir, or a lone file's name and folder. */
+const docsOf = (inputs) => inputs.flatMap((input) => (isFolder(input) ? docsAndNotes(input).map((file) => ({ file, rel: path.relative(input, file), dir: input })) : [{ file: input, rel: path.basename(input), dir: path.dirname(input) }]));
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -71,12 +76,15 @@ export async function run(args, io) {
   const ext = opts.ext ?? '.html';
   if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
+  if (opts.sitemap && (root === null || output === null)) throw new UsageError('--sitemap needs --base-url and -o: it names each page by its address, beside the index');
+  if (opts.force && !opts.sitemap) throw new UsageError('--force goes with --sitemap');
   // The index written last time (-o docs/search.json) is not a doc; read it as one and the next run fails.
   const docs = docsOf(files).filter(({ file }) => output === null || !sameFile(file, output));
   if (docs.length > MAX_DOCS) return io.stderr(`${docs.length} docs to index, over the ${MAX_DOCS.toLocaleString('en')} an index holds; index a smaller folder\n`), 2;
   const builder = indexBuilder({ root, ext });
   let failed = false;
-  for (const { file, rel } of docs) {
+  const pages = []; // { file, rel, dir, doc } for --sitemap
+  for (const { file, rel, dir } of docs) {
     // Stamped before it is read: a doc changed in between then looks stale to search, never current.
     let stamp = null;
     try {
@@ -89,6 +97,7 @@ export async function run(args, io) {
       continue;
     }
     builder.add(input.name, rel.split(path.sep).join('/'), input.doc, stamp);
+    if (opts.sitemap) pages.push({ file, rel: rel.split(path.sep).join('/'), dir, doc: input.doc });
   }
   if (failed) return 2;
   const { value, text, bytes } = builder.done();
@@ -101,7 +110,7 @@ export async function run(args, io) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
   io.stderr(`${shown(output)}: ${value.docs.length} ${value.docs.length === 1 ? 'doc' : 'docs'}, ${value.sections.length} ${value.sections.length === 1 ? 'section' : 'sections'}\n`);
-  return 0;
+  return opts.sitemap ? writeSitemap(path.dirname(output), sitemapPages(pages, root, ext), root, opts.force, io) : 0;
 }
 
 export const readme = `## Index
@@ -130,6 +139,10 @@ searchFile(index, 'install windows', { limit: 5 }); // [{ file, url, heading, an
 \`--base-url\` gives each doc a page address, its path under the folder with
 \`.json\`, \`.md\` or \`.markdown\` replaced by \`--ext\` (\`.html\` by default,
 or \`/\` for folder-style addresses); with no \`-o\` the index goes to stdout.
+\`--sitemap\` also writes \`sitemap.xml\` beside the index, each page's
+address with the day its doc last changed in git, and \`robots.txt\` naming
+it (one already there is kept unless \`--force\`); drafts and docs with
+\`meta.noindex\` are left out.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.`;

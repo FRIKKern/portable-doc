@@ -1001,6 +1001,12 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   nothing writes nothing. A doc saved invalid keeps its last page. A deleted
   doc's page is left and named; `--prune` removes it. The site folder is
   never watched, even inside the docs folder. Ctrl-C stops it with exit 0.
+- `--sitemap --base-url <url>` also writes `sitemap.xml`, each page's
+  address under the URL (`--ext` as `index` takes it) with the day its doc
+  last changed in git, and `robots.txt` naming it (one already there is
+  kept unless `--force`), where the site serves its top: `docs/` for
+  MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
+  Drafts and docs with `meta.noindex` are left out.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
@@ -2038,6 +2044,10 @@ searchFile(index, 'install windows', { limit: 5 }); // [{ file, url, heading, an
 `--base-url` gives each doc a page address, its path under the folder with
 `.json`, `.md` or `.markdown` replaced by `--ext` (`.html` by default,
 or `/` for folder-style addresses); with no `-o` the index goes to stdout.
+`--sitemap` also writes `sitemap.xml` beside the index, each page's
+address with the day its doc last changed in git, and `robots.txt` naming
+it (one already there is kept unless `--force`); drafts and docs with
+`meta.noindex` are left out.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.
