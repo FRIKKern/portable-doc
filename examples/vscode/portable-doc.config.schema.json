@@ -107,6 +107,7 @@
               "heading-punctuation",
               "alt-repeated",
               "link-self",
+              "link-local",
               "alt-long",
               "terms"
             ]
@@ -137,6 +138,15 @@
             "minLength": 1
           },
           "description": "The hosts docs may link to, such as [\"example.com\", \"*.example.org\"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them."
+        },
+        "allowHosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The team's own hosts links may go to though only its network reaches them, such as [\"build.internal\", \"*.corp.example\", \"10.0.0.5\"]: link-local leaves them alone."
         }
       },
       "additionalProperties": false,
@@ -300,6 +310,7 @@
           "heading-punctuation",
           "alt-repeated",
           "link-self",
+          "link-local",
           "alt-long",
           "terms"
         ]

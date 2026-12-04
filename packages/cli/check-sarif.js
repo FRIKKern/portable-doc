@@ -34,6 +34,7 @@ export const LINT_OPTIONS = {
   ],
   'tag-unknown': [{ key: 'tags', type: 'list of tags', default: 'unset: the rule is off', meaning: 'The tags a doc may use.', example: ['ops', 'billing'] }],
   'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
+  'link-local': [{ key: 'allowHosts', type: 'list of hosts, *. for a host and its subdomains', default: 'none', meaning: 'The team\'s own hosts a link may go to even though they are local or private.', example: ['build.internal'] }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -145,6 +146,10 @@ export const LINT_EXAMPLES = {
   'link-self': {
     fails: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#tides', 'the tide tables'), '.')],
     fixed: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link(tides, 'the tide tables'), '.')],
+  },
+  'link-local': {
+    fails: [para('Follow the ', link('http://localhost:3000/setup', 'setup guide'), '.')],
+    fixed: [para('Follow the ', link(tides, 'setup guide'), '.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
