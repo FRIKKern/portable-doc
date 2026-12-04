@@ -39,7 +39,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   }
   assert.match(lines[RULES.indexOf('heading-case')], /\(off until portable-doc\.json sets lint\.headingCase\)$/);
   assert.doesNotMatch(lines[RULES.indexOf('table-head')], /off until/);
-  for (const rule of ['alt-repeated', 'link-self']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
+  for (const rule of ['alt-repeated', 'link-self', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
   const json = JSON.parse((await call(['lint', '--rules', '--json'])).stdout);
   assert.deepEqual(json.map((j) => j.rule), RULES);
   assert.deepEqual(json.filter((j) => j.fix).map((j) => j.rule).sort(), [...FIXED_BY_FIX].sort());

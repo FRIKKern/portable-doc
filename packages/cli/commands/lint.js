@@ -15,6 +15,8 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
+import { localImageBytes } from '../lint-image-file.js';
+import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
 import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
@@ -50,9 +52,12 @@ meta.tags or a #tag node outside lint.tags (tag-unknown, named with the closest 
 an http or https address on a host outside lint.domains (link-domain; nothing fetched),
 a code block or code tab with no language (code-language; text names plain text), a
 heading ending in . : ; or , (heading-punctuation; not an ellipsis, etc., e.g., i.e. or Inc.),
-one alt text on images of different sources (alt-repeated) and a link to the doc itself, its
+one alt text on images of different sources (alt-repeated), a link to the doc itself, its
 first heading or the heading of the section it sits in (link-self; toc links left alone; the
-doc's file, or the --stdin-filename one, names its own ./doc.json links).
+doc's file, or the --stdin-filename one, names its own ./doc.json links), a table of more than
+lint.maxColumns columns (default 7) or with a cell of more than lint.maxCellWords words
+(default 60) (table-wide) and a local image file in the doc's folder over lint.maxKB
+kilobytes (image-heavy, default 500; web and data: images not weighed, nothing fetched).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -65,7 +70,8 @@ A note is read as import reads it, so block paths in the output are its imported
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
-             heading-punctuation, alt-repeated, link-self, alt-long, terms
+             heading-punctuation, alt-repeated, link-self, table-wide,
+             image-heavy, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -179,7 +185,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, fileName: file === '-' ? io.stdinFilename : file }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);

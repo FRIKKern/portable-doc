@@ -14,6 +14,7 @@ import { UsageError, isRenderable, jsonSafe, jsonText, load, parseArgs, parseDoc
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
+import { limitsOf } from '../lint-table-image.js';
 import { MAX_DOCS, baselineFor, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
@@ -72,7 +73,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = configOf(opts);
   const o = withLint(opts, config);
-  const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary };
+  const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, ...limitsOf(o) };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');
