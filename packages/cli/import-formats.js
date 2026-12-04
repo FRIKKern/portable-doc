@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromMan, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -12,6 +12,8 @@ import { readNotebook } from './notebook-read.js';
 export const FEED_ROOT = /^﻿?\s*(?:(?:<\?[^<>]*\?>|<!--(?:(?!-->)[^])*-->|<!DOCTYPE[^<>[]*(?:\[[^\]]*\])?\s*>)\s*)*<(rss|feed)[\s/>]/i;
 // Confluence storage format holds ac: or ri: elements.
 const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
+// A roff man page opens with a .TH (man) or .Dd (mdoc) line, after any blank or comment lines.
+export const ROFF_ROOT = /^\uFEFF?(?:[ \t]*(?:[.'][ \t]*)?\\["#][^\n]*\n|[ \t]*\r?\n)*[.'][ \t]*(?:TH|Dd)(?:[ \t\r\n]|$)/;
 // A file name without its folder and last ending, as a CSV doc's title.
 /** A .txt file under a data/pages/ folder is a DokuWiki page: its id, the path below that folder (ns/page.txt as ns:page); else undefined. */
 export const dokuPage = (name) => /(?:^|[/\\])data[/\\]pages[/\\](.+)\.txt$/i.exec(String(name ?? ''))?.[1].split(/[/\\]/).join(':');
@@ -74,6 +76,8 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'canvas', name: 'Obsidian JSON Canvas', ends: ['canvas'], text: true, browser: true, read: (text, { name, limits } = {}) => fromCanvas(text, limits, { title: stem(name) }) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
   { id: 'dita', name: 'DITA topic', ends: ['dita'], text: true, browser: true, read: (text, { limits } = {}) => fromDita(text, limits) },
+  // A .1 to .8 or .man file that does not open as a man page is another row's, or Markdown. `beside` (import's) says which SEE ALSO pages sit beside it.
+  { id: 'man', name: 'man page', ends: ['1', '2', '3', '4', '5', '6', '7', '8', 'man'], root: (text) => ROFF_ROOT.test(text), text: true, browser: true, read: (text, { limits, beside } = {}) => fromMan(text, limits, { beside }) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
   { id: 'odt', name: 'OpenDocument text', ends: ['odt'], module: 'odt-import.js', is: 'isOdt', run: 'runOdt' },

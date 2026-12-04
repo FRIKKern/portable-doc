@@ -51,6 +51,7 @@ const SAMPLES = {
   canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack *water*","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"file","file":"setup.md","x":0,"y":100,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"then"}]}',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
   dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
+  man: '.TH NOTES 1 2026-12-04\n.SH NAME\nnotes \\- pack \\fBwater\\fR before noon\n',
 };
 
 const call = (args) => callTool({}, 'import', args);
@@ -68,7 +69,7 @@ async function cli(format) {
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z0-9]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }
