@@ -3001,6 +3001,14 @@ A size that is set but wrong stretches the picture: `check` names it
 declared ratio is over 2% off its local file's (inside the doc's folder) so
 it keeps its width at the file's ratio, in place.
 
+Many images have a caption but no alt, and `image-alt` flags them all.
+`--fill-alt` gives each image with no alt its caption, or the caption of the
+figure that holds it, with a leading `Figure 3:` or `Fig. 3.` label taken
+off, when 3 to 150 characters are left and they are not a file name, in place.
+It prints one line per image filled and one per image still without alt
+(`{ filled, missing }` with `--json`); no alt is made from anything but a
+caption. `lint --fix` does the same, and so do the editor's quick fixes.
+
 Docs that hold their pictures inline as `data:` addresses grow to megabytes.
 `--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
 with `--allow-svg`) it would write to `<doc>-images/<hash>.<ext>` beside the
