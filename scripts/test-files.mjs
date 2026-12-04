@@ -6,6 +6,10 @@
 // after, and a path the run added, changed or removed fails it by name. A tree with edits of its own
 // (a sync, a branch at work) can still run; only what the tests did counts. What the check cannot
 // see is listed in scripts/lib/tree-check-limits.mjs.
+// --shard=I/N (the check workflow) lists or runs only shard I of N. Each file goes to the shard with
+// the least weight so far, heaviest first: SLOW holds the seconds the slowest files took in CI, any
+// other file weighs SMALL. So every file is in exactly one shard, and the N shards run the whole list.
+// A stale weight only makes the shards uneven; it never leaves a file out.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -19,10 +23,58 @@ const packages = fs.existsSync(path.join(root, 'packages'))
   : [];
 const files = [...tests('scripts'), ...packages.flatMap((p) => tests(`packages/${p}`))];
 
+const SMALL = 2;
+const SLOW = {
+  'packages/text/writers-deterministic.test.mjs': 160,
+  'scripts/callout-rule.test.mjs': 80,
+  'scripts/non-finite-grid.test.mjs': 75,
+  'packages/text/writers-keep-words.test.mjs': 38,
+  'scripts/generate-docs-site.test.mjs': 36,
+  'packages/cli/writers-deterministic.test.mjs': 34,
+  'packages/mcp/server.test.mjs': 27,
+  'packages/text/writers-keep-callouts.test.mjs': 19,
+  'packages/cli/cli.test.mjs': 15,
+  'packages/text/opml.test.mjs': 14,
+  'packages/mcp/reply.test.mjs': 12,
+  'packages/text/writers-keep-code.test.mjs': 11,
+  'scripts/pack.test.mjs': 11,
+  'packages/text/writers-keep-lists.test.mjs': 10,
+};
+/** Shard i (1-based) of n: the files in their list order. */
+function shard(list, i, n) {
+  const weight = (f) => SLOW[f] ?? SMALL;
+  const load = Array(n).fill(0);
+  const out = Array.from({ length: n }, () => []);
+  for (const f of [...list].sort((a, b) => weight(b) - weight(a))) {
+    const k = load.indexOf(Math.min(...load));
+    load[k] += weight(f);
+    out[k].push(f);
+  }
+  const mine = new Set(out[i - 1]);
+  return list.filter((f) => mine.has(f));
+}
+
 // An empty list would let `node --test` discover every test file, packages/editor included.
 if (!files.length) {
   console.error('test-files: no test files found under scripts/ or packages/');
   process.exit(1);
+}
+let picked = files;
+const shardArgs = process.argv.filter((a) => a.startsWith('--shard'));
+if (shardArgs.length) {
+  const shardArg = shardArgs.join(' ');
+  const m = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(shardArg);
+  if (!m || Number(m[1]) > Number(m[2])) {
+    console.error(`test-files: ${shardArg} is not --shard=I/N with 1 <= I <= N`);
+    process.exit(1);
+  }
+  picked = shard(files, Number(m[1]), Number(m[2]));
+  // An empty list would let `node --test` discover every test file, as above.
+  if (!picked.length) {
+    console.error(`test-files: shard ${m[1]}/${m[2]} has no test files`);
+    process.exit(1);
+  }
+  console.error(`test-files: shard ${m[1]}/${m[2]} has ${picked.length} of ${files.length} test files`);
 }
 /** Each path git reports as changed or untracked, with a hash of its bytes ('gone' when deleted). */
 function treeState() {
@@ -44,11 +96,11 @@ function treeState() {
 
 if (process.argv.includes('--run')) {
   const before = treeState();
-  process.exitCode = spawnSync(process.execPath, ['--test', ...files], { cwd: root, stdio: 'inherit' }).status ?? 1;
+  process.exitCode = spawnSync(process.execPath, ['--test', ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
   const after = treeState();
   const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
   if (left.length) {
     console.error(`test-files: the run left the tree changed:\n${left.map((p) => `  ${p}`).join('\n')}`);
     process.exitCode = 1;
   }
-} else console.log(files.join('\n'));
+} else console.log(picked.join('\n'));
