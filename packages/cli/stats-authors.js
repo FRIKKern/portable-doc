@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc stats --authors`: who wrote how much of the docs, by words in the blocks each person
-// last changed. Each doc's top-level blocks are blamed as `blame` blames them (./blame-core.js), so a
+// last changed. Each doc's top-level blocks are blamed as `blame` blames them (./blame-walk.js), so a
 // commit that only re-indents or reorders keys gives its author nothing.
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
-import { blameVersions, commits, docAt, git } from './blame-core.js';
+import { commits, docAt, git } from './blame-core.js';
+import { blameVersions } from './blame-walk.js';
 import { isFolder, jsonFiles } from './check.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { wordCount } from './doc-stats.js';
