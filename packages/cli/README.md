@@ -32,6 +32,12 @@ written: `format` prints to stdout, and `--write` is a usage error. At most
 prints the version. `portable-doc help <command>` is `<command> --help`.
 After a global install, `man portable-doc` and `man portable-doc-<command>`
 show the same text as man pages, built from each usage when the package is packed.
+`npm link` and `npm i -g ./packages/cli` do not pack it, so they skip that
+step: run `npm run man` in `packages/cli` first to get the man pages.
+
+The CLI depends on `@portable-doc/validate`, `@portable-doc/text` and
+`@portable-doc/react` at their own versions in this repo, so those three are
+published before `@portable-doc/cli`.
 
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->
@@ -56,6 +62,7 @@ show the same text as man pages, built from each usage when the package is packe
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
+| [`formats [--json] [--reads] [--writes]`](#formats) | list every format import reads and render writes, with its endings, and whether it round-trips |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
@@ -1616,6 +1623,23 @@ files: [{ input, format, output, state, notices }], attachments: [{ output,
 state }] }`, `state` `"missing"`, `"differs"` or `"same"` and
 `notices` a code's count. With stdout, `--watch` or `--report` it is a
 usage error.
+
+## Formats
+
+```sh
+npx portable-doc formats
+npx portable-doc formats --reads --json
+```
+
+Every format `import` and `convert` read and `render` and `convert` write,
+one row per id from the two tables the commands use, so a format added to
+either is listed with no other edit: its name, file endings, whether it is
+read, written, written as a binary file (`docx`, `odt`, `pptx`), open in
+the playground, and whether it round-trips, read and written both. A read
+format's id is the name `convert --from` takes, a written one's the
+`render --format` value. `--reads` or `--writes` lists one side only.
+`--json` prints `[{ id, name, ends, reads, writes, binary, browser }]`
+for scripts; the MCP `formats` tool gives the same list.
 
 ## Outline
 

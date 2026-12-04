@@ -5,5 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
+  "scripts": { "prepack": "node ../../scripts/pack-validate-schema.mjs in", "postpack": "node ../../scripts/pack-validate-schema.mjs out" },
+  "files": ["index.js", "index.d.ts", "schema.js", "blocks.schema.json", "CODES.md"],
   "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } }
 }

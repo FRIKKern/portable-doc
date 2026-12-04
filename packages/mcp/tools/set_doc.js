@@ -5,7 +5,7 @@
 import { validate } from '@portable-doc/validate';
 import { setDoc } from '../../cli/set-doc.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 
 export const order = 270;
 export const help = "set or remove a doc's own title and meta keys";
