@@ -55,6 +55,7 @@ const ERROR_CODE = TOOLS.find((t) => t.name === 'explain').schema.inputSchema.pr
 // argument needs beside it, or a function of its value giving that (undefined drops a key of base).
 const SAMPLES = {
   apply_ops: { base: { doc: DOC, ops: [] }, with: { view: { diff: true } } },
+  assets: { args: { name: ['guide/setup.json'] } },
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   blame: { base: { versions: [{ label: 'before', doc: { blocks: DOC.blocks.slice(0, 3) } }, { label: 'after', doc: DOC }] }, args: { section: ['start'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
