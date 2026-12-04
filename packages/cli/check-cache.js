@@ -8,7 +8,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { anchorsOf } from './doc-anchors.js';
+import { eachBlock } from './block-walk.js';
 import { links } from './link-list.js';
+import { limitsOf, srcOf } from './lint-table-image.js';
 import { isRelative, resolved } from './commands/links.js';
 import { writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -28,7 +30,7 @@ export const cachePath = (opts, config) => opts.cacheFile ?? (config ? path.join
 export function settingsOf(config, options) {
   const own = config?.file ? fs.readFileSync(config.file, 'utf8') : null;
   const text = config?.profile === undefined ? own : JSON.stringify([own, config.profile]);
-  return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.allowHosts ?? null, options.citeKeys ? [...options.citeKeys].sort() : null]));
+  return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.allowHosts ?? null, limitsOf(options), options.citeKeys ? [...options.citeKeys].sort() : null]));
 }
 
 /** The cache in `file` as { links, docs }; none yet, or one with other settings, is empty, and one it cannot use says so in one line. */
@@ -59,6 +61,12 @@ export function openCache(file, settings, docs, withLinks, io) {
   const key = withLinks ? hash(JSON.stringify(docs.map((d) => [path.resolve(d.file), [...anchorsOf(d.doc)].sort()]))) : old.links;
   const files = new Set(docs.map((d) => path.resolve(d.file)));
   const inside = (d) => links(blocksOf(d.doc)).every((l) => !isRelative(l.href) || files.has(resolved(d.file, l.href)));
+  // image-heavy weighs a doc's local image files, which its bytes do not show: such a doc is linted again.
+  const weighs = (d) => {
+    let local = false;
+    eachBlock(blocksOf(d.doc), (b) => void (local ||= isRelative(srcOf(b) ?? '')));
+    return local;
+  };
   const made = new Map();
   const hashes = new WeakMap();
   // A doc read again with other bytes (lsp keeps one cache open) gets an entry of its own.
@@ -74,7 +82,7 @@ export function openCache(file, settings, docs, withLinks, io) {
   return {
     problems(d, check, run) {
       const entry = entryOf(d);
-      const stale = check === 'links' && (old.links !== key || !inside(d));
+      const stale = (check === 'links' && (old.links !== key || !inside(d))) || (check === 'lint' && weighs(d));
       if (stale || !Array.isArray(entry.problems[check])) entry.problems[check] = run();
       return entry.problems[check];
     },
