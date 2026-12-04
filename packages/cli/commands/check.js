@@ -21,6 +21,7 @@ import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
+import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
 import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
@@ -42,8 +43,8 @@ import { isRelative, missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
-             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --format markdown | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
+             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]] [--docs-url <url>] [--blob-url <url>]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
@@ -70,6 +71,14 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --format compact   print one line per problem, file:line:col: severity check/rule: message, at the
            line and column --sarif gives (1:1 when not known), sorted by file and line, and no counts:
            the form vim's quickfix list, grep and editors' problem matchers read
+  --format markdown  print a pull request comment to post as is (it never posts): a heading with the errors,
+           warnings and docs, then a table per doc of line, severity, check/rule and message, the docs with the
+           most errors first; with --new-since or a baseline, the new problems first and those already there in a
+           collapsed <details>. Past 50 problems in a doc or 300 in all, the rest are collapsed under a count, and
+           a comment past GitHub's 65,536 characters is cut with a last line saying how many were left out
+  --docs-url <url>  with --format markdown, link each check/rule to its page on the docs site at this http or https address
+  --blob-url <url>  with --format markdown, link each doc and line to the forge: this http or https address,
+           then the file's path and #L<line>
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
            (validate and links as error, lint as warning) on its file, block pointer and line
@@ -78,7 +87,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --gitlab print the problems as a GitLab Code Quality report: an issue per problem with its
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
-  -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
+  -o, --output <file>   with --sarif, --junit, --gitlab or --format markdown, write the report to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
@@ -127,7 +136,7 @@ ${CONFIG_HELP}
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists) and image-size. */
@@ -279,10 +288,13 @@ export async function run(args, given) {
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
-  const compact = formatOf(opts.format);
+  const compact = formatOf(opts.format, ['markdown']); // any --format: compact or markdown
+  const markdown = compact === 'markdown';
+  for (const [key, flag] of [['docsUrl', '--docs-url'], ['blobUrl', '--blob-url']]) if (opts[key] !== undefined && !markdown) throw new UsageError(`${flag} goes with --format markdown`);
+  const urls = { docsUrl: opts.docsUrl === undefined ? undefined : baseUrl(opts.docsUrl, '--docs-url'), blobUrl: opts.blobUrl === undefined ? undefined : baseUrl(opts.blobUrl, '--blob-url') };
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.dryRun && (forms.length || compact || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
-  if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
+  if (opts.output !== undefined && !report && !markdown) throw new UsageError('-o goes with --sarif, --junit, --gitlab or --format markdown');
   if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
   const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip, CHECK_NAMES);
   const fails = failsOn(opts.failOn);
@@ -404,11 +416,13 @@ export async function run(args, given) {
   }
   if (wanted) problems = problems.filter(isWanted(wanted));
   let old = null; // with --new-since, how many problems the docs already had at the ref
+  let already = null; // under --format markdown with --new-since or a baseline, the problems held back
   if (newSince) {
     const before = printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources);
     const prints = fingerprints(problems, sources);
     const kept = problems.filter((p, i) => p.check === 'read' || !before.has(prints[i]));
     old = problems.length - kept.length;
+    if (markdown) already = problems.filter((p, i) => p.check !== 'read' && before.has(prints[i]));
     problems = kept;
   }
   let held = null; // with a baseline, { kept, hidden, fixed }
@@ -436,6 +450,10 @@ export async function run(args, given) {
         return 2;
       }
     }
+    if (markdown) {
+      const kept = new Set(held.kept);
+      already = problems.filter((p) => !kept.has(p));
+    }
     problems = held.kept;
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
@@ -450,8 +468,8 @@ export async function run(args, given) {
   // --profile: after the output, on stdout unless stdout is a report or annotations; in --json's object.
   const timed = profile ? profile.result() : null;
   const timedLines = timed ? profileLines(timed) : '';
-  if (report) {
-    const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
+  if (report || markdown) {
+    const log = markdown ? commentMarkdown(problems, already, sources, urls) : report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
     if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     if (opts.output === undefined || opts.output === '-') io.stdout(log);
     else {
