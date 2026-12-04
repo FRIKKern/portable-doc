@@ -59,6 +59,7 @@ import { ImagesPane } from './images-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
+import { moveInList, wireReorder } from './reorder.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -952,6 +953,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     return linesKept.current.blocks;
   };
   const renderPanel = () => document.getElementById('pg-panel-render');
+  const refocus = useRef(null);
   const topsIn = (panel) => {
     const base = panel.getBoundingClientRect().top - panel.scrollTop;
     return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
@@ -1186,6 +1188,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setMarkdownMode(null);
   };
   const editingMarkdown = markdownMode !== null && !markdownMode.asking;
+  // Move handles on the Render preview's list items and table rows (reorder.js): each move one edit
+  // through the browser's own, as the Outline's section moves, so Undo takes it back. An error, or null.
+  const moveEntry = (list, from, to) => {
+    const area = editor.current;
+    const moved = area ? moveInList(area.value, list, from, to) : { error: 'the editor is not ready' };
+    if (moved.error) return `Cannot move that: ${moved.error}.`;
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    refocus.current = moved.path;
+    return null;
+  };
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel || editingMarkdown || view.stale || view.doc === undefined) return undefined;
+    const focus = refocus.current;
+    refocus.current = null;
+    return wireReorder(panel, view.doc, { onMove: moveEntry, say: setStatus, focus, mac: MAC });
+  }, [view.html, view.doc, editingMarkdown]);
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
