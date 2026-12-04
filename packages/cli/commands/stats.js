@@ -13,6 +13,8 @@ import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
 import { authorLines, authorRows, statsAuthors } from '../stats-authors.js';
 import { folderLines, folderOf, folderTable, grouped, sinceFolderLines, sinceFolderTable, sinceFolders } from '../stats-folders.js';
+import { GROUPS, groupLines, groupRows, groupTable, groupTotal, groupsOf } from '../stats-groups.js';
+import { kindsOf } from '../kind-of.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
 import { UsageError, jsonText, load, number, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -23,7 +25,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N]] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N] | --by tag | --by kind | --by owner] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -50,6 +52,12 @@ ${PICK_USAGE}
                links, images and minutes, then a total line; --json { by, depth, folders: [{ folder,
                docs, words, ... }], total }, --markdown a table; with --since each folder's then, now
                and delta (not with --csv, --sections, --readability, --top, --near or --authors)
+  --by tag     one line per tag (meta.tags and #tag nodes), most words first: its docs, words,
+               reading minutes and sections (as --sections cuts them), then a total line and a note
+               when a doc counts under more than one tag; --by kind groups by meta.kind, else the
+               portable-doc.json kind whose match takes the doc's path; --by owner by meta.owner;
+               a doc without one goes under (none); --json [{ group, docs, words, minutes, sections }],
+               --markdown a table (not with --since or the flags --by folder cannot take)
   --depth N    with --by folder, the folders N levels under each folder given (1 when not given);
                a doc nearer the top counts under the deepest folder it has
   --authors    who wrote how much: each doc's top-level blocks are blamed as blame blames them and each
@@ -153,11 +161,13 @@ async function runSince(files, opts, io) {
 
 // --by folder: what goes with it, and how deep it cuts (opts.levels).
 function checkBy(files, opts) {
-  if (opts.by !== 'folder') throw new UsageError(`--by takes folder, not "${shown(opts.by)}"`);
+  if (opts.by !== 'folder' && !GROUPS.includes(opts.by)) throw new UsageError(`--by takes folder, tag, kind or owner, not "${shown(opts.by)}"`);
+  if (opts.by !== 'folder' && opts.depth !== undefined) throw new UsageError('--depth goes with --by folder');
+  if (opts.by !== 'folder' && opts.since !== undefined) throw new UsageError(`--by ${opts.by} cannot be used with --since`);
   opts.levels = number('--depth', opts.depth, { fallback: 1 });
   const other = ['csv', 'sections', 'readability', 'top', 'near', 'authors'].find((k) => opts[k] !== undefined && opts[k] !== false);
-  if (other) throw new UsageError(`--by folder cannot be used with --${other}`);
-  if (!files.length || files.includes('-')) throw new UsageError('--by folder reads files and folders, not stdin: give one');
+  if (other) throw new UsageError(`--by ${opts.by} cannot be used with --${other}`);
+  if (!files.length || files.includes('-')) throw new UsageError(`--by ${opts.by} reads files and folders, not stdin: give one`);
 }
 
 // --authors: the words of each block, summed to the author who last changed it.
@@ -203,6 +213,9 @@ export async function run(args, io) {
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   const paths = new Map(); // each doc read, to the path it was read from (--by folder)
+  const grouping = GROUPS.includes(opts.by);
+  const groups = new Map(); // --by tag, kind or owner: each doc read, to its groups and sections
+  const kinds = opts.by === 'kind' ? kindsOf(config) : null;
   let failed = false;
   for (const file of inputs) {
     const input = await load(file, io, { markdown: true });
@@ -219,9 +232,17 @@ export async function run(args, io) {
       if (use) doc.budget = { words: use.words, minutes: use.minutes, ...(opts.sections || near !== undefined ? { sections: use.sections } : {}) };
       docs.push(doc);
       paths.set(doc, file);
+      if (grouping) groups.set(doc, { groups: groupsOf(opts.by, input.doc, kinds?.of(file)), sections: sectionStats(docBlocks(input.doc)).length });
     }
   }
   const read = docs.filter((d) => !d.error);
+  if (grouping) {
+    const items = read.map((d) => ({ ...groups.get(d), words: d.words }));
+    const rows = groupRows(items);
+    const sum = groupTotal(items);
+    io.stdout(opts.json ? jsonText(rows) : opts.markdown ? groupTable(opts.by, rows, sum) : groupLines(opts.by, rows, sum));
+    return failed ? 2 : 0;
+  }
   if (opts.by !== undefined) {
     const roots = files.filter(isFolder);
     const items = read.map((d) => ({ ...d, folder: folderOf(paths.get(d), roots, opts.levels) }));
@@ -360,4 +381,15 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, \`--json\` as \`folders: [{ folder, then, now, delta }]\`
 beside \`since\` and \`total\`. It cannot go with \`--csv\`, \`--sections\`,
 \`--readability\`, \`--top\`, \`--near\` or \`--authors\`, nor read stdin.
+\`--by tag\`, \`--by kind\` and \`--by owner\` sum the docs per topic or
+owner instead, to see which carry the most and which are thin: one line per
+tag (\`meta.tags\` and \`#tag\` nodes), kind (\`meta.kind\`, else the
+\`portable-doc.json\` kind whose \`match\` takes the doc's path) or owner
+(\`meta.owner\`, a name or a list), most words first (ties by name), with
+its docs, words, reading minutes and sections (as \`--sections\` cuts them),
+then the \`total\` line of every doc once. A doc without one counts under
+\`(none)\`; a doc with more than one tag or owner counts under each, and a
+note says the groups add up to more than the total. \`--json\` prints
+\`[{ group, docs, words, minutes, sections }]\` and \`--markdown\` a table.
+They take the flags \`--by folder\` takes, but not \`--depth\` or \`--since\`.
 An unreadable file or bad JSON exits 2 and gets no row.`;

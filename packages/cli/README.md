@@ -2135,6 +2135,17 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--by tag`, `--by kind` and `--by owner` sum the docs per topic or
+owner instead, to see which carry the most and which are thin: one line per
+tag (`meta.tags` and `#tag` nodes), kind (`meta.kind`, else the
+`portable-doc.json` kind whose `match` takes the doc's path) or owner
+(`meta.owner`, a name or a list), most words first (ties by name), with
+its docs, words, reading minutes and sections (as `--sections` cuts them),
+then the `total` line of every doc once. A doc without one counts under
+`(none)`; a doc with more than one tag or owner counts under each, and a
+note says the groups add up to more than the total. `--json` prints
+`[{ group, docs, words, minutes, sections }]` and `--markdown` a table.
+They take the flags `--by folder` takes, but not `--depth` or `--since`.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
