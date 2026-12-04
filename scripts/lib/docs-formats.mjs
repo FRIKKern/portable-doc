@@ -41,10 +41,13 @@ export function playgroundOpens(ends) {
   return opened.length === ends.length ? 'yes' : opened.length === 0 ? 'no' : opened.map((end) => `.${end}`).join(', ');
 }
 
+/** An input row's anchor on the page: its first ending, or its id when an earlier row has that ending first (a Zim page's .txt). */
+export const inputId = (row, inputs = IMPORT_FORMATS) => (inputs.find((other) => other.ends[0] === row.ends[0]) === row ? row.ends[0] : row.id);
+
 /** The page's body. */
 export function formatsBody(outputs = FORMATS, inputs = IMPORT_FORMATS) {
   const out = outputs.map((row) => `<tr id="out-${escapeHtml(row.name)}"><td><code>${escapeHtml(row.name)}</code></td><td>${escapeHtml(row.about)}</td><td><code>.${escapeHtml(endingOf(row))}</code></td><td>${row.binary ? 'yes' : 'no'}</td><td>${row.mcp ? 'yes' : 'no'}</td><td>${codes(row.flags)}</td><td>${codes(row.options)}</td></tr>`).join('');
-  const into = inputs.map((row) => `<tr id="in-${escapeHtml(row.ends[0])}"><td>${escapeHtml(row.name)}</td><td>${codes(row.ends.map((end) => `.${end}`))}</td><td>${escapeHtml(playgroundOpens(row.ends))}</td></tr>`).join('');
+  const into = inputs.map((row) => `<tr id="in-${escapeHtml(inputId(row, inputs))}"><td>${escapeHtml(row.name)}</td><td>${codes(row.ends.map((end) => `.${end}`))}</td><td>${escapeHtml(playgroundOpens(row.ends))}</td></tr>`).join('');
   const samples = textRows(outputs).map((row) => `<section class="format-sample" id="sample-${escapeHtml(row.name)}"><h3>${escapeHtml(row.label ?? row.name)}</h3><pre class="source"><code>${escapeHtml(sampleOf(row))}</code></pre></section>`).join('');
   return `<h1>Formats</h1><p class="lede">Every format <code>portable-doc</code> writes and reads, from the tables the command line itself runs on: <code>packages/cli/formats.js</code> and import's table.</p>`
     + `<h2 id="outputs">Writes</h2><p><code>portable-doc render --format &lt;name&gt;</code>; MCP render takes the same names where it says yes. A binary format needs <code>-o</code>.</p>`

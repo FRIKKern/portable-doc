@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { generateDocsSite } from './generate-docs-site.mjs';
-import { SAMPLE_DOC, endingOf, formatsBody, playgroundOpens, textRows } from './lib/docs-formats.mjs';
+import { SAMPLE_DOC, endingOf, formatsBody, inputId, playgroundOpens, textRows } from './lib/docs-formats.mjs';
 import { IMPORT_FORMATS, TEXT_ENDINGS } from '../packages/cli/commands/import.js';
 import { FORMATS } from '../packages/cli/formats.js';
 import { TEXT_FORMATS } from '../packages/cli/text-formats.js';
@@ -31,7 +31,7 @@ test('the Formats page has a row for every output format and every import format
     for (const option of row.options) assert.ok(cells.includes(`<code>${option}</code>`), `${row.name}: option ${option} not shown`);
   }
   for (const row of IMPORT_FORMATS) {
-    const cells = new RegExp(`<tr id="in-${row.ends[0]}">([\\s\\S]*?)</tr>`).exec(html)?.[1];
+    const cells = new RegExp(`<tr id="in-${inputId(row)}">([\\s\\S]*?)</tr>`).exec(html)?.[1];
     assert.ok(cells, `formats.html: no row for ${row.name}`);
     for (const end of row.ends) assert.ok(cells.includes(`<code>.${end}</code>`), `${row.name}: .${end} not shown`);
     assert.ok(cells.endsWith(`<td>${playgroundOpens(row.ends)}</td>`), `${row.name}: playground column`);

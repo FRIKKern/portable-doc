@@ -192,6 +192,9 @@ A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sect
 list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
 An Obsidian JSON Canvas (.canvas) imports as its board: groups as headings over the cards inside them, top to
 bottom, text cards as Markdown, file and link cards as links (never read or fetched), arrows a Connections list.
+A Zim wiki page (a .txt that opens with Content-Type: text/x-zim-wiki; convert --from zim; any other .txt stays plain
+text) imports too: ====== headings (the first the title), marks, [[Page:Sub]] and [[+Child]] links to the .json beside
+it, {{./image.png?width=200}} images (never read), tab-nested lists and checklists, ''' and {{{code: blocks, @tags.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
