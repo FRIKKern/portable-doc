@@ -9,7 +9,7 @@
   {"name":"codes","order":2.1,"synopsis":"[code]","summary":"list the reason codes validate gives, or explain one with an example and the fix"},
   {"name":"render","order":3,"synopsis":"[file]","summary":"print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file"},
   {"name":"book","order":3.2,"synopsis":"<file or folder> -o <out.epub>","summary":"make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings"},
-  {"name":"publish","order":3.25,"synopsis":"<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>","summary":"write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline"},
+  {"name":"publish","order":3.25,"synopsis":"<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>","summary":"write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline"},
   {"name":"post","order":3.3,"synopsis":"<file> --to <slack or discord>","summary":"print a doc as Slack or Discord messages, or post them to a channel webhook"},
   {"name":"diff","order":4,"synopsis":"<a> <b>","summary":"compare two docs block by block"},
   {"name":"history","order":4.1,"synopsis":"<file>","summary":"list the git commits that changed a doc, with words and blocks added and removed"},

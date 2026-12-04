@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -939,6 +939,7 @@ $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
+$ npx portable-doc publish content --to obsidian -o vault
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -988,6 +989,15 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   title in the outline's order; and `index.html` loading Docsify 4.13.1, its
   front matter and alerts plugins, named by `--name` (default the folder's
   name), written only when absent unless `--force`.
+- `--to obsidian` writes an Obsidian vault: each doc as `<Title>.md` in its
+  folder (`-2` on a clash) by `render --format markdown --flavor obsidian
+  --front-matter`, so callouts, `$$` maths, `^block-ids`, `#tags` and its
+  meta's aliases and tags stay as Obsidian reads them; a link to a doc of the
+  folder as `[[Title]]`, `[[Title#Heading]]` or `[[Title#^id]]`, `|words`
+  when its words differ, and `[[folder/Title]]` when two notes share a title;
+  each local image, and each other file of the folder a doc links to, copied
+  under `attachments/`; and `.obsidian/app.json` keeping new links as
+  wikilinks and attachments there, written only when absent unless `--force`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
