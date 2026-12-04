@@ -1,0 +1,8 @@
+{
+  "title": "Visits",
+  "blocks": [
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Book a visit by email." }] },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "We answer each email within a day." }] },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Your berth number comes by email." }] }
+  ]
+}
