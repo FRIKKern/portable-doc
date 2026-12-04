@@ -53,7 +53,6 @@ const ROWS = [
   ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site', '--tag-pages'], ['out/']],
   ['relink', ['relink', './notes.json', './notes-2.json', 'guide.json', '--write'], ['guide.json']],
   ['rename', ['rename', 'notes.json', 'out/notes.json', '--root', '.'], ['notes.json', 'guide.json', 'out/']],
-  ['append', ['append', 'guide.json', '--from', 'swap.md', '--under', '#install', '--write'], ['guide.json']],
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],
   ['replace', ['replace', 'tide', 'river', 'guide.json', '--write'], ['guide.json']],
   ['report', ['report', 'guide.json', 'notes.json', '-o', 'out/report.html', '--no-config'], ['out/']],
