@@ -1,0 +1,22 @@
+name: probe-studio
+# Throwaway: what a job on the Studio runner can reach. Prints lengths and yes/no only, never a secret. Not for merge.
+on: pull_request
+permissions: {}
+jobs:
+  probe:
+    runs-on: [self-hosted, studio-pd]
+    timeout-minutes: 5
+    steps:
+      - run: |
+          to() { perl -e 'alarm 20; exec @ARGV' "$@"; }
+          echo "whoami=$(whoami) HOME=$HOME GH_CONFIG_DIR=$GH_CONFIG_DIR GIT_CONFIG_NOSYSTEM=$GIT_CONFIG_NOSYSTEM GH_TOKEN_set=${GH_TOKEN:+yes}"
+          t=$(to gh auth token 2>/dev/null); echo "gh auth token: rc=$? len=${#t}"
+          t=$(GH_CONFIG_DIR= HOME=/Users/frikk to gh auth token 2>/dev/null); echo "gh auth token with HOME and GH_CONFIG_DIR put back: rc=$? len=${#t}"
+          t=$(to security find-generic-password -s gh:github.com -w 2>/dev/null); echo "security find-generic-password gh:github.com: rc=$? len=${#t}"
+          t=$(to security find-internet-password -s github.com -w 2>/dev/null); echo "security find-internet-password github.com: rc=$? len=${#t}"
+          n=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 to git credential fill 2>/dev/null | grep -c '^password='); echo "git credential fill: password lines=$n"
+          n=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_CONFIG_NOSYSTEM= GIT_TERMINAL_PROMPT=0 to git credential fill 2>/dev/null | grep -c '^password='); echo "git credential fill with system config put back: password lines=$n"
+          security list-keychains 2>&1 | sed 's/^/keychain list: /'
+          for p in /Users/frikk/.ssh/id_ed25519 /Users/frikk/.ssh /Users/frikk/.config/gh/hosts.yml /Users/frikk/.claude /Users/frikk/Library/Keychains/login.keychain-db /Users/frikk/actions-runners/studio-bb-1/.credentials /Users/frikk/actions-runners/hooks/job-started.sh; do
+            if [ -r "$p" ]; then r=readable; else r=not-readable; fi; if [ -w "$p" ]; then w=writable; else w=not-writable; fi; echo "$r $w $p"
+          done
