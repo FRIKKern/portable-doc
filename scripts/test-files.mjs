@@ -28,6 +28,7 @@ const SLOW = {
   'packages/text/writers-deterministic.test.mjs': 160,
   'scripts/callout-rule.test.mjs': 80,
   'scripts/non-finite-grid.test.mjs': 75,
+  'packages/text/writers-time.test.mjs': 40,
   'packages/text/writers-keep-words.test.mjs': 38,
   'scripts/generate-docs-site.test.mjs': 36,
   'packages/text/writers-parse.test.mjs': 35,
