@@ -65,6 +65,12 @@ export function configSchema() {
             description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
           },
           headingMaxWords: { ...whole(HEADING_WORDS_RANGE[0], 'The most words a heading may have before heading-long warns; 12 by default.'), maximum: HEADING_WORDS_RANGE[1] },
+          allowHosts: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string', minLength: 1 },
+            description: 'The team\'s own hosts links may go to though only its network reaches them, such as ["build.internal", "*.corp.example", "10.0.0.5"]: link-local leaves them alone.',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },
