@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { FORMATS, formatNames, pieceNames } from './formats.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -88,15 +89,17 @@ test('every format row and every writer writes each golden as it did: one digest
 // images from it), a bibliography LaTeX cites from, and a page of HTML for html's print.
 const OPTIONS = {
   name: 'tide', manSection: '3p', language: 'r', maxWords: 4, bbcodeFlavor: 'steam', standalone: true, fragments: true,
-  bibliography: { name: 'refs', keys: ['knuth1984', 'lamport1986'] }, base: 'goldens/blocks',
+  bibliography: { name: 'refs', keys: ['knuth1984', 'lamport1986'] }, base: fileURLToPath(new URL('../../docs/images/journeys/', import.meta.url)),
 };
+// A doc with a local image beside it in `base`, which docx, odt and pptx read and embed; the goldens' images are web addresses.
+const LOCAL_IMAGE = ['a local image', { title: 'Journey', blocks: [{ type: 'paragraph', text: 'Before:' }, { type: 'image', src: './barkdown--E03--before.png', alt: 'the page before' }] }];
 
 test("every format row writes each golden with render's options as it did, and prints it as render prints it: one digest", () => {
   const lines = [];
   for (const row of FORMATS.filter((r) => FORMAT_ORDER.includes(r.name))) {
     if (row.print) lines.push(`print ${row.name} page=${hash(row.print(row.write ? row.write(structuredClone(DOCS.at(-1)[1]), {}) : '<p>Tides</p>'))}`);
     if (typeof row.write !== 'function') continue;
-    for (const [name, doc] of DOCS) {
+    for (const [name, doc] of [...DOCS, LOCAL_IMAGE]) {
       let out;
       try {
         const value = row.write(structuredClone(doc), { ...OPTIONS });
@@ -111,7 +114,7 @@ test("every format row writes each golden with render's options as it did, and p
   assert.equal(digest, OPTIONS_DIGEST, `a writer writes something else with options, or prints it otherwise:\n${lines.join('\n')}`);
 });
 
-const OPTIONS_DIGEST = 'c79a53a67ee34d1a91698a20785378d6be43ca9d48df4b2b751dfb2b399abd23';
+const OPTIONS_DIGEST = 'e9ec7a40a86bcdd1d2060abb1322149cfb91c3ce0a6d2a7a4a6ff916d9d7e51a';
 const ROWS_DIGEST = '6cebac8aee343c0cf6e9c703d4218a547fb1a6f52146b1c59357ba73972f5f0d';
 const WRITERS_DIGEST = 'c5e39559c91dd400fbb7ec5b56f9eda7e45f54ac3266c9d455c3616013a701e6';
 const OUTPUT_DIGEST = 'a437885e0d64742063a0c73d5cd8f65fdf7ed52d633183700ff0b8f12f6c6924';
