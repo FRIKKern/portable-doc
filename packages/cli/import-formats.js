@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -70,6 +70,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'bibtex', name: 'BibTeX references', ends: ['bib'], text: true, browser: true, read: (text, { limits } = {}) => fromBibtex(text, limits) },
   { id: 'bbcode', name: 'BBCode forum post', ends: ['bbcode', 'bb'], text: true, browser: true, read: (text, { limits } = {}) => fromBBCode(text, limits) },
   { id: 'jira', name: 'Jira wiki markup', ends: ['jira'], text: true, browser: true, read: (text, { limits } = {}) => fromJira(text, limits) },
+  { id: 'gemtext', name: 'Gemini gemtext page', ends: ['gmi', 'gemini'], text: true, browser: true, read: (text, { limits } = {}) => fromGemtext(text, limits) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
