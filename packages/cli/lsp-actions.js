@@ -72,7 +72,9 @@ export function codeActions(text, params, options) {
         const copy = JSON.parse(body);
         const skip = new Set(RULES.filter((r) => r !== rule));
         const fixes = [...fixTags(copy, options.tags, skip), ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes];
-        passes.set(rule, { copy, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
+        // A paragraph literal-markdown made two blocks or more moves the blocks after it: its quick fix edits one block, so none is offered (fix all is).
+        const grew = fixes.some((f) => f.rule === 'literal-markdown' && f.message.includes(', '));
+        passes.set(rule, { copy, grew, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
       }
       return passes.get(rule);
     };
@@ -83,7 +85,8 @@ export function codeActions(text, params, options) {
       // Two problems of one rule in one block share its one fix.
       if (start === undefined || !inRange(start) || offered.has(`${p.rule} ${pointer}`)) continue;
       offered.add(`${p.rule} ${pointer}`);
-      const { copy, removed } = passFor(p.rule);
+      const { copy, grew, removed } = passFor(p.rule);
+      if (grew) continue;
       let change;
       if (removed.has(p.path)) change = removal(pointer);
       else {
