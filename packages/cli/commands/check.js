@@ -26,6 +26,7 @@ import { githubError, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, globRegex, withLint } from '../config.js';
 import { structureProblems } from '../kinds.js';
+import { varUses, varsProblems } from '../vars.js';
 import { offRules } from '../config-parse.js';
 import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
 import { fixedLine as linkLine } from '../links-fix.js';
@@ -50,7 +51,9 @@ Runs three checks over the same docs, in order: validate (schema errors), lint (
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
 limit, counted as stats and stats --sections count them; and structure when it sets kinds: each doc
-of a kind missing a section the kind requires, with them out of order, or one under its minWords.
+of a kind missing a section the kind requires, with them out of order, or one under its minWords;
+and vars when it sets vars: each {{name}} it does not define, naming the closest, and a link address
+a var would make unsafe; a var no checked doc uses is a note on stderr.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
 for a rule portable-doc.json's lint.severity sets); then one line per check with its count.
@@ -75,7 +78,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, vars
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -126,8 +129,8 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those and structure, each doc against the sections its kind in portable-doc.json lists. */
-export const CHECK_NAMES = [...CHECKS, 'structure'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists) and vars (each {{name}} against its vars). */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'vars'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -149,6 +152,7 @@ export const RUN = {
   ],
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
   structure: (file, doc, o) => (o.kinds ? structureProblems(doc, o.kinds.kinds, o.kinds.of(file)) : []),
+  vars: (file, doc, o) => (o.vars ? varsProblems(doc, o.vars) : []),
 };
 
 /** The kinds of portable-doc.json (`config`) for RUN.structure: { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
@@ -287,7 +291,7 @@ export async function run(args, given) {
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
   const lintIgnore = wanted && !opts.cache ? new Set([...lintOptions.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lintOptions.ignore;
-  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), citeKeys: skip.has('links') ? null : citeKeysOf(config) };
+  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), vars: config?.vars ?? null, citeKeys: skip.has('links') ? null : citeKeysOf(config) };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // --new-since holds the problems against the docs at a ref instead of a baseline.
@@ -306,8 +310,8 @@ export async function run(args, given) {
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
-  // budget and structure run only when portable-doc.json sets a budget and kinds.
-  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds' };
+  // budget, structure and vars run only when portable-doc.json sets a budget, kinds and vars.
+  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars' };
   const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);
@@ -384,6 +388,11 @@ export async function run(args, given) {
       const work = () => (cache ? cache.problems(d, check, fresh) : fresh());
       for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && options.severity?.[p.rule] ? { severity: options.severity[p.rule] } : {}) });
     }
+  }
+  // A var no checked doc uses is a note, not a problem: it fails nothing.
+  if (checks.includes('vars')) {
+    const where = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : CONFIG_FILE;
+    for (const v of varUses(docs.map((d) => d.doc), options.vars)) if (!v.uses) io.stderr(`${where}: note: vars ${v.name} is used by no doc checked\n`);
   }
   const unsaved = cache ? cache.write() : '';
   if (unsaved) {
@@ -566,6 +575,18 @@ the next heading as deep or shallower) and \`unknown-kind\` (a \`meta.kind\`
 the config does not define), each message naming the kind and the heading, in
 every output form. Without kinds the check does not run; \`--skip structure\`
 leaves it out.
+
+\`\`\`json
+{ "vars": { "product": "Acme", "version": "2.3" } }
+\`\`\`
+
+\`vars\` in \`portable-doc.json\` adds a check, \`vars\`: \`unknown-var\` for each
+\`{{name}}\` in a doc's text or link addresses the config does not define,
+naming the closest (\`{{prodcut}}\`: did you mean \`{{product}}\`), and
+\`unsafe-var\` for a link address a var would turn into one no output keeps
+(\`javascript:\`, \`data:\`, \`//host\`). Code and \`\\{{name}}\` are not
+read. A var no checked doc uses is a note on stderr, failing nothing. Without
+vars the check does not run; \`--skip vars\` leaves it out.
 
 \`\`\`json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }

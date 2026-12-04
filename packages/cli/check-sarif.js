@@ -231,6 +231,10 @@ function rulesOf(checks) {
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
   if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
+  if (checks.includes('vars')) {
+    out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
+    out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

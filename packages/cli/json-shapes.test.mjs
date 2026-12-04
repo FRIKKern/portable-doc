@@ -84,6 +84,8 @@ const RUNS = {
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  // With a portable-doc.json beside the samples, so the rows are real ones.
+  vars: { args: (d) => (fs.writeFileSync(path.join(d, 'portable-doc.json'), '{ "vars": { "place": "Harbour" } }\n'), ['vars', d, '--json']) },
   watch: { call: (d, io) => watchFolder(d, { json: true, noConfig: true }, io, { watch: () => ({ close() {}, on() {} }), stopped: Promise.resolve() }), lines: true },
   words: { args: (d) => ['words', d, '--json'] },
 };

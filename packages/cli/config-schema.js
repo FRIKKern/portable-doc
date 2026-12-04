@@ -124,6 +124,12 @@ export function configSchema() {
       redact: object(REDACT_KEYS, {
         allow: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Strings portable-doc redact never takes out, such as a published "press@example.com".' },
       }, 'What portable-doc redact keeps.'),
+      vars: {
+        type: 'object',
+        propertyNames: { pattern: '^[A-Za-z0-9-]+$' },
+        additionalProperties: { type: 'string' },
+        description: 'Names, of letters, digits and dashes, to the text each {{name}} in a doc becomes when it is rendered, published or converted: a product name, version or support address written once. Never filled in code; \\{{name}} is a literal {{name}}.',
+      },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },
