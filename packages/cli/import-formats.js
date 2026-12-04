@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -68,6 +68,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'text', name: 'Plain text note', ends: ['txt'], browser: true, read: (text, { name } = {}) => (dokuPage(name) ? fromDokuWiki(text, undefined, { page: dokuPage(name) }) : fromPlainText(text)) },
   { id: 'rtf', name: 'RTF document', ends: ['rtf'], text: true, browser: true, read: (text, { limits } = {}) => fromRtf(text, limits) },
   { id: 'bibtex', name: 'BibTeX references', ends: ['bib'], text: true, browser: true, read: (text, { limits } = {}) => fromBibtex(text, limits) },
+  { id: 'bbcode', name: 'BBCode forum post', ends: ['bbcode', 'bb'], text: true, browser: true, read: (text, { limits } = {}) => fromBBCode(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
   { id: 'odt', name: 'OpenDocument text', ends: ['odt'], module: 'odt-import.js', is: 'isOdt', run: 'runOdt' },

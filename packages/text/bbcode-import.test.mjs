@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromBBCode reads a forum post into a doc: headings by size or [h1], marks, links, nested lists,
+// named quotes, code, tables, images, spoilers; every shared case toBBCode writes comes back with its
+// words; and a hostile post is cut by the import's one work meter. Synthetic posts.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
+import { fromBBCode, toBBCode, toPlainText } from './index.js';
+
+const t = (value) => [{ type: 'text', value }];
+const POST = `[size=150][b]Patch notes[/b][/size]
+
+Some [B]bold[/b], [i]italic[/i], [code]x = 1[/code] and mc[sup]2[/sup], see [url=https://example.com/a]the site[/url].
+
+[list=1]
+[*]One
+[list]
+[*]Inner
+[/list]
+[*]Two
+[/list]
+
+[quote="Ana"]Try this:
+[code=js]let x = 1;
+[/code][/quote]
+
+[table][tr][th]Name[/th][th]Age[/th][/tr][tr][td]Bo[/td][td]3[/td][/tr][/table]
+
+[img]https://example.com/p.png[/img]
+[spoiler]Hidden [color=red]red[/color] [COLOR=blue]blue[/COLOR] words[/spoiler]
+[hr]`;
+
+test('a forum post imports to headings, marks, a link, a nested list, a quote by Ana with its code, a table, an image, a spoiler and a divider', () => {
+  const { doc, notices } = fromBBCode(POST);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 2, content: t('Patch notes') },
+    {
+      type: 'paragraph',
+      content: [
+        ...t('Some '), { type: 'strong', children: t('bold') }, ...t(', '), { type: 'em', children: t('italic') }, ...t(', '), { type: 'code', value: 'x = 1' },
+        ...t(' and mc'), { type: 'text', value: '2', marks: ['sup'] }, ...t(', see '), { type: 'link', href: 'https://example.com/a', children: t('the site') }, ...t('.'),
+      ],
+    },
+    { type: 'list', ordered: true, items: [{ content: t('One'), children: [{ type: 'list', ordered: false, items: [{ content: t('Inner') }] }] }, { content: t('Two') }] },
+    { type: 'blockquote', content: t('Try this:'), cite: 'Ana' },
+    { type: 'code', value: 'let x = 1;', lang: 'js' },
+    { type: 'table', head: [t('Name'), t('Age')], rows: [[t('Bo'), t('3')]] },
+    { type: 'image', src: 'https://example.com/p.png' },
+    { type: 'expandable', summary: 'Spoiler', blocks: [{ type: 'paragraph', content: t('Hidden red blue words') }] },
+    { type: 'divider' },
+  ]);
+  assert.deepEqual(notices.map((n) => [n.code, n.importer, n.kind, n.count, n.line]), [['markup_kept_as_text', 'bbcode', 'color', 2, 20]]);
+});
+
+test("Steam's [h1], [olist] and a quote in a quote read too; a tag left open closes at its parent's end", () => {
+  const { doc } = fromBBCode('[h1]Guide[/h1]\n[olist][*]a[*]b[/olist]\n[quote=Bob;123][quote=Cy]first[/quote]reply [b]open[/quote]\nafter');
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: t('Guide') },
+    { type: 'list', ordered: true, items: [{ content: t('a') }, { content: t('b') }] },
+    { type: 'blockquote', content: t('first'), cite: 'Cy' },
+    { type: 'blockquote', content: [...t('reply '), { type: 'strong', children: t('open') }], cite: 'Bob' },
+    { type: 'paragraph', content: t('after') },
+  ]);
+});
+
+test('an unsafe link or image keeps no address, and nothing is fetched', () => {
+  const { doc } = fromBBCode('[url=javascript:alert(1)]words[/url] [img]javascript:alert(1)[/img]');
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: t('words') }]);
+  for (const input of [undefined, null, 42, '', '[', '[/b]', '[*]', '[list=1][/list]', '[table][/table]']) assert.ok(validate(fromBBCode(input).doc).ok, `${input}`);
+});
+
+test('every shared case toBBCode writes, in both flavours, imports back as a valid doc with the words it holds', async () => {
+  const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
+  const lost = [];
+  for (const c of await fixtureCases()) {
+    for (const flavor of ['phpbb', 'steam']) {
+      const out = toBBCode({ blocks: c.blocks }, { flavor });
+      const { doc } = fromBBCode(out);
+      assert.ok(validate(doc).ok, `${c.folder}/${c.name} ${flavor}`);
+      const back = new Set(wordsIn(toPlainText(doc)));
+      // The words the post holds: an equation's TeX is written as code, so plain text's mc² is not among them.
+      const held = new Set(wordsIn(out));
+      for (const w of new Set(wordsIn(toPlainText({ blocks: c.blocks })))) if (held.has(w) && !back.has(w)) lost.push(`${c.folder}/${c.name} ${flavor}: ${w}`);
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+test('50,000 nested [quote], 100,000 unclosed [b] and a 1 MB [code] with no end each end with the budget notice in under 1 s', () => {
+  const quotes = underBudget(1000, () => fromBBCode(`${'[quote]'.repeat(50_000)}deep${'[/quote]'.repeat(50_000)}`));
+  const bolds = underBudget(1000, () => fromBBCode(`${'[b]'.repeat(100_000)}end`));
+  // An open [code] runs to the text's end and is charged all of it, so a budget under its size cuts it.
+  const code = underBudget(1000, () => fromBBCode(`[code]${'x = 1;\n'.repeat(150_000)}`, { budget: 500_000 }));
+  for (const out of [quotes, bolds, code]) {
+    assert.ok(validate(out.doc).ok);
+    assert.equal(out.notices.at(-1).code, 'import_work_spent');
+    assert.equal(out.notices.at(-1).rule, 'budget');
+  }
+  assert.deepEqual(quotes.doc.blocks.at(-1), { type: 'paragraph', content: t('deep') });
+  assert.deepEqual(bolds.doc.blocks.at(-1), { type: 'paragraph', content: t('end') });
+});

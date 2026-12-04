@@ -66,6 +66,9 @@ on a block's "id" value or a #link to it changes the id and each #link to it, as
 does, and refuses an id already used or not a valid one. Rename on a #tag node's name or a
 meta.tags entry renames that tag (on ops in ops/oncall, ops) in every doc under the workspace
 folder, as tags --rename does, nested tags too; a name already used merges, with a message.
+Completion after # in a text value, and in meta.tags, offers the folder's tags with their doc
+counts, most used first, a nested tag after its parent; hover on a tag names its docs (ten
+linked) and the tags tags --similar groups with it.
 Formatting lays the doc out as
 portable-doc format writes it (--canonical when portable-doc.json's format.canonical is true),
 or one whole selected block; JSON that does not parse gets no edit. With portable-doc.json's
@@ -236,7 +239,12 @@ doc under the workspace folder, as \`tags --rename\` does: in \`meta.tags\`, wit
 no tag repeated, and in each \`#tag\` node, nested ones too, so renaming \`ops\`
 turns \`#ops/oncall\` into \`#operations/oncall\`. A new name some doc already
 uses is allowed, and the editor says the two tags merge; at most 5,000 docs are
-read, each at most 32 MiB. Formatting replaces the doc with what \`portable-doc format\` writes
+read, each at most 32 MiB. Completion after \`#\` in a text value, and inside
+\`meta.tags\`, offers the tags the workspace folder uses, each with the number of
+docs using it, most used first and a nested tag (\`ops/oncall\`) right after its
+parent; hover on a \`#tag\` node or a \`meta.tags\` entry says how many docs use the
+tag, links up to ten of them and names the tags \`tags --similar\` groups with it
+(\`also used: Ops\`), from the same 5,000 docs read once per change. Formatting replaces the doc with what \`portable-doc format\` writes
 (\`--canonical\` when \`portable-doc.json\` has \`"format": { "canonical": true }\`),
 indented as the request's \`tabSize\` and \`insertSpaces\` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that

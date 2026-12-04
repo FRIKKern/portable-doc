@@ -332,7 +332,7 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code: (b) => code(codeSource(b), b.lang),
-  'code-tabs': (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && bold(str(t.label), c), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.lang)]))),
+  'code-tabs': (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && bold(str(t.label), c), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.language || t.lang)]))),
   diff: (b) => join([atStart(esc(oneLine([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · ')))), code(str(b.diff), 'diff')]),
   terminal: (b, c) => join([nonblank(b.title) && bold(str(b.title), c), blocks(asList(fieldOf(b, 'children')), c), atStart(esc(oneLine(str(b.footer))))]),
   equation: (b) => math(b.tex, b.display === true),
