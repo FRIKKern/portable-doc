@@ -20,6 +20,7 @@ import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
+import { baseUrl, prComment } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
 import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
@@ -40,7 +41,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact|markdown | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
              [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -66,6 +67,14 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --format compact   print one line per problem, file:line:col: severity check/rule: message, at the
            line and column --sarif gives (1:1 when not known), sorted by file and line, and no counts:
            the form vim's quickfix list, grep and editors' problem matchers read
+  --format markdown  print a pull request comment to post as is: a heading with the errors, warnings and docs,
+           then a table per doc (line, severity, check/rule, message), docs with more errors first; with
+           --new-since or a baseline, the new problems under New and the old ones collapsed under Already
+           there. Past 50 problems in a doc or 300 in all the rest are collapsed, and past GitHub's 65,536
+           characters the comment is cut with a line saying how many were left out. It never posts anything
+  --docs-url <url>  with --format markdown, link each lint rule and reason code to its page on the docs site at this address
+  --blob-url <url>  with --format markdown, link each problem's line to the forge: the address, then the file's
+           path from here and #L<line> (http or https only)
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
            (validate and links as error, lint as warning) on its file, block pointer and line
@@ -74,7 +83,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --gitlab print the problems as a GitLab Code Quality report: an issue per problem with its
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
-  -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
+  -o, --output <file>   with --sarif, --junit, --gitlab or --format markdown, write the report to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
@@ -123,7 +132,7 @@ ${CONFIG_HELP}
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those and structure, each doc against the sections its kind in portable-doc.json lists. */
@@ -271,10 +280,15 @@ export async function run(args, given) {
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
-  const compact = formatOf(opts.format);
-  if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
-  if (opts.dryRun && (forms.length || compact || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
-  if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
+  const markdown = opts.format === 'markdown';
+  const compact = markdown ? undefined : formatOf(opts.format);
+  if ((compact || markdown) && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
+  if (opts.dryRun && (forms.length || compact || markdown || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact || markdown ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
+  if (opts.output !== undefined && !report && !markdown) throw new UsageError('-o goes with --sarif, --junit, --gitlab or --format markdown');
+  const linked = opts.docsUrl !== undefined ? '--docs-url' : opts.blobUrl !== undefined ? '--blob-url' : null;
+  if (linked && !markdown) throw new UsageError(`${linked} goes with --format markdown`);
+  const docsUrl = baseUrl('--docs-url', opts.docsUrl);
+  const blobUrl = baseUrl('--blob-url', opts.blobUrl);
   if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
   const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip, CHECK_NAMES);
   const fails = failsOn(opts.failOn);
@@ -360,7 +374,7 @@ export async function run(args, given) {
     return failed ? 2 : preview.diffs.length || preview.links.length ? 1 : 0;
   }
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact || markdown ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
     const raw = preloaded ? null : await read(file, io);
     const input = preloaded ? preloaded[i] : raw.failure ? raw : parseDoc(raw.name, raw.text);
@@ -371,7 +385,7 @@ export async function run(args, given) {
       const f = input.failure;
       const row = { file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) };
       if (opts.github) summaryRead.push(row);
-      else if (opts.json || report || compact) unread.push(row);
+      else if (opts.json || report || compact || markdown) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc, text: raw?.text });
   }
@@ -392,11 +406,16 @@ export async function run(args, given) {
   }
   if (wanted) problems = problems.filter(isWanted(wanted));
   let old = null; // with --new-since, how many problems the docs already had at the ref
+  let oldRows = []; // under --format markdown, the problems --new-since or the baseline held back
   if (newSince) {
     const before = printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources);
     const prints = fingerprints(problems, sources);
     const kept = problems.filter((p, i) => p.check === 'read' || !before.has(prints[i]));
     old = problems.length - kept.length;
+    if (markdown) {
+      const now = new Set(kept);
+      oldRows = problems.filter((p) => !now.has(p));
+    }
     problems = kept;
   }
   let held = null; // with a baseline, { kept, hidden, fixed }
@@ -424,6 +443,10 @@ export async function run(args, given) {
         return 2;
       }
     }
+    if (markdown) {
+      const kept = new Set(held.kept);
+      oldRows = problems.filter((p) => !kept.has(p));
+    }
     problems = held.kept;
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
@@ -438,8 +461,10 @@ export async function run(args, given) {
   // --profile: after the output, on stdout unless stdout is a report or annotations; in --json's object.
   const timed = profile ? profile.result() : null;
   const timedLines = timed ? profileLines(timed) : '';
-  if (report) {
-    const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
+  if (report || markdown) {
+    const log = markdown
+      ? prComment(problems, { old: oldRows, compared: Boolean(tail), sources, docsUrl, blobUrl })
+      : report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
     if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     if (opts.output === undefined || opts.output === '-') io.stdout(log);
     else {
@@ -464,7 +489,7 @@ export async function run(args, given) {
       return 2;
     }
   } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join('') + timedLines);
-  if (timedLines && (report || compact || opts.github)) io.stderr(timedLines);
+  if (timedLines && (report || compact || markdown || opts.github)) io.stderr(timedLines);
   return failed ? 2 : problems.some(fails) ? 1 : 0;
 }
 
