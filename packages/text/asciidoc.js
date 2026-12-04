@@ -390,6 +390,8 @@ const HANDLERS = {
   code: (b) => code(codeSource(b), fieldOf(b, 'lang')),
   'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.language || t.lang)]))),
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
+  // A diagram's Mermaid source as written, in the [mermaid] literal block Asciidoctor Diagram draws, then its caption.
+  diagram: (b) => join([str(b.source).trim() === '' ? '' : delimited('.', str(b.source).replace(/\n+$/, ''), ['[mermaid]']), para(esc(oneLine(str(b.caption))))]),
   terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b, c) => math(b.tex, b.display === true, c),
   // A collapsible block, its summary the title, shown unfolded when it is open.
