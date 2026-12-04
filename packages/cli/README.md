@@ -102,6 +102,7 @@ published before `@portable-doc/cli`.
 | [`rename <old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run]`](#rename) | move or retitle a doc and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
+| [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
@@ -844,6 +845,14 @@ $ cat notes.json | npx portable-doc render --format text
   the footnotes as a list at the end. A line of text that would read as
   gemtext line syntax gets a zero-width space first; only safe addresses are
   written. `-o` and `--section` work as for html.
+- `--format marp -o talk.md` writes the doc as a Marp slide deck in Markdown,
+  for Marp in VS Code or on the command line: front matter with `marp: true`,
+  the doc's title and `paginate: true`; a title slide of the title, author
+  and date; then a `---` break before each heading that starts a slide, as
+  for `--format slides`. Each slide is the Markdown writer's, so no text of
+  the doc becomes a directive. An expandable titled Notes is the speaker
+  notes, a slide past 12 list items or 120 words goes on under its heading
+  marked (continued), and an image with a width gets `w:N` in its alt text.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -881,6 +890,30 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --progress` adds a reading-progress bar, a thin line fixed
+  at the top of the page (`role="progressbar"` with `aria-valuenow`) that
+  fills as the reader scrolls, and an "N min left" note at the top right,
+  recounted as the reader passes each section from each top-level section's
+  minutes as `stats --sections` counts them. The page holds only those
+  sections' heading ids and minutes as a small JSON list; the script stores
+  nothing and sends nothing (no cookies, no storage, no network), and its
+  Content-Security-Policy allows it by its hash. The bar moves without
+  easing under `prefers-reduced-motion`; with scripts off, and in print,
+  neither shows. Headings get ids, as with `--heading-ids`. `meta.progress`
+  set to `true` in a doc turns it on for that doc:
+  `npx portable-doc render notes.json --format html --standalone --progress -o notes.html`.
+- `--standalone --table-tools` makes reference tables (endpoints, error
+  codes, plans) easy to scan: each table with a head row gets header buttons
+  that sort its rows by that column, ascending then descending, with
+  `aria-sort` set. Numbers sort as numbers, with thousands separators and
+  units (`12 MB`, `1.5 s`), ISO and month-name dates as dates, and the rest
+  in `meta.lang`'s order; empty cells go last. A table over 10 rows also gets
+  a filter box that hides rows without its text and announces how many are
+  shown. `meta.tableTools: true` does the same without the flag. A table
+  with merged cells is left as it is. One small fixed script, which holds no
+  doc text, adds the buttons, so with scripts off the table is unchanged;
+  print shows the current order, every row, and no controls:
+  `npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
@@ -893,11 +926,22 @@ $ cat notes.json | npx portable-doc render --format text
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
   With `--template`, both go into `{{themeCss}}`.
+- `--standalone` pages end with a footer, a `contentinfo` landmark kept
+  whole in print: "Last updated" and the day the doc last changed
+  (`meta.updated` when set, else its last git commit, else its file's time),
+  written in `meta.lang`'s words in UTC, so a commit gives the same page
+  anywhere. When `portable-doc.json` has `editUrl`, an http or https address
+  holding `{path}` such as `"https://forge.example.com/edit/main/{path}"`,
+  an Edit this page link follows, `{path}` the doc's path from the repo's root,
+  URL-encoded. A doc from stdin gets a date only from `meta.updated`.
+  `--no-footer` leaves the footer out.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
-  doc's first 160 characters), `{{date}}` (`meta.date`),
+  doc's first 160 characters), `{{date}}` (`meta.date`), `{{updated}}`
+  and `{{editUrl}}` (the footer's date and Edit address, empty with
+  `--no-footer`),
   `{{social}}` (the tags `--standalone` writes; `--social` puts them
   before `</head>` in a template with no `{{social}}`), `{{themeCss}}`
   (the `--theme` sheet and `--css` file, for a `<style>`) and
@@ -1221,6 +1265,21 @@ lines is refused (exit 2).
 doc's own keys differ, or `no changes` when the docs are the same. It exits as
 the full listing does, and cannot go with `--json`, `--markdown` or `--git`
 (exit 2).
+
+`--outline` compares the sections only, for a doc that was reorganised: the
+new doc's top-level headings as an indented outline, each marked `+` added,
+`-` removed (shown where it stood), `>` moved (`moved from [8]`, the old
+heading's block) or `~` retitled (`was "Setup"`), unchanged ones dim on a
+terminal, each with its section's words before and after (`7 → 6 words`).
+A section runs to the next heading of its level or above, as `section` cuts
+it. Headings match by id, then as the blocks match, then by the closest text
+(within 2 edits, and a quarter of the text). It exits 1 only when a section was
+added, removed, moved or retitled. `--json` gives `[{ path, status, title:
+{ before, after }, from, to, depth, words: { before, after } }]`, `from` and
+`to` the heading's block in each doc or `null`; `--markdown` writes a
+nested list for a pull request. On two folders it outlines each changed doc
+whose sections differ, and lists each doc added, removed or moved. It cannot go
+with `--text`, `--stat`, `--html` or `--git` (exit 2).
 
 `--html` writes the same changes as one HTML page for a writer to read: the
 `--stat` line, then one box per block in doc order, changed text marked word
@@ -1945,6 +2004,16 @@ and a toc block counts for the items it shows (`--ignore-toc` leaves those out).
 level }] }` for each doc with any, `text` and `level` null for a block id.
 A doc over 32 MiB is named on stderr and not read, and the run exits 2.
 
+`--rename guide.json#setup --to "Getting set up"` rewords a heading from the
+command line, its first run's marks kept, and moves every link to its old anchor
+in the docs given (else the doc's folder) to its new one: `#setup` in the doc,
+`./guide.json#setup` in others, `[[Guide#Setup]]` and toc items, with the
+same edits the editor's Update links makes. Each changed doc is written in
+place, and each link moved is named. `--keep-id` gives the heading its old
+anchor as its id instead, so no link changes; `--dry-run` names each doc and
+link and writes nothing. An anchor the doc has no heading for is a usage error
+naming the closest.
+
 ## Toc
 
 ```console
@@ -2105,6 +2174,19 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--trend week` (or `month`) says whether the docs are growing, shrinking
+or rotting: at the end of each week (UTC, from Monday) or month it reads the
+last commit before that end from git, git run without a shell, and counts the
+docs under the files and folders given there as `stats` counts them: one
+row per period, from the first commit's to the newest's, with its docs, words
+and top-level sections. `--since 2026-01-31` leaves out the periods before
+the date, and only the newest 104 periods are kept. `--problems` adds each
+period's `check` problems by check (validate, lint and links, lint with
+`portable-doc.json`'s choices; links are checked against the folder now).
+Each version is read once, up to 32 MiB, as `history` reads it.
+`--json` prints `[{ period, docs, words, sections, problems }]`,
+`problems` null without `--problems`. Outside a git repository it exits 2.
+`report --trend` draws the same series on the report page.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -2170,6 +2252,15 @@ a doc was added, removed or edited since, every doc is read as without it, and
 `index` key of `portable-doc.json` gives the file too. Exit 0 when a section
 holds a word, 1 when none does, 2 for an unreadable file, bad JSON, a file that
 is not a doc or an index that cannot be rewritten.
+
+`--serve` keeps one folder's search open on `127.0.0.1` for an editor plugin, a
+script or a local docs site: it builds the index once, prints its address (`--port`
+picks the port; the default 0 takes a free one) and answers `GET /search?q=<words>&n=<limit>`
+with the list `--json` prints, and `GET /health` with `{ docs, built }`. Each saved
+doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
+`127.0.0.1` or `localhost` (403 otherwise, so a page that points its own name at this
+machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
+`n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
 
 ## Related
 
@@ -2358,6 +2449,15 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+`--top` lists instead the 30 words the docs use most (`--top 10` for ten, up
+to 500), with each one's count and share of all words, so writers spot
+overused jargon and a team sees its real vocabulary. Code, link addresses and
+ids are not read, words fold as search folds them (case and accents), a word
+ending in s counts with the word without it when the docs use both, and the
+common words search skips are left out. `--bigrams` counts two words side by
+side instead, such as `rate limit`; `--per-doc` gives each doc its own top
+ten; `--json` prints `{ word, count, share }` rows.
 
 ## Terms
 
@@ -3008,6 +3108,20 @@ prints `[{ file, path, words, target }]`. `--suggest --apply` links those
 mentions in place, keeping their marks and ids, and writes each doc as
 `format` does.
 
+```console
+$ npx portable-doc links --create-missing docs
+created docs/rate-limits.json
+created docs/guides/setup.json
+created 2 stub docs
+```
+
+`--create-missing` lets a team link first and write later, as a wiki does: a stub
+doc (title, `meta.stub: true`, a paragraph linking the docs that point at it) for each
+`[[Rate Limits]]` naming no doc, as `rate-limits.json` beside the linking doc, and each
+missing `./guides/setup.json`, once each, only inside the folder and never over a file.
+`--template runbook` adds that template's blocks; `--dry-run` writes nothing. `check`
+ends with a `stubs` note naming them and `report` lists them, so stubs do not hide.
+
 ## Graph
 
 ```console
@@ -3244,6 +3358,17 @@ that links it, and each `[[wikilink]]` that names it by file name. A
 wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
+
+Reorganising a tree moves whole folders. Given a folder and its new path
+(`rename guides handbook/guides`), `rename` moves each doc under the
+folder, and each file under it that a doc links, such as an image, to the
+same place under the new path, with `git mv` where git tracks the file. In
+one pass it rewrites each address into the folder from outside, each address
+from a moved doc to a file outside, and an address between moved docs only
+if their places changed. Wikilinks stay, as no file name changes. It prints
+a line per moved file before the rewritten addresses; `--json` adds
+`files: [{ from, to }]`. A new path inside the folder is refused, and so is
+a file already at a new path, unless `--force`.
 
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
@@ -3483,6 +3608,36 @@ any doc would change, so a CI step can say "run lint --fix". `--diff=json`
 prints `diff --json`'s object instead,
 `{ equal, from, to, summary, changes }`, a list of them for a folder or more than one file. `--diff` with
 `--write` or `-o` prints the same listing after writing, before the problems left.
+
+## Accessibility
+
+```console
+$ npx portable-doc accessibility docs --min 90
+60  docs/guide.json
+  image-alt 2 (-20)
+  lang 1 (-10)
+  heading-jump 1 (-5)
+  link-vague 1 (-5)
+  fix 1: give each image alt text that says what it shows (+20)
+  fix 2: set meta.lang to the language the doc is written in, such as en or nb-NO (+10)
+  fix 3: step headings down one level at a time (+5)
+100  docs/notes.json
+```
+
+A score from 0 to 100 for each doc, for readers using screen readers and
+keyboards, so a folder's weakest doc is the first one listed. Each finding
+takes its points off 100: lint's own `image-alt` 10, `link-words` 8,
+`table-head` 8, `heading-jump` 5, `link-vague` 5, `alt-filename` 5,
+`alt-long` 2 and `alt-repeated` 2 (run through lint itself, with its
+default choices), and from the doc, `caption-alt` 10 (a captioned figure's
+image with no alt text), `lang` 10 (no `meta.lang`, or one that is not a
+BCP 47 tag) and `top-heading` 8 (no h1, or more than one). Contrast is the
+theme's: a doc holds no colours. Each doc lists its findings by kind with
+counts and the three fixes that would raise its score most. `--json`
+prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
+doc scores below 90, for CI. `report` shows each doc's score in its
+Accessibility column, and the MCP `accessibility` tool gives the same JSON.
+Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
 
 ## Check
 
@@ -3841,8 +3996,8 @@ keep as its artifact. It runs `check`'s validate, lint and links over the
 same docs `check` picks, counts each doc as `stats` does and links the docs
 as `graph` does. The page holds a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes,
-problems, links in and out) that sorts by a click on a column head, each row
-opening on its problems with their block paths, and the lists of dead links
+problems, the score `accessibility` gives, links in and out) that sorts
+by a click on a column head, each row opening on its problems with their block paths, and the lists of dead links
 and orphans. With a `budget` in `portable-doc.json`, each row opens on
 the percent of its size budget the doc uses, as `stats` shows it, and in
 JSON each doc gains `budget: { words, minutes, sections }`. It needs no
@@ -3879,6 +4034,14 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+`--trend week` (or `month`) adds a Growth section: the docs' words and
+count per period, read from git as `stats --trend` reads them, drawn as
+an inline SVG line chart (words solid on the left axis, docs dashed on the
+right) with no chart library, and beside it a table of each period's docs,
+words, sections and problems by check for screen readers. In JSON the data
+gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
+with `--markdown`; outside a git repository it exits 2.
 
 ## Watch
 
@@ -4112,7 +4275,11 @@ citation offers each key of that doc with its entry's first words (`Lamport, L.
 line; and a key with no entry gets a Warning, code `citation-missing`, with a
 quick fix to the closest key (`lamprt1994` to `lamport1994`). Keys are read as
 `check`'s links check reads them; the doc is read only under 32 MiB, and again
-only when it changes on disk. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+only when it changes on disk. With `"vars"` in `portable-doc.json`, each
+`{{name}}` it defines gets an inlay hint of its value (`= 2.3`), typing
+`{{` completes the var names with their values, and `check`'s vars problems
+(`unknown-var`, naming the closest var) are Warnings; a `{{name}}` in code
+gets nothing, as `check` reads vars. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

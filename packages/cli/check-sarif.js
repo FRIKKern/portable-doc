@@ -42,6 +42,7 @@ export const LINT_OPTIONS = {
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
+  'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -57,7 +58,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms', 'link-vague']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -94,7 +95,10 @@ export const LINT_EXAMPLES = {
     fixed: [para('The harbour opens at six. Boats leave on the morning tide.'), para('Fuel is sold at the north dock. Keep the slipway clear for the lifeboat at all times.')],
   },
   'alt-filename': { fails: [{ type: 'image', src: 'harbour.jpg', alt: 'IMG_1234.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
-  'link-vague': { fails: [para('For high water, ', link(tides, 'click here'), '.')], fixed: [para('For high water, see the ', link(tides, 'tide tables'), '.')] },
+  'link-vague': {
+    fails: [heading(2, 'Harbour'), para('For high water, ', link('#tides', 'click here'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+    fixed: [heading(2, 'Harbour'), para('For high water, see ', link('#tides', 'Tide tables'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+  },
   'table-head': {
     fails: [{ type: 'table', rows: [['Tide', 'Time'], ['High', '06:12'], ['Low', '12:30']] }],
     fixed: [{ type: 'table', head: ['Tide', 'Time'], rows: [['High', '06:12'], ['Low', '12:30']] }],
@@ -145,8 +149,8 @@ export const LINT_EXAMPLES = {
     fixed: [para('See the ', link(tides, 'tide tables'), '.')],
   },
   'code-language': {
-    fails: [{ type: 'code', value: 'npm install portable-doc' }],
-    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc' }],
+    fails: [{ type: 'code', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
+    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
   },
   'heading-punctuation': { fails: [heading(2, 'Tide tables:')], fixed: [heading(2, 'Tide tables')] },
   'alt-repeated': {
@@ -195,6 +199,12 @@ export const LINT_EXAMPLES = {
   'literal-markdown': {
     fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
     fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
+  },
+  'emphasis-overuse': {
+    options: { maxShare: 0.34 },
+    config: { lint: { maxShare: 0.34 } },
+    fails: [para({ type: 'strong', children: [text('Check the tide tables and the weather before you sail')] }, ' out of the harbour at dawn.')],
+    fixed: [para('Check the ', { type: 'strong', children: [text('tide tables')] }, ' and the weather before you sail out of the harbour at dawn.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

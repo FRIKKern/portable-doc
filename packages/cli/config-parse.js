@@ -7,6 +7,7 @@ import { closest } from './closest.js';
 import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
+import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
@@ -15,13 +16,13 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -44,10 +45,11 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
+const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -79,6 +81,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   for (const [key, [least, most]] of Object.entries(LIMITS)) {
     if (lint[key] !== undefined && !(Number.isInteger(lint[key]) && lint[key] >= least && lint[key] <= most)) throw bad(`"lint.${key}" must be a whole number from ${least} to ${most}`, ['lint', key]);
   }
+  const [lowShare, highShare] = SHARE_RANGE;
+  if (lint.maxShare !== undefined && !(typeof lint.maxShare === 'number' && lint.maxShare >= lowShare && lint.maxShare <= highShare)) throw bad(`"lint.maxShare" must be a number from ${lowShare} to ${highShare}`, ['lint', 'maxShare']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
@@ -160,5 +164,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   const vars = data.vars ?? null;
   const varsBad = vars === null ? null : varsWrong(vars);
   if (varsBad) throw bad(shown(`"vars" ${varsBad.what}`), ['vars', ...varsBad.at]);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars };
+  // editUrl: where a page's Edit this page link goes, {path} the doc's path from the repo's root.
+  const editUrl = data.editUrl ?? null;
+  if (editUrl !== null && !editUrlOk(editUrl)) throw bad('"editUrl" must be an http or https address holding {path}, such as "https://forge.example.com/edit/main/{path}"', ['editUrl']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl };
 }

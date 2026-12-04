@@ -8,6 +8,7 @@ import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { DATE_FORMATS } from './lint-dates.js';
+import { SHARE_RANGE } from './lint-emphasis.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -77,6 +78,7 @@ export function configSchema() {
           maxColumns: range(3, 30, 'The most columns a table may have before table-wide warns (default 7).'),
           maxCellWords: range(10, 1000, 'The most words a table cell may hold before table-wide warns (default 60).'),
           maxKB: range(50, 20000, 'The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc\'s folder, or a data: image in MCP and the playground.'),
+          maxShare: { type: 'number', minimum: SHARE_RANGE[0], maximum: SHARE_RANGE[1], description: 'The most of a paragraph\'s words (from 12 words) that may be bold before emphasis-overuse warns, such as 0.34; it also names more than three paragraphs in a row opening in bold. Off when unset.' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
@@ -135,6 +137,7 @@ export function configSchema() {
         description: 'Names, of letters, digits and dashes, to the text each {{name}} in a doc becomes when it is rendered, published or converted: a product name, version or support address written once. Never filled in code; \\{{name}} is a literal {{name}}.',
       },
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
+      editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },
