@@ -45,6 +45,7 @@ const ROWS = [
   ['links', ['links', '--check', '--fix', 'guide.json'], ['guide.json']],
   ['lint', ['lint', 'messy.json', '--fix', '-o', 'out/lint.json'], ['out/']],
   ['merge', ['merge', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
+  ['merge-file', ['merge-file', 'guide.json', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
   ['move-section', ['move-section', 'guide.json', '#install', 'notes.json', '--root', '.'], ['guide.json', 'notes.json']],
   ['new', ['new', 'out/new.json'], ['out/']],
   ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site'], ['out/']],
