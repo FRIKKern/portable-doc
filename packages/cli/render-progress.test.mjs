@@ -25,7 +25,8 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // An intro and five sections of uneven length, from under a minute to several, one heading with its own id.
 const words = (n, word) => Array.from({ length: n }, (_, i) => `${word}${i % 7}`).join(' ');
 const SECRET = 'Zanzibarquill';
-const DOC = { title: 'Ferry handbook', blocks: [{ type: 'paragraph', text: `${SECRET} ${words(120, 'intro')}` }] };
+// The doc runs over 3,000 words, so meta.resume false keeps the resume script (render-resume.test.mjs) off its pages.
+const DOC = { title: 'Ferry handbook', meta: { resume: false }, blocks: [{ type: 'paragraph', text: `${SECRET} ${words(120, 'intro')}` }] };
 [40, 700, 260, 1200, 5].forEach((n, i) => {
   DOC.blocks.push({ type: 'heading', level: 2, text: `Crossing ${i}`, ...(i === 2 ? { id: 'night-runs' } : {}) });
   DOC.blocks.push({ type: 'paragraph', text: words(n, 'tide') }, { type: 'heading', level: 3, text: `Sub ${i}` }, { type: 'paragraph', text: words(n >> 1, 'rope') });
@@ -109,7 +110,7 @@ test('with --search the two scripts share the one slot, both allowed by one hash
 });
 
 test('meta.progress true turns it on; without it or the flag the page is unchanged', () => {
-  const on = page([], { ...DOC, meta: { progress: true } });
+  const on = page([], { ...DOC, meta: { ...DOC.meta, progress: true } });
   assert.equal(on.status, 0, on.stderr);
   assert.equal(scriptsOf(on.stdout)[1], PROGRESS_SCRIPT);
   const plain = page();
@@ -117,6 +118,6 @@ test('meta.progress true turns it on; without it or the flag the page is unchang
   assert.doesNotMatch(plain.stdout, /pd-progress/);
   assert.equal(scriptsOf(plain.stdout).length, 1, 'the theme script only');
   assert.equal(policyOf(plain.stdout), standalonePolicy);
-  assert.equal(page([], { ...DOC, meta: { progress: 'yes' } }).stdout, plain.stdout, 'only true turns it on');
-  assert.doesNotMatch(run(['render', '--format', 'html'], JSON.stringify({ ...DOC, meta: { progress: true } })).stdout, /pd-progress/, 'a fragment never gets it');
+  assert.equal(page([], { ...DOC, meta: { ...DOC.meta, progress: 'yes' } }).stdout, plain.stdout, 'only true turns it on');
+  assert.doesNotMatch(run(['render', '--format', 'html'], JSON.stringify({ ...DOC, meta: { ...DOC.meta, progress: true } })).stdout, /pd-progress/, 'a fragment never gets it');
 });
