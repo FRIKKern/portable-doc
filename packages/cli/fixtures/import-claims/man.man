@@ -1,0 +1,4 @@
+.\" Claimed by its .TH line, after this comment.
+.TH PACK 1
+.SH NAME
+pack \- fill a bag
