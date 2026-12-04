@@ -10,7 +10,7 @@ import { applyBaseline, readBaseline } from '../check-baseline.js';
 import { fingerprints } from '../check-gitlab.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
-import { readConfig } from '../config.js';
+import { CONFIG_FLAGS, CONFIG_HELP, configOf } from '../config.js';
 import { esc } from '../diff-html.js';
 import { changedFiles } from '../changed-docs.js';
 import { stats } from '../doc-stats.js';
@@ -25,7 +25,7 @@ export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems]
-                       [--new-since <ref>] [--no-config] [--baseline <file> [--show-baselined]]
+                       [--new-since <ref>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
@@ -52,10 +52,11 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
 ${PICK_USAGE}
+${CONFIG_HELP}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
 an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -240,7 +241,7 @@ export async function run(args, io) {
   if (newSince && opts.since !== undefined) throw new UsageError('--since and --new-since cannot be used together');
   if (newSince && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError('--new-since holds the docs against the ref instead of a baseline: leave out --baseline');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
-  const config = opts.noConfig ? null : readConfig();
+  const config = configOf(opts);
   const lintOptions = lintOptionsOf({}, config);
   const baseline = newSince ? null : baselineFor(opts.baseline, config);
   if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
