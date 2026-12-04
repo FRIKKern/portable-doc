@@ -22,13 +22,14 @@ import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename } from '../shared.js';
 import { shown } from '../words.js';
+import { byOwner, ownerText, ownersOf } from '../owners.js';
 
 export { RULES };
 
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>] [--by-owner]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -100,6 +101,7 @@ A note is read as import reads it, so block paths in the output are its imported
              diff prints it, block by block with changed words marked; exit 1 when a doc would change
   --diff[=json]   with --dry-run; or with -o or --write, after writing, print the same; =json (with
              --dry-run) prints diff --json's object, a list of them for more than one doc
+  --by-owner   group the problem lines under each owner portable-doc.json's owners gives a doc, as check --by-owner
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
 ${PICK_USAGE}
 ${CONFIG_HELP}
@@ -112,7 +114,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--by-owner': 'byOwner' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.allowHosts` as lint.allowHosts. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -161,6 +163,7 @@ export async function run(args, given) {
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
+  if (opts.byOwner && (opts.json || compact || opts.dryRun)) throw new UsageError(`--by-owner groups the problem lines, so it cannot go with ${opts.json ? '--json' : compact ? '--format' : '--dry-run'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
   const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
@@ -180,6 +183,7 @@ export async function run(args, given) {
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
   const docs = [];
+  const paths = new Map(); // each shown name's file, for --by-owner
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
@@ -192,6 +196,7 @@ export async function run(args, given) {
       docs.push({ file: input.name, error: input.failure });
       continue;
     }
+    paths.set(input.name, file === '-' ? io.stdinFilename : file);
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
@@ -205,6 +210,11 @@ export async function run(args, given) {
     const placed = inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write));
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
     say(compactLines(rows, new Map(placed.map((f) => [shown(f), f]))));
+  }
+  else if (opts.byOwner) {
+    const whose = ownersOf(config);
+    const rows = docs.filter((d) => !d.error).flatMap((d) => d.problems.map((p) => ({ file: d.file, ...p })));
+    say(ownerText(byOwner(rows, (name) => whose(paths.get(name))), (r) => line(r.file)(r)));
   }
   // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
   else if (one && failed) say(opts.json ? jsonText(docs) : '');

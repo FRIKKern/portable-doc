@@ -97,6 +97,7 @@ published before `@portable-doc/cli`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`owners [folder] [--unowned] [--json]`](#owners) | list each doc with the owners portable-doc.json's owners give it, or the docs with none |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -3512,6 +3513,28 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+## Owners
+
+```console
+$ npx portable-doc owners docs/
+docs/api/auth.json: security-team
+docs/api/users.json: api-team
+docs/intro.json: (none)
+```
+
+In a shared docs folder nobody knows who owns a broken page. The `owners`
+key of `portable-doc.json` says so, as CODEOWNERS does: a list of entries
+such as `{ "path": "docs/api/**", "owners": ["api-team"] }`, each path a
+glob from the file's folder read as `exclude` reads it (a doc, or a folder
+on its path), and the last matching entry wins. `portable-doc owners`
+lists each doc under a folder with its owners, `--unowned` only the docs
+with none, `--json` as `{ file, owners }`. `check --by-owner` and
+`lint --by-owner` group the problem lines under each owner, then
+Unowned, with counts; `check --owner api-team` checks only that owner's
+docs and exits by their problems; `check --json` gives each problem its
+`owners`; and `report` adds an Owners table (owner, docs, problems,
+words). Owners are shown as written: nothing is looked up or sent anywhere.
 
 ## Watch
 

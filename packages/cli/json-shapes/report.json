@@ -42,6 +42,13 @@
         "type": "object", "required": ["file", "check", "rule", "path", "message"],
         "properties": {"file": {"type": "string"}, "check": {"type": "string"}, "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}}
       }
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["owner", "docs", "problems", "words"],
+        "properties": {"owner": {"type": "string"}, "docs": {"type": "integer"}, "problems": {"type": "integer"}, "words": {"type": "integer"}}
+      }
     }
   }
 }

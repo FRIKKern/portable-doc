@@ -1,0 +1,11 @@
+{
+  "description": "owners [folder] --json: each doc under the folder with the owners portable-doc.json's owners give it, [] for none; with --unowned, only those with none",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "owners"],
+    "properties": {
+      "file": {"type": "string"},
+      "owners": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

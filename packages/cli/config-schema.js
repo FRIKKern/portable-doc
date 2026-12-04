@@ -4,6 +4,7 @@
 
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
+import { OWNER_KEYS } from './config-parse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 
@@ -95,6 +96,14 @@ export function configSchema() {
       index: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the index file search reads as --index: one portable-doc index wrote.' },
       references: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them.' },
       journal: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, new --daily writes the day\'s note into, as YYYY-MM-DD.json.' },
+      owners: {
+        type: 'array',
+        items: object(OWNER_KEYS, {
+          path: { type: 'string', minLength: 1, description: 'A glob, from this file\'s folder, as exclude\'s are: a doc or folder, such as "docs/api/**" or "docs/api/auth.json".' },
+          owners: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 }, description: 'Names or handles, shown as written, such as ["api-team", "@ana"].' },
+        }, 'The owners of the docs path matches.'),
+        description: 'Who owns which docs, as CODEOWNERS: the last entry matching a doc wins. check, lint and report group problems by them with --by-owner; owners lists them.',
+      },
       extends: { type: 'string', minLength: 1, description: 'A profile, "strict" or "relaxed", or the path, from this file\'s folder and under the git root, of a shared portable-doc.json: its keys are merged under this file\'s own (objects key by key, lists replaced).' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {

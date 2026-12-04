@@ -12,7 +12,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'owners'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -38,9 +38,12 @@ const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
+// An owners path the globs cannot read: empty, from the root, leaving the folder, or holding [ ] { } or a backslash.
+const BAD_GLOB = /^\s*$|^\/|(?:^|\/)\.\.(?:\/|$)|[\\[\]{}]/;
+export const OWNER_KEYS = ['path', 'owners'];
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, owners },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -129,5 +132,14 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (data.extends !== undefined && !(typeof data.extends === 'string' && data.extends !== '')) throw bad('"extends" must be "strict", "relaxed" or the path, from this file\'s folder, of a shared portable-doc.json', ['extends']);
   const journal = data.journal ?? null;
   if (journal !== null && !(typeof journal === 'string' && journal !== '')) throw bad('"journal" must be the folder, from this file\'s folder, new --daily writes the day\'s note into, such as "journal"', ['journal']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal };
+  // owners: [{ path, owners }], CODEOWNERS-like; owners.js resolves a doc's owners from them.
+  const owners = data.owners ?? [];
+  if (!Array.isArray(owners)) throw bad('"owners" must be a list such as [{ "path": "docs/api/**", "owners": ["api-team"] }]', ['owners']);
+  for (const [i, o] of owners.entries()) {
+    if (!isMap(o)) throw bad(`"owners[${i}]" must be an object such as { "path": "docs/api/**", "owners": ["api-team"] }`, ['owners', i]);
+    for (const key of Object.keys(o)) if (!OWNER_KEYS.includes(key)) throw bad(`unknown key "owners[${i}].${shown(key)}"; the owners keys: ${OWNER_KEYS.join(', ')}`, ['owners', i, key], closest(key, OWNER_KEYS));
+    if (typeof o.path !== 'string' || BAD_GLOB.test(o.path)) throw bad(`"owners[${i}].path" must be a glob from this file's folder, as exclude's are, such as "docs/api/**": ** * and ? only, no leading /, no .., no [ ] { } or \\`, ['owners', i, 'path']);
+    if (!(strings(o.owners) && o.owners.length)) throw bad(`"owners[${i}].owners" must be a list of names or handles, such as ["api-team", "@ana"]`, ['owners', i, 'owners']);
+  }
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, owners };
 }

@@ -52,6 +52,7 @@
   {"name":"lint","order":8.7,"synopsis":"[file...]","summary":"list what a valid doc does that readers suffer from"},
   {"name":"check","order":8.8,"synopsis":"<file...>","summary":"run validate, lint, links --check and size budgets over docs with one exit code"},
   {"name":"report","order":8.82,"synopsis":"<folder or file...>","summary":"write one HTML page of a docs folder's problems, sizes, links and orphans"},
+  {"name":"owners","order":8.83,"synopsis":"[folder] [--unowned] [--json]","summary":"list each doc with the owners portable-doc.json's owners give it, or the docs with none"},
   {"name":"watch","order":8.85,"synopsis":"[folder]","summary":"run check over a folder, then recheck each doc as it is saved"},
   {"name":"lsp","order":8.9,"synopsis":"[--stdio]","summary":"a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor"},
   {"name":"upgrade","order":9,"synopsis":"[file...] [--write] [--check] [--names]","summary":"move fields stored under old names to their current names"},

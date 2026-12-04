@@ -35,12 +35,13 @@ import { localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
+import { byOwner, ownerNames, ownerText, ownersOf } from '../owners.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
-             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
+             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]] [--by-owner] [--owner <name>]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
@@ -53,7 +54,8 @@ A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
 for a rule portable-doc.json's lint.severity sets); then one line per check with its count.
   --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
-           it cannot read or parse is a row with check read, rule read or json (and line, column)
+           it cannot read or parse is a row with check read, rule read or json (and line, column);
+           with owners in portable-doc.json, each row has owners, its doc's owners ([] for none)
   --github print each problem as a GitHub Actions annotation on its file (validate as
            ::error, lint and links as ::warning), then a ::notice with the counts; when
            GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary:
@@ -112,7 +114,10 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --profile  after the output, print where the time went: each check's total, the 10 slowest docs with their
            time per check and the 10 slowest lint rules (on stdout, or stderr when stdout is a report; with
            --json, as a profile field: { problems, profile })
-  --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
+  --by-owner  group the problem lines under each owner portable-doc.json's owners gives a doc (the last matching entry),
+           owners A to Z then Unowned, each with its problems and docs counted; a doc with two owners is under both
+  --owner <name>  check only the docs portable-doc.json's owners gives this owner, and exit by their problems
+  --no-config  leave portable-doc.json out: its lint choices, budget, baseline, owners and exclude globs (a flag given wins over it anyway)
 ${PICK_USAGE}
 ${CONFIG_HELP}
   --stdin-filename <path>  read the doc from stdin and name it by path, with the portable-doc.json found from
@@ -121,7 +126,7 @@ ${CONFIG_HELP}
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--by-owner': 'byOwner', '--owner': 'owner=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -261,6 +266,9 @@ export async function run(args, given) {
   if (wanted && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --rule');
   if (opts.onlyChecks !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --only');
   const config = configOf(opts, configFrom(io));
+  if (opts.byOwner && (forms.length || compact || opts.dryRun)) throw new UsageError(`--by-owner groups the problem lines, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--dry-run'}${opts.json ? '; --json gives each problem its owners' : ''}`);
+  if (opts.owner !== undefined && !ownerNames(config).includes(opts.owner)) throw new UsageError(`--owner ${shown(opts.owner)}: ${config?.owners?.length ? `portable-doc.json's owners do not name it; they name ${ownerNames(config).map(shown).join(', ')}` : 'portable-doc.json sets no owners'}`);
+  const whose = ownersOf(config);
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
@@ -321,6 +329,12 @@ export async function run(args, given) {
     if (opts.writeBaseline !== undefined && readBaseline(baselineFile).error) throw new UsageError('--write-baseline would overwrite a doc it checks');
     if (preloaded) preloaded = preloaded.filter((d, i) => !sameFile(inputs[i], baselineFile));
     inputs = inputs.filter((f) => !sameFile(f, baselineFile));
+  }
+  // --owner: only that owner's docs.
+  if (opts.owner !== undefined) {
+    const mine = inputs.map((f) => whose(f === '-' ? named : f).includes(opts.owner));
+    if (preloaded) preloaded = preloaded.filter((_, i) => mine[i]);
+    inputs = inputs.filter((_, i) => mine[i]);
   }
   // Nor is the cache.
   const cacheFile = opts.cache ? cachePath(opts, config) : undefined;
@@ -430,8 +444,10 @@ export async function run(args, given) {
   } else if (compact) {
     if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     io.stdout(compactLines(problems, sources));
-  } else if (opts.json) io.stdout(jsonText(tail || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
-  else if (opts.github) {
+  } else if (opts.json) {
+    if (config?.owners?.length) problems = problems.map((p) => ({ ...p, owners: whose(sources.get(p.file) ?? named) }));
+    io.stdout(jsonText(tail || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
+  } else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
     const env = io.env ?? process.env;
     io.stdout(annotationLines([...summaryRead, ...problems], sources, limit, Boolean(env.GITHUB_STEP_SUMMARY)) + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
@@ -440,7 +456,7 @@ export async function run(args, given) {
       io.stderr(`GITHUB_STEP_SUMMARY ${shown(env.GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
       return 2;
     }
-  } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join('') + timedLines);
+  } else io.stdout((opts.byOwner ? ownerText(byOwner(problems, (name) => whose(sources.get(name) ?? named)), line) : problems.map(line).join('')) + fixedLines + counts.map((c) => `${c}\n`).join('') + timedLines);
   if (timedLines && (report || compact || opts.github)) io.stderr(timedLines);
   return failed ? 2 : problems.some(fails) ? 1 : 0;
 }

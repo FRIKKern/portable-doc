@@ -28,6 +28,7 @@ const every = {
   references: 'references.json',
   journal: 'journal',
   extends: 'strict',
+  owners: [{ path: 'docs/api/**', owners: ['api-team'] }],
 };
 const keys = (o) => Object.keys(o).sort();
 

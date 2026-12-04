@@ -66,7 +66,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'doctor', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'doctor', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'owners', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
