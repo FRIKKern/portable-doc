@@ -141,6 +141,7 @@ const NOT_DRIVEN = {
   apply: 'an ops file', merge: 'two docs and an output', 'move-section': 'two docs it rewrites', rename: 'docs it moves and relinks',
   relink: 'docs it rewrites', replace: 'docs it rewrites', terms: 'a folder and the portable-doc.json --write adds to', split: 'an output folder', publish: 'a folder of docs and a site folder', strings: 'a translation file',
   upgrade: 'docs with old names', ids: 'docs it rewrites', graph: 'a folder of linked docs', table: 'a doc with a table it rewrites',
+  translations: 'a folder of docs in several languages and git history',
 };
 
 const commands = await loadCommands();

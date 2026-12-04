@@ -146,6 +146,7 @@ const SAMPLES = {
   related: { base: { docs: NAMED } },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
+  translations: { base: { docs: NAMED }, args: { source: ['nb'] } },
   tree: { args: { at: ['start'] } },
   validate: { base: { doc: DOC } },
   words: { base: { doc: DOC }, args: { docs: [NAMED], skip_types: [['code']], known: [['water']] }, with: { docs: { doc: undefined } } },

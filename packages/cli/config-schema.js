@@ -98,6 +98,13 @@ export function configSchema() {
       index: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the index file search reads as --index: one portable-doc index wrote.' },
       references: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them.' },
       journal: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, new --daily writes the day\'s note into, as YYYY-MM-DD.json.' },
+      translations: {
+        type: 'object',
+        properties: { layout: { enum: ['suffix', 'folders'], description: 'How translations finds a doc\'s translations: "suffix", guide.nb.json beside guide.json, or "folders", nb/guide.json beside en/guide.json.' } },
+        required: ['layout'],
+        additionalProperties: false,
+        description: 'How the translations command pairs each source doc with its translations.',
+      },
       extends: { type: 'string', minLength: 1, description: 'A profile, "strict" or "relaxed", or the path, from this file\'s folder and under the git root, of a shared portable-doc.json: its keys are merged under this file\'s own (objects key by key, lists replaced).' },
       kinds: {
         type: 'object',

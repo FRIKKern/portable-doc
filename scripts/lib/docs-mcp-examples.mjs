@@ -105,6 +105,7 @@ export const EXAMPLES = {
   tasks: { doc: TIDES, all: true },
   terms: { docs: [...DOCS, { name: 'visits.json', doc: { blocks: [para('visits', 'Book a berth by e-mail. The office reads each email by noon and answers by email.')] } }] },
   toc: { doc: TIDES, insert: true },
+  translations: { docs: [...DOCS, { name: 'tides.nb.json', doc: { ...TIDES, title: 'Havneguide', blocks: [head('tides', 2, 'Tidevann')] } }] },
   tree: { doc: TIDES },
   upgrade: { doc: MOORINGS },
   validate: { doc: { blocks: [head('tides', 9, 'Tides')] } },

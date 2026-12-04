@@ -5,7 +5,8 @@
     "check": { "budget": "budget" },
     "cite": { "references": "references" },
     "lint": { "lint": "config" },
-    "stats": { "budget": "budget" }
+    "stats": { "budget": "budget" },
+    "translations": { "translations": "layout" }
   },
   "reasons": {
     "file": "reads or writes files or folders; a tool takes values and gives values",
@@ -137,6 +138,7 @@
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--staged": { "none": "git" }, "--since": { "none": "git" } } },
+    "translations": { "tool": "translations", "flags": { "--source": "source", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "tree": { "tool": "tree", "flags": { "--at": "at", "--depth": "depth", "--json": { "none": "format" } } },
     "types": { "tool": "blocks", "flags": {
       "--field": "field", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--example": { "none": "format" }, "--tier": { "none": "gap" } } },

@@ -79,6 +79,7 @@ published before `@portable-doc/cli`.
 | [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
+| [`translations [folder]`](#translations) | list the translations of a docs folder that are missing, lack sections or are older than their source |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
@@ -2275,6 +2276,34 @@ changed since the export is left alone; each is listed on stderr. Exit 0 when
 written, 1 when the translated doc does not validate (its errors are listed and
 nothing is written), 2 for a usage error, an unreadable file, bad JSON or a file
 that is not a doc.
+
+## Translations
+
+```console
+$ npx portable-doc translations docs
+language  done  missing  incomplete  stale
+de           1        1           0      0
+nb           0        0           1      1
+
+missing     de  setup.de.json: no translation of setup.json
+incomplete  nb  guide.nb.json lacks "Tides" (level 2)
+stale       nb  setup.nb.json: setup.json changed in 4f2a9c1 after it
+```
+
+Teams keep docs in several languages, as `guide.json` beside `guide.nb.json`
+and `guide.de.json`, or as `en/`, `nb/` and `de/` folders, and the
+translations fall behind without anyone seeing it. `translations` pairs each
+source doc with its translations, the layout found from the names (a folder
+named by `--source`, default `en`, beside folders named by language tags, else
+the `.<lang>.json` suffix) or set by `translations.layout` in
+`portable-doc.json` (`"suffix"` or `"folders"`). It prints a table per
+language, then each problem: a translation missing for a language other docs
+have; the sections a translation lacks or has extra, headings matched by id,
+else by place among the headings of the same level; and a stale translation,
+whose source has a commit after the translation's newest one that changed the
+source's words (a change of key order or spacing does not count; git runs with
+no shell, and outside a git repository nothing is stale). `--json` prints
+`{ languages, problems }`; `--check` exits 1 on any problem, for CI.
 
 ## Excerpt
 

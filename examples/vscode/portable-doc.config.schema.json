@@ -388,6 +388,23 @@
         ]
       },
       "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
+    },
+    "translations": {
+      "type": "object",
+      "properties": {
+        "layout": {
+          "enum": [
+            "suffix",
+            "folders"
+          ],
+          "description": "How translations finds a doc's translations: \"suffix\", guide.nb.json beside guide.json, or \"folders\", nb/guide.json beside en/guide.json."
+        }
+      },
+      "required": [
+        "layout"
+      ],
+      "additionalProperties": false,
+      "description": "How the translations command pairs each source doc with its translations."
     }
   },
   "additionalProperties": false,

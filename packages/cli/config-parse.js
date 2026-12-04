@@ -14,7 +14,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'translations'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -136,5 +136,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   const kinds = data.kinds ?? null;
   const kindsBad = kinds === null ? null : kindsWrong(kinds);
   if (kindsBad) throw bad(shown(kindsBad.what), ['kinds', ...kindsBad.at], kindsBad.near);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds };
+  // translations: which layout the translations command reads a folder with (commands/translations.js).
+  const translations = data.translations ?? null;
+  if (translations !== null && !(isMap(translations) && Object.keys(translations).every((k) => k === 'layout') && ['suffix', 'folders'].includes(translations.layout))) throw bad('"translations" must be { "layout": "suffix" } (guide.nb.json beside guide.json) or { "layout": "folders" } (nb/ beside en/)', ['translations']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, translations };
 }
