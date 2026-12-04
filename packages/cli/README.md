@@ -903,6 +903,17 @@ $ cat notes.json | npx portable-doc render --format text
   neither shows. Headings get ids, as with `--heading-ids`. `meta.progress`
   set to `true` in a doc turns it on for that doc:
   `npx portable-doc render notes.json --format html --standalone --progress -o notes.html`.
+- `--format html --standalone` on a long doc, over 3,000 words, remembers
+  where each reader stopped: as the reader scrolls, at most once a second,
+  the id of the last heading passed is kept in that reader's browser storage
+  under the page's path. A later visit without a `#` anchor shows a small
+  bar, "Continue where you left off:" and that section's heading as a link,
+  with a Dismiss button that forgets the place. Only a heading id is stored;
+  nothing is sent anywhere, no cookie is set, the inline script holds no doc
+  text (it reads the heading off the page) and its Content-Security-Policy
+  allows it by its hash. With storage blocked the page works as before; in
+  print the bar is hidden. Headings get ids, as with `--heading-ids`.
+  `meta.resume` set to `true` turns it on for a shorter doc, `false` off.
 - `--standalone --table-tools` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
@@ -915,6 +926,25 @@ $ cat notes.json | npx portable-doc render --format text
   doc text, adds the buttons, so with scripts off the table is unchanged;
   print shows the current order, every row, and no controls:
   `npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html`.
+- `--standalone` lets readers enlarge an image the page scales down: one
+  whose `width` is over the text column (768 px) becomes a button named
+  "Enlarge: " and its alt text, and a click, Enter or Space opens a dialog
+  with the image at its natural size (scrollable when larger than the
+  screen), its caption and a Close button. Focus moves into the dialog and
+  back to the image when it closes, Escape closes it, and the page behind is
+  inert. `--image-zoom` does this for every image, sized or not;
+  `meta.imageZoom: false` in a doc turns it off. One small fixed script,
+  which holds no doc text, uses the image's own `src`, so nothing more is
+  fetched; with scripts off and in print the images are plain:
+  `npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html`.
+- `--standalone` pages open with a "Print or save as PDF" button at the top
+  right, for readers who do not know the browser prints to PDF: a click
+  opens the browser's print dialog, so the page prints with its print rules
+  (and `--print`'s cover and page breaks when given). The button's words
+  are its name and its printer icon is hidden from screen readers. One fixed
+  line of the page's script, which holds no doc text, shows it, so with
+  scripts off there is no button; print hides it, and nothing is stored or
+  sent. `--no-print-button` leaves it out.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
@@ -935,6 +965,12 @@ $ cat notes.json | npx portable-doc render --format text
   holding `{path}` such as `"https://forge.example.com/edit/main/{path}"`,
   an Edit this page link follows, `{path}` the doc's path from the repo's root,
   URL-encoded. A doc from stdin gets a date only from `meta.updated`.
+  With `issueUrl`, an http or https address such as
+  `"https://forge.example.com/issues/new?title={title}&body={url}"`, a
+  Report a problem with this page link follows, `{title}` the doc's title,
+  `{path}` its path as above and `{url}` the page's address from
+  `--base-url` (empty without), each URL-encoded; it is a plain link, so
+  nothing is sent.
   `--no-footer` leaves the footer out.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
@@ -1182,6 +1218,13 @@ $ npx portable-doc publish content --to starlight -o site
   kept unless `--force`), where the site serves its top: `docs/` for
   MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with `meta.noindex` are left out.
+- `--search --base-url <url>` also writes `search-index.json`, as
+  [`index`](#index) writes it, and `search.html` beside it, where
+  `--sitemap` writes: a page with a labelled search box that ranks every
+  section as `search` does, up to 20, each with its heading, page link and
+  snippet, read from that file with the reader inline, no server. Each page
+  opens with a Search link to `search.html?q=`. Drafts and docs with
+  `meta.noindex` are left out; an index over 20 MB is refused (exit 2).
 - `--latest` (MkDocs, Docusaurus, Hugo, Docsify) reads
   [`versions`](#versions) from `portable-doc.json`: it also writes the
   newest version's pages under the latest folder (default `latest/`), and
@@ -2175,6 +2218,15 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--by tag`, `--by kind` and `--by owner` print the same lines per tag
+(`meta.tags` and `#tags`), doc kind (`meta.kind`, else the
+`portable-doc.json` kind whose `match` takes the doc) or owner
+(`meta.owner`), counted as stats counts each doc; a doc with none goes
+under `(none)`, and one with several tags counts under each, with a note
+that the groups add up to more than the total. `--json` prints `{ by,
+groups: [{ group, docs, words, headings, links, images, minutes }], total,
+overlap }` and `--markdown` heads the first column Tag, Kind or Owner.
+They take no `--depth` and no `--since`.
 `--trend week` (or `month`) says whether the docs are growing, shrinking
 or rotting: at the end of each week (UTC, from Monday) or month it reads the
 last commit before that end from git, git run without a shell, and counts the
@@ -2459,6 +2511,17 @@ ending in s counts with the word without it when the docs use both, and the
 common words search skips are left out. `--bigrams` counts two words side by
 side instead, such as `rate limit`; `--per-doc` gives each doc its own top
 ten; `--json` prints `{ word, count, share }` rows.
+
+`--unknown` lists the words lint's spelling rule names, from the same
+dictionaries (portable-doc.json's `lint.dictionaries` and `lint.words`) and
+the same words: text runs, not code, links, ids or terms, folded as the rule
+folds them. Each comes with its count, the `file:path` it is first seen at and
+`likely typo of "receive"` when a known word is one edit away and the word is
+seen once or twice; `--json` gives `{ word, count, first, typo }`.
+`--write words.txt` then adds every listed word not flagged as a typo to that
+word list, a file inside the folder read, one per line, sorted and without the
+words it holds, and prints how many it added, so a team turns on the spelling
+rule in one step and is left with the typos to fix.
 
 ## Terms
 
@@ -4013,6 +4076,26 @@ control characters escaped. No counts follow, and the exit code is the same.
 a VS Code task that runs it on the open file with a problem matcher, so each
 problem shows in the Problems panel at its line: copy it into your own
 `.vscode` folder.
+
+```console
+$ npx portable-doc check content/ --format ndjson
+{"type":"problem","file":"content/broken.json","line":4,"col":5,"severity":"error","check":"validate","rule":"unknown_block_type","code":"validate/unknown_block_type","path":"/blocks/1/type","message":"\"nope\" is not a PortableDoc block type"}
+{"type":"summary","docs":2,"problems":1,"errors":1,"warnings":0,"exit":1}
+```
+
+`--format ndjson` prints one JSON object per line as each doc is checked, so
+an editor or CI tool shows the first problem on a folder of thousands of docs
+long before the run ends, instead of waiting for `--json`'s one list. Each
+problem is `{ type: "problem", file, line, col, severity, check, rule, code,
+path, message }`: `--json`'s row, placed as `--format compact` places it,
+with `code` as `check/rule`; a message is JSON-escaped, so a line never holds
+a raw newline. The last line is `{ type: "summary", docs, problems, errors,
+warnings, exit }`, with `baselined` and `fixed` beside a baseline and `old`
+with `--new-since`. `--fail-on`, `--rule`, `--baseline`, `--new-since`
+and `--cache` hold as with `--json`, so the problems are the same set;
+`--write-baseline` cannot go with it. `lint --format ndjson` and `links
+--check --format ndjson` print the same lines (`links` adds `checked` and
+`skipped` to the summary).
 
 ## Report
 

@@ -15,7 +15,7 @@ import { pageLang } from '../page-lang.js';
 import { footerFor } from '../page-footer.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
-import { baseUrl, socialTags } from '../social-meta.js';
+import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -27,7 +27,9 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
+import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
+import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -51,7 +53,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -65,6 +67,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         from each section's minutes; stores and sends nothing (meta.progress true too)
   --table-tools         with --standalone: tables with a head row sort by a click on a header, numbers
                         and dates as such, and over 10 rows get a filter box; else meta.tableTools
+  --image-zoom          with --standalone: every image opens full size in a dialog on a click; without
+                        it only images wider than the text column do, and meta.imageZoom false stops it
+  --no-print-button     with --standalone: no "Print or save as PDF" button at the top of the page
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -78,8 +83,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
   --no-footer           with --standalone or --template: no "Last updated" date (meta.updated, else the
-                        doc's last commit, else its file's time) and no Edit this page link (editUrl in
-                        portable-doc.json); a template's {{updated}} and {{editUrl}} are then empty
+                        doc's last commit, else its file's time), no Edit this page link (editUrl in
+                        portable-doc.json) and no Report a problem link (its issueUrl); a template's
+                        {{updated}} and {{editUrl}} are then empty
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -129,7 +135,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -145,6 +151,8 @@ export async function run(args, io) {
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
   if (opts.progress && (!opts.standalone || format !== 'html')) throw new UsageError('--progress is for --format html --standalone');
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
+  if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
+  if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -252,25 +260,30 @@ export async function run(args, io) {
     const search = opts.search ? searchParts(doc) : null;
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
     const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null, wikilink: resolve && htmlWikilink(resolve) });
+    // A long page remembers where the reader stopped (meta.resume true or false decides); it needs the heading ids.
+    const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
-    const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
+    // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
+    const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
+    out = zoomed.html;
+    const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-', { title: titleOf(doc, files[0]), url: pageUrl(opts.baseUrl, output) ?? '' });
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
-      // Search and progress share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
-      const extras = [search, progress].filter(Boolean);
-      const joined = (key) => extras.map((x) => x[key]).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT].filter(Boolean);
+      // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
+      const extras = [search, progress, resume].filter(Boolean);
+      const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE].filter(Boolean).join('\n');
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html });
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE].filter(Boolean).join('\n');
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -668,6 +681,17 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   neither shows. Headings get ids, as with \`--heading-ids\`. \`meta.progress\`
   set to \`true\` in a doc turns it on for that doc:
   \`npx portable-doc render notes.json --format html --standalone --progress -o notes.html\`.
+- \`--format html --standalone\` on a long doc, over 3,000 words, remembers
+  where each reader stopped: as the reader scrolls, at most once a second,
+  the id of the last heading passed is kept in that reader's browser storage
+  under the page's path. A later visit without a \`#\` anchor shows a small
+  bar, "Continue where you left off:" and that section's heading as a link,
+  with a Dismiss button that forgets the place. Only a heading id is stored;
+  nothing is sent anywhere, no cookie is set, the inline script holds no doc
+  text (it reads the heading off the page) and its Content-Security-Policy
+  allows it by its hash. With storage blocked the page works as before; in
+  print the bar is hidden. Headings get ids, as with \`--heading-ids\`.
+  \`meta.resume\` set to \`true\` turns it on for a shorter doc, \`false\` off.
 - \`--standalone --table-tools\` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
@@ -680,6 +704,25 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   doc text, adds the buttons, so with scripts off the table is unchanged;
   print shows the current order, every row, and no controls:
   \`npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html\`.
+- \`--standalone\` lets readers enlarge an image the page scales down: one
+  whose \`width\` is over the text column (768 px) becomes a button named
+  "Enlarge: " and its alt text, and a click, Enter or Space opens a dialog
+  with the image at its natural size (scrollable when larger than the
+  screen), its caption and a Close button. Focus moves into the dialog and
+  back to the image when it closes, Escape closes it, and the page behind is
+  inert. \`--image-zoom\` does this for every image, sized or not;
+  \`meta.imageZoom: false\` in a doc turns it off. One small fixed script,
+  which holds no doc text, uses the image's own \`src\`, so nothing more is
+  fetched; with scripts off and in print the images are plain:
+  \`npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html\`.
+- \`--standalone\` pages open with a "Print or save as PDF" button at the top
+  right, for readers who do not know the browser prints to PDF: a click
+  opens the browser's print dialog, so the page prints with its print rules
+  (and \`--print\`'s cover and page breaks when given). The button's words
+  are its name and its printer icon is hidden from screen readers. One fixed
+  line of the page's script, which holds no doc text, shows it, so with
+  scripts off there is no button; print hides it, and nothing is stored or
+  sent. \`--no-print-button\` leaves it out.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
@@ -700,6 +743,12 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   holding \`{path}\` such as \`"https://forge.example.com/edit/main/{path}"\`,
   an Edit this page link follows, \`{path}\` the doc's path from the repo's root,
   URL-encoded. A doc from stdin gets a date only from \`meta.updated\`.
+  With \`issueUrl\`, an http or https address such as
+  \`"https://forge.example.com/issues/new?title={title}&body={url}"\`, a
+  Report a problem with this page link follows, \`{title}\` the doc's title,
+  \`{path}\` its path as above and \`{url}\` the page's address from
+  \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
+  nothing is sent.
   \`--no-footer\` leaves the footer out.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
