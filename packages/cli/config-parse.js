@@ -6,6 +6,7 @@ import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
+import { LIMITS } from './lint-table-image.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
@@ -13,7 +14,7 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'glossary', 'extends'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -67,6 +68,9 @@ export function parseConfig(data, name = 'config', readTerms = null) {
       if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.severity; the rules: ${RULES.join(', ')}`, ['lint', 'severity', rule], closest(rule, RULES));
       if (!SEVERITIES.includes(level)) throw bad(`"lint.severity.${rule}" must be ${SEVERITIES.map((v) => `"${v}"`).join(', ')}`, ['lint', 'severity', rule]);
     }
+  }
+  for (const [key, [least, most]] of Object.entries(LIMITS)) {
+    if (lint[key] !== undefined && !(Number.isInteger(lint[key]) && lint[key] >= least && lint[key] <= most)) throw bad(`"lint.${key}" must be a whole number from ${least} to ${most}`, ['lint', key]);
   }
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {

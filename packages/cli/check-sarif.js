@@ -36,6 +36,11 @@ export const LINT_OPTIONS = {
   'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
   'heading-long': [{ key: 'headingMaxWords', type: 'whole number from 3 to 50', default: '12', meaning: 'The most words a heading may hold.', example: 8 }],
   'link-local': [{ key: 'allowHosts', type: 'list of hosts, *. for a host and its subdomains', default: 'none', meaning: 'The team\'s own hosts a link may go to even though they are local or private.', example: ['build.internal'] }],
+  'table-wide': [
+    { key: 'maxColumns', type: 'whole number from 3 to 30', default: '7', meaning: 'The most columns a table may have.', example: 6 },
+    { key: 'maxCellWords', type: 'whole number from 10 to 1000', default: '60', meaning: 'The most words a table cell may hold.', example: 40 },
+  ],
+  'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -163,6 +168,19 @@ export const LINT_EXAMPLES = {
   'list-single-item': {
     fails: [{ type: 'list', items: [[text('Check the tide tables.')]] }],
     fixed: [para('Check the tide tables.')],
+  },
+  'table-wide': {
+    fails: [{ type: 'table', head: ['Port', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], rows: [['Bergen', '06:12', '06:58', '07:41', '08:20', '08:57', '09:33', '10:09']] }],
+    fixed: [
+      { type: 'table', head: ['Port', 'Mon', 'Tue', 'Wed', 'Thu'], rows: [['Bergen', '06:12', '06:58', '07:41', '08:20']] },
+      { type: 'table', head: ['Port', 'Fri', 'Sat', 'Sun'], rows: [['Bergen', '08:57', '09:33', '10:09']] },
+    ],
+  },
+  'image-heavy': {
+    // As lint weighs harbour.png beside the doc: 2,400 KB, and the one saved as WebP 180 KB.
+    options: { imageBytes: (src) => (src === 'harbour.png' ? 2400 * 1024 : 180 * 1024) },
+    fails: [{ type: 'image', src: 'harbour.png', alt: 'Fishing boats moored in the harbour at dawn' }],
+    fixed: [{ type: 'image', src: 'harbour.webp', alt: 'Fishing boats moored in the harbour at dawn' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

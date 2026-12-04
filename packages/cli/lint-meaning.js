@@ -34,6 +34,8 @@ export const LINT_RULES = {
   'link-local': ['An address goes to localhost, a private or link-local network address, a .local or .internal name or a file: path, so it works on the writer\'s machine and nowhere else', 'Link to a public address, or add a team host to portable-doc.json lint.allowHosts.'],
   'callout-empty': ['A callout or expandable has no words in its body, so readers see a box or a summary that opens on nothing', 'Write what it tells them, or remove it; a title or tone alone does not count.'],
   'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
+  'table-wide': ['A table has more columns than a phone or an email shows (more than 7), or a cell of more than 60 words, so readers scroll sideways or meet a wall of text', 'Split the table into narrower ones, or make it a list; lint.maxColumns and lint.maxCellWords set the limits.'],
+  'image-heavy': ['An image weighs more than 500 KB (a local file in the doc\'s folder, or a data: image in MCP and the playground), so every page and email that shows it loads slower', 'Shrink it, or save it as WebP or JPEG; lint.maxKB sets the limit.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
