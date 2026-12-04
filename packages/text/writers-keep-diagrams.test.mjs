@@ -31,7 +31,7 @@ const UNREAD = {
   OPML: "an outline is one line of words: a diagram is an outline of its source's and caption's plain text, joined",
 };
 // The formats with a place for a code block's language: a diagram there must name mermaid.
-const NAMES_LANGUAGE = ['markdown', 'html', 'xml', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst', 'typst', 'mjml', 'revealjs', 'discord'];
+const NAMES_LANGUAGE = ['markdown', 'html', 'xml', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst', 'typst', 'mjml', 'revealjs', 'gemtext', 'discord'];
 
 const trimEnds = (s) => s.replace(/\n+$/, '');
 const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -66,7 +66,26 @@ const plain = (output, want) => {
   return [];
 };
 
+/** Gemtext: each preformatted block between ``` toggle lines, its alt text the language; a block holding ``` has each line led by a space, taken off. */
+function gemtext(output) {
+  const lines = output.split('\n');
+  const out = [];
+  let open = null;
+  lines.forEach((line, i) => {
+    if (!line.startsWith('```')) {
+      if (open) open.lines.push(line);
+    } else if (!open) open = { lang: line.slice(3).trim().split(/\s/)[0] || null, lines: [] };
+    else {
+      const held = open.lines.some((l) => l.includes('```'));
+      out.push({ source: (held ? open.lines.map((l) => l.slice(1)) : open.lines).join('\n'), lang: open.lang, after: lines.slice(i + 1).join('\n') });
+      open = null;
+    }
+  });
+  return out;
+}
+
 const READERS = {
+  gemtext,
   markdown,
   typst: fences,
   discord: fences,

@@ -40,6 +40,7 @@ const UNREAD = {
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
   'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its lists are read where plain text's are",
+  gemtext: 'gemtext has one level of * items and no numbered list: nested items are flattened, a number and a ☐ or ☒ box kept in the words; packages/text/gemtext.test.mjs pins its lists',
   OPML: 'an outline has no list marks: an item is an outline like a heading, so no reader here tells them apart; packages/text/opml.test.mjs pins its lists (each item an outline, a nested list inside its item, _status on a checklist item)',
 };
 // Round-trip Markdown reads back each block it writes, which takes seconds on a list over KEEP_BYTES.

@@ -80,6 +80,8 @@ const MARKS = {
   'reveal.js': STRONG,
   SSML: { mark: /<p>([^\n]*?)<\/p>/ },
   'plain text': LINE,
+  // Gemtext has no bold: the summary is a line of its own, as plain text's.
+  gemtext: LINE,
   'Slack messages': LINE,
   'Discord messages': LINE,
 };

@@ -99,6 +99,8 @@ const READ = {
   ssml: ssmlText,
   mjml: (s) => entities(tags(s)),
   revealjs: (s) => entities(tags(s)),
+  // Gemtext: a zero-width space before a line that would read as line syntax.
+  gemtext: zws,
   slack: (s) => entities(s.replace(/\*/g, '')),
   discord: (s) => s.replace(/\*\*/g, ''),
   jsonl: chunkText,

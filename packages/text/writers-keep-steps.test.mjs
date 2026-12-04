@@ -33,6 +33,8 @@ const FORM = {
   'search chunks': null,
   SSML: null,
   OPML: null,
+  // Gemtext writes steps as plain text's numbered lines: it has no numbered list.
+  gemtext: null,
   LaTeX: /\\begin\{enumerate\}/,
   Confluence: /<ol>/,
   'man page': /^\.IP "\d+\."/m,

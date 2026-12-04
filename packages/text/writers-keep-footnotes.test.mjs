@@ -9,7 +9,8 @@
 // then an <xref type="fn"> to it; Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
 // writes each note as an fnN. paragraph at the end; BBCode keeps the marker as typed and writes the
-// notes as a [list=1] at the end; MJML keeps the marker as typed and writes the notes as an
+// notes as a [list=1] at the end; gemtext keeps the marker as typed and writes the notes as
+// * [n] lines at the end; MJML keeps the marker as typed and writes the notes as an
 // <ol class="footnotes"> at the end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
@@ -187,6 +188,13 @@ const FORMATS = {
     plain: unBBCode,
     markers: (o) => typed(unBBCode(o)),
     note: (o, n) => /\[list=1\]\n((?:\[\*\].*\n)+)\[\/list\]\n$/.exec(o)?.[1].split('\n')[n - 1]?.slice(3) ?? null,
+  },
+  // gemtext: the markers as typed; note n its "* [n] words" line, the last one, as the doc's notes end it.
+  gemtext: {
+    typed: true,
+    plain: (s) => s.replace(/\u200b/g, ''),
+    markers: (o) => typed(o.replace(/^\* \[\d+\] .*$/gm, '')),
+    note: (o, n) => [...o.matchAll(new RegExp(`^\\* \\[${n}\\] (.*)$`, 'gm'))].at(-1)?.[1] ?? null,
   },
   // SSML: the markers as typed; note n the last <s> reading n. and its words, as the doc's notes come at its end.
   ssml: { typed: true, plain: ssmlText, markers: (o) => typed(ssmlText(o)), note: (o, n) => [...o.matchAll(new RegExp(`<s>${n}\\. (.*?)</s>`, 'g'))].at(-1)?.[1] ?? null },

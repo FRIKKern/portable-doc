@@ -378,6 +378,16 @@ export function toMjml(doc: Doc | unknown): string;
  */
 export function toRevealJs(doc: Doc | unknown, options?: { standalone?: boolean; fragments?: boolean }): string;
 
+/**
+ * The document as Gemini gemtext (.gmi): # ## ### headings (deeper levels as ###), a paragraph one
+ * line, each link a => address words line after its block, images => src alt, list items * lines
+ * (nested ones flattened, numbered ones keeping their number), > quotes, ``` preformatted code,
+ * diagrams and tables, a callout a > line of its label then its body, the footnotes a list at the
+ * end. A line of text that would read as line syntax gets a zero-width space first; only safe
+ * addresses are written.
+ */
+export function toGemtext(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

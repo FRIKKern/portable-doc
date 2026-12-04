@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toRevealJs, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
+import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toGemtext, toJira, toMjml, toOpml, toRevealJs, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toOdt } from './odt.js';
@@ -80,6 +80,11 @@ export const FORMATS = [
     // Not a playground tab yet. MCP writes the <div class="slides"> fragment; nothing is fetched.
     name: 'revealjs', writer: '@portable-doc/text toRevealJs', about: 'reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes', key: 'html', ending: 'html', mcp: true, options: [], flags: ['--standalone', '--fragments'],
     write: (doc, o = {}) => toRevealJs(doc, { standalone: o.standalone === true, fragments: o.fragments === true }),
+  },
+  {
+    // Not a playground tab yet.
+    name: 'gemtext', writer: '@portable-doc/text toGemtext', about: 'Gemini gemtext for Gemini capsules', key: 'gemtext', ending: 'gmi', mcp: true, options: [], flags: [],
+    write: (doc) => toGemtext(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
