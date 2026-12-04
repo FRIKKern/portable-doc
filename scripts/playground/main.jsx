@@ -55,6 +55,7 @@ import { GotoPalette } from './goto-pane.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
+import { ImagesPane } from './images-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
@@ -1128,6 +1129,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // The Images pane's pick: the image selected in the JSON and, with scroll sync on, its block outlined in the preview.
+  const pickImage = (path) => {
+    jump(path);
+    const area = editor.current;
+    if (syncOn && area) setPicked(blockAtOffset(linesNow(area), area.selectionStart));
+  };
   // The table grid's change: the whole block from `change(block)`, written back the same way.
   const changeBlock = (path, change, what) => {
     const area = editor.current;
@@ -1437,6 +1444,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
             <Links links={(folderLinkView && folderLinkView.docs[folder.open]) ?? view.links ?? { list: [], more: 0 }} onJump={jump} folderDead={folderLinkView ? folderLinkView.dead : null} open={folder ? folder.open : null} onFollow={editingMarkdown ? undefined : followLink} />
+          </section>
+          <section className="pg-pane pg-images-pane" aria-labelledby="pg-images">
+            <h2 id="pg-images">Images</h2>
+            <ImagesPane doc={view.doc} options={lintHere} onSetAlt={editingMarkdown ? undefined : (path, alt) => setBlockField(path, 'alt', alt)} onPick={pickImage} />
           </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
