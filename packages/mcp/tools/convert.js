@@ -17,7 +17,7 @@ export const order = 258;
 export const help = 'turn text in any format import reads into any format render writes, in one call; fetches nothing';
 export const flow = 'the import tool\'s handler ─► the doc ─► the render tool\'s handler, never a fetch ─► { <the format\'s key>, notices, images? }';
 export const readme =
-  `| \`convert\` | \`text\` (as \`import\` takes it), \`from\` (one of ${FROM_NAMES.join(', ')}), \`to\` (one of ${TO_NAMES.join(', ')}), optional \`ids\`, and the options \`render\` takes for that format (\`mode\`, \`standalone\`, \`width\`, \`links\`, \`heading_offset\`, \`section\`, \`omit_types\`, \`callouts\`, \`body\`, \`name\`, \`man_section\`, \`read_back\`) | ` +
+  `| \`convert\` | \`text\` (as \`import\` takes it), \`from\` (one of ${FROM_NAMES.join(', ')}), \`to\` (one of ${TO_NAMES.join(', ')}), optional \`ids\`, and the options \`render\` takes for that format (\`mode\`, \`standalone\`, \`width\`, \`links\`, \`heading_offset\`, \`section\`, \`omit_types\`, \`callouts\`, \`body\`, \`name\`, \`man_section\`, \`read_back\`, \`numbered\`) | ` +
   "what `render` gives for that format, such as `{ latex }`, or `{ docx, bytes }` with the file as base64, or `{ output, changed }` with `read_back: true`, plus `notices`: import's notices, then render's; `images`, the images import would write beside the doc, when there are any and the format is not `docx`; the same as `portable-doc convert` writes for the same file; nothing is fetched, html included; another `from` or `to` is `InvalidParams` naming the formats |";
 
 export const schema = {

@@ -46,6 +46,7 @@ const ROWS = [
   ['render', '--heading-level', [file, '--format', 'slides'], { max: 6 }],
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],
   ['render', '--max-words', [file, '--format', 'chunks'], { max: 100000 }],
+  ['render', '--number-from', [file, '--numbered'], { max: 6 }],
   ['search', '--limit', ['boat', dir], {}],
   ['split', '--level', [file, '-o', out, '--dry-run'], { max: 6 }],
   ['split', '--max-words', [file, '-o', out, '--dry-run'], { max: 999999999 }],

@@ -24,6 +24,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
+import { ENGINE_NUMBERED, numbering } from '../render-numbered.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -46,7 +47,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [--numbered [--number-from n]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -107,6 +108,12 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --references <doc>    with --cite: the references doc, inside the doc's folder; else the one
                         portable-doc.json's "references" names
   --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
+  --numbered            a section number before each heading and toc item, 1, 1.1, 1.2, 2, as
+                        outline --numbered counts them; anchors stay as they are. HTML puts it in
+                        <span class="bp-section-number">; latex and typst use their own numbering.
+                        Headings in callouts and tables are not numbered
+  --number-from <n>     with --numbered: number from heading level n, 1 to 6, so levels above it get
+                        none; else the doc's top heading level. Not for latex or typst
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -116,7 +123,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--numbered': 'numbered', '--number-from': 'numberFrom=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -159,6 +166,10 @@ export async function run(args, io) {
   if (error) throw new UsageError(error);
   const citeProblem = citeError(opts, format);
   if (citeProblem) throw new UsageError(citeProblem);
+  if (opts.numberFrom !== undefined && !opts.numbered) throw new UsageError('--number-from is for --numbered');
+  if (opts.numberFrom !== undefined && ENGINE_NUMBERED.has(format)) throw new UsageError(`--number-from is not for --format ${format}, which numbers its headings itself`);
+  if (opts.numbered && opts.roundTrip) throw new UsageError('--numbered is for readable markdown, not --round-trip');
+  const numberFrom = number('--number-from', opts.numberFrom, { max: 6 });
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (row.binary && output === undefined) throw new UsageError(`--format ${format} writes a file, not stdout; give it with -o <out.${format}>`);
@@ -203,6 +214,8 @@ export async function run(args, io) {
     if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
     ({ doc, bibliography } = cited);
   }
+  // --numbered: the doc the writer gets has the numbers, and its output passes through `after`; `doc` stays for the rest.
+  const { doc: written, after } = opts.numbered ? numbering(doc, format, numberFrom) : { doc, after: (o) => o };
   let resolve = null;
   if (opts.wikilinks !== undefined) {
     const docs = [];
@@ -234,9 +247,9 @@ export async function run(args, io) {
     // The index is built first, so one too big for the page is refused before the render.
     const search = opts.search ? searchParts(doc) : null;
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null, wikilink: resolve && htmlWikilink(resolve) });
+    const r = await renderHtml(isRenderable(written) ? written : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
-    out = r.html;
+    out = after(r.html);
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
@@ -252,20 +265,20 @@ export async function run(args, io) {
     const css = stylesheet();
     if (css === null) return io.stderr('portable-doc render: slides needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
     const [{ deck }, fields, embeds] = await Promise.all([import('../slides.js'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
-    const made = deck(doc, { css, level: headingLevel, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
+    const made = deck(written, { css, level: headingLevel, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
     // A slide is never cut: one that likely runs past the screen is named, so it can be split by hand.
     for (const l of made.long) io.stderr(`${input.name}: slide ${l.number}${l.text ? ` "${shown(l.text)}"` : ''} holds ${l.words} words, more than ${l.limit} fit on a screen; it is kept whole and scrolls\n`);
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, standalone: opts.standalone, fragments: opts.fragments, bibliography, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(written, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, standalone: opts.standalone, fragments: opts.fragments, bibliography, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
-    out = row.binary ? value.data : row.print ? row.print(value) : value;
+    out = row.binary ? value.data : after(row.print ? row.print(value) : value);
   }
   else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
-  else out = format === 'markdown' ? toMarkdown(doc, resolve ? { ...options, resolveWikilink: resolve } : options) : toPlainText(doc, width === undefined ? options : { ...options, width });
+  else out = format === 'markdown' ? toMarkdown(written, resolve ? { ...options, resolveWikilink: resolve } : options) : toPlainText(written, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   if (lost) io.onLosses?.(lost.map((l) => ({ path: l.path, reason: REASONS[l.reason] ?? l.reason })));
   // --read-back lists each block a trip through the format changed, after the output is made; the exit says so too.

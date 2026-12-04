@@ -9,6 +9,7 @@ import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, number, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { runFolder } from '../outline-folder.js';
+import { numbers } from '../section-numbers.js';
 
 export const order = 7;
 export const synopsis = '[file or folder]';
@@ -37,18 +38,8 @@ export { eachBlock, isHeading, levelOf };
 // outline lives in doc-anchors.js, nothing Node-only, so the playground bundles it with check's rows.
 export { outline };
 
-/** Each heading's section number, counted from the top level present: 1, 1.1, 1.2, 1.2.1, 2; a skipped level counts 0. */
-export function numbers(headings) {
-  const top = headings.reduce((min, h) => Math.min(min, h.level), Infinity);
-  const counts = [];
-  return headings.map((h) => {
-    const at = h.level - top;
-    while (counts.length < at) counts.push(0);
-    counts.length = at + 1;
-    counts[at] = (counts[at] ?? 0) + 1;
-    return counts.join('.');
-  });
-}
+// Each heading's section number, from the top level present; render --numbered uses the same function.
+export { numbers };
 
 const num = (h) => (h.number === undefined ? '' : `${h.number} `);
 

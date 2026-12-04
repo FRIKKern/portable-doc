@@ -210,7 +210,7 @@ describe('over stdio with the SDK client', () => {
       await protocolError(call(client, name, {}), new RegExp(`${name} needs (doc|errors)`));
       await protocolError(call(client, name, { ...args, extra: 1 }), /takes no argument "extra"/);
     }
-    await protocolError(call(client, 'render', { ...ARGS.render, fmt: 'html' }), /render takes no argument "fmt"; it takes doc, format, mode, standalone, width, links, heading_offset, section, omit_types, callouts, body, name, man_section, read_back$/);
+    await protocolError(call(client, 'render', { ...ARGS.render, fmt: 'html' }), /render takes no argument "fmt"; it takes doc, format, mode, standalone, width, links, heading_offset, section, omit_types, callouts, body, name, man_section, read_back, numbered$/);
     await protocolError(call(client, 'render', { doc: 'x' }), /doc must be an object with a blocks array, or a blocks array, got "x"$/);
     await protocolError(call(client, 'apply_ops', { doc: {}, ops: [] }), /, got no blocks$/);
     await protocolError(call(client, 'apply_ops', { doc: { blocks: null }, ops: [] }), /, got blocks null$/);
