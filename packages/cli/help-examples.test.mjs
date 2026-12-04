@@ -131,6 +131,7 @@ const SKIP = {
   'portable-doc init': 'sets up a git repo and its hook',
   'portable-doc hook install': 'writes a git hook',
   'portable-doc hook status': 'reads a git hook',
+  'portable-doc hook install --merge-driver': 'writes git config',
   'portable-doc import <https address> -o <file> [--json] [--ids]': 'needs the network',
   'portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json': 'needs the network',
   'portable-doc post notes.json --to discord': 'needs the network and a webhook',
