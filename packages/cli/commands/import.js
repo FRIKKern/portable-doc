@@ -9,7 +9,7 @@ import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
-import { INPUT_FORMATS, TEXT_READS, dokuPage, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
+import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -22,9 +22,21 @@ import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../
 import { shown } from '../words.js';
 
 export const order = 6;
+// The ids --from takes with one file or stdin, from the table, so a new row needs no edit here; and the two it takes with a folder.
+const FILE_IDS = INPUT_FORMATS.filter((row) => !row.folder).map((row) => row.id);
+const FOLDER_IDS = ['github-wiki', 'zettel'];
+/** `words` as lines of at most `width`, each starting with `indent`. */
+function wrapped(words, indent, width = 118) {
+  const lines = [];
+  for (const word of words) {
+    if (lines.length && lines[lines.length - 1].length + word.length + 1 <= width) lines[lines.length - 1] += ` ${word}`;
+    else lines.push(`${indent}${word}`);
+  }
+  return lines.join('\n');
+}
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run] [--from <format>]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -223,6 +235,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
+  --from <format>       with a file or stdin: read it as that format whatever its ending, by that format's reader, so a
+                        file that is not that format fails as the reader says (exit 2); the formats:
+${wrapped(FILE_IDS.map((id, i) => (i < FILE_IDS.length - 1 ? `${id},` : id)), ' '.repeat(24))}
   --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
   --from zettel         with a folder: read it as a Zettelkasten folder, though few of its notes are ID-named
   --keep-ids            with a Zettelkasten folder: name each doc by its note's ID, not its title
@@ -321,10 +336,11 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
+ * `opts`: ids, wholePage, allCells, outliner, `images`, the file name start for a notebook's images, and `row`, the
+ * table row to read it by whatever its name (import --from); `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = TEXT_READS) {
-  const row = formatOf(file, text, rows) ?? MARKDOWN;
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, row: given } = {}, rows = TEXT_READS) {
+  const row = given ?? formatOf(file, text, rows) ?? MARKDOWN;
   const out = row.read(text, { name: file, wholePage, allCells, outliner, images });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
@@ -473,7 +489,16 @@ async function runParsed(files, opts, io) {
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.notion && opts.noNotion) throw new UsageError('--notion and --no-notion do not go together');
   if ((opts.notion || opts.noNotion) && (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError(`${opts.notion ? '--notion' : '--no-notion'} goes with a folder`);
-  if (opts.from !== undefined && (!['github-wiki', 'zettel'].includes(opts.from) || files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError('--from takes github-wiki or zettel, with a folder');
+  // --from: with a folder, github-wiki or zettel; with one file or stdin, any file row of the table (fileRow), read by that row alone.
+  const fromRow = opts.from === undefined ? undefined : fileRow(opts.from);
+  if (opts.from !== undefined) {
+    const given = files[0] !== undefined && files[0] !== '-';
+    const folder = given && !isWeb(files[0]) && isFolder(files[0]);
+    if (!fromRow && !FOLDER_IDS.includes(opts.from)) throw new UsageError(`--from takes one of ${FILE_IDS.join(', ')} with a file, or ${FOLDER_IDS.join(' or ')} with a folder; not "${shown(opts.from)}"`);
+    if (given && isWeb(files[0])) throw new UsageError('--from goes with a file, stdin or a folder, not an address');
+    if (folder ? !FOLDER_IDS.includes(opts.from) : !fromRow) throw new UsageError(folder ? `--from ${opts.from} reads one file; with a folder --from takes ${FOLDER_IDS.join(' or ')}` : `--from ${opts.from} goes with a folder, not a file or stdin`);
+    if (fromRow?.module && !given) throw new UsageError(`--from ${opts.from} reads a file, not stdin`);
+  }
   if (opts.watch) {
     if (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0])) throw new UsageError('--watch watches a folder of notes; give a folder, not a file or stdin');
     if (output === undefined) throw new UsageError('--watch writes docs, so it needs -o naming a folder, not stdout');
@@ -481,21 +506,23 @@ async function runParsed(files, opts, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
-  if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  // The name the sniffers below tell a file by: none with --from, which skips them all.
+  const sniffed = fromRow ? '' : files[0] ?? '';
+  if (/\.(?:json|html?)$/i.test(sniffed) && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
     if (tiddlywiki.isTiddlyWiki(files[0])) {
       picked('tiddlywiki');
       return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
     }
   }
-  if (/\.(?:html?|csv)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  if (/\.(?:html?|csv)$/i.test(sniffed) && !isFolder(files[0])) {
     const reading = await import('../reading-list-import.js');
     if (reading.isReadingList(files[0])) {
       picked('reading-list');
       return reading.importReadingListExport(files[0], output, opts, io);
     }
   }
-  if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  if (/\.json$/i.test(sniffed) && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     const ghost = await import('../ghost-import.js');
     if (ghost.isGhost(files[0])) {
@@ -512,7 +539,7 @@ async function runParsed(files, opts, io) {
       return notes.importNotesJsonExport(files[0], output, opts, io);
     }
   }
-  if (/\.zip$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  if (/\.zip$/i.test(sniffed) && !isFolder(files[0])) {
     // Asked before BookStack, whose check takes any zip naming data.json, metadata.json too.
     const outline = await import('../outline-wiki-import.js');
     if (outline.isOutline(files[0])) {
@@ -525,26 +552,26 @@ async function runParsed(files, opts, io) {
       return bookstack.importBookStackExport(files[0], output, opts, io);
     }
   }
-  if (/\.xml$/i.test(files[0] ?? '')) {
+  if (/\.xml$/i.test(sniffed)) {
     const wxr = await import('../wxr-import.js');
     if (wxr.isWxr(files[0])) {
       picked('wordpress');
       return wxr.importWxrExport(files[0], output, opts, io);
     }
   }
-  if (/\.jex$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  if (/\.jex$/i.test(sniffed) && !isFolder(files[0])) {
     const joplin = await import('../joplin-import.js');
     picked('joplin');
     return joplin.importJexExport(files[0], output, opts, io);
   }
-  if (/\.(?:tar|tgz|tar\.gz)$/i.test(files[0] ?? '') && !isFolder(files[0])) return (await import('../tar-import.js')).importTarArchive(files[0], output, opts, io);
+  if (/\.(?:tar|tgz|tar\.gz)$/i.test(sniffed) && !isFolder(files[0])) return (await import('../tar-import.js')).importTarArchive(files[0], output, opts, io);
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export');
   if (opts.archived) throw new UsageError('--archived goes with an Outline wiki export (a .zip of collection folders of .md documents)');
   if (opts.baseUrl !== undefined) throw new UsageError('--base-url goes with a Ghost export (.json holding db[0].data.posts)');
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {
-    if (!row.module || (row.folder && (opts.notion || !folderGiven))) continue;
+    if (!row.module || (row.folder && (opts.notion || !folderGiven)) || (fromRow && row !== fromRow)) continue;
     const loaded = await import(`../${row.module}`);
     if (opts.from === row.id || loaded[row.is](files[0])) {
       picked(row.id);
@@ -555,7 +582,7 @@ async function runParsed(files, opts, io) {
   if (owner) throw new UsageError(owner.owns.said);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
-  if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
+  if (opts.report && (fromRow ? fromRow.id !== 'markdown' : !isMarkdown(files[0]))) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   const input = await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
@@ -564,8 +591,9 @@ async function runParsed(files, opts, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  picked((formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN).id);
-  const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
+  const row = fromRow ?? formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN;
+  picked(row.id);
+  const imported = importText(files[0], input.text, { ...opts, row, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;
   const pictures = outImages(doc, notices, output, opts);
@@ -591,7 +619,15 @@ $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
 $ npx portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json
+$ npx portable-doc import words.txt --from asciidoc -o words.json
 \`\`\`
+
+\`--from <format>\` reads one file, or stdin, as that format whatever its
+ending, so an AsciiDoc page saved as \`words.txt\` imports as a \`.adoc\` file
+does. It takes the id of any format import reads from a file (\`import --help\`
+lists them); the file is read by that format's reader alone, so a file that is
+not that format fails as that reader says, exit 2. With a folder, \`--from\`
+takes \`github-wiki\` or \`zettel\`.
 
 An \`http\` or \`https\` address is fetched and imported as a \`.md\` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of \`links --check

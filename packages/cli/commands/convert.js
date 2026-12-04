@@ -8,7 +8,7 @@ import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
 import { untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
-import { INPUT_FORMATS } from '../import-formats.js';
+import { INPUT_FORMATS, fileRow } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
@@ -77,8 +77,11 @@ const formatOf = (table, file) => Object.keys(table).find((f) => table[f].includ
 function pick(side, given, file) {
   const table = side === 'from' ? FROM : TO;
   if (given !== undefined) {
-    if (!Object.hasOwn(table, given)) throw new UsageError(`--${side} must be ${Object.keys(table).join(', ')}, not "${shown(given)}"`);
-    return given;
+    // A row's id or its --from name alike (fileRow), as import --from reads them: notebook is ipynb.
+    const row = side === 'from' ? fileRow(given) : undefined;
+    const name = row ? (row.from ?? row.id) : given;
+    if (!Object.hasOwn(table, name)) throw new UsageError(`--${side} must be ${Object.keys(table).join(', ')}, not "${shown(given)}"`);
+    return name;
   }
   const found = formatOf(table, file);
   if (found === undefined) throw new UsageError(`cannot tell the ${side === 'from' ? 'input' : 'output'} format of "${shown(file)}" from its ending; the endings are ${endings(table)}, or give --${side}`);

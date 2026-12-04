@@ -1363,7 +1363,15 @@ $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
 $ npx portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json
+$ npx portable-doc import words.txt --from asciidoc -o words.json
 ```
+
+`--from <format>` reads one file, or stdin, as that format whatever its
+ending, so an AsciiDoc page saved as `words.txt` imports as a `.adoc` file
+does. It takes the id of any format import reads from a file (`import --help`
+lists them); the file is read by that format's reader alone, so a file that is
+not that format fails as that reader says, exit 2. With a folder, `--from`
+takes `github-wiki` or `zettel`.
 
 An `http` or `https` address is fetched and imported as a `.md` file is,
 with the timeout (10 s), redirect limit (5) and user-agent of `links --check

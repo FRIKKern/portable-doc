@@ -111,3 +111,6 @@ export function formatOf(name, text = '', rows = INPUT_FORMATS) {
   const fits = rows.filter((row) => !row.folder && row.ends.includes(end));
   return fits.find((row) => row.root && row.root(text, end)) ?? fits.find((row) => !row.root);
 }
+
+/** The file row --from `name` names, by its id or convert's other name for it (`from`); undefined for none. import and convert both parse --from by it. */
+export const fileRow = (name) => INPUT_FORMATS.find((row) => !row.folder && (row.id === name || row.from === name));
