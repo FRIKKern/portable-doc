@@ -11,7 +11,7 @@ import { eachBlock, isHeading } from '../block-walk.js';
 import { outline } from '../doc-anchors.js';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, readConfig } from '../config.js';
+import { CONFIG_FILE, readConfig, varsFor } from '../config.js';
 import { untilStopped } from '../convert-watch.js';
 import { loadDoc } from '../load-doc.js';
 import { addresses } from '../link-list.js';
@@ -29,6 +29,7 @@ import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
 import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { newestPages } from './versions.js';
+import { fillVars } from '../vars.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian or notion> -o <folder>';
@@ -218,7 +219,8 @@ async function docAt(file, folder, io) {
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), { code: 2 };
   const result = validate(input.doc);
   if (!result.ok) return io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more)), { code: 1 };
-  return { d: { file: path.resolve(file), name: input.name, doc: input.doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') } };
+  // portable-doc.json's vars filled in the pages, never in the doc's file.
+  return { d: { file: path.resolve(file), name: input.name, doc: fillVars(input.doc, varsFor(file)).doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') } };
 }
 
 /** A link to doc `to` as a numbered address that wikiLinks turns into a [[link]]. */
