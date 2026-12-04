@@ -11,21 +11,22 @@ import { UsageError, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.3;
-export const synopsis = '[folder] [--json] [--key <dotted.key>]';
+export const synopsis = '[folder or doc] [--json] [--key <dotted.key>] [--check]';
 export const summary = 'print every setting in effect for a folder, with the file, extends, profile or default it came from';
-export const usage = `Usage: portable-doc config [folder] [--json] [--key <dotted.key>]
+export const usage = `Usage: portable-doc config [folder or doc] [--json] [--key <dotted.key>] [--check]
 
-Prints every setting the nearest portable-doc.json gives the folder (default the working one), its
-extends chain merged in: each lint rule's severity, the other lint keys, exclude, format, budget,
-lsp, baseline, templates, index, references and journal. One line each, key = value (source), the
-source being the portable-doc.json that set it (from the working folder), a shared file it extends,
-profile:strict, profile:relaxed or default. It writes nothing.
+Prints every setting the nearest portable-doc.json gives the folder (default the working one) or the
+doc's folder, its extends chain merged in: each lint rule's severity, the other lint keys, exclude,
+format, budget, lsp, baseline, templates, index, references and journal. One line each, key = value
+(source), the source being the portable-doc.json that set it (from the working folder), a shared
+file it extends, profile:strict, profile:relaxed or default. It writes nothing.
   --json               print { file, settings: [{ key, value, source }] }, file null with no portable-doc.json
   --key <dotted.key>   print one setting, such as lint.severity.long-paragraph
-Exit: 0 listed (with no portable-doc.json, the defaults), 1 the --key setting is unset, 2 usage error
-or a portable-doc.json its reader refuses.`;
+  --check              only read the file and its extends chain: print it is valid, or the reader's error
+Exit: 0 listed (with no portable-doc.json, the defaults) or valid, 1 the --key setting is unset or
+--check found an error, 2 usage error or a portable-doc.json its reader refuses.`;
 
-export const flags = { '--json': 'json', '--key': 'key=' };
+export const flags = { '--json': 'json', '--key': 'key=', '--check': 'check' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -73,14 +74,31 @@ export function settingsOf(config, sources = new Map()) {
   return rows;
 }
 
+/** --check: 0 and the file valid, or 1 and the reader's message; no file is valid, the defaults hold. */
+function check(dir, asked, io) {
+  try {
+    const read = readConfigSources(dir);
+    io.stdout(read ? `${fromHere(read.config.file)} is valid\n` : `no ${CONFIG_FILE} in ${shown(asked)} or above it; the defaults hold\n`);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    io.stderr(`${error.message}\n`);
+    return 1;
+  }
+}
+
 const line = (row) => `${row.key} = ${shown(JSON.stringify(row.value))}  (${row.source})\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length > 1) throw new UsageError('config takes one folder');
+  if (files.length > 1) throw new UsageError('config takes one folder or doc');
   if (files[0] === '-') throw new UsageError('config reads a folder; it does not read stdin');
-  const dir = path.resolve(files[0] ?? '.');
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError(`${shown(files[0])} is not a folder`);
+  if (opts.check && (opts.json || opts.key !== undefined)) throw new UsageError('--check takes neither --json nor --key');
+  const at = path.resolve(files[0] ?? '.');
+  if (!fs.existsSync(at)) throw new UsageError(`${shown(files[0])} is not a folder or a doc`);
+  // A doc's settings are its folder's: the nearest portable-doc.json at or above it.
+  const dir = fs.statSync(at).isDirectory() ? at : path.dirname(at);
+  if (opts.check) return check(dir, files[0] ?? '.', io);
   const read = readConfigSources(dir);
   const settings = settingsOf(read?.config ?? null, read?.sources);
   const file = read ? fromHere(read.config.file) : null;
@@ -106,12 +124,16 @@ lint.headingCase = "title"  (shared/docs.json)
 ...
 $ npx portable-doc config --key lint.severity.long-paragraph
 lint.severity.long-paragraph = "error"  (portable-doc.json)
+$ npx portable-doc config --check
+portable-doc.json is valid
 \`\`\`
 
 When a rule seems on or off for no reason, \`config\` says what set it: every
-setting the nearest \`portable-doc.json\` gives the folder, \`extends\` merged in,
-as \`key = value  (source)\`, the source being that file, a shared file it
+setting the nearest \`portable-doc.json\` gives the folder (or a doc's folder),
+\`extends\` merged in, as \`key = value  (source)\`, the source being that file, a shared file it
 extends, \`profile:strict\`, \`profile:relaxed\` or \`default\`. \`--json\` prints
 \`{ file, settings: [{ key, value, source }] }\`; \`--key\` prints one setting and
 exits 1 when it is unset. With no \`portable-doc.json\` it prints the defaults
-after a note; a file its reader refuses exits 2.`;
+after a note; a file its reader refuses exits 2. \`--check\` only reads the file
+and its \`extends\` chain, and exits 1 with the reader's message, such as an
+unknown key, when it refuses it.`;
