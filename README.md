@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 59 changes · Every writer keeps text in any script whole, held by a test over every writer; Slack and Discord cut a long run with no space between characters, never inside an emoji family or an accented letter ([#2034](https://github.com/FRIKKern/portable-doc/pull/2034))
+- **Today** · 60 changes · import reads an Obsidian JSON Canvas (.canvas, convert --from canvas, MCP import, the playground): groups become sections, text cards their Markdown, file and link cards links, and the arrows a Connections list ([#2059](https://github.com/FRIKKern/portable-doc/pull/2059))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change

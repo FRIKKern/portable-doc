@@ -1608,6 +1608,19 @@ folder, never read. A `conref` is never resolved, one notice; any other element 
 `markup_kept_as_text` notice per name. The parse is `fromDocBook`'s: a DOCTYPE is never read and no
 entity but the five XML ones is expanded. A table is charged its whole grid on the import's meter before
 it is built. What `toDita` writes reads back with its words. `import topic.dita` reads it.
+## From an Obsidian canvas
+
+`fromCanvas(text, limits, { title })` reads an Obsidian JSON Canvas board (`.canvas`) into `{ doc, notices }`,
+`title` the file name. Each group node is a heading (its label) over the nodes whose box lies inside it, a
+group inside another one level down; the nodes inside no group come first, under no heading, and each set
+goes top to bottom, then left to right. A text node's Markdown is read by `readMarkdown` on the same meter;
+a file node is a link to its path, a `.md` or `.canvas` as the relative `.json` the vault import writes and
+an image as an image block, and is never read; a path that leaves the canvas's folder stays words. A link
+node is a link to its url (`safeUrl`). Colours are dropped. The edges are a last Connections list, each
+"from words → to words: label". The JSON's text, each node, each containment test, each text node and each
+edge are charged on the import's meter; where it runs out the rest keeps its words as one paragraph, with
+the `budget` notice. Text that is not JSON Canvas is a usage failure. Nothing is fetched.
+`import board.canvas` reads it.
 
 ## From Confluence
 
