@@ -17,9 +17,9 @@ export const usage = `Usage: portable-doc config [folder or doc] [--json] [--key
 
 Prints every setting the nearest portable-doc.json gives the folder (default the working one) or the
 doc's folder, its extends chain merged in: each lint rule's severity, the other lint keys, exclude,
-format, budget, lsp, baseline, templates, index, references and journal. One line each, key = value
-(source), the source being the portable-doc.json that set it (from the working folder), a shared
-file it extends, profile:strict, profile:relaxed or default. It writes nothing.
+format, budget, lsp, baseline, templates, index, references, journal and glossary. One line each,
+key = value (source), the source being the portable-doc.json that set it (from the working folder),
+a shared file it extends, profile:strict, profile:relaxed or default. It writes nothing.
   --json               print { file, settings: [{ key, value, source }] }, file null with no portable-doc.json
   --key <dotted.key>   print one setting, such as lint.severity.long-paragraph
   --check              only read the file and its extends chain: print it is valid, or the reader's error
@@ -41,12 +41,12 @@ const DEFAULTS = {
   format: { canonical: false },
   budget: null,
   lsp: { onSave: [], overdue: 'warning', debounceMs: DEBOUNCE_MS, maxProblems: MAX_PROBLEMS },
-  baseline: null, templates: null, index: null, references: null, journal: null,
+  baseline: null, templates: null, index: null, references: null, journal: null, glossary: null,
 };
 // Objects shown as one value: lint.terms is the team's words, not settings of their own.
 const WHOLE = ['lint.terms'];
 // readConfig resolves these to absolute paths; they are shown from the working folder.
-const RESOLVED = ['templates', 'index', 'references', 'journal'];
+const RESOLVED = ['templates', 'index', 'references', 'journal', 'glossary'];
 
 const fromHere = (file) => shown(path.relative(process.cwd(), file) || file);
 const label = (from) => (from.startsWith('profile:') ? from : fromHere(from));

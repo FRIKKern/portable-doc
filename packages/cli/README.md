@@ -77,6 +77,7 @@ published before `@portable-doc/cli`.
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
 | [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
+| [`glossary <file or folder...> [--glossary <doc>] [--link] [--undefined] [--json]`](#glossary) | link each glossary term's first use in every doc to its definition, and list terms nobody uses or defines |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -2210,6 +2211,36 @@ outright), and a doc that would not validate after the change is left as it is
 are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
 that is not a doc or one that cannot be written.
 
+## Glossary
+
+```console
+$ npx portable-doc glossary guides --glossary glossary.json
+guides/deploy.json: /blocks/0: API -> ../glossary.json#api
+guides/deploy.json: /blocks/0: Tide window -> ../glossary.json#tide-window
+guides/moor.json: /blocks/0: Tide window -> ../glossary.json#tide-window
+unused:
+  Bollard
+```
+
+Teams keep a glossary doc, but a reader meets a term in a guide with no way to
+its definition. `glossary` reads the glossary doc `portable-doc.json`'s
+`glossary` names (or `--glossary`): each level-2 heading is a term, as is the
+first cell of each table body row, and an `Also: a, b` line under the heading
+or in another cell of the row gives its aliases. In every other doc it finds
+each term's first use in the text (whole words, any case, the longest term
+first; headings, code and links left out) and prints the doc, the block path,
+the term and the address of its definition: the glossary doc's path from the
+doc and the term's anchor (the heading's, else the table's id or the heading
+above it). Then it lists the terms no doc uses. A folder stands for every
+`.json` doc under it; at most 10,000 docs are read, each at most 32 MiB.
+
+`--link` rewrites each first use as a link to its definition, keeping its marks
+and ids, and writes the doc as `format` writes it. `--undefined` also lists
+words with two capitals or more (`API`, `GitHub`) used in 3 docs or more that
+no term or alias names, as candidates for the glossary. `--json` prints
+`{ links, unused, undefined }`. Exit 0 when listed, 2 for an unreadable file,
+bad JSON, a file that is not a doc or a doc that cannot be written.
+
 ## Strings
 
 ```console
@@ -4105,7 +4136,8 @@ the file's folder such as `import refs.bib` writes, makes `check`'s links check
 resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
 its block ids and report a key it lacks as `missing`; a references doc it cannot
 read exits 2. `"journal": "journal"` is the folder, from the file's folder,
-`new --daily` writes the day's note into; see New above. The file is checked strictly: bad JSON, an
+`new --daily` writes the day's note into; see New above. `"glossary": "glossary.json"`
+is the team's glossary doc `glossary` reads its terms from; see Glossary above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 Many repos can share one set of rules with `extends`: `"strict"` or

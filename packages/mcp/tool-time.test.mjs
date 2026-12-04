@@ -170,6 +170,7 @@ const ROWS = {
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   history: (at) => ({ versions: at.list('versions') }),
   blame: (at) => ({ versions: at.list('versions'), deep: true }),
+  glossary: (at) => ({ docs: at.list('docs'), glossary: at.doc, link: true }),
   config: () => ({ config: { extends: 'strict', lint: { maxWords: 120 } } }),
   formats: () => ({}),
 };

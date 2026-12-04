@@ -4,6 +4,7 @@
     "about": "Each portable-doc.json key a paired command reads from the file, and the tool argument that takes it as a value instead.",
     "check": { "budget": "budget" },
     "cite": { "references": "references" },
+    "glossary": { "glossary": "glossary" },
     "lint": { "lint": "config" },
     "stats": { "budget": "budget" }
   },
@@ -27,6 +28,7 @@
     "formats": { "tool": "formats", "flags": { "--json": { "none": "format" }, "--reads": { "none": "format" }, "--writes": { "none": "format" } } },
     "config": { "tool": "config", "flags": { "--json": { "none": "format" }, "--key": { "none": "format" }, "--check": { "none": "format" } } },
     "cite": { "tool": "cite", "flags": { "--references": "references", "--json": { "none": "format" }, "--check": { "none": "format" } } },
+    "glossary": { "tool": "glossary", "flags": { "--glossary": "glossary", "--link": "link", "--undefined": { "none": "format" }, "--json": { "none": "format" } } },
     "check": { "tool": "check", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": "fail_on",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },

@@ -47,7 +47,8 @@ export function globRegex(glob) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. glossary is the doc
+ * glossary reads the team's terms from, resolved from the file's folder, null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  * `choice`, a run's --config and --config-profile: `file` read in place of the nearest file, `profile` (strict, relaxed
  * or a shared file's path) merged under the end of its extends chain; with a profile and no file, the profile alone.
@@ -95,7 +96,7 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   const parsed = parseConfig(merged.data, name, file);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
   const at = (p) => (p === null ? null : path.resolve(file ? path.dirname(file) : dir, p));
-  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }) };
+  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), glossary: at(parsed.glossary), ...(profile === undefined ? {} : { profile }) };
   return { config, sources };
 }
 
@@ -136,7 +137,7 @@ function repoRoot(dir) {
 }
 
 // The keys holding a path from their file's folder: a shared config's are moved to the folder of the file extending it.
-const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal'];
+const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal', 'glossary'];
 
 /**
  * extends' loader for withExtends: a relative path, from the naming file's folder, to a portable-doc.json under
@@ -183,7 +184,7 @@ function sharedConfig(root, dir) {
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, glossary }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
