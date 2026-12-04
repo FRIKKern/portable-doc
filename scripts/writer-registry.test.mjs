@@ -131,6 +131,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromJira', 'reads Jira wiki markup into a doc and notices'],
   ['@portable-doc/text fromGemtext', 'reads a Gemini gemtext page into a doc and notices, fetching none of its links'],
   ['@portable-doc/text fromZim', 'reads a Zim wiki page into a doc and notices, reading none of its images'],
+  ['@portable-doc/text fromOpenApi', 'reads an OpenAPI 3 description into a reference doc and notices, reading and fetching none of its external $refs'],
   ['@portable-doc/text fromRtf', 'reads an RTF file into a doc and notices'],
   ['@portable-doc/text fromCanvas', 'reads an Obsidian JSON Canvas into a doc and notices, reading none of its files'],
   ['@portable-doc/text fromTypst', 'reads a Typst document into a doc and notices, running none of its code'],
