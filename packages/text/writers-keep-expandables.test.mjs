@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml, toMarkdown } from './index.js';
 import { fieldOf } from './read-aliases.js';
@@ -30,60 +30,26 @@ const EXTRA = [
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its fold is pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): it carries an expandable whole as JSON in a comment, which Barkpark pins",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, so its expandables are read where plain text's are",
-  OPML: 'an outline has no fold: an expandable is one outline of its plain text, written by toPlainText as the plain text row is',
-};
+// Each writer's own, from its file: keeps['expandables'].unread in its file's keeps.
+const UNREAD = declared('expandables', 'unread');
 
 // What a writer gets wrong of an expandable, each with why: [writer, 'summary' | 'open' | 'body' |
 // 'order', why]. This list only shrinks: each row must excuse an expandable in this run.
-const EXCUSED = [
-  ['GitHub Markdown', 'summary', "callouts: 'github' changes only callouts, so an expandable is readable Markdown's bold line over its body, not the <details><summary> GitHub folds; gitlab-flavor.js's gitlabDetails is the form to reuse"],
-];
+// Each writer's own, from its file: keeps['expandables'].excused in its file's keeps.
+const EXCUSED = [...excusedOf('expandables'), ['GitHub Markdown', 'summary', "callouts: 'github' changes only callouts, so an expandable is readable Markdown's bold line over its body, not the <details><summary> GitHub folds; gitlab-flavor.js's gitlabDetails is the form to reuse"]];
 
 /* ── how each format marks the summary ── */
 
 // The summary's text in its mark, the first in the output (a capture group), and where the format
 // carries open, the first fold's open flag (a capture group that matches only when open).
 const DETAILS = { mark: /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/, open: /<details( open)?[\s>]/ };
-const BOLD_MD = { mark: /^\*\*(.+)\*\*$/m };
-const STAR = { mark: /^\*(.+)\*$/m };
-const STRONG = { mark: /<p\b[^>]*><strong>([\s\S]*?)<\/strong><\/p>/ };
-// No bold in the format: the summary is the first line, the body after it.
-const LINE = { mark: /^[ \t]*(\S.*)$/m };
+// Each writer's own, from its file: keeps['expandables'].marks in its file's keeps.
 const MARKS = {
-  HTML: DETAILS,
-  'HTML page': DETAILS,
-  'HTML with field and embed blocks': DETAILS,
+  ...declared('expandables', 'marks'),
   email: DETAILS,
   'GitLab Markdown': DETAILS,
   'GitHub Markdown': DETAILS,
   'Notion Markdown': { mark: /^[ \t]*- ▸ (.+)$/m },
-  Confluence: { mark: /<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">([^<]*)<\/ac:parameter>/ },
-  AsciiDoc: { mark: /^\.(\S.*)\n\[%collapsible(?:%open)?\]$/m, open: /^\[%collapsible(%open)?\]$/m },
-  DocBook: { mark: /<sidebar><title>([^<]*)<\/title>/ },
-  DITA: { mark: /<div outputclass="expandable"><p><b>([\s\S]*?)<\/b><\/p>/ },
-  'readable Markdown': BOLD_MD,
-  'round-trip Markdown': BOLD_MD,
-  reStructuredText: BOLD_MD,
-  Org: STAR,
-  Jira: STAR,
-  Textile: STAR,
-  Typst: STAR,
-  LaTeX: { mark: /^\\textbf\{(.+)\}$/m },
-  'man page': { mark: /^\\f\[B\](.+)\\f\[R\]$/m },
-  wikitext: { mark: /^'''(.+)'''$/m },
-  BBCode: { mark: /^\[b\](.+)\[\/b\]$/m },
-  // RTF: a paragraph of the summary in a {\b } group.
-  RTF: { mark: /^\\pard\\plain\\s0[^ ]* \{\\b (.*)\}\\par$/m },
-  MJML: STRONG,
-  'reveal.js': STRONG,
-  SSML: { mark: /<p>([^\n]*?)<\/p>/ },
-  'plain text': LINE,
-  'Slack messages': LINE,
-  'Discord messages': LINE,
 };
 
 /* ── words, and where they are ── */

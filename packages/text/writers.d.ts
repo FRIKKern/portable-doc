@@ -54,3 +54,10 @@ export interface Writer {
 }
 
 export declare const writer: Writer;
+
+/**
+ * What each writers-keep test reads of the file's registry writers, by writer name and then by test
+ * (writers-keep-<test>.test.mjs, writers-escape, writers-parse): `unread` and `excused` (its losses, each
+ * with why) and the test's other per-writer fields. Test-side; absent where a writer declares none.
+ */
+export declare const keeps: Record<string, Record<string, Record<string, unknown>>> | undefined;

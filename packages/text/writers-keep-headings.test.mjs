@@ -12,25 +12,19 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { outline } from '../cli/commands/outline.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { asList, isMap } from './util.js';
 
-const READ = ['readable Markdown', 'round-trip Markdown', 'plain text', 'LaTeX', 'AsciiDoc', 'reStructuredText', 'Org', 'wikitext', 'Confluence', 'man page'];
+// Each writer's own, from its file: keeps['headings'].read in its file's keeps.
+const READ = Object.keys(declared('headings', 'read'));
 const ALL = READ.map((name) => WRITERS.find((w) => w.name === name));
 
 // What a writer loses of an outline, each with why: [writer, kind, why]. The kinds: 'order', a
 // heading not read back after the one before it; 'card title', a card's title heading not read
 // back; 'level', one read back with no level; 'parent', one under another heading than in the doc.
 // This list only shrinks: each row must excuse a loss in this run.
-const CARD = "a card's title is a bold line over its body, not a heading of the doc";
-const EXCUSED = [
-  ['plain text', 'level', 'plain text writes a heading as a line of its words, with no mark of its level'],
-  ['reStructuredText', 'level', 'rst has sections only at the top: a heading in a list or a callout is a rubric, which has no level'],
-  ['Org', 'order', 'inside a list or a block Org has no heading: a heading there is its words in bold'],
-  ['AsciiDoc', 'order', 'inside a list or a delimited block AsciiDoc has no section: a heading there is its words in bold'],
-  ...['LaTeX', 'AsciiDoc', 'reStructuredText', 'Org', 'wikitext', 'Confluence', 'man page'].map((name) => [name, 'card title', CARD]),
-  ['man page', 'parent', 'a man page has two heading levels, .SH and .SS, and its first h1 names the page: an h3 and the h4 under it are both .SS'],
-];
+// Each writer's own, from its file: keeps['headings'].excused in its file's keeps.
+const EXCUSED = excusedOf('headings');
 
 const t = (value) => ({ type: 'text', value });
 const p = (s) => ({ type: 'paragraph', content: [t(s)] });
