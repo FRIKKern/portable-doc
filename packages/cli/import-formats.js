@@ -70,6 +70,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'bibtex', name: 'BibTeX references', ends: ['bib'], text: true, browser: true, read: (text, { limits } = {}) => fromBibtex(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
+  { id: 'odt', name: 'OpenDocument text', ends: ['odt'], module: 'odt-import.js', is: 'isOdt', run: 'runOdt' },
   { id: 'xlsx', name: 'Excel workbook', ends: ['xlsx'], module: 'xlsx-import.js', is: 'isXlsx', run: 'runXlsx', owns: { flags: ['sheet', 'allSheets', 'noHead'], said: '--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook' } },
   { id: 'pptx', name: 'PowerPoint deck', ends: ['pptx'], module: 'pptx-import.js', is: 'isPptx', run: 'runPptx', owns: { flags: ['hidden'], said: '--hidden goes with a PowerPoint .pptx deck' } },
   { id: 'mhtml', name: 'MHTML web archive', ends: ['mhtml', 'mht'], module: 'mhtml-import.js', is: 'isMhtml', run: 'runMhtml' },
