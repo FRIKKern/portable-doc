@@ -78,6 +78,32 @@ Never list the format by hand anywhere else:
 an importer of an export that is no file ending (a `.json` or `.html` told apart by its content, such as
 Roam or Ghost) is a branch in `commands/import.js`, and a format with a flag of its own adds the flag there.
 
+## Adding a writer
+
+```
+packages/text/writers/<name>.js        a writer @portable-doc/text runs (no Node)
+packages/cli/render-formats/<name>.js  a render format the command line writes itself (a zip, Node)
+scripts/lib/writers/<name>.mjs         a registry writer built in another package (React, the editor)
+        │  export const writer = { order, format: { name, writer, about, key, … write }, registry: [{ order, name, … write }] }
+        ▼
+render --format · MCP render and convert · playground tabs · docs site · `portable-doc formats` · writer registry · README tables
+```
+
+A new writer is its module, its tests and **one writer file**. The file exports `writer`: `order` (its
+format's place in render's list), `format` (the render row: `name`, the file's name, `writer`, `about`,
+`key`, `ending`, `mcp`, `options`, `flags`, `write`, and `label` and `file` for a playground tab,
+`readme` for its paragraph in render's README section) and `registry` (the writers every writers-keep
+test walks, each with its own `order`). It may also export the function its registry writer names.
+Never list the writer by hand anywhere else: not in `packages/cli/formats.js`, `text-formats.js` or
+`scripts/lib/writers.mjs` (they list none), not as a root export of `@portable-doc/text` or in its
+`index.d.ts` (a new one is reached through its file, `@portable-doc/text/writers/<name>`, typed by
+`writers.d.ts`), and not in a README (the housekeeping job writes render's README section and the text
+README's formats table on main; their tests let them lag by whole writers).
+`packages/cli/writers-folder.test.mjs` fails on a writer listed by hand, and `writers-order.test.mjs` on a
+change to an older writer's order, row or output. Still shared: a format with a flag of its own adds the
+flag to `commands/render.js`, and the writers-keep tests hold their per-writer tables until they read
+them from the writer files.
+
 ## Decisions
 
 A decision gets its own page in `docs/decisions/NNNN-title.md`. Pages are superseded by a new page, never edited.

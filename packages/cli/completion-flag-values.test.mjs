@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { completionScript } from './commands/completion.js';
 import { flagValues } from './completion-values.js';
 import { loadCommands } from './registry.js';
+import { formatNames } from './formats.js';
 
 test('flagValues reads the values a flag takes from each usage: diff --color, render --format, new --template', async () => {
   const flags = flagValues(await loadCommands());
@@ -38,10 +39,12 @@ test('zsh and fish hold the same values for diff --color and render --format', a
   const commands = await loadCommands();
   const zsh = completionScript('zsh', commands);
   assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
-  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode rtf ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx; return ;;\n/);
+  // render --format's values are formats.js's names, a writer file each.
+  assert.ok(zsh.includes(`\n    "render --format") compadd -- ${formatNames().join(' ')}; return ;;\n`));
+  assert.match(zsh, /"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode .*slides pptx; return/);
   assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish powershell\) ;;\n/);
   const fish = completionScript('fish', commands);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
-  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode rtf ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx'\n/);
+  assert.ok(fish.includes(`\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a '${formatNames().join(' ')}'\n`));
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from new' -l template -x -a 'guide changelog meeting list'\n/);
 });

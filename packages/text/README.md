@@ -250,6 +250,53 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   splice that type back. Blocks nested deeper than 100 levels show "Nested
   too deep to show".
 
+## Render formats
+
+Each format `portable-doc render --format` writes is one file: `writers/<name>.js` here when
+this package writes it, else `../cli/render-formats/<name>.js`. The file exports `writer`: its
+`order` in render's list, its `format` (what render, MCP render, the playground's tabs and the
+docs site read) and the registry's writers it runs (the writers every writers-keep test walks).
+A format is added by adding its file and nothing else. `@portable-doc/text/writers/<name>` is a
+writer of this package as a module (typed by `writers.d.ts`). The table is written from the files.
+
+<!-- writers:start -->
+<!-- Built from packages/text/writers/*.js and packages/cli/render-formats/*.js by `node packages/cli/writers-readme.mjs`; the housekeeping job keeps it current on main. -->
+
+| Format | What it writes | Ending | Its file | Playground tab | MCP render |
+|---|---|---|---|---|---|
+| `html` | the reader's HTML | `.html` | `../cli/render-formats/html.js` | no | yes |
+| `markdown` | Markdown | `.md` | `writers/markdown.js` | Markdown | yes |
+| `text` | plain text | `.txt` | `writers/text.js` | Text | yes |
+| `email` | an email body, HTML styled inline for mail apps | `.html` | `writers/email.js` | Email | yes |
+| `latex` | a LaTeX article; build one you did not write with pdflatex -no-shell-escape, openin_any=p and openout_any=p, in an empty folder, never lualatex | `.tex` | `writers/latex.js` | LaTeX | yes |
+| `confluence` | Confluence storage format | `.xml` | `writers/confluence.js` | Confluence | yes |
+| `man` | a roff man page | `.1` | `writers/man.js` | Man page | yes |
+| `wikitext` | MediaWiki markup | `.wiki` | `writers/wikitext.js` | Wikitext | yes |
+| `rst` | reStructuredText for Sphinx | `.rst` | `writers/rst.js` | reStructuredText | yes |
+| `org` | an Emacs Org file | `.org` | `writers/org.js` | Org | yes |
+| `asciidoc` | AsciiDoc for Asciidoctor and Antora | `.adoc` | `writers/asciidoc.js` | AsciiDoc | yes |
+| `docbook` | a DocBook 5 article for DocBook XSL, Oxygen and publishing pipelines | `.xml` | `writers/docbook.js` | no | yes |
+| `opml` | an OPML outline for Workflowy, Dynalist, OmniOutliner and other outliners | `.opml` | `writers/opml.js` | no | yes |
+| `jira` | Jira wiki markup to paste into an issue or a comment | `.txt` | `writers/jira.js` | no | yes |
+| `typst` | Typst markup for papers and reports, to compile with typst compile | `.typ` | `writers/typst.js` | no | yes |
+| `dita` | a DITA topic for DITA-OT and other DITA publishing tools | `.dita` | `writers/dita.js` | no | yes |
+| `textile` | Textile for Redmine issues and wikis and other Textile wikis | `.textile` | `writers/textile.js` | no | yes |
+| `bbcode` | BBCode for phpBB, vBulletin, Steam and game forums | `.txt` | `writers/bbcode.js` | no | yes |
+| `rtf` | Rich Text Format for WordPad, TextEdit and any word processor | `.rtf` | `writers/rtf.js` | no | yes |
+| `ssml` | SSML for text-to-speech services such as Azure, Google and Polly | `.ssml` | `writers/ssml.js` | no | yes |
+| `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
+| `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
+| `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
+| `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
+| `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
+| `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
+| `slack` | Slack mrkdwn chat messages, each under 4000 characters, as a JSON list | `.json` | `writers/slack.js` | no | yes |
+| `discord` | Discord Markdown chat messages, each under 2000 characters, as a JSON list | `.json` | `writers/discord.js` | no | yes |
+| `chunks` | JSON lines for a search or embedding index, one a section with its heading path, anchor, plain text, words and links | `.jsonl` | `writers/chunks.js` | no | yes |
+| `slides` | one offline HTML page, a slide per top-level section, keys to move and a slide per printed page | `.html` | `../cli/render-formats/slides.js` | no | no |
+| `pptx` | a PowerPoint deck, a slide per top-level section as slides cuts them, for PowerPoint and Keynote | `.pptx` | `../cli/render-formats/pptx.js` | no | no |
+<!-- writers:end -->
+
 ## Excerpt
 
 `toExcerpt(doc, { words: 40 })` gives the first 40 words of a doc's readable

@@ -11,10 +11,11 @@ import { TOOLS, helpLines, loadTools } from './tools.js';
 const tools = await loadTools();
 const inside = parts(fs.readFileSync(FILE, 'utf8')).inside;
 
-// The import and convert rows name each import format (`format` and `from`, one of …). A format is added
-// by its file alone (packages/text/formats/, packages/cli/import-formats/), so those two lists may lag the
-// same way, by whole formats.
-const FORMAT_LIST = /(`(?:format|from)` \(one of )([a-z0-9-]+(?:, [a-z0-9-]+)*)\)/g;
+// The import and convert rows name each import format (`format` and `from`, one of …) and convert's each
+// render format (`to`). A format is added by its file alone (packages/text/formats/,
+// packages/cli/import-formats/, packages/text/writers/, packages/cli/render-formats/), so those lists may
+// lag the same way, by whole formats.
+const FORMAT_LIST = /(`(?:format|from|to)` \(one of )([a-z0-9-]+(?:, [a-z0-9-]+)*)\)/g;
 const IMPORTING = /^\| `(?:import|convert)` \|/;
 const lines = (text) => text.split('\n').filter((line) => IMPORTING.test(line));
 const formatsListed = (text) => new Set(lines(text).flatMap((line) => [...line.matchAll(FORMAT_LIST)].flatMap((m) => m[2].split(', '))));
@@ -38,7 +39,7 @@ test('a README that lags by a whole import format still passes, and one that lis
   const written = block(tools);
   const lagging = onlyFormats(written, new Set([...formatsListed(written)].filter((name) => name !== 'rst')));
   assert.ok(formatsListed(written).has('rst') && !formatsListed(lagging).has('rst'));
-  assert.ok(lines(lagging).some((line) => line.includes('`to` (one of') && line.includes(', rst,')), "convert's `to` list is a writer list, left as it is");
+  assert.ok(lines(lagging).every((line) => !line.includes(', rst,')), "convert's `to` list lags the same way");
   assert.equal(onlyFormats(written, formatsListed(lagging)), lagging);
   assert.notEqual(lagging, written);
   const wrong = written.replace('(one of markdown, ', '(one of markdown, nonesuch, ');
