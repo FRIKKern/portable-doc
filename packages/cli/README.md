@@ -2903,6 +2903,10 @@ reads each local file's real size from its PNG, JPEG, GIF or WebP header and
 shows it next to the block's (`fileWidth` and `fileHeight` with `--json`);
 `--sizes --write` sets `width` and `height` from the file on each image block
 that sets neither, in place, and leaves a block that sets either as it is.
+A size that is set but wrong stretches the picture: `check` names it
+(`image-size`), and `--fix` sets the height of each image or figure whose
+declared ratio is over 2% off its local file's (inside the doc's folder) so
+it keeps its width at the file's ratio, in place.
 
 Docs that hold their pictures inline as `data:` addresses grow to megabytes.
 `--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
@@ -3389,6 +3393,16 @@ the next heading as deep or shallower) and `unknown-kind` (a `meta.kind`
 the config does not define), each message naming the kind and the heading, in
 every output form. Without kinds the check does not run; `--skip structure`
 leaves it out.
+
+A screenshot swapped for a bigger one, or a ratio typed by hand, leaves an
+image whose declared `width` and `height` no longer fit its file, so the page
+stretches or blurs it. `image-size` reads each local image's size inside its
+doc's folder, as `images --sizes` does (never outside it; URLs and `data:`
+are skipped), and reports `image-ratio` when the declared ratio is over 2%
+off the file's and `image-upscaled` when the declared width is over twice
+the file's, each naming both sizes. `images --fix` mends the ratio. It runs
+when a doc sets a local image's width, or when `--only` or `--rule` names
+it; `--skip image-size` leaves it out.
 
 ```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
