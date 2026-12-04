@@ -1,0 +1,14 @@
+{
+  "description": "duplicates <folder> --json: each group of texts copied across docs, with where each copy lives", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["similarity", "copies"],
+    "properties": {
+      "similarity": {"type": "number"},
+      "copies": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["file", "path"], "properties": {"file": {"type": "string"}, "path": {"type": "string"}}}
+      }
+    }
+  }
+}

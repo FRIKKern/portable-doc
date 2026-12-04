@@ -436,6 +436,15 @@
         "type": "string"
       },
       "description": "Names, of letters, digits and dashes, to the text each {{name}} in a doc becomes when it is rendered, published or converted: a product name, version or support address written once. Never filled in code; \\{{name}} is a literal {{name}}."
+    },
+    "root": {
+      "type": "boolean",
+      "description": "true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root."
+    },
+    "editUrl": {
+      "type": "string",
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}",
+      "description": "An http or https address of a page's Edit this page link, {path} the doc's path from the repo's root, URL-encoded, such as \"https://forge.example.com/edit/main/{path}\": render --standalone and --template show it with the date the doc last changed."
     }
   },
   "additionalProperties": false,

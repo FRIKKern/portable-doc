@@ -59,13 +59,13 @@ const SAMPLES = {
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   blame: { base: { versions: [{ label: 'before', doc: { blocks: DOC.blocks.slice(0, 3) } }, { label: 'after', doc: DOC }] }, args: { section: ['start'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
-  check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]] } },
+  check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]], vars: [{}, { product: 'Acme' }] } },
   cite: { base: { docs: NAMED } },
   config: { base: { config: { extends: './shared.json', lint: { maxWords: 120 } } }, args: { files: [{ 'shared.json': { extends: 'strict' } }] } },
   concat: { base: { docs: [DOC, DOC] }, args: { tag: ['billing'] }, with: { tag: { docs: [NAMED[0], { name: 'b.json', doc: DOC }] } } },
   convert: {
     base: { text: MARKDOWN, from: 'markdown', to: 'markdown' },
-    args: { section: ['harbour'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
+    args: { section: ['harbour'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'], vars: [{}, { product: 'Acme' }] },
     with: {
       from: (v) => ({ text: TEXTS[v] ?? MARKDOWN }),
       mode: { to: 'markdown' },
@@ -114,7 +114,7 @@ const SAMPLES = {
   },
   rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' }, args: { title: ['Launch checklist'] } },
   render: {
-    args: { section: ['start'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
+    args: { section: ['start'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'], vars: [{}, { product: 'Acme' }] },
     with: {
       mode: { format: 'markdown' },
       width: { format: 'text' },
@@ -145,7 +145,9 @@ const SAMPLES = {
     with: { op: (v) => (v === 'rename' ? { from: 'ops', to: 'operations' } : { tag: 'ops' }), from: { op: 'rename', to: 'operations' }, to: { op: 'rename', from: 'ops' }, tag: { op: 'remove' } },
   },
   redact: { args: { allow: [['press@example.com']] } },
+  accessibility: { base: { docs: NAMED } },
   related: { base: { docs: NAMED } },
+  duplicates: { base: { docs: NAMED }, args: { similarity: [0.5, 0.75, 1] } },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },

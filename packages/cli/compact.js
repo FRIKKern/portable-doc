@@ -7,17 +7,18 @@ import { placer, spotOf } from './check-sarif.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
-/** --format's value: 'compact', the one form it takes; undefined when not given; anything else a usage error. */
-export function formatOf(value) {
-  if (value === undefined || value === 'compact') return value;
-  throw new UsageError(`--format takes compact, not ${shown(value)}`);
+/** --format's value: 'compact', or one of `more` (markdown, ndjson); undefined when not given; anything else a usage error. */
+export function formatOf(value, more = []) {
+  if (value === undefined || value === 'compact' || more.includes(value)) return value;
+  const all = ['compact', ...more];
+  throw new UsageError(`--format takes ${all.length > 2 ? `${all.slice(0, -1).join(', ')} or ${all.at(-1)}` : all.join(' or ')}, not ${shown(value)}`);
 }
 
 /** A file that cannot be read, parsed or taken as a doc, as a problem row: check read, its kind as the rule. */
 export const failureRow = (file, f) => ({ file, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
 
 // A problem's severity: its own (a lint rule lint.severity sets), else warning for lint and error for the rest.
-const severity = (p) => p.severity ?? (p.check === 'lint' ? 'warning' : 'error');
+export const severity = (p) => p.severity ?? (p.check === 'lint' ? 'warning' : 'error');
 
 /**
  * Problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as compact lines,
