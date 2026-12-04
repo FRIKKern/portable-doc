@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { CHAT_LIMITS, fromAsciiDoc, fromConfluence, fromHtml, fromLatex, fromMarkdown, fromOrg, toPlainText } from './index.js';
+import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { CHAT_LIMITS, fromAsciiDoc, fromConfluence, fromHtml, fromLatex, fromMarkdown, fromOrg, fromRtf, toPlainText } from './index.js';
 import { asList, isMap } from './util.js';
 
 const MARKS = ['strong', 'em', 'code', 'strike'];
@@ -118,6 +118,9 @@ const docbookMarks = (name, attrs) => {
   return name === 'literal' || name === 'code' ? ['code'] : [];
 };
 const HTML_VOIDS = /^(?:br|hr|img|meta|link|input|col|source|track|wbr)$/i;
+// An underline node (the RTF import reads one round a link's words) is no mark here: its children stand in its place.
+const noUnderline = (x) =>
+  Array.isArray(x) ? x.flatMap((y) => (isMap(y) && y.type === 'underline' ? noUnderline(asList(y.children)) : [noUnderline(y)])) : isMap(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, noUnderline(v)])) : x;
 const ditaMarks = (name) => ({ b: ['strong'], i: ['em'], codeph: ['code'], 'line-through': ['strike'] })[name] ?? [];
 
 // A delimiter pattern: `open` text `close`, the text not starting or ending in a space, nor the open one escaped.
@@ -164,6 +167,8 @@ const READ = {
   Typst: byPatterns({ strong: delim('\\*'), em: delim('_'), code: /`([^`]*)`/g, strike: /#strike\[((?:\\.|[^\]])*)\]/g }, /[*_]|#\w+(?:\("[^"]*"\))?|\\/g),
   Textile: byPatterns({ strong: delim('\\*'), em: delim('_'), code: /@([^@]*)@/g, strike: delim('-') }, /[*_[\]]|":\S+/g),
   BBCode: byPatterns({ strong: /\[b\](.*?)\[\/b\]/g, em: /\[i\](.*?)\[\/i\]/g, code: /\[code\](.*?)\[\/code\]/g, strike: /\[s\](.*?)\[\/s\]/g }, /\[\/?\w+(?:=[^\]]*)?\]/g),
+  // RTF: \b \i \strike as the RTF import reads them, a link's underline left out; it reads no font as code, so a {\f2 } group is read by rtfText.
+  RTF: (output) => ({ ...byReader((o) => noUnderline(fromRtf(o).doc.blocks))(output), code: [...output.matchAll(/\{\\f2 ((?:\\[\s\S]|[^{}\\])*)\}/g)].map((x) => key(rtfText(x[1]))) }),
   'Slack messages': byPatterns({ strong: delim('\\*'), em: delim('_'), code: /`([^`\n]*)`/g, strike: delim('~') }, /[*_~]|<[^|>]*\||>/g),
 };
 

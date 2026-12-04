@@ -21,7 +21,7 @@ import { goldenBlocks } from './golden-reads.mjs';
 const MARKUP_WHY = 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning';
 const TOOLCHAIN_WHY = 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back';
 const none = (why) => ({ as: null, why });
-const [html, xml, fragment, json, jsonl, zip] = ['html', 'xml', 'xml fragment', 'json', 'jsonl', 'zip'].map((as) => ({ as }));
+const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragment', 'json', 'jsonl', 'zip', 'rtf'].map((as) => ({ as }));
 
 /**
  * How each writer's output is parsed, by registry name, and `render <name>` for a render format
@@ -45,6 +45,7 @@ export const PARSE = {
   DITA: xml,
   Textile: none(MARKUP_WHY),
   BBCode: none(MARKUP_WHY),
+  RTF: rtf,
   SSML: xml,
   MJML: xml,
   // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
@@ -169,8 +170,23 @@ export function htmlProblem(s) {
   return open.length ? `<${open.at(-1)}> is never closed` : null;
 }
 
+/** Why `s` is no RTF file, or null: one {\rtf1 group, ASCII only, each backslash a control word, symbol, \' byte or \uN, groups balanced. */
+export function rtfProblem(s) {
+  if (!s.startsWith('{\\rtf1')) return 'no {\\rtf1 at the start';
+  const wide = /[^\x09\x0a\x0d\x20-\x7e]/.exec(s);
+  if (wide) return `a character past ASCII${at(s, wide.index)}`;
+  let depth = 0;
+  for (const m of s.matchAll(/\\[a-z]{1,32}(?:-?\d{1,10})? ?|\\'[0-9a-f]{2}|\\[\\{}*~_|:-]|\\|[{}]/g)) {
+    if (m[0] === '\\') return `a backslash that opens nothing${at(s, m.index)}`;
+    depth += m[0] === '{' ? 1 : m[0] === '}' ? -1 : 0;
+    if (depth === 0 && s.slice(m.index + 1).trim() !== '') return `text after the file's group closes${at(s, m.index)}`;
+  }
+  return depth ? 'a group is never closed' : null;
+}
+
 /** Why a writer's output does not parse as `as`, or null. */
 function problem(as, out) {
+  if (as === 'rtf') return rtfProblem(out);
   if (as === 'html') return htmlProblem(out);
   if (as === 'xml' || as === 'xml fragment') return xmlProblem(out, { isFragment: as === 'xml fragment' });
   if (as === 'zip') {

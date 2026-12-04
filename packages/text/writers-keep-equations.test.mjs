@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
@@ -132,6 +132,9 @@ const docbookHolds = (output, { tex, display }) =>
 /** DITA: an <equation-block> of the TeX, displayed; an <equation-inline> of it inline. */
 const ditaHolds = (output, { tex, display }) =>
   [...output.matchAll(/<(equation-block|equation-inline)>([\s\S]*?)<\/\1>/g)].some(([, tag, inner]) => (tag === 'equation-block') === display && inner.replace(/&(amp|lt|gt|quot);/g, (_, e) => XML_TEXT[e]) === tex);
+/** RTF: a displayed equation's TeX as a paragraph in the Code style, an inline one's in a {\f2 } group, read by rtfText. */
+const rtfHolds = (output, { tex, display }) =>
+  [...output.matchAll(display ? /^\\pard\\plain\\s8[^ ]* (.*)\\par$/gm : /\{\\f2 ((?:\\[\s\S]|[^{}\\])*)\}/g)].some(([, inner]) => rtfText(inner) === tex);
 const JIRA_REF = { amp: '&' };
 /** Jira: a displayed equation's TeX as written in {noformat}, an inline one's in {{ }}, its escapes and references read. */
 const jiraHolds = (output, { tex, display }) =>
@@ -198,6 +201,7 @@ const HOLDS = {
   typst: typstHolds,
   textile: textileHolds,
   bbcode: bbcodeHolds,
+  rtf: rtfHolds,
   // SSML: the symbols plain text writes, a sentence or paragraph of their own.
   ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
   mjml: mjmlHolds,
@@ -217,7 +221,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, revealjs: /<pre\b|<code>/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, rtf: /\\pard\\plain\\s8|\{\\f2 /, mjml: /<pre\b|<code>/, revealjs: /<pre\b|<code>/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

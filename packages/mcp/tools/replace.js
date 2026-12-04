@@ -6,7 +6,7 @@ import { validate } from '@portable-doc/validate';
 import { changes, patternOf, places, rewrite } from '../../cli/commands/replace.js';
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 import { MATCH_TIME_MS, MAX_PATTERN, withinTime } from '../time-limit.js';
 import { DOC, LOCAL, MAX_REPLY_BYTES, bad, checkDoc, result } from '../tool-kit.js';
 

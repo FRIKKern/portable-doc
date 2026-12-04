@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
 import { isMap, mdUrl, str } from './util.js';
 
 const PLAIN = 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change';
@@ -20,7 +20,7 @@ const HTML_PARA = 'writes an embed as its plain-text words in a paragraph, with 
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
 const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'Slack messages', 'Discord messages'].map((w) => [w, 'link', PLAIN]),
+  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'Slack messages', 'Discord messages'].map((w) => [w, 'link', PLAIN]),
   ['MJML', 'link', HTML_PARA],
   ['reveal.js', 'link', HTML_PARA],
   ...['HTML', 'HTML page'].flatMap((w) => ['link', 'marker'].map((what) => [w, what, 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'])),
@@ -118,6 +118,8 @@ const LINKS = {
   typst: (out, u) => out.includes(`#link("${u.replace(/[\\"]/g, '\\$&')}")`),
   textile: (out, u) => out.includes(`":${u}`),
   bbcode: (out, u) => out.includes(`[url=${u}]`) || out.includes(`[url]${u}[/url]`),
+  // RTF, read through rtfText: a HYPERLINK field's address.
+  rtf: (out, u) => out.includes(`HYPERLINK "${u}"`),
   slack: (out, u) => [`<${u.replace(/[|<>\s]/g, encodeURIComponent)}>`, `<${u.replace(/[|<>\s]/g, encodeURIComponent)}|`].some((f) => out.includes(f)),
   discord: (out, u) => out.includes(`<${u.replace(/[<>\s]/g, encodeURIComponent)}>`),
   ssml: null,
@@ -128,7 +130,7 @@ const MARKER = '↪';
 /** What `writer` loses of the unit: 'link' for a web target it does not link, 'unsafe' for another it links, 'marker' when that one has no ↪. */
 function losses(writer, unit) {
   const raw = writer.write(unit.blocks).output;
-  const out = writer.writes === 'roff' ? unroff(raw) : raw;
+  const out = writer.writes === 'roff' ? unroff(raw) : writer.writes === 'rtf' ? rtfText(raw) : raw;
   const linked = LINKS[writer.writes];
   if (unit.safe) return linked && !linked(out, unit.target) ? ['link'] : [];
   const lost = [];

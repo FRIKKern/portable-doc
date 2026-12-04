@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
 import { LIST_TYPES } from './blocks-prose.js';
 import { fromAsciiDoc, fromHtml, fromMarkdown, fromOrg, fromRst } from './index.js';
 import { asList, isMap } from './util.js';
@@ -27,6 +27,7 @@ const EXCUSED = [
   ...both('wikitext', '*', `a wikitext ${ONE_LINE}`),
   ...both('Jira', '*', `a Jira ${ONE_LINE}`),
   ...both('Textile', '*', `a Textile ${ONE_LINE}`),
+  ...both('RTF', 'table', 'an RTF table is \\trowd rows at the margin, outside any paragraph: a table under an item is written after it, not indented under its words'),
   ['editor source', '*', 'inside', "the synced editor's Markdown (packages/editor, decision 0012): its source mode writes an item's words and nested lists only, so a block under an item is lost; Barkpark writes it, so the fix comes there first"],
   ...both('readable Markdown', 'stats', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'),
 ];
@@ -205,7 +206,9 @@ function lostInLines(output, c) {
   if (at < 0 || lineOf(c.next) !== end || (c.number !== null && digits && Number(digits[1]) !== c.number)) lost.push('numbering');
   return lost;
 }
-const LINES = { text: (o) => o, slack: (o) => o, discord: (o) => o, typst: (o) => o, wikitext: (o) => o, jira: (o) => o, textile: (o) => o, jsonl: chunkText };
+// RTF: each paragraph's lines by rtfText; a paragraph indented by \li and led by no \pntext marker, as a block under an item is, opens each line with a space.
+const rtfLines = (o) => o.split('\n').map((l) => (/^\\pard\\plain[^ ]*\\li[1-9]/.test(l) && !l.includes('{\\pntext') ? rtfText(l).replace(/^/gm, ' ') : rtfText(l))).join('\n');
+const LINES = { text: (o) => o, slack: (o) => o, discord: (o) => o, typst: (o) => o, wikitext: (o) => o, jira: (o) => o, textile: (o) => o, rtf: rtfLines, jsonl: chunkText };
 
 /** What a writer lost of a case: from its read-back blocks, its format's reader, its tags or its lines. */
 function lost(writer, c) {

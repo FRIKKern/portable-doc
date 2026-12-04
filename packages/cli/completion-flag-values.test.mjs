@@ -38,10 +38,10 @@ test('zsh and fish hold the same values for diff --color and render --format', a
   const commands = await loadCommands();
   const zsh = completionScript('zsh', commands);
   assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
-  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx; return ;;\n/);
+  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode rtf ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx; return ;;\n/);
   assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish powershell\) ;;\n/);
   const fish = completionScript('fish', commands);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
-  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx'\n/);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode rtf ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx'\n/);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from new' -l template -x -a 'guide changelog meeting list'\n/);
 });

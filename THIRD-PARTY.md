@@ -2,7 +2,7 @@
 
 | Code | From | License | Where here |
 |---|---|---|---|
-| Patch ops (`Barkpark.PortableDoc.Patch`, `FieldNumber`), editor-intent lowering (`BlockOps.lower_editor_op/2`), `TableEditing`, `BlockIds` id walk | `FRIKKern/barkpark` `api/lib/barkpark/` at `4090b79`, ported to JS | Apache-2.0 | [`packages/mcp/ops/`](packages/mcp/ops/) ([0006](docs/decisions/0006-mcp.md)) |
+| Patch ops (`Barkpark.PortableDoc.Patch`, `FieldNumber`), editor-intent lowering (`BlockOps.lower_editor_op/2`), `TableEditing`, `BlockIds` id walk | `FRIKKern/barkpark` `api/lib/barkpark/` at `4090b79`, ported to JS | Apache-2.0 | [`packages/cli/ops/`](packages/cli/ops/) ([0006](docs/decisions/0006-mcp.md)) |
 | `PortableDoc.tsx` and its pure renderer graph, `paper-surface.css` | `FRIKKern/barkpark` `js/packages/react/` and `api/assets/paper-surface/` at `cbd5282`, copied | Apache-2.0 | [`packages/react/`](packages/react/) ([`SOURCE.json`](packages/react/SOURCE.json)) |
 | Reader code highlighting, its tokenizer, reader-tab wiring (`reader-code.js`, `code-highlight.js`, `reader-tabs.js`, `bp-paper-code.js`) | `FRIKKern/barkpark` `api/assets/paper-editor/` at `c4e8f9a`, copied | Apache-2.0 | [`packages/code/`](packages/code/) ([`SOURCE.json`](packages/code/SOURCE.json)) |
 | The paper editor (`@portable-doc/editor`) and its dependencies, listed in its own [`THIRD-PARTY-NOTICES.txt`](packages/editor/THIRD-PARTY-NOTICES.txt) | `FRIKKern/barkpark` `api/assets/paper-editor/`, copied by the sync at the commit in [`SOURCE.json`](SOURCE.json) | Apache-2.0 | [`packages/editor/`](packages/editor/) ([0012](docs/decisions/0012-editor-copy-by-sync.md)) |

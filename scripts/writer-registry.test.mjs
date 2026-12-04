@@ -151,6 +151,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text meterFor', 'makes the work meter one import draws from; writes no text'],
   ['@portable-doc/text renumberMarkers', "renumbers [n] footnote markers in a doc in place for lint --fix; writes no text"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
+  ['@portable-doc/text safeUrl', "cleans a link's address, or refuses it, as the renderer does; writes no document"],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],
   ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],
@@ -208,6 +209,7 @@ test('the registry holds these twenty writers, each writing a string of its kind
     'DITA',
     'Textile',
     'BBCode',
+    'RTF',
     'SSML',
     'MJML',
     'reveal.js',
@@ -223,7 +225,7 @@ test('the registry holds these twenty writers, each writing a string of its kind
   ]);
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'opml', 'jira', 'typst', 'dita', 'textile', 'bbcode', 'ssml', 'mjml', 'revealjs', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
+    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'opml', 'jira', 'typst', 'dita', 'textile', 'bbcode', 'rtf', 'ssml', 'mjml', 'revealjs', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);

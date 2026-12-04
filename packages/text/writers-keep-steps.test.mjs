@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
@@ -47,6 +47,8 @@ const FORM = {
   DITA: /<ol outputclass="steps">/,
   Textile: /^#+ /m,
   BBCode: /\[list=1\]/,
+  // RTF: paragraphs led by a \pntext number.
+  RTF: /\{\\pntext 1\.\\tab\}/,
   MJML: /<ol\b/,
   'reveal.js': /<ol\b/,
   HTML: /<ol class="bp-steps">/,
@@ -104,7 +106,7 @@ function readLatex(s) {
 
 const MARKUP = new Set(['html', 'xml', 'docbook', 'dita', 'ssml', 'mjml', 'revealjs']);
 const textOf = (writer, output) =>
-  writer.writes === 'opml' ? opmlText(output) : writer.writes === 'jsonl' ? chunkText(output) : MARKUP.has(writer.writes) ? readMarkup(output) : writer.writes === 'latex' ? readLatex(output) : output;
+  writer.writes === 'opml' ? opmlText(output) : writer.writes === 'rtf' ? rtfText(output) : writer.writes === 'jsonl' ? chunkText(output) : MARKUP.has(writer.writes) ? readMarkup(output) : writer.writes === 'latex' ? readLatex(output) : output;
 
 const BREAK = '\n';
 /** Words, line breaks, and numbers as "#3": a number before a dot (rst's \3., Typst's 3\.), not one inside a word or a decimal. */

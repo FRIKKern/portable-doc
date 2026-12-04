@@ -7,7 +7,7 @@ import { linkTarget } from '../cli/commands/graph.js';
 import { isRelative, target } from '../cli/commands/links.js';
 import { closest } from '../cli/shared.js';
 import { allLinks, wikiPages } from '../cli/wikilinks.js';
-import { clip } from './section.js';
+import { clip } from '../cli/doc-section.js';
 
 export const MIN_GRAPH_DOCS = 2;
 export const MAX_GRAPH_DOCS = 50;

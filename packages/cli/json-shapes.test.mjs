@@ -58,6 +58,7 @@ const RUNS = {
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },
+  formats: { args: () => ['formats', '--json'] },
   graph: { args: (d) => ['graph', d, '--json'] },
   history: { args: (d) => ['history', `${d}/a.json`, '--json'], git: true },
   images: { args: (d) => ['images', d, '--json'] },

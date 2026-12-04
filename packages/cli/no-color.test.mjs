@@ -32,7 +32,7 @@ const ESCAPE = /[\u001b\u009b]/;
 const SAMPLES = {
   anchors: ['C'], apply: ['C', '--ops', 'D'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], check: ['C'], cite: ['C'], codes: [], completion: ['bash'], config: ['OUT/'],
   convert: ['C', 'OUT/out.md'], diff: ['C', 'D'], digest: ['C', '--since', '2026-11-01', '--base-url', 'https://example.com'], doctor: ['C'], excerpt: ['C'], explain: ['C'], feed: ['C', '--base-url', 'https://example.com'],
-  find: ['tide', 'C'], format: ['C'], get: ['C', '/blocks/0'], graph: ['C'], history: ['C'], ids: ['C'], images: ['C'], import: ['C'],
+  formats: [], find: ['tide', 'C'], format: ['C'], get: ['C', '/blocks/0'], graph: ['C'], history: ['C'], ids: ['C'], images: ['C'], import: ['C'],
   index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'],
   'move-section': ['C', 'Tide', 'D'], new: ['OUT/new.json'], outline: ['C'], post: ['C', '--to', 'slack'], publish: ['C', '--to', 'mkdocs', '-o', 'OUT/site'],
   relink: ['./a.json', './b.json', 'C'], rename: ['C', 'OUT/renamed.json'], render: ['C', '--format', 'markdown'], replace: ['Tide', 'Ebb', 'C'], report: ['C'],

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -162,7 +162,10 @@ function readRoff(output) {
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, dita: readDita, roff: readRoff };
+/** RTF: each paragraph in the Code style, a \line between lines, its text read by rtfText; RTF has no place for a language. */
+const readRtf = (output) => [...output.matchAll(/^\\pard\\plain\\s8[^ ]* (?<body>.*)\\par$/gm)].map((m) => ({ source: rtfText(m.groups.body), lang: null }));
+
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, dita: readDita, roff: readRoff, rtf: readRtf };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {

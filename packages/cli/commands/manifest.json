@@ -17,6 +17,7 @@
   {"name":"preview","order":5,"synopsis":"<file or folder>","summary":"serve a doc on 127.0.0.1 and reload it as the file changes"},
   {"name":"import","order":6,"synopsis":"[file]","summary":"turn a Markdown, notebook or HTML file into a doc"},
   {"name":"convert","order":6.5,"synopsis":"<input> <output>","summary":"import a file and render it in another format, by the file endings"},
+  {"name":"formats","order":6.6,"synopsis":"[--json] [--reads] [--writes]","summary":"list every format import reads and render writes, with its endings, and whether it round-trips"},
   {"name":"outline","order":7,"synopsis":"[file or folder]","summary":"list a doc's headings with their block paths"},
   {"name":"anchors","order":7.05,"synopsis":"<file-or-folder>...","summary":"list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to"},
   {"name":"toc","order":7.1,"synopsis":"<file...> [--check] [--write] [--staged] [--since <ref>]","summary":"write or refresh a doc's toc block from its headings"},
