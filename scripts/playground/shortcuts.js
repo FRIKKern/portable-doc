@@ -14,6 +14,7 @@ export const PANES = [
   ['fields', 'Fields'],
   ['table', 'Table grid'],
   ['goto', 'Go to'],
+  ['present', 'Present slides'],
   ['shortcuts', 'This panel'],
 ];
 
@@ -43,6 +44,17 @@ export const SHORTCUTS = [
   { pane: 'goto', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
   { pane: 'goto', keys: 'Enter', action: 'pick', does: 'Selects its block in the JSON' },
   { pane: 'goto', keys: 'Escape', action: 'close', does: 'Closes Go to' },
+  { pane: 'present', keys: 'ArrowRight', action: 'next', does: 'Shows the next slide' },
+  { pane: 'present', keys: 'ArrowDown', action: 'next', does: 'Shows the next slide' },
+  { pane: 'present', keys: 'PageDown', action: 'next', does: 'Shows the next slide' },
+  { pane: 'present', keys: 'Space', action: 'next', does: 'Shows the next slide' },
+  { pane: 'present', keys: 'ArrowLeft', action: 'previous', does: 'Shows the slide before' },
+  { pane: 'present', keys: 'ArrowUp', action: 'previous', does: 'Shows the slide before' },
+  { pane: 'present', keys: 'PageUp', action: 'previous', does: 'Shows the slide before' },
+  { pane: 'present', keys: 'Home', action: 'first', does: 'Shows the first slide' },
+  { pane: 'present', keys: 'End', action: 'last', does: 'Shows the last slide' },
+  { pane: 'present', keys: 'P', action: 'presenter', does: 'Opens the presenter view: this slide, the next, a timer and the notes' },
+  { pane: 'present', keys: 'Escape', action: 'leave', does: 'Leaves Present' },
   { pane: 'shortcuts', keys: 'Escape', action: 'close', does: 'Closes this panel' },
 ];
 
