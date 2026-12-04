@@ -1608,6 +1608,22 @@ folder, never read. A `conref` is never resolved, one notice; any other element 
 entity but the five XML ones is expanded. A table is charged its whole grid on the import's meter before
 it is built. What `toDita` writes reads back with its words. `import topic.dita` reads it.
 
+## From Textile
+
+`fromTextile(text)` reads Textile, as Redmine's issues and wikis and older wikis keep it, into
+`{ doc, notices }`, so what `toTextile` writes reads back with its words. `h1.` to `h6.` are headings, a
+`(#id)` their id (other classes, styles and alignments dropped); `*strong*`, `**bold**`, `_em_`,
+`__italic__`, `-strike-`, `+inserted+` and `@code@` are marks, `[*b*]` too where a word touches them, and
+`^sup^` and `~sub~` keep their words; `"words":url` and `"words(title)":url` are links and `!src(alt)!` and
+`!src!:url` images, each address kept when `safeUrl` or `safeImageUrl` keeps it, never fetched or read.
+`*` and `#` lines are lists nested by their marker run, `|_. head|` and `|cell|` rows a table, `bc.`,
+`pre.` and `<pre><code class="lang">` code, `bq.` quotes, and `fnN.` paragraphs the notes of one footnote
+block at the end (each `[N]` stays as written); `bc..` and `bq..` run to the next block signature.
+Character references are decoded outside code; a lone first `h1.` of plain words is the doc's title.
+Every line is charged on the import's meter, times its list depth plus one, and every inline run and
+table cell, a table's whole size before it is built; where it runs out the rest is one paragraph, with
+the `budget` notice. `import page.textile` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
