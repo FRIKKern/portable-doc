@@ -925,6 +925,19 @@ export function fromCanvas(text: string, limits?: Partial<ImportLimits> | WorkMe
 };
 
 /**
+ * Textile, as Redmine's issues and wikis keep it, as a doc: h1. to h6. headings ((#id) the id), *strong*
+ * _em_ -strike- +underline+ @code@ marks (^sup^ and ~sub~ keep their words), "words":url links, !src(alt)!
+ * images (never read), * and # lists nested by their marker run, |_. head| tables, bc. bc.. and <pre> code,
+ * bq. quotes, and fnN. notes as one footnote block at the end; character references decoded; a lone first h1
+ * of plain words the title. What toTextile writes reads back with its words. Every line, inline run and table
+ * cell is charged to the import's work meter. Never throws.
+ */
+export function fromTextile(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; blocks: Block[] };
+  notices: ImportWorkNotice[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

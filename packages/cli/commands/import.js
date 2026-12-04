@@ -195,6 +195,8 @@ bottom, text cards as Markdown, file and link cards as links (never read or fetc
 A Zim wiki page (a .txt that opens with Content-Type: text/x-zim-wiki; convert --from zim; any other .txt stays plain
 text) imports too: ====== headings (the first the title), marks, [[Page:Sub]] and [[+Child]] links to the .json beside
 it, {{./image.png?width=200}} images (never read), tab-nested lists and checklists, ''' and {{{code: blocks, @tags.
+A Textile page (.textile, from Redmine or an older wiki) imports too: h1. headings with (#id), marks, "words":url
+links, !src(alt)! images (never read), * and # lists, |_. head| tables, bc. and <pre> code, bq. quotes, fnN. notes.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
