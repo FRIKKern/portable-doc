@@ -46,7 +46,8 @@
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view", "--outline": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--rev": { "none": "git" }, "--git": { "none": "git" },
-      "--outputs": { "none": "file" }, "--verbose": { "none": "format" } } },
+      "--outputs": { "none": "file" }, "--verbose": { "none": "format" },
+      "--as-block": { "none": "gap" }, "--language": { "none": "gap" }, "--into": { "none": "file" }, "--after": { "none": "file" } } },
     "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" },
       "--index": "docs", "--drafts": "drafts", "--by-tag": "by_tag" } },
     "explain": { "tool": "explain", "flags": {
