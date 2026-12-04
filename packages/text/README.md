@@ -1526,6 +1526,23 @@ year and title; a key met again keeps its line but not the id. Every character, 
 entry is charged on the import's meter; where it runs out the rest of the text is one paragraph, with
 the `budget` notice. `import refs.bib` reads it.
 
+## From BBCode
+
+`fromBBCode(text)` reads a forum post in BBCode, as phpBB, vBulletin, XenForo and Steam take it and
+`toBBCode` writes it, into `{ doc, notices }`; tags are read whatever their case. `[h1]` to `[h3]` are
+headings, and so is a line all in `[b]`, its level from a `[size=N]` round it (200 a level 1, 150 a 2,
+120 a 3, none a 4). `[b]`, `[i]`, `[u]`, `[s]` and `[code]` are marks, `[sup]` and `[sub]` text marks;
+`[url=x]words[/url]` and `[url]x[/url]` are links and `[img]x[/img]` an image, each address kept when
+`safeUrl` or `safeImageUrl` keeps it and never fetched. `[list]`, `[list=1]` and `[olist]` with `[*]`
+items are lists, nested; `[quote]`, `[quote="name"]` and `[quote=name;id]` blockquotes with the name as
+`cite` (a quote inside one is read before it); `[code]` or `[code=lang]` on its own a code block;
+`[table]` with `[tr]`, `[th]` and `[td]` a table, a first row of `[th]` its head; `[spoiler]` an
+expandable and `[hr]` a divider. `[color]`, `[font]`, `[size]` and any other tag are left out, their
+words kept, with one `markup_kept_as_text` notice per kind. A tag left open closes at its parent's end.
+Every tag and run of text is charged its length times the open tags on the import's meter, each table
+cell more; where it runs out the rest keeps its words as one paragraph, with the `budget` notice.
+`import post.bbcode` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
@@ -1562,7 +1579,7 @@ is stale or an importer emits a code not in it.
 | `import_fell_back` | the whole text is kept as one code block | markdown |
 | `nesting_kept_as_text` | blocks nested past the limits keep their words in the block above | markdown, html, confluence, latex |
 | `nesting_flattened` | elements or outlines nested past the limit are read one level up; every word is kept | docbook, opml |
-| `markup_kept_as_text` | a command, environment, macro or element with no doc form keeps its words | latex, confluence, docbook |
+| `markup_kept_as_text` | a command, environment, macro or element with no doc form keeps its words | latex, confluence, docbook, bbcode |
 | `include_not_followed` | an include is kept as written; the file it names is never read | markdown, latex, org |
 | `list_item_split` | a list item's text is split into a new item | markdown |
 | `old_name_dropped` | a field under an old name is dropped for its current name | markdown |
