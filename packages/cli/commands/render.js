@@ -302,6 +302,10 @@ const keptLine = (name, doc, lost) => {
 const lostLine = (name, l) =>
   `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, ${l.reason === 'front_matter' ? 'left out' : 'written readably'}: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
 
+// Each writer file's own README paragraph (its format's `readme`), in the formats' order, after the
+// formats written into this section by hand: a writer added by its file says what it writes here.
+const FORMAT_README = FORMATS.filter((row) => row.readme).map((row) => `${row.readme.trim()}\n`).join('');
+
 export const readme = `## Render
 
 \`\`\`console
@@ -552,7 +556,7 @@ $ cat notes.json | npx portable-doc render --format text
   text, named on stderr. A section's notes blocks are its speaker notes. The
   file holds no clock, so the same doc writes the same bytes. \`-o\` is needed,
   and \`--section\` works as for html.
-- \`--format html --standalone\` writes one whole page instead: a doctype, a
+${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The
   page's \`lang\` and \`dir\` come from the doc's \`meta.lang\` (a language tag,

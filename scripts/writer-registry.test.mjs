@@ -190,9 +190,10 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these twenty writers, each writing a string of its kind', async () => {
+test('the registry holds the writers it held, in their order, and each writer writes a string of its kind', async () => {
   const { WRITERS } = await registry();
-  assert.deepEqual(WRITERS.map((w) => w.name), [
+  // The registry when it was a hand-kept list; a writer added since (its own file) may sit anywhere among them.
+  const was = [
     'readable Markdown',
     'plain text',
     'LaTeX',
@@ -222,10 +223,12 @@ test('the registry holds these twenty writers, each writing a string of its kind
     'HTML with field and embed blocks',
     'editor export',
     'editor source',
-  ]);
+  ];
+  assert.deepEqual(WRITERS.map((w) => w.name).filter((name) => was.includes(name)), was);
+  assert.equal(new Set(WRITERS.map((w) => w.name)).size, WRITERS.length, 'each writer is named once');
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'opml', 'jira', 'typst', 'dita', 'textile', 'bbcode', 'rtf', 'ssml', 'mjml', 'revealjs', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
+    assert.match(w.writes, /^[a-z][a-z0-9-]*$/, `${w.name}: writes names its kind`);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);
