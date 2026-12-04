@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromJira reads Jira wiki markup (jira-import.js): a sample of each form imports as its blocks, every
+// shared case toJira writes reads back with its words, unsafe addresses stay text, and hostile texts
+// stop on the import's work meter well under a second.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
+import { importText } from '../cli/commands/import.js';
+import { IMPORT_WORK } from './import-work.js';
+import { fromJira, toJira, toPlainText } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+
+test('a sample with two heading levels, marks, a nested mixed list, a table, code, a quote, panels, a link and an image imports as those blocks', () => {
+  const jira = [
+    'h1. Deploy',
+    'Run {{make ship}} with *care*, _now_, -old- +new+ x^2^, see [the docs|https://example.com/docs].',
+    'h2. Steps',
+    '# Build',
+    '#* lint',
+    '#* test',
+    '# Ship',
+    '',
+    '||Env||Host||',
+    '|prod|[api|https://api.example.com]|',
+    '{code:js}',
+    'if (a) { go(); }',
+    '{code}',
+    '{quote}',
+    'Ship *small*.',
+    '{quote}',
+    '{info}',
+    'Mind the gap',
+    '{info}',
+    '{panel:title=Steps}',
+    'One',
+    '',
+    '* two',
+    '{panel}',
+    '!https://example.com/a.png|alt=A chart&#44; by week, width=300!',
+    '----',
+    'Done \\*really\\* &amp; {color:red}red{color}.',
+  ].join('\r\n');
+  const { doc, notices } = fromJira(jira);
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: [t('Deploy')] },
+    p(
+      t('Run '), { type: 'code', value: 'make ship' }, t(' with '), { type: 'strong', children: [t('care')] }, t(', '), { type: 'em', children: [t('now')] }, t(', '),
+      { type: 'strike', children: [t('old')] }, t(' '), { type: 'underline', children: [t('new')] }, t(' x'), { type: 'text', value: '2', marks: ['sup'] }, t(', see '),
+      { type: 'link', href: 'https://example.com/docs', children: [t('the docs')] }, t('.'),
+    ),
+    { type: 'heading', level: 2, content: [t('Steps')] },
+    { type: 'list', ordered: true, items: [{ content: [t('Build')], children: [{ type: 'list', ordered: false, items: [[t('lint')], [t('test')]] }] }, [t('Ship')]] },
+    { type: 'table', head: [[t('Env')], [t('Host')]], rows: [[[t('prod')], [{ type: 'link', href: 'https://api.example.com', children: [t('api')] }]]] },
+    { type: 'code', value: 'if (a) { go(); }', lang: 'js' },
+    { type: 'blockquote', content: [t('Ship '), { type: 'strong', children: [t('small')] }, t('.')] },
+    { type: 'callout', tone: 'info', content: [t('Mind the gap')] },
+    { type: 'callout', tone: 'info', title: 'Steps', content: [t('One')], slots: { body: [{ type: 'list', ordered: false, items: [[t('two')]] }] } },
+    { type: 'image', src: 'https://example.com/a.png', alt: 'A chart, by week', width: 300 },
+    { type: 'divider' },
+    p(t('Done *really* & red.')),
+  ]);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices, [{ code: 'markup_kept_as_text', importer: 'jira', path: '/blocks', line: 27, macro: 'color', fix: 'the {color} macro has no doc form; its words are kept' }]);
+  // import issue.jira reads it the same way.
+  assert.deepEqual(importText('issue.JIRA', jira), { doc, notices });
+});
+
+test('a javascript: link, an unsafe image and a path out of the folder are kept as their words; tones and bq. read as Jira draws them', () => {
+  const { doc } = fromJira('Click [here|javascript:alert(1)] or [javascript:x].\n\n!javascript:x.png|alt=bad!\n\n!../../secret.png!\n\n{warning}Hot{warning}\n{tip:title=Hint}Easy{tip}\nbq. Short quote\n');
+  assert.deepEqual(doc.blocks, [
+    p(t('Click here or javascript:x.')),
+    p(t('bad')),
+    p(t('../../secret.png')),
+    { type: 'callout', tone: 'danger', content: [t('Hot')] },
+    { type: 'callout', tone: 'success', title: 'Hint', content: [t('Easy')] },
+    { type: 'blockquote', content: [t('Short quote')] },
+  ]);
+});
+
+const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
+// Every string a doc holds but its types: texts, titles, alts and addresses.
+const strings = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => (k === 'type' ? [] : strings(x))) : []);
+
+test('every shared case toJira writes imports back valid, with every word of its text that the markup holds', async () => {
+  const cases = await fixtureCases();
+  assert.ok(cases.length > 100);
+  let checked = 0;
+  for (const { folder, name, blocks } of cases) {
+    const jira = toJira({ blocks });
+    const written = new Set(wordsIn(jira));
+    const want = new Set(wordsIn(toPlainText(blocks)).filter((w) => written.has(w)));
+    const { doc } = fromJira(jira);
+    assert.ok(validate(doc).ok, `${folder}/${name}`);
+    const got = new Set(wordsIn(strings(doc.blocks).join('\n')));
+    assert.deepEqual([...want].filter((w) => !got.has(w)), [], `${folder}/${name}`);
+    checked += want.size;
+  }
+  assert.ok(checked > 1000, 'too few words checked');
+});
+
+test('hostile texts end on the work meter under 1 s: 60,000 nested list markers, an unclosed {code} of 1 MB, a 10,000 by 10,000 table', () => {
+  const budgetEnd = (read) => {
+    assert.ok(validate(read.doc).ok);
+    assert.equal(read.notices.at(-1).code, IMPORT_WORK.notice);
+    assert.equal(read.notices.at(-1).rule, 'budget');
+  };
+  budgetEnd(underBudget(1000, () => fromJira(`${'#*'.repeat(30_000)} deep\n`.repeat(40))));
+  const code = `{code}\n${'if (a) { b(); }\n'.repeat(65_000)}`;
+  assert.ok(code.length > 1_000_000);
+  budgetEnd(underBudget(1000, () => fromJira(code, { budget: 500_000 })));
+  // On the whole budget the unclosed {code} is read as paragraphs, every word kept.
+  const whole = underBudget(1000, () => fromJira(code));
+  assert.equal(whole.doc.blocks.length, 1);
+  const table = `${'|x'.repeat(10_000)}|\n`.repeat(10_000);
+  const read = underBudget(1000, () => fromJira(table));
+  budgetEnd(read);
+  assert.equal(read.doc.blocks[0].type, 'table');
+  // The rest is the text from the line the meter stopped at, as written: rows of 20,002 characters.
+  assert.equal(read.doc.blocks.at(-1).content[0].value.length, table.length - (read.notices.at(-1).line - 1) * 20_002 - 1);
+});

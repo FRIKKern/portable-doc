@@ -339,6 +339,7 @@ export { OPML_NESTING_FLATTENED, fromOpml } from './opml-import.js';
 export { fromDocBook } from './docbook-import.js';
 export { fromPlainText } from './text-import.js';
 export { fromRtf } from './rtf-import.js';
+export { fromJira } from './jira-import.js';
 export { fromBibtex } from './bibtex-import.js';
 export { fromBBCode } from './bbcode-import.js';
 export { fromTypst } from './typst-import.js';
