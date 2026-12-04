@@ -2159,6 +2159,19 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--trend week` (or `month`) says whether the docs are growing, shrinking
+or rotting: at the end of each week (UTC, from Monday) or month it reads the
+last commit before that end from git, git run without a shell, and counts the
+docs under the files and folders given there as `stats` counts them: one
+row per period, from the first commit's to the newest's, with its docs, words
+and top-level sections. `--since 2026-01-31` leaves out the periods before
+the date, and only the newest 104 periods are kept. `--problems` adds each
+period's `check` problems by check (validate, lint and links, lint with
+`portable-doc.json`'s choices; links are checked against the folder now).
+Each version is read once, up to 32 MiB, as `history` reads it.
+`--json` prints `[{ period, docs, words, sections, problems }]`,
+`problems` null without `--problems`. Outside a git repository it exits 2.
+`report --trend` draws the same series on the report page.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -4006,6 +4019,14 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+`--trend week` (or `month`) adds a Growth section: the docs' words and
+count per period, read from git as `stats --trend` reads them, drawn as
+an inline SVG line chart (words solid on the left axis, docs dashed on the
+right) with no chart library, and beside it a table of each period's docs,
+words, sections and problems by check for screen readers. In JSON the data
+gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
+with `--markdown`; outside a git repository it exits 2.
 
 ## Watch
 

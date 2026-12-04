@@ -1,5 +1,5 @@
 {
-  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with stub docs, stubs; with --baseline, baselined counts; with --show-baselined, the baselined list; with --new-since, only the changed docs and their new problems, the summary with since, new and totals)", "type": "object",
+  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with stub docs, stubs; with --baseline, baselined counts; with --show-baselined, the baselined list; with --new-since, only the changed docs and their new problems, the summary with since, new and totals; with --trend, trend per period)", "type": "object",
   "additionalProperties": false, "required": ["summary", "docs", "deadLinks", "orphans"],
   "properties": {
     "summary": {
@@ -36,6 +36,7 @@
         "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
       }
     },
+    "trend": {"type": "array", "items": {"type": "object", "required": ["period", "docs", "words", "sections", "problems"]}},
     "orphans": {"type": "array", "items": {"type": "string"}},
     "stubs": {"type": "array", "items": {"type": "string"}},
     "baselined": {
