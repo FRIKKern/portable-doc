@@ -96,7 +96,8 @@ A note is read as import reads it, so block paths in the output are its imported
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
              read a paragraph of Markdown typed as text as Markdown when every word stays
-             (its id on the first block),
+             (its id on the first block), give an image with no alt its caption or its figure's
+             (a "Figure 3:" label off),
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
