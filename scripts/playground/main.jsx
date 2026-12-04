@@ -54,6 +54,7 @@ import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
+import { fillVars } from '../../packages/cli/vars.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -84,8 +85,9 @@ const checkOf = (doc) => {
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
 // Everything the page shows for one text. `previous` supplies the last good render. With Citations on
-// (`citing`, cite.js) the preview and output tabs show `out`, the doc with its citations as references.
-function viewOf(text, previous, citing = { style: '', references: null }) {
+// (`citing`, cite.js) the preview and output tabs show `out`, the doc with its citations as references,
+// and with the settings' vars (`vars`, portable-doc.json's) filled, as render fills them.
+function viewOf(text, previous, citing = { style: '', references: null }, vars = null) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
   const blocks = blocksOf(parsed.value);
@@ -97,7 +99,7 @@ function viewOf(text, previous, citing = { style: '', references: null }) {
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
   try {
-    const cited = citedOf(parsed.value, citing.style, citing.references);
+    const cited = citedOf(fillVars(parsed.value, vars).doc, citing.style, citing.references);
     const outputs = outputsOf(cited.doc);
     // Round-trip Markdown reads back as the doc as written: render --cite is not for --round-trip either.
     if (cited.doc !== parsed.value) outputs.roundTrip = outputsOf(parsed.value).roundTrip;
@@ -460,7 +462,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const citing = useMemo(() => ({ style: cite, references: references?.doc ?? null }), [cite, references]);
   const citeRowsOf = useMemo(() => (doc) => citedOf(doc, citing.style, citing.references).rows, [citing]);
 
-  useEffect(() => setView((previous) => viewOf(settled, previous, citing)), [settled, citing]);
+  const vars = settings.config?.vars ?? null;
+  useEffect(() => setView((previous) => viewOf(settled, previous, citing, vars)), [settled, citing, vars]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
   // A link followed to another doc scrolls the preview to its heading once that doc renders.
   useEffect(() => {

@@ -9,6 +9,7 @@ import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
+import { importSplit, splitLevel } from '../import-split.js';
 import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -275,6 +276,11 @@ ${wrapped(FILE_IDS.map((id, i) => (i < FILE_IDS.length - 1 ? `${id},` : id)), ' 
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
                         With a reading list: -o names a folder, given one doc per folder
+  --split <level>       with any other one-file format: -o names a folder; the doc is cut as split cuts it, one doc per
+                        heading of that level (1 to 3), NN-<slug>.json titled by its heading, with the doc's meta; blocks
+                        before the first one and a list linking each part go to index.json, a #link into another part
+                        becomes ./NN-<slug>.json#anchor, and images are written once, shared by the parts
+  --force               with --split <level>: write into an -o folder that is already there
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
 the doc, once, and its block points there with its width and height; without -o it stays, with one
@@ -298,7 +304,7 @@ An <aside> callout is a callout, its first emoji its tone (else info), in any im
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--force': 'force', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -492,7 +498,10 @@ async function watchFolder({ stopped, ...rest }) {
 }
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { args: rest, level } = splitLevel(args);
+  const { files, opts } = parseArgs(flags, rest);
+  if (level !== undefined) return importSplit(files, opts, level, io, runParsed);
+  if (opts.force) throw new UsageError('--force goes with --split <level>');
   if (opts.dryRun) return dryRunImport(files, opts, io, runParsed);
   return runParsed(files, opts, io);
 }

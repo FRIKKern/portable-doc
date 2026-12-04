@@ -7,9 +7,11 @@ import { importMeta, toExcerpt, toPlainText } from '@portable-doc/text';
 import { anchors } from '../anchors.js';
 import { isHeading } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { varsFor } from '../config.js';
 import { stats } from '../doc-stats.js';
 import { MAX_STDIN_BYTES, UsageError, closest, isRenderable, jsonText, load, number, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { fillVars } from '../vars.js';
 import { titleOf } from './feed.js';
 
 /** The most docs one --index listing reads. */
@@ -133,7 +135,7 @@ async function writeIndex(files, opts, want, io) {
       io.stderr(`${input.name}: ${why}\n`);
       continue;
     }
-    rows.push(indexRow(input.doc, rel.split(path.sep).join('/'), want));
+    rows.push(indexRow(fillVars(input.doc, varsFor(file)).doc, rel.split(path.sep).join('/'), want));
   }
   if (failed) return 2;
   const listing = indexListing(rows, { drafts: Boolean(opts.drafts), byTag: Boolean(opts.byTag) });
@@ -165,6 +167,8 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
+    // portable-doc.json's vars filled in the excerpt, never in the doc's file.
+    input.doc = fillVars(input.doc, varsFor(file)).doc;
     const cut = isRenderable(input.doc) ? (want.section === undefined ? {} : sectionKey(input.doc, want.section)) : { missing: 'not a doc: a blocks array or { "blocks": [...] }' };
     if (cut.missing) {
       failed = true;

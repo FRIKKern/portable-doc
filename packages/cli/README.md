@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian or notion> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault or a Notion import: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -73,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
 | [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
@@ -386,6 +387,18 @@ Problem heading when `meta.lang` is `en`, else nothing) unless
 `{{title}}` and `{{owner}}` where the doc's title and `meta.owner` appear in
 the title, meta and headings, for `--set` to fill. It prints one line of what
 was kept and removed, and refuses a template that exists unless `--force`.
+
+A plan kept as an indented outline in a note or a ticket becomes a doc with
+`--outline plan.txt` (`-` reads stdin): each line a heading whose level is its
+indent, two spaces or one tab a level, the first level `--level` (default 2);
+a `- ` or `* ` line an item of one list under the heading above it; and under
+each heading with no items an empty paragraph to write in, or with `--hints` a
+`[Write about <heading>]` hint. The first line is the title unless `--title` is
+given. `--ids` gives each heading an id from its words, as `ids` does. An indent
+that jumps a level is kept and noted on stderr as `heading-jump`, lint's rule.
+The doc must pass `validate` and is written as `new` writes, refusing a file
+that exists. An outline over 5,000 lines or 1 MB, an empty one, or a heading
+indented past h6 exits 2.
 
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
@@ -1004,6 +1017,7 @@ $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
+$ npx portable-doc publish content --to notion -o notion.zip
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1063,6 +1077,18 @@ $ npx portable-doc publish content --to obsidian -o vault
   `attachments/` with its address set to match; and
   `.obsidian/app.json` with wikilinks on and that attachment folder, written
   only when absent unless `--force`. `import <vault> -o <folder>` reads it back.
+- `--to notion` writes the tree Notion's Markdown import takes (Notion is
+  not called): each doc as `<Title>.md`, its title made a file name every
+  platform takes (`/` and `:` as spaces, `<Title 2>.md` on a clash), led
+  by its title as a `#` heading, by `render --format markdown --flavor
+  notion` (callouts with emoji, toggles, checklists); a subfolder as the page
+  of its `index` doc with its docs in a folder of the same name, as Notion
+  nests subpages; each local image copied into a folder named for its page; a
+  link to a doc of the folder as the relative path of its page
+  (`../Title.md`). With `-o <name>.zip` it writes one zip, entries sorted
+  at one fixed time, so the same docs give the same bytes; a file there that
+  is not a zip is kept unless `--force`. `import <folder> --notion` reads
+  the unzipped tree back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -2140,6 +2166,29 @@ adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
 
+## Vars
+
+```json
+{ "vars": { "product": "Acme", "version": "2.3", "support": "help@example.com" } }
+```
+
+A product name, the current version, a support address or a download link,
+written once in `portable-doc.json`'s `vars` (names of letters, digits and
+dashes, each to a string) instead of in hundreds of docs, so a rename or a
+release is one edit. Each `{{name}}` in a doc's text and link addresses is
+filled with its value when `render`, `publish`, `convert`, `excerpt` and
+`feed` write output; the doc file keeps `{{name}}`. Code blocks, inline code
+and text with a code mark keep `{{ }}` as written, `\{{name}}` writes a
+literal `{{name}}`, and a name the config lacks stays as written. A filled
+link address that would be `javascript:`, `data:` or `//host` is refused
+and stays as written. `portable-doc vars docs` lists each var with its value
+and how many times the docs use it (`--json`: `[{ name, value, uses }]`);
+`check` names each unknown `{{name}}` with the closest var, and notes a var
+no doc uses. The playground fills vars when its Settings hold a
+`portable-doc.json`. `new --template`'s own `{{placeholders}}` are filled
+when the doc is made, so none is left to read as a var (unless
+`--keep-placeholders` keeps it).
+
 ## Redact
 
 ```console
@@ -2358,6 +2407,14 @@ outright), and a doc that would not validate after the change is left as it is
 (exit 1). A folder stands for every `.json` doc under it; at most 10,000 docs
 are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
 that is not a doc or one that cannot be written.
+
+`--index` writes a page per topic: `tags/<tag>.json` under the first folder
+given (or `--out <folder>`), each a list of links to the docs carrying the tag
+with their `meta.summary` or first words, by title, and `tags/index.json`
+linking every tag page with its count of docs. The pages carry
+`meta.generated: true`, are rewritten on each run and are never read back as
+docs; with `lint.tags` set, a tag outside it gets no page and a note.
+`publish --tag-pages` adds the same pages to a site, in its own form.
 
 ## Strings
 
@@ -2956,6 +3013,14 @@ A size that is set but wrong stretches the picture: `check` names it
 declared ratio is over 2% off its local file's (inside the doc's folder) so
 it keeps its width at the file's ratio, in place.
 
+Many images have a caption but no alt, and `image-alt` flags them all.
+`--fill-alt` gives each image with no alt its caption, or the caption of the
+figure that holds it, with a leading `Figure 3:` or `Fig. 3.` label taken
+off, when 3 to 150 characters are left and they are not a file name, in place.
+It prints one line per image filled and one per image still without alt
+(`{ filled, missing }` with `--json`); no alt is made from anything but a
+caption. `lint --fix` does the same, and so do the editor's quick fixes.
+
 Docs that hold their pictures inline as `data:` addresses grow to megabytes.
 `--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
 with `--allow-svg`) it would write to `<doc>-images/<hash>.<ext>` beside the
@@ -3451,6 +3516,18 @@ off the file's and `image-upscaled` when the declared width is over twice
 the file's, each naming both sizes. `images --fix` mends the ratio. It runs
 when a doc sets a local image's width, or when `--only` or `--rule` names
 it; `--skip image-size` leaves it out.
+
+```json
+{ "vars": { "product": "Acme", "version": "2.3" } }
+```
+
+`vars` in `portable-doc.json` adds a check, `vars`: `unknown-var` for each
+`{{name}}` in a doc's text or link addresses the config does not define,
+naming the closest (`{{prodcut}}`: did you mean `{{product}}`), and
+`unsafe-var` for a link address a var would turn into one no output keeps
+(`javascript:`, `data:`, `//host`). Code and `\{{name}}` are not
+read. A var no checked doc uses is a note on stderr, failing nothing. Without
+vars the check does not run; `--skip vars` leaves it out.
 
 ```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
