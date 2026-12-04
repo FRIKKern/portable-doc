@@ -68,6 +68,7 @@ const RUNS = {
   lint: { args: (d) => ['lint', d, '--json', '--no-config'] },
   'move-section': { args: (d) => ['move-section', `${d}/b.json`, '#tides', `${d}/c.json`, '--root', d, '--json'] },
   outline: { args: (d) => ['outline', d, '--json'] },
+  redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
@@ -83,6 +84,12 @@ const RUNS = {
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  versions: { args: (d) => {
+    for (const v of ['v1', 'v2']) fs.mkdirSync(path.join(d, v)), fs.copyFileSync(path.join(d, 'a.json'), path.join(d, v, 'a.json'));
+    fs.copyFileSync(path.join(d, 'b.json'), path.join(d, 'v1', 'b.json'));
+    fs.writeFileSync(path.join(d, 'portable-doc.json'), JSON.stringify({ versions: { folders: ['v1', 'v2'] } }));
+    return ['versions', d, '--json'];
+  } },
   watch: { call: (d, io) => watchFolder(d, { json: true, noConfig: true }, io, { watch: () => ({ close() {}, on() {} }), stopped: Promise.resolve() }), lines: true },
   words: { args: (d) => ['words', d, '--json'] },
 };

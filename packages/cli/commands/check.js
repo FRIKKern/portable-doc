@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc check`: the checks a docs folder needs in CI, in one run with one exit code:
 // validate (schema errors), lint (authoring problems) and links --check (relative links to missing files),
-// then budget (docs and sections over portable-doc.json's word and reading-time limits) when it sets one.
+// then budget (docs and sections over portable-doc.json's word and reading-time limits) when it sets one,
+// and image-size (local images whose declared size disagrees with the file) when a doc declares one.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,10 +33,11 @@ import { fixedLine as linkLine } from '../links-fix.js';
 import { UsageError, configFrom, jsonText, parseArgs, parseDoc, read, sameFile, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { RULES } from '../lint-core.js';
-import { localImageBytes } from '../lint-image-file.js';
+import { imageSizeProblems, sizedImages } from '../image-size-check.js';
+import { localImageBytes, localImageSize } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
-import { missingLinks } from './links.js';
+import { isRelative, missingLinks } from './links.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -51,6 +53,8 @@ problems) and links (relative links to missing files, as links --check), and a f
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
 limit, counted as stats and stats --sections count them; and structure when it sets kinds: each doc
 of a kind missing a section the kind requires, with them out of order, or one under its minWords.
+And image-size when a doc sets the width of a local image: each image or figure whose file, inside
+the doc's folder, has a ratio over 2% off the declared one or is under half its declared width.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
 for a rule portable-doc.json's lint.severity sets); then one line per check with its count.
@@ -75,7 +79,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -126,8 +130,8 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those and structure, each doc against the sections its kind in portable-doc.json lists. */
-export const CHECK_NAMES = [...CHECKS, 'structure'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists) and image-size. */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -149,7 +153,11 @@ export const RUN = {
   ],
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
   structure: (file, doc, o) => (o.kinds ? structureProblems(doc, o.kinds.kinds, o.kinds.of(file)) : []),
+  'image-size': (file, doc) => imageSizeProblems(blocksOf(doc), localImageSize(file)),
 };
+
+/** Whether `doc` declares the size of a local image, the only docs image-size has anything to measure in. */
+const declaresLocalSize = (doc) => sizedImages(blocksOf(doc)).some((r) => isRelative(r.src));
 
 /** The kinds of portable-doc.json (`config`) for RUN.structure: { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
 function kindsOf(config) {
@@ -312,10 +320,8 @@ export async function run(args, given) {
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);
   if (away) throw new UsageError(`--rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${unset[away.check] ? `: portable-doc.json sets no ${unset[away.check]}` : ''}`);
-  const checks = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
+  let checks = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
   if (opts.onlyChecks !== undefined && !checks.length) throw new UsageError(`--only ${shown(opts.onlyChecks)} runs nothing: portable-doc.json sets no ${Object.entries(unset).filter(([c, u]) => u && !skip.has(c)).map(([, u]) => u).join(' or ')}`);
-  const profile = opts.profile ? openProfile(checks) : null;
-  if (profile) options.mark = profile.mark;
   let inputs;
   let preloaded; // under --staged or --since, the changed docs as git gave them, read once
   let base; // under --new-since, the merge base's commit
@@ -376,12 +382,18 @@ export async function run(args, given) {
     } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc, text: raw?.text });
   }
   let problems = unread;
+  // image-size runs (and prints its count) only when a doc declares a local image's size, or --only or --rule names it.
+  const asked = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('image-size'));
+  if (!asked && !docs.some((d) => declaresLocalSize(d.doc))) checks = checks.filter((c) => c !== 'image-size');
+  const profile = opts.profile ? openProfile(checks) : null;
+  if (profile) options.mark = profile.mark;
   // --cache: a doc's problems are reused while its bytes, the settings and (for links) every doc's anchors stay the same.
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsOf(config, { ...lintOptions, citeKeys: options.citeKeys }), docs, checks.includes('links'), io);
   for (const check of checks) {
     for (const d of docs) {
       const fresh = () => RUN[check](d.file, d.doc, options);
-      const work = () => (cache ? cache.problems(d, check, fresh) : fresh());
+      // image-size reads the image files, whose bytes the cache does not key on.
+      const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
       for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && options.severity?.[p.rule] ? { severity: options.severity[p.rule] } : {}) });
     }
   }
@@ -566,6 +578,16 @@ the next heading as deep or shallower) and \`unknown-kind\` (a \`meta.kind\`
 the config does not define), each message naming the kind and the heading, in
 every output form. Without kinds the check does not run; \`--skip structure\`
 leaves it out.
+
+A screenshot swapped for a bigger one, or a ratio typed by hand, leaves an
+image whose declared \`width\` and \`height\` no longer fit its file, so the page
+stretches or blurs it. \`image-size\` reads each local image's size inside its
+doc's folder, as \`images --sizes\` does (never outside it; URLs and \`data:\`
+are skipped), and reports \`image-ratio\` when the declared ratio is over 2%
+off the file's and \`image-upscaled\` when the declared width is over twice
+the file's, each naming both sizes. \`images --fix\` mends the ratio. It runs
+when a doc sets a local image's width, or when \`--only\` or \`--rule\` names
+it; \`--skip image-size\` leaves it out.
 
 \`\`\`json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }

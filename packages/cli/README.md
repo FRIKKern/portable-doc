@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -64,6 +64,7 @@ published before `@portable-doc/cli`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`formats [--json] [--reads] [--writes]`](#formats) | list every format import reads and render writes, with its endings, and whether it round-trips |
+| [`bundle <file> [-o out.pdoc.zip] [--with-linked]`](#bundle) | pack a doc and every local file it uses into one .pdoc.zip that import unpacks |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
@@ -72,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -80,6 +82,7 @@ published before `@portable-doc/cli`.
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
@@ -371,6 +374,18 @@ source's title. `--keep-text` keeps paragraphs, and callout and checklist
 words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
+A team's best runbook or RFC becomes its next template with
+`--save-template rfc --from docs/rfc-12.json`: it writes `rfc.json` into the
+templates folder `portable-doc.json` names (a usage error when none is set),
+for `--template rfc`. Each heading keeps its words; every other block keeps its
+type, its words replaced by a hint (`[Write the problem here]` under a
+Problem heading when `meta.lang` is `en`, else nothing) unless
+`--keep-words`; links to other docs stay. Block ids, `meta.date`,
+`meta.author` and checklist ticks go. `--placeholders title,owner` writes
+`{{title}}` and `{{owner}}` where the doc's title and `meta.owner` appear in
+the title, meta and headings, for `--set` to fill. It prints one line of what
+was kept and removed, and refuses a template that exists unless `--force`.
 
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
@@ -838,15 +853,28 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --theme <t>` picks the page's look. Its colours, fonts and
+  spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
+  `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
+  light and a dark set, and code blocks, callouts, tables and a contents list
+  read only those, each text on its background at a contrast of 4.5:1 or
+  more. `auto`, the default, follows the reader's light or dark setting;
+  `light` and `dark` force one; `print` uses the print rules
+  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  stylesheet of your own after the built-in one, so it can set any property;
+  it must be inside the doc's folder or the working folder (else exit 2), and
+  one holding `</style>` is refused (exit 2), since a page cannot hold it.
+  With `--template`, both go into `{{themeCss}}`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
   doc's first 160 characters), `{{date}}` (`meta.date`),
   `{{social}}` (the tags `--standalone` writes; `--social` puts them
-  before `</head>` in a template with no `{{social}}`) and
+  before `</head>` in a template with no `{{social}}`), `{{themeCss}}`
+  (the `--theme` sheet and `--css` file, for a `<style>`) and
   `{{meta.key}}` for each string meta value. Every value but body,
-  contents and social is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  contents, social and themeCss is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
   lists the names there are. It works with `--section` and `-o`, not with
   `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
@@ -975,6 +1003,7 @@ $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
+$ npx portable-doc publish content --to obsidian -o vault
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1024,6 +1053,16 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   title in the outline's order; and `index.html` loading Docsify 4.13.1, its
   front matter and alerts plugins, named by `--name` (default the folder's
   name), written only when absent unless `--force`.
+- `--to obsidian` writes an Obsidian vault: each doc as `<path>/<Title>.md`,
+  its title made a safe file name (`<Title 2>.md` on a clash in its folder), by
+  `render --format markdown --flavor obsidian` with YAML front matter (its
+  title, and meta such as `aliases` and `tags`); a link or
+  `[[wikilink]]` to a doc of the folder as `[[Title]]`,
+  `[[Title#Heading]]` or `[[Title|words]]` (`[[folder/Title]]` when two
+  notes share a title); each local image or linked file copied under
+  `attachments/` with its address set to match; and
+  `.obsidian/app.json` with wikilinks on and that attachment folder, written
+  only when absent unless `--force`. `import <vault> -o <folder>` reads it back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -1043,6 +1082,11 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   kept unless `--force`), where the site serves its top: `docs/` for
   MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with `meta.noindex` are left out.
+- `--latest` (MkDocs, Docusaurus, Hugo, Docsify) reads
+  [`versions`](#versions) from `portable-doc.json`: it also writes the
+  newest version's pages under the latest folder (default `latest/`), and
+  opens each older version's page with a warning callout linking to the same
+  page in the newest version, when that has one.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
@@ -1740,6 +1784,24 @@ format's id is the name `convert --from` takes, a written one's the
 `--json` prints `[{ id, name, ends, reads, writes, binary, browser }]`
 for scripts; the MCP `formats` tool gives the same list.
 
+## Bundle
+
+```console
+$ npx portable-doc bundle guide.json -o guide.pdoc.zip
+guide.pdoc.zip: guide.json and no other file
+```
+
+Sending a doc means sending its images and attachments too. `bundle` packs
+the doc at `doc.json` and every local file it references (an image, a file
+link, an embed's file) at its path relative to the doc, into one `.pdoc.zip`
+with a `manifest.json` listing each entry's sha256. `--with-linked` also
+packs the docs it links to inside its folder, and the docs those link to, with
+their files. An address that leaves the doc's folder, is absolute or names a
+missing file is left out with a notice, never read. The zip is the same bytes
+for the same files: fixed times, entries sorted. `import guide.pdoc.zip -o
+guide` unpacks it, checking every entry against its sha256 and refusing any
+named outside the folder.
+
 ## Outline
 
 ```console
@@ -2078,6 +2140,22 @@ adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
 
+## Redact
+
+```console
+$ npx portable-doc redact guide.json -o public/guide.json
+guide.json: /blocks/1/content/0/value: email (17 characters)
+guide.json: /blocks/5: private (212 characters)
+```
+
+Takes out, before a doc goes out, email addresses, phone numbers, keys and tokens
+(by their shapes, and long random hex or base64 in code), addresses only the
+writer's network reaches (as lint's `link-local` reads them) and blocks with role
+`private` or `meta.private: true`. Each finding becomes `[redacted <kind>]` and is
+printed by file, path, kind and length, never the text found. `-o` writes the
+result, `--check` exits 1 when anything would go, for CI, `--keep` leaves kinds,
+and portable-doc.json's `redact.allow` lists strings never redacted.
+
 ## Index
 
 ```console
@@ -2281,6 +2359,14 @@ outright), and a doc that would not validate after the change is left as it is
 are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
 that is not a doc or one that cannot be written.
 
+`--index` writes a page per topic: `tags/<tag>.json` under the first folder
+given (or `--out <folder>`), each a list of links to the docs carrying the tag
+with their `meta.summary` or first words, by title, and `tags/index.json`
+linking every tag page with its count of docs. The pages carry
+`meta.generated: true`, are rewritten on each run and are never read back as
+docs; with `lint.tags` set, a tag outside it gets no page and a note.
+`publish --tag-pages` adds the same pages to a site, in its own form.
+
 ## Strings
 
 ```console
@@ -2347,6 +2433,24 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 `--by-tag` adds `tags`, each tag (sorted) with its docs' paths. Nothing comes
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
+
+## Versions
+
+```console
+$ npx portable-doc versions --check
+```
+
+- Checks docs kept per product version: `portable-doc.json`'s
+  `"versions": { "folders": ["v1", "v2"], "latest": "latest" }` lists the
+  version folders oldest first (each must be a folder), and `latest` names the
+  folder `publish --latest` writes the newest version's pages under.
+- Names each link from a doc in one version to a doc in another (a link into
+  the latest folder is fine), and each doc an older version has that the newest
+  lacks, by its path in the version or a newest doc's `meta.aliases`. An
+  older doc with `meta.removed` set to true is counted as removed, not missing.
+- `--json` prints each version's links, missing and removed docs;
+  `--check` exits 1 on a crossing link or a missing page. Nothing is
+  fetched: versions are folders, not git refs.
 
 ## Feed
 
@@ -2762,6 +2866,23 @@ fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
 `lint --fix`.
 
+```console
+$ npx portable-doc links --suggest docs
+docs/guide.json: /blocks/3: "Rate limits" -> ./api.json#rate-limits
+```
+
+`--suggest` finds where a doc names another doc in plain words ("see the Rate
+limits section") without linking it, so readers can follow and backlinks see it.
+It indexes each doc's title, `meta.aliases` and level 1 and 2 headings (with
+their anchors), then reads every other doc's text once: whole words, case
+ignored, the longest name first, a name being two words or more or one
+capitalised word of four letters or more. Headings, code and existing links are
+skipped, and so is a name held by more than one doc or one of the doc's own
+headings. Each line is the first mention of an address in a doc; `--json`
+prints `[{ file, path, words, target }]`. `--suggest --apply` links those
+mentions in place, keeping their marks and ids, and writes each doc as
+`format` does.
+
 ## Graph
 
 ```console
@@ -2838,6 +2959,10 @@ reads each local file's real size from its PNG, JPEG, GIF or WebP header and
 shows it next to the block's (`fileWidth` and `fileHeight` with `--json`);
 `--sizes --write` sets `width` and `height` from the file on each image block
 that sets neither, in place, and leaves a block that sets either as it is.
+A size that is set but wrong stretches the picture: `check` names it
+(`image-size`), and `--fix` sets the height of each image or figure whose
+declared ratio is over 2% off its local file's (inside the doc's folder) so
+it keeps its width at the file's ratio, in place.
 
 Docs that hold their pictures inline as `data:` addresses grow to megabytes.
 `--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
@@ -3324,6 +3449,16 @@ the next heading as deep or shallower) and `unknown-kind` (a `meta.kind`
 the config does not define), each message naming the kind and the heading, in
 every output form. Without kinds the check does not run; `--skip structure`
 leaves it out.
+
+A screenshot swapped for a bigger one, or a ratio typed by hand, leaves an
+image whose declared `width` and `height` no longer fit its file, so the page
+stretches or blurs it. `image-size` reads each local image's size inside its
+doc's folder, as `images --sizes` does (never outside it; URLs and `data:`
+are skipped), and reports `image-ratio` when the declared ratio is over 2%
+off the file's and `image-upscaled` when the declared width is over twice
+the file's, each naming both sizes. `images --fix` mends the ratio. It runs
+when a doc sets a local image's width, or when `--only` or `--rule` names
+it; `--skip image-size` leaves it out.
 
 ```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
