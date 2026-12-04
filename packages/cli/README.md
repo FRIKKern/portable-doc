@@ -2131,6 +2131,17 @@ rows carry `owner` and `due` when the item names them, and `--markdown`
 names them after the file. `--check --overdue` exits 1 only while an item is
 overdue.
 
+`--ics` puts the action items in people's calendars: it prints an iCalendar
+file (RFC 5545), or writes it with `-o tasks.ics`, with one to-do per open item
+that has a due date, for Outlook, Google Calendar or Apple Calendar to import.
+Each to-do has the item's words as its summary, the due date, the doc's title
+and heading as its description, the doc's `meta.tags` as categories and the
+owner as `X-OWNER`; `--owner ada` keeps one owner's items and `--all` adds
+the open items with no due date. Each UID comes from the doc's path and the
+item's id (else its block path), and the stamp is the day the newest doc last
+changed, so the same docs give the same file. `--base-url` adds each item's
+page address; nothing is fetched or sent.
+
 ## Words
 
 ```console

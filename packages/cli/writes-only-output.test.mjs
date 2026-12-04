@@ -58,6 +58,7 @@ const ROWS = [
   ['set', ['set', 'guide.json', 'intro', 'level=2', '--write'], ['guide.json']],
   ['split', ['split', 'guide.json', '-o', 'out/parts'], ['out/']],
   ['strings', ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'out/guide.xlf'], ['out/']],
+  ['tasks', ['tasks', 'guide.json', '--ics', '-o', 'out/tasks.ics'], ['out/']],
   ['table', ['table', 'prices.json', 'prices', 'sort', 'Price', '--write'], ['prices.json']],
   ['related', ['related', 'guide.json', 'notes.json', '--write'], ['guide.json', 'notes.json']],
   ['tags', ['tags', '--rename', 'harbour', 'port', 'notes.json', '--write'], ['notes.json']],
@@ -67,7 +68,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'doctor', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'doctor', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tree', 'types', 'validate', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
