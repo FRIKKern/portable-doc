@@ -1,0 +1,53 @@
+.\" Generated from packages/cli/commands/graph.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-GRAPH" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-graph \- map which docs link to which, with backlinks and orphans
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc graph <folder|file...> [\-\-to <doc> | \-\-orphans [\-\-root\-doc <doc>] | \-\-from <doc> [\-\-max\-depth <n>] [\-\-check] | \-\-clusters [\-\-root\-doc <doc>] [\-\-check]] [\-\-dot | \-\-mermaid | \-\-doc [\-o <file>] | \-\-html <file> | \-\-json]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Reads every doc once and collects an edge for each link from one doc to another among them: a relative
+address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
+or file name without .json, case ignored. A link from a doc to itself is no edge. Lists each doc with its
+outgoing and incoming counts. A folder stands for every .json doc and .md or .markdown note under it.
+A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-to <doc>\f[R] the backlinks of one doc: each linking doc, the block path and the link's words
+.IP "\[bu]" 4
+\f[B]\-\-orphans\f[R] the docs no other doc links to; exit 1 when there are any
+.IP "\[bu]" 4
+\f[B]\-\-root\-doc <doc>\f[R] with \-\-orphans or \-\-html, a doc (an index or README) that is no orphan without links to it; with \-\-clusters, the doc whose cluster is main (default: the top index or README)
+.IP "\[bu]" 4
+\f[B]\-\-from <doc>\f[R] the clicks from one start page: breadth\-first over the edges, each doc it reaches with its depth and shortest path as a chain of titles, then the docs no path reaches
+.IP "\[bu]" 4
+\f[B]\-\-max\-depth <n>\f[R] with \-\-from, mark each doc more than n clicks from the start as beyond
+.IP "\[bu]" 4
+\f[B]\-\-clusters\f[R] the islands: groups of docs that link only among themselves (links taken both ways), largest first with their docs, the root doc's marked main; for each other one a bridge, the doc in main whose title shares the most words with one of its docs (else the root)
+.IP "\[bu]" 4
+\f[B]\-\-check\f[R] with \-\-from, exit 1 when a doc is beyond \-\-max\-depth or unreachable; with \-\-clusters, exit 1 when there is more than one cluster
+.IP "\[bu]" 4
+\f[B]\-\-dot\f[R] write the graph as Graphviz dot
+.IP "\[bu]" 4
+\f[B]\-\-mermaid\f[R] write the graph as a Mermaid flowchart: a node per doc named by its title (else file name), an edge per linking pair (|n| when n links make it), orphans dashed; over 200 docs, a subgraph per folder
+.IP "\[bu]" 4
+\f[B]\-\-doc\f[R] write a map doc: a heading, a diagram block of that flowchart, a table of each doc with its counts and a relative link to it, and the orphans; ids on every block
+.IP "\[bu]" 4
+\f[B]\-\-html <file>\f[R] write one offline page drawing the graph: a box per doc in a column per folder, in the order read, a line per linking pair (thicker for more links), orphans outlined dashed, the root doc starred (\-\-root\-doc, else the top index or README); hover a box to light its links, click it to list them with their words. Same folder, same bytes. With \-\-to it lights that doc's backlinks, with \-\-orphans it dims linked docs. Over 2000 docs it writes the list instead and says to use \-\-dot
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] with \-\-doc, write the map to this file (links relative to it), not stdout
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] } (with \-\-to the backlinks, with \-\-orphans the orphan files, with \-\-from { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files; with \-\-clusters { root, clusters: [{ main, files, bridge: { from, to, words } | null }] })
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 listed, 1 \-\-orphans found one or \-\-check a doc too deep, unreachable or in a second cluster, 2 usage error, a file that is not a doc, a \-\-to or \-\-from doc not in the graph, or over the \-\-html limit.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

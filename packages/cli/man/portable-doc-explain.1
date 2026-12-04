@@ -1,0 +1,38 @@
+.\" Generated from packages/cli/commands/explain.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-EXPLAIN" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-explain \- the same, with each error explained in full
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc explain [file...] [\-\-json | \-\-github | \-\-markdown] [\-\-summary] [\-\-quiet] [\-\-max\-errors <n>]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Like validate (a folder checks every .json file under it), with where each error is, what is wrong and the rule it breaks,
+in MCP explain's words: the block, slot or table cell and the heading above it, a guess at what was meant,
+the block that first holds a duplicate id, and the fix. \-\-json gives them as where, under, guess, first and fix.
+Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print the results as JSON
+.IP "\[bu]" 4
+\f[B]\-\-github\f[R] print each error, explained, as a GitHub Actions annotation
+.IP "\[bu]" 4
+\f[B]\-\-markdown print one Markdown report to post on a pull request: a section per invalid doc,\f[R] its errors as a numbered list, then the count of valid and invalid docs
+.IP "\[bu]" 4
+\f[B]\-\-summary\f[R] end with the doc counts and one line per error code, as validate \-\-summary does
+.IP "\[bu]" 4
+\f[B]\-\-quiet\f[R] leave out valid docs, as validate \-\-quiet does
+.IP "\[bu]" 4
+\f[B]\-\-max\-errors <n>\f[R] explain at most n errors per doc (1 to 1000), the rest counted
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-validate\f[R](1)

@@ -1,0 +1,89 @@
+.\" Generated from packages/cli/commands/check.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-CHECK" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-check \- run validate, lint, links \-\-check and size budgets over docs with one exit code
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc check <file...> [\-\-json | \-\-github | \-\-format compact | \-\-sarif | \-\-junit | \-\-gitlab [\-o file]] [\-\-skip check[,check] | \-\-only check[,check]] [\-\-rule rule[,rule]] [\-\-fix [\-\-dry\-run [\-\-diff=json]]] [\-\-ignore rule[,rule]] [\-\-max\-words n] [\-\-fail\-on error|warning] [\-\-no\-config] [\-\-stdin\-filename <path>]
+      [\-\-profile] [\-\-baseline file [\-\-prune\-baseline] | \-\-write\-baseline file] [\-\-cache [\-\-cache\-file file]]
+portable\-doc check \-\-staged [\-\- pathspec...] [options]
+portable\-doc check \-\-since <ref> [\-\- pathspec...] [options]
+portable\-doc check \-\-new\-since <ref> [\-\- pathspec...] [options]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
+problems) and links (relative links to missing files, as links \-\-check), and a fourth, budget,
+when portable\-doc.json sets one: each doc and top\-level section over its word or reading\-time
+limit, counted as stats and stats \-\-sections count them.
+A folder stands for every .json file under it. stdin only with \-\-stdin\-filename.
+One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
+for a rule portable\-doc.json's lint.severity sets); then one line per check with its count.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print the problems as a JSON list of { file, check, rule, path, message }; a file it cannot read or parse is a row with check read, rule read or json (and line, column)
+.IP "\[bu]" 4
+\f[B]\-\-github print each problem as a GitHub Actions annotation on its file (validate as\f[R] ::error, lint and links as ::warning), then a ::notice with the counts; when GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary: pass or fail, a count per check and the first 50 problems. GitHub shows at most 10 error and 10 warning annotations per step, so the first 10 of each, by file and line, are annotated, then a ::notice says how many more and a plain line names each
+.IP "\[bu]" 4
+\f[B]\-\-annotation\-limit <n>\f[R] with \-\-github, annotate this many errors and as many warnings (1 to 50, default 10)
+.IP "\[bu]" 4
+\f[B]\-\-format compact\f[R] print one line per problem, file:line:col: severity check/rule: message, at the line and column \-\-sarif gives (1:1 when not known), sorted by file and line, and no counts: the form vim's quickfix list, grep and editors' problem matchers read
+.IP "\[bu]" 4
+\f[B]\-\-sarif\f[R] print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review tools: a rule per validate code, lint rule and links check, and a result per problem (validate and links as error, lint as warning) on its file, block pointer and line
+.IP "\[bu]" 4
+\f[B]\-\-junit\f[R] print the problems as JUnit XML for Jenkins, GitLab and Azure DevOps test tabs: a testsuite per check, a testcase per file, a failure per problem (rule, block path, line)
+.IP "\[bu]" 4
+\f[B]\-\-gitlab print the problems as a GitLab Code Quality report: an issue per problem with its\f[R] check/rule, a fingerprint stable while the problem stays, severity (lint minor, the others major) and its file and line
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] with \-\-sarif, \-\-junit or \-\-gitlab, write the report to this file instead of stdout ("\-" is stdout); never an input
+.IP "\[bu]" 4
+\f[B]\-\-skip\f[R] leave these checks out, comma\-separated: validate, lint, links, budget
+.IP "\[bu]" 4
+\f[B]\-\-only\f[R] run just these checks, comma\-separated, the others not at all; cannot go with \-\-skip
+.IP "\[bu]" 4
+\f[B]\-\-rule\f[R] report and fail on just these rules, comma\-separated: any lint rule, validate reason code, dead\-link (links' missing) or budget rule (doc\-words, doc\-minutes, section\-words, section\-minutes); a check with none of them does not run. Cannot go with \-\-write\-baseline
+.IP "\[bu]" 4
+\f[B]\-\-ignore leave these lint rules out (and unfixed with \-\-fix), as lint \-\-ignore\f[R]
+.IP "\[bu]" 4
+\f[B]\-\-max\-words <n>\f[R] the most words a paragraph may hold, as lint \-\-max\-words (default 150)
+.IP "\[bu]" 4
+\f[B]\-\-fail\-on <level>\f[R] error: exit 1 only for errors, every validate, links, budget and read problem and each lint rule lint.severity sets to error; warning (the default): for any problem
+.IP "\[bu]" 4
+\f[B]\-\-fix\f[R] first rewrite each doc in place as upgrade \-\-write, lint \-\-fix and links \-\-check \-\-fix do, naming each file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc whose repeated key or inexact number a rewrite would change is left as it is, named; with \-\-skip links, links are left as written
+.IP "\[bu]" 4
+\f[B]\-\-dry\-run\f[R] with \-\-fix, write nothing and check nothing: print what the fixes would change as diff prints it, each doc as read against the doc fixed, then a would\-fix line per link links \-\-check \-\-fix would mend; exit 1 when anything would change
+.IP "\[bu]" 4
+\f[B]\-\-diff=json\f[R] with \-\-dry\-run, print diff \-\-json's objects, a list of one per doc that would change
+.IP "\[bu]" 4
+\f[B]\-\-staged the staged version of each added, copied, modified or renamed .json doc, as validate\f[R] \-\-staged reads it; the files given are git pathspecs. Cannot go with \-\-fix
+.IP "\[bu]" 4
+\f[B]\-\-since <ref>\f[R] each .json doc added, copied, modified or renamed since the merge base of <ref> and HEAD, as validate \-\-since; deleted ones are skipped. Cannot go with \-\-staged Links are still looked up in the working tree.
+.IP "\[bu]" 4
+\f[B]\-\-new\-since <ref>\f[R] check the docs \-\-since picks (with \-\-staged, the staged ones), and report and fail only on problems whose fingerprint (as \-\-baseline's) the doc did not have at the merge base, read as diff \-\-rev reads it; a doc added since has only new ones. Links are judged on the folder now. A last line counts the old problems left. Cannot go with \-\-since or a baseline
+.IP "\[bu]" 4
+\f[B]\-\-write\-baseline <file>\f[R] write every problem found to this file as a baseline, a JSON list of { file, check, rule, path, fingerprint } (the fingerprint \-\-gitlab gives, kept while the block stays), then report none of them
+.IP "\[bu]" 4
+\f[B]\-\-baseline <file>\f[R] hide the problems in this baseline and fail only on new ones; says how many it hid and names each entry no longer found as fixed (\-\-json: { problems, baselined, fixed })
+.IP "\[bu]" 4
+\f[B]\-\-prune\-baseline\f[R] with a baseline, rewrite it without its fixed entries
+.IP "\[bu]" 4
+\f[B]\-\-cache\f[R] keep each doc's problems in .portable\-doc\-cache.json (beside portable\-doc.json, else here) under a hash of its bytes and one of the config, lint flags and version, and check again only the docs that changed; links again when any doc's anchors changed. Cannot go with \-\-staged or \-\-since
+.IP "\[bu]" 4
+\f[B]\-\-cache\-file <file>\f[R] with \-\-cache, keep the cache in this file instead, for a CI cache step
+.IP "\[bu]" 4
+\f[B]\-\-profile\f[R] after the output, print where the time went: each check's total, the 10 slowest docs with their time per check and the 10 slowest lint rules (on stdout, or stderr when stdout is a report; with \-\-json, as a profile field: { problems, profile })
+.IP "\[bu]" 4
+\f[B]\-\-no\-config\f[R] leave portable\-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
+.IP "\[bu]" 4
+\f[B]\-\-stdin\-filename <path>\f[R] read the doc from stdin and name it by path, with the portable\-doc.json found from its folder and relative links resolved from there; the file there is never read or written. Cannot go with \-\-fix, \-\-staged, \-\-since, \-\-cache, \-\-sarif, \-\-junit or \-\-gitlab
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an \-o, job summary, baseline or cache file it cannot read or write, \-\-staged, \-\-since or \-\-new\-since outside a git checkout, or an unknown ref.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-diff\f[R](1), \f[B]portable\-doc\-links\f[R](1), \f[B]portable\-doc\-lint\f[R](1), \f[B]portable\-doc\-stats\f[R](1), \f[B]portable\-doc\-upgrade\f[R](1), \f[B]portable\-doc\-validate\f[R](1)
