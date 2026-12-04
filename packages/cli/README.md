@@ -2444,6 +2444,17 @@ common words search skips are left out. `--bigrams` counts two words side by
 side instead, such as `rate limit`; `--per-doc` gives each doc its own top
 ten; `--json` prints `{ word, count, share }` rows.
 
+`--unknown` lists the words lint's spelling rule names, from the same
+dictionaries (portable-doc.json's `lint.dictionaries` and `lint.words`) and
+the same words: text runs, not code, links, ids or terms, folded as the rule
+folds them. Each comes with its count, the `file:path` it is first seen at and
+`likely typo of "receive"` when a known word is one edit away and the word is
+seen once or twice; `--json` gives `{ word, count, first, typo }`.
+`--write words.txt` then adds every listed word not flagged as a typo to that
+word list, a file inside the folder read, one per line, sorted and without the
+words it holds, and prints how many it added, so a team turns on the spelling
+rule in one step and is left with the typos to fix.
+
 ## Terms
 
 ```console
