@@ -3478,7 +3478,14 @@ A `.json` file that is not a doc (no blocks, such as `package.json`) gets
 none, and closing a doc clears them. An open `portable-doc.json` gets the
 config reader's error as it is typed, at the key or list item it names, an
 unknown key or rule with the closest one (`did you mean lint?`); a file of
-1 MiB or more is not read. Hover on a block's `"type"` value shows
+1 MiB or more is not read. Hover on one of its keys shows what the key means,
+its default and the value in effect for the file's folder with where it was set
+(this file, `profile strict`, a shared file it extends, or the default), read
+from the text as typed the way `portable-doc config` reads it, and what this
+file's own value overrides or repeats (`This file overrides "sentence" from
+profile strict`). Completion offers the keys each level takes and the file
+lacks, each with its meaning, the rule names in `lint.severity`, and the rules
+in `lint.ignore` and `lint.only`. Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them. Hover inside a
 diagnostic shows its full explanation, example and fix, as `portable-doc codes
 <code>` or `lint --explain <rule>` prints it, and each diagnostic links to its

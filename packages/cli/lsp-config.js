@@ -7,6 +7,8 @@ import { pointerOffsets } from './check-sarif.js';
 import { CONFIG_FILE, parseConfig } from './config.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 
+export { configCompletion, configHover } from './lsp-config-hover.js';
+
 /** The most bytes of portable-doc.json the server reads; a bigger one gets no diagnostics. */
 export const CONFIG_MAX = 1024 * 1024;
 

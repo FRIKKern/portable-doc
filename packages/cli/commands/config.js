@@ -50,8 +50,11 @@ const RESOLVED = ['templates', 'index', 'references', 'journal'];
 const fromHere = (file) => shown(path.relative(process.cwd(), file) || file);
 const label = (from) => (from.startsWith('profile:') ? from : fromHere(from));
 
-/** The settings of `config` (readConfig's, or null) as [{ key, value, source }], `sources` mapping a dotted key to where it was set. */
-export function settingsOf(config, sources = new Map()) {
+/**
+ * The settings of `config` (readConfig's, or null) as [{ key, value, source }], `sources` mapping a dotted key to where
+ * it was set, shown by `labelOf` (a file from the working folder, by default).
+ */
+export function settingsOf(config, sources = new Map(), labelOf = label) {
   const own = config === null ? {} : { ...config };
   for (const key of RESOLVED) if (typeof own[key] === 'string') own[key] = path.relative(process.cwd(), own[key]) || '.';
   const sourceOf = (key) => sources.get(key) ?? [...sources].find(([k]) => k.startsWith(`${key}.`))?.[1];
@@ -65,7 +68,7 @@ export function settingsOf(config, sources = new Map()) {
       if ((isMap(d) || isMap(v)) && !WHOLE.includes(key)) walk(d, v, `${key}.`);
       else {
         const from = v === undefined || v === null ? undefined : sourceOf(key);
-        rows.push({ key, value: from === undefined ? (d ?? null) : v, source: from === undefined ? 'default' : label(from) });
+        rows.push({ key, value: from === undefined ? (d ?? null) : v, source: from === undefined ? 'default' : labelOf(from) });
       }
     }
   };

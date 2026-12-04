@@ -25,7 +25,7 @@ export function scan(text, offset) {
 }
 
 // The keys of the object opening at `start`, but the one at `skip`, and its "type" when that is a string.
-function keysOf(text, start, skip) {
+export function keysOf(text, start, skip) {
   const keys = new Set();
   let type;
   let depth = 0;

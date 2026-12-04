@@ -32,7 +32,7 @@ import { codeActions } from './lsp-actions.js';
 import { citationCompletion, citationDiagnostics, citationFixes, citationHover, referencesChanged } from './lsp-citations.js';
 import { baselines } from './lsp-baseline.js';
 import { budgetProblems, configChanged } from './lsp-budget.js';
-import { CONFIG_MAX, configDiagnostics, isConfig } from './lsp-config.js';
+import { CONFIG_MAX, configCompletion, configDiagnostics, configHover, isConfig } from './lsp-config.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
 import { snippetCompletion } from './lsp-snippets.js';
@@ -376,7 +376,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : (hover(text, p.position) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : isConfig(fileOf(p.textDocument.uri)) ? configHover(text, p.position, fileOf(p.textDocument.uri)) : (hover(text, p.position) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
@@ -386,7 +386,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : isConfig(fileOf(p.textDocument.uri)) ? configCompletion(text, p.position) : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);

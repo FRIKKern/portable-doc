@@ -69,6 +69,11 @@ export function readConfigSources(from = process.cwd()) {
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
+  return configSources(data, file, name);
+}
+
+/** readConfigSources' { config, sources } for `data`, the parsed text of `file` (an editor's, unsaved), its extends chain read from disk. */
+export function configSources(data, file, name = shown(path.relative(process.cwd(), file) || file)) {
   const real = fs.realpathSync(file);
   const merged = withSources(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real)));
   const parsed = parseConfig(merged.data, name, file);
