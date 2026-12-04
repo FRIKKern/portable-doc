@@ -14,6 +14,7 @@ import { fromRtf, importMeta, meterFor } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
+import { fileInside, leftOf } from './import-file.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -116,25 +117,13 @@ export function readXml(text, meter) {
 const child = (node, name, meter) => node?.children.find((c) => meter.spend(1) && c.name === name);
 const words = (node) => (node?.text ?? '').replace(/\s+/g, ' ').trim();
 
-// A file of the project as bytes, or a notice why not: only a file whose real path is inside the project.
-function readInside(project, rel, notices) {
-  const file = path.join(project, rel);
-  try {
-    if (!fs.existsSync(file)) return undefined;
-    const real = fs.realpathSync(file);
-    if (!real.startsWith(fs.realpathSync(project) + path.sep)) {
-      notices.push({ code: 'scrivener_file_left_out', path: '', file: rel, fix: 'it leads outside the project, so it is not read' });
-      return undefined;
-    }
-    if (fs.statSync(real).size > MAX_FILE) {
-      notices.push({ code: 'scrivener_file_left_out', path: '', file: rel, fix: `it is over ${MAX_FILE} bytes` });
-      return undefined;
-    }
-    return fs.readFileSync(real);
-  } catch (error) {
-    notices.push({ code: 'scrivener_file_left_out', path: '', file: rel, fix: readWords(error) });
-    return undefined;
-  }
+// A file of the project (at real path `root`) as bytes, or a notice why not: read through fileInside (import-file.js),
+// so only a regular file inside the project with one name, never a FIFO, at most MAX_FILE bytes.
+function readInside(root, rel, notices, opts) {
+  const got = fileInside(root, rel, MAX_FILE, opts);
+  if (got?.data) return got.data;
+  if (got) notices.push({ code: 'scrivener_file_left_out', path: '', file: rel, fix: got.left ?? `it is over ${MAX_FILE} bytes` });
+  return undefined;
 }
 
 /**
@@ -145,8 +134,15 @@ export function readScrivener(project, { research = false, limits } = {}) {
   const name = binderFile(project);
   if (name === undefined) return { error: { kind: 'read', message: 'no .scrivx binder in the project' } };
   const notices = [];
-  const binderText = readInside(project, name, notices);
-  if (binderText === undefined) return { error: { kind: 'read', message: notices[0]?.fix ?? `cannot read ${name}` } };
+  let home;
+  try {
+    home = fs.realpathSync(project);
+  } catch (error) {
+    return { error: { kind: 'read', message: readWords(error) } };
+  }
+  // The binder as every file the project holds, and not a symbolic link even to one inside it.
+  const binderText = readInside(home, name, notices, { link: false });
+  if (binderText === undefined) return { error: { kind: 'read', message: notices[0] ? leftOf(name, notices[0].fix) : `cannot read ${name}` } };
   const meter = meterFor(limits);
   const { root, cut } = readXml(binderText.toString('utf8'), meter);
   const top = child(root, 'ScrivenerProject', meter);
@@ -172,9 +168,9 @@ export function readScrivener(project, { research = false, limits } = {}) {
   const docOf = (item, extra = []) => {
     const id = UUID.test(item.attrs.UUID ?? '') ? item.attrs.UUID : undefined;
     const own = [];
-    const rtf = id === undefined ? undefined : readInside(project, path.join('Files', 'Data', id, 'content.rtf'), own);
+    const rtf = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'content.rtf'), own);
     const read = rtf === undefined ? { doc: { blocks: [] }, notices: [] } : fromRtf(rtf.toString('utf8'), limits);
-    const synopsis = id === undefined ? undefined : readInside(project, path.join('Files', 'Data', id, 'synopsis.txt'), own);
+    const synopsis = id === undefined ? undefined : readInside(home, path.join('Files', 'Data', id, 'synopsis.txt'), own);
     const data = child(item, 'MetaData', meter);
     const label = labels.get(words(child(data, 'LabelID', meter)));
     const status = statuses.get(words(child(data, 'StatusID', meter)));

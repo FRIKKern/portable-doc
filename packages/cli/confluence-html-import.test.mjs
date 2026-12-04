@@ -87,25 +87,91 @@ test('a hostile export (50,000 pages, a tree 10,000 deep, a 4 MB page) ends with
   assert.equal(json(tmp, 'hostile-out', 'a', 'index.json').title, 'A');
 });
 
-test("index.html is read only as the export's own regular file, within the work budget", () => {
-  const linked = path.join(tmp, 'linked');
-  fs.mkdirSync(linked, { recursive: true });
-  for (const f of ['Home_1.html', 'Child-One_2.html', 'Child-Two_3.html']) fs.copyFileSync(path.join(exp, f), path.join(linked, f));
-  fs.symlinkSync(path.join(exp, 'index.html'), path.join(linked, 'index.html'));
-  assert.equal(isConfluenceHtml(linked), false);
-  const out = path.join(tmp, 'linked-out');
-  assert.deepEqual(importConfluenceHtml(linked, out), { error: { kind: 'read', message: 'index.html is not a regular file of the export' } });
-  assert.equal(fs.existsSync(out), false, 'no doc is written');
-  const size = fs.statSync(path.join(exp, 'index.html')).size;
-  const read = fs.readFileSync;
-  let reads = 0;
-  fs.readFileSync = (...args) => (String(args[0]).endsWith('index.html') && reads++, read(...args));
+// A copy of the export at `name` without its index.html, for `place(folder)` to put one there.
+const without = (name, place) => {
+  const dir = path.join(tmp, name);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['Home_1.html', 'Child-One_2.html', 'Child-Two_3.html']) fs.copyFileSync(path.join(exp, f), path.join(dir, f));
+  place(dir);
+  return dir;
+};
+// Import `dir`, spying on every read: { got, read } with read true when a byte of `file` (the real path) was read.
+const spied = (dir, file, opts) => {
+  const readSync = fs.readSync;
+  const readFileSync = fs.readFileSync;
+  const fds = new Set();
+  const openSync = fs.openSync;
+  let read = false;
+  fs.openSync = (at, ...rest) => {
+    const fd = openSync(at, ...rest);
+    if (fs.realpathSync(String(at)) === file) fds.add(fd);
+    return fd;
+  };
+  fs.readSync = (fd, ...rest) => ((read ||= fds.has(fd)), readSync(fd, ...rest));
+  fs.readFileSync = (at, ...rest) => ((read ||= typeof at !== 'number' && fs.realpathSync(String(at)) === file), readFileSync(at, ...rest));
   try {
-    const got = importConfluenceHtml(exp, path.join(tmp, 'small-out'), { limits: { budget: size - 1 } });
-    assert.deepEqual(got.error, { kind: 'read', message: `index.html is over the import's work budget of ${size - 1}` });
+    return { got: importConfluenceHtml(dir, path.join(dir, '..', `${path.basename(dir)}-out`), opts), read };
   } finally {
-    fs.readFileSync = read;
+    Object.assign(fs, { readSync, readFileSync, openSync });
   }
-  assert.equal(reads, 0, 'index.html is not read');
-  assert.equal(fs.existsSync(path.join(tmp, 'small-out')), false);
+};
+const outside = path.join(tmp, 'outside-index.html');
+fs.copyFileSync(path.join(exp, 'index.html'), outside);
+
+test('an index.html that is a symbolic link out of the export is refused by name and never read', () => {
+  const dir = without('linked', (d) => fs.symlinkSync(outside, path.join(d, 'index.html')));
+  assert.equal(isConfluenceHtml(dir), false);
+  const { got, read } = spied(dir, fs.realpathSync(outside));
+  assert.deepEqual(got, { error: { kind: 'read', message: 'index.html is a symbolic link, so it is not read' } });
+  assert.equal(read, false, 'the outside file is not read');
+  assert.equal(fs.existsSync(path.join(tmp, 'linked-out')), false, 'no doc is written');
+  // Through ..: a link to the export's own index.html by a path that leaves the folder and comes back is a link too.
+  const back = without('linked-back', (d) => fs.symlinkSync(path.join('..', 'linked-back-real', 'index.html'), path.join(d, 'index.html')));
+  fs.mkdirSync(path.join(tmp, 'linked-back-real'));
+  fs.copyFileSync(path.join(exp, 'index.html'), path.join(tmp, 'linked-back-real', 'index.html'));
+  assert.deepEqual(importConfluenceHtml(back, path.join(tmp, 'linked-back-out')).error.message, 'index.html is a symbolic link, so it is not read');
+});
+
+test('an index.html hard-linked to a file outside the export is refused by name and never read', () => {
+  const dir = without('hard', (d) => fs.linkSync(outside, path.join(d, 'index.html')));
+  const { got, read } = spied(dir, fs.realpathSync(outside));
+  assert.deepEqual(got, { error: { kind: 'read', message: 'index.html is a hard link, which can be a file from outside the export, so it is not read' } });
+  assert.equal(read, false, 'no byte of it is read');
+  assert.equal(fs.existsSync(path.join(tmp, 'hard-out')), false, 'no doc is written');
+});
+
+test('an index.html over the work budget is refused by name before a byte of it is read', () => {
+  const file = fs.realpathSync(path.join(exp, 'index.html'));
+  const size = fs.statSync(file).size;
+  const { got, read } = spied(exp, file, { limits: { budget: size - 1 } });
+  assert.deepEqual(got, { error: { kind: 'read', message: `index.html is over the import's work budget of ${size - 1}` } });
+  assert.equal(read, false, 'index.html is not read');
+  assert.equal(fs.existsSync(path.join(tmp, 'DOCS-out')), false, 'no doc is written');
+});
+
+test('an index.html that is a FIFO or a folder is refused without waiting on it', { skip: process.platform === 'win32' }, () => {
+  const fifo = without('fifo', (d) => assert.equal(spawnSync('mkfifo', [path.join(d, 'index.html')]).status, 0));
+  assert.deepEqual(underBudget(1000, () => importConfluenceHtml(fifo, path.join(tmp, 'fifo-out'))), { error: { kind: 'read', message: 'index.html is not a regular file of the export' } });
+  const folder = without('folder', (d) => fs.mkdirSync(path.join(d, 'index.html')));
+  assert.deepEqual(importConfluenceHtml(folder, path.join(tmp, 'folder-out')), { error: { kind: 'read', message: 'index.html is not a regular file of the export' } });
+});
+
+test('a page or an attachment hard-linked to a file outside the export is left out with a notice, never copied', () => {
+  const secret = path.join(tmp, 'secret-page.html');
+  fs.writeFileSync(secret, page('Child Two', '<p>SECRET PAGE</p>'));
+  const dir = without('hard-page', (d) => {
+    fs.copyFileSync(path.join(exp, 'index.html'), path.join(d, 'index.html'));
+    fs.rmSync(path.join(d, 'Child-Two_3.html'));
+    fs.linkSync(secret, path.join(d, 'Child-Two_3.html'));
+    fs.mkdirSync(path.join(d, 'attachments', '2'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'attachments', '2', 'diagram.png'), 'PNG bytes');
+    fs.linkSync(path.join(tmp, 'secret.png'), path.join(d, 'attachments', '2', 'leak.png'));
+  });
+  const out = path.join(tmp, 'hard-page-out');
+  const got = importConfluenceHtml(dir, out);
+  assert.deepEqual(got.notices, [{ code: 'confluence_page_unreadable', path: 'Child-Two_3.html', fix: 'it is a hard link, which can be a file from outside the export, so it is not read' }]);
+  const one = got.docs.find((d) => d.output.endsWith('child-one.json'));
+  assert.deepEqual(one.notices.map((n) => [n.code, n.path]), [['confluence_attachment_left_out', 'attachments/2/leak.png']]);
+  assert.deepEqual(fs.readdirSync(path.join(out, 'home', 'child-one-files')), ['diagram.png']);
+  assert.doesNotMatch(JSON.stringify(fs.readdirSync(out, { recursive: true })), /child-two/);
 });
