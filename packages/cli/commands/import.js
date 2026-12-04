@@ -181,6 +181,8 @@ check resolves [@key] against it (portable-doc.json's references); doi and url k
 A BBCode forum post (.bbcode, .bb; phpBB, vBulletin, Steam) imports too: [h1] and bold [size] lines as headings, marks,
 [url] links, [list] and [olist], [quote="name"] with the name as cite, [code=lang], [table], [img] (never fetched),
 [spoiler] as an expandable and [hr]; [color], [font] and other tags dropped keeping their words, with a notice.
+A Typst file (.typ) imports without running any of its code: headings with their <label> ids, marks, links, lists and
+checklists, term lists and #table as tables, raw blocks, maths as its source, figures, footnotes and #set document.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a

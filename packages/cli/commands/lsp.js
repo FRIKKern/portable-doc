@@ -19,8 +19,11 @@ Each open .json doc gets diagnostics as it is typed: bad JSON at its line and co
 every validate error as an Error and every lint problem as a Warning (with portable-doc.json's
 lint choices, found from the doc's folder), each at the block it names, its code the reason
 code or rule. An open portable-doc.json gets the config reader's error at the key it names (an
-unknown name with the closest one; none at 1 MiB or more). A file that is not a doc gets none;
-closing a doc clears them. Hover on a
+unknown name with the closest one; none at 1 MiB or more), else a Hint at each key set to what its
+extends already gives ("same as profile strict"); hover on a key shows its meaning, default and
+value in effect with its source, as portable-doc config prints it, and completion offers the keys
+of the object it is in and rule names in lint.severity, lint.ignore and lint.only. A file that
+is not a doc gets none; closing a doc clears them. Hover on a
 block's "type" value shows that type's fields, as portable-doc types <type> prints them;
 hover inside a diagnostic shows what portable-doc codes <code> or lint --explain <rule>
 prints for it, and each diagnostic links to its section on the docs site.
@@ -180,7 +183,11 @@ A \`.json\` file that is not a doc (no blocks, such as \`package.json\`) gets
 none, and closing a doc clears them. An open \`portable-doc.json\` gets the
 config reader's error as it is typed, at the key or list item it names, an
 unknown key or rule with the closest one (\`did you mean lint?\`); a file of
-1 MiB or more is not read. Hover on a block's \`"type"\` value shows
+1 MiB or more is not read. A key set to what its \`extends\` already gives gets
+a Hint (\`same as profile strict\`); hover on a key shows its meaning, default
+and value in effect with its source, as \`portable-doc config\` prints it, and
+completion offers the keys of the object it is in, and rule names in
+\`lint.severity\`, \`lint.ignore\` and \`lint.only\`. Hover on a block's \`"type"\` value shows
 that type's fields, as \`portable-doc types <type>\` prints them. Hover inside a
 diagnostic shows its full explanation, example and fix, as \`portable-doc codes
 <code>\` or \`lint --explain <rule>\` prints it, and each diagnostic links to its
