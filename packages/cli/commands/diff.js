@@ -9,6 +9,7 @@ import { isFolder } from '../check.js';
 import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
 import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folders.js';
 import { docSection, page, writePage } from '../diff-html.js';
+import { outlineRows, printOutline } from '../diff-outline.js';
 import { atRev, readme as revReadme } from '../diff-rev.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { isNotebook } from '../notebook-import.js';
@@ -20,9 +21,9 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a> <b> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--outputs] [--verbose] [--color auto|always|never]
+export const usage = `Usage: portable-doc diff <a> <b> [--json | --markdown | --stat | --text | --html [-o out]] [--outline] [--ignore-ids] [--outputs] [--verbose] [--color auto|always|never]
        portable-doc diff <file> --rev <ref> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--outputs] [--verbose]
-       portable-doc diff <old-folder> <new-folder> [--json | --markdown | --stat | --html [-o out]] [--ignore-ids] [--outputs] [--verbose]
+       portable-doc diff <old-folder> <new-folder> [--json | --markdown | --stat | --html [-o out]] [--outline] [--ignore-ids] [--outputs] [--verbose]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. A .json file (or stdin) is a doc; a Markdown note (.md, .markdown, .mdx),
@@ -39,6 +40,10 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
                     nothing when the text is the same; each side at most 20,000 lines
   --html            write one HTML page (inline CSS, no script, light and dark): a summary line, then each
                     added, removed, moved and changed block, changed text marked word by word
+  --outline         compare the sections only: the new doc's headings as an indented outline, each marked
+                    + added, - removed (where it was), > moved (from its old position) or ~ retitled (its old
+                    title shown), unchanged ones dim, with each section's words before and after; exits as
+                    the sections differ, not the blocks; with --json or --markdown, as rows or a nested list
   -o, --output <file>  write the --html page there instead of stdout ("-" is stdout); never an input
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
                     were regenerated; not with --git
@@ -58,7 +63,7 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose' };
+export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose', '--outline': 'outline' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
@@ -68,6 +73,8 @@ function parse(args) {
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
   const other = ['json', 'markdown', 'stat', 'text', 'git'].find((k) => opts[k]);
   if (opts.html && other) throw new UsageError(`--html cannot go with --${other}`);
+  const plain = ['text', 'stat', 'html', 'git'].find((k) => opts[k]);
+  if (opts.outline && plain) throw new UsageError(`--outline cannot go with --${plain}`);
   if (opts.output !== undefined && !opts.html) throw new UsageError('-o goes with --html');
   if (opts.output !== undefined && opts.output !== '-' && files.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   if (opts.ignoreIds && opts.git) throw new UsageError('--ignore-ids cannot go with --git');
@@ -234,7 +241,8 @@ export async function run(args, io) {
   if (folders) {
     // A note a folder diff loads twice (to pair a move) tells its notices once.
     const told = new Set();
-    return diffFolders(files, folders, opts, io, async (f) => {
+    const paint = (code, text) => sgr(!opts.markdown && colorOn(opts.color, io), code, text);
+    return diffFolders(files, folders, opts, io, paint, async (f) => {
       const side = await load(f, io, { outputs: opts.outputs });
       if (!told.has(f)) told.add(f), tellNotices(shown(f), side.notices, opts.verbose, io);
       return side;
@@ -259,6 +267,7 @@ export async function run(args, io) {
   const paint = (op, text) => sgr(color, SGR[op], text);
   if (opts.text) return textDiff(sides, names, paint, io);
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
+  if (opts.outline) return printOutline(outlineRows(a, b), names, opts, io, (code, text) => sgr(color, code, text));
   const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
   if (opts.html) return writePage(htmlPage(result, a, b, names), opts.output, io, ok);
@@ -322,6 +331,21 @@ lines is refused (exit 2).
 doc's own keys differ, or \`no changes\` when the docs are the same. It exits as
 the full listing does, and cannot go with \`--json\`, \`--markdown\` or \`--git\`
 (exit 2).
+
+\`--outline\` compares the sections only, for a doc that was reorganised: the
+new doc's top-level headings as an indented outline, each marked \`+\` added,
+\`-\` removed (shown where it stood), \`>\` moved (\`moved from [8]\`, the old
+heading's block) or \`~\` retitled (\`was "Setup"\`), unchanged ones dim on a
+terminal, each with its section's words before and after (\`7 → 6 words\`).
+A section runs to the next heading of its level or above, as \`section\` cuts
+it. Headings match by id, then as the blocks match, then by the closest text
+(within 2 edits, and a quarter of the text). It exits 1 only when a section was
+added, removed, moved or retitled. \`--json\` gives \`[{ path, status, title:
+{ before, after }, from, to, depth, words: { before, after } }]\`, \`from\` and
+\`to\` the heading's block in each doc or \`null\`; \`--markdown\` writes a
+nested list for a pull request. On two folders it outlines each changed doc
+whose sections differ, and lists each doc added, removed or moved. It cannot go
+with \`--text\`, \`--stat\`, \`--html\` or \`--git\` (exit 2).
 
 \`--html\` writes the same changes as one HTML page for a writer to read: the
 \`--stat\` line, then one box per block in doc order, changed text marked word
