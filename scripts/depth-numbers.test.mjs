@@ -31,6 +31,7 @@ export const OWN = {
   'packages/mcp/catalog.js MAX_NEST': { why: "not the format's depth: how many levels of schema object properties the tool catalog spells out" },
   'packages/cli/commands/types.js MAX_NEST': { why: "not the format's depth: how many levels of nested field types the types command prints" },
   'packages/mcp/limits.js ARGS_LEVEL': { why: "not the format's depth: the one level the arguments object wraps a doc in" },
+  'packages/text/man-import.js MAX_NEST': { why: "not the format's depth: how many .RS levels of a man page nest in the item above; deeper ones sit in the deepest, words kept, so a table cell's words are gathered at most that many times" },
   'packages/text/pandoc-import.js MAX_DIV_DEPTH': { why: "not the format's depth: how many Pandoc fenced divs deep the pass re-counts colons for; deeper divs keep their fence lines as text, so the colons it writes stay linear in the text" },
 };
 
