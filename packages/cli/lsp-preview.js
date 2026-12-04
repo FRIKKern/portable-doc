@@ -8,6 +8,7 @@ import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { isRenderable, parseDoc, renderHtml, standalonePage, stylesheet } from './shared.js';
+import { themeCss } from './page-theme.js';
 import { titleOf } from './commands/render.js';
 import { FORMATS, formatRow, orList } from './formats.js';
 import { pageLang } from './page-lang.js';
@@ -36,7 +37,7 @@ async function rendered(doc, format, file) {
     const css = stylesheet();
     if (css === null) return { refused: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
     const title = titleOf(doc, file);
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }) }) };
+    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto') }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

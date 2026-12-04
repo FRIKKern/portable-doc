@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // doctor --fix: each problem doctor finds that has a known repair, repaired by the owning command's own code (init's
 // config, hook, editor and doc steps, check --write-baseline, a mkdir for the templates or journal folder), one step
-// each: wrote, skipped (and why) or refused. A file there that is not ours is refused without --yes, and an unknown
-// config key is never removed: it is shown with the closest known key.
+// each: wrote, skipped (and why) or refused. A file there that is not ours is refused without --yes, a path outside the
+// repo (real paths: links followed) is refused even with --yes, and an unknown config key is never removed: it is shown
+// with the closest known key.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { readBaseline } from './check-baseline.js';
-import { CONFIG_FILE, findConfig, readConfig } from './config.js';
+import { CONFIG_FILE, findConfig, outside, readConfig, repoRoot } from './config.js';
 import { jsonText, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { run as check } from './commands/check.js';
@@ -20,6 +21,33 @@ export const FIX_STEPS = ['config', 'hook', 'editor', 'doc', 'baseline', 'templa
 
 const named = (file) => (file ? shown(path.relative(process.cwd(), file) || file) : null);
 const failing = (checks, name) => checks.find((c) => c.name === name && !c.ok);
+
+/** `file`'s real path: its nearest existing entry's links followed, the rest joined on; null when that entry is a link to nothing. */
+function realOf(file) {
+  const full = path.resolve(file);
+  let at = full;
+  while (!fs.lstatSync(at, { throwIfNoEntry: false }) && path.dirname(at) !== at) at = path.dirname(at);
+  try {
+    return path.join(fs.realpathSync(at), path.relative(at, full));
+  } catch {
+    return null;
+  }
+}
+
+// The steps whose path portable-doc.json names: a refusal says which key to edit.
+const CONFIG_PATHS = new Set(['baseline', 'templates', 'journal']);
+
+/**
+ * Why `step` does not write `file`: on real paths, it is not inside the repo `dir` is in (config.js's extends guard,
+ * outside()), so `..`, an absolute path, or a link inside the repo to a folder outside it or to nothing is refused;
+ * nor is anything in the repo's .git folder (its hooks and config) written.
+ */
+function escapes(dir, step, file) {
+  const real = realOf(file);
+  const rel = real === null ? null : path.relative(repoRoot(realOf(dir) ?? path.resolve(dir)), real);
+  const where = rel === null || outside(rel) ? 'is outside the repo' : rel === '.git' || rel.startsWith(`.git${path.sep}`) ? "is in the repo's .git folder" : null;
+  return where && `${where}; nothing is written there${CONFIG_PATHS.has(step) ? `: edit "${step}" in ${CONFIG_FILE}` : ''}`;
+}
 
 /** The steps for what `find()` reports now: [step, file, why refused or null, write() giving { done, why }]. */
 function plan(dir, docs, find, yes, io) {
@@ -62,7 +90,13 @@ function plan(dir, docs, find, yes, io) {
   }
   if (config?.templates && failing(checks, 'templates') && !fs.existsSync(config.templates)) steps.push(['templates', config.templates, null, () => made(config.templates)]);
   if (config?.journal && !fs.existsSync(config.journal)) steps.push(['journal', config.journal, null, () => made(config.journal)]);
-  return steps;
+  // Every path a step writes is held inside the repo, before any other reason (so --yes never writes outside it).
+  // Not the hook's: git says where hooks go (a worktree's are in the main checkout's .git, or core.hooksPath).
+  return steps.map(([step, file, refused, write]) => {
+    if (step === 'hook' || !file) return [step, file, refused, write];
+    const out = escapes(dir, step, file) ?? (step === 'editor' ? escapes(dir, step, path.join(dir, SCHEMA_FILE)) : null);
+    return [step, file, out ?? refused, write];
+  });
 }
 
 /** Why the config there is not rewritten: an unknown key or rule kept and shown with its closest known name, or the reader's message. */
