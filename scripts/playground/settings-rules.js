@@ -1,0 +1,62 @@
+// The Rules table's meaning and option columns: each lint rule's short meaning (lint-meaning.js, what
+// lint --rules prints, so a new rule shows with no change here) and the portable-doc.json lint keys its
+// row edits, each shown as its box shows it and written back against the settings' profile, where the
+// CLI's strict reader then checks it. Plain functions: the tests run them without a browser.
+import { HEADING_CASES } from '../../packages/cli/lint-case.js';
+import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
+import { profileOf, settingsText } from './settings-profile.js';
+
+/**
+ * Each rule's options: its lint key and how the table edits it: `number` a whole number, `choice` one of
+ * `choices` ('' leaves it unset), `list` words split at commas and line breaks, `dictionary` a pasted word
+ * list, one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
+ */
+export const RULE_OPTIONS = {
+  'long-paragraph': [{ key: 'maxWords', kind: 'number' }],
+  'long-sentence': [{ key: 'maxSentenceWords', kind: 'number' }],
+  'heading-case': [{ key: 'headingCase', kind: 'choice', choices: HEADING_CASES }],
+  spelling: [{ key: 'dictionaries', kind: 'dictionary' }, { key: 'words', kind: 'list' }],
+  'tag-unknown': [{ key: 'tags', kind: 'list' }],
+  'link-domain': [{ key: 'domains', kind: 'list' }],
+};
+
+const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
+const words = (raw) => raw.split(/[,\n]/).map((word) => word.trim()).filter(Boolean);
+
+/** What `rule` flags, as lint --rules says it; '' for a rule with no meaning written. */
+export const meaningOf = (rule) => LINT_RULES[rule]?.[0] ?? '';
+
+// An option's value as its box shows it: a list joined with commas, a dictionary's words one per line.
+function shownValue(kind, value) {
+  if (value === undefined) return '';
+  if (kind === 'list') return value.join(', ');
+  if (kind === 'dictionary') return value.flat().join('\n');
+  return `${value}`;
+}
+
+/** `rule`'s option boxes under parsed `config` (null: the defaults): [{ key, kind, choices?, value }], value as its box shows it. */
+export function optionsOf(config, rule) {
+  const lint = config?.lint ?? {};
+  return (RULE_OPTIONS[rule] ?? []).map((option) => ({ ...option, value: shownValue(option.kind, lint[option.key]) }));
+}
+
+// A box's `raw` text as the value written under its key; undefined unsets the key. A number that is not one
+// is written as typed, so the reader names lint.<key> in its message.
+function written(kind, raw) {
+  const text = raw.trim();
+  if (text === '') return undefined;
+  if (kind === 'number') return /^\d+$/.test(text) ? Number(text) : text;
+  if (kind === 'list') return words(text);
+  if (kind === 'dictionary') return [words(text)];
+  return text;
+}
+
+/** Valid settings `text` with lint.`key` set from its box's `raw` text ('' unsets it, so the profile's value applies), written against its profile. */
+export function withRuleOption(text, key, raw) {
+  const data = /\S/.test(text) ? JSON.parse(text) : {};
+  const lint = { ...(data.lint ?? {}) };
+  const value = written(KIND[key], raw);
+  if (value === undefined || (Array.isArray(value) && !value.flat().length)) delete lint[key];
+  else lint[key] = value;
+  return settingsText({ ...data, lint }, profileOf(text));
+}

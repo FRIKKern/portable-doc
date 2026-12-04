@@ -142,6 +142,8 @@ const CASES = [
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],
   // The 2 MiB doc twice, as diff sends it, the second reversed: a row per block, every block matched by id.
+  // Every setting of a config with a profile under it: a reply of a few kilobytes, whatever the docs.
+  ['config', 'config', { config: { extends: 'strict', lint: { maxWords: 120 } } }],
   ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
 ];
 
