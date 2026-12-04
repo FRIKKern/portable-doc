@@ -25,6 +25,7 @@ const escapeHtml = (value) => String(value)
 /** The commands whose example cannot run in a sample folder at build time, and why. */
 export const NO_RUN = {
   blame: 'it reads the git history of the doc, and the sample folder is no git checkout',
+  changelog: 'it reads the git history of the folder, and the sample folder is no git checkout',
   history: 'it reads the git history of the doc, and the sample folder is no git checkout',
   hook: 'it writes a git pre-commit hook, and the sample folder is no git checkout',
   init: 'it installs a git pre-commit hook, and the sample folder is no git checkout',

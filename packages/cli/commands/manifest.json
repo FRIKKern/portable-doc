@@ -13,6 +13,7 @@
   {"name":"post","order":3.3,"synopsis":"<file> --to <slack or discord>","summary":"print a doc as Slack or Discord messages, or post them to a channel webhook"},
   {"name":"diff","order":4,"synopsis":"<a> <b>","summary":"compare two docs block by block"},
   {"name":"history","order":4.1,"synopsis":"<file>","summary":"list the git commits that changed a doc, with words and blocks added and removed"},
+  {"name":"changelog","order":4.15,"synopsis":"<folder> --since <ref>","summary":"write what changed in a folder of docs since a git commit, as a doc for release notes"},
   {"name":"blame","order":4.2,"synopsis":"<file>","summary":"name the last git commit that changed each block of a doc"},
   {"name":"preview","order":5,"synopsis":"<file or folder>","summary":"serve a doc on 127.0.0.1 and reload it as the file changes"},
   {"name":"import","order":6,"synopsis":"[file]","summary":"turn a Markdown, notebook or HTML file into a doc"},
