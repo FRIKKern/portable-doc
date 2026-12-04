@@ -20,6 +20,7 @@ import { writeFormats } from './lib/docs-formats.mjs';
 import { blockFormats, blockFormatsCss } from './lib/docs-block-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
+import { writeRecipes } from './lib/docs-recipes.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -479,7 +480,7 @@ export function generateDocsSite(output = defaultOutput) {
     const fixtureCards = variants.map(([id, label]) => `<article class="card"><h3>${escapeHtml(label)}</h3><p>Exact synced HTML snapshot. Barkpark-local assets are inventoried in the build manifest.</p><a href="fixtures/${id}.html" download>Download HTML snapshot</a></article>`).join('\n');
     const blockPages = writeBlockPages(staging, stamp);
     const playground = writePlayground(staging, { page, stamp });
-    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
+    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
@@ -511,6 +512,7 @@ export function generateDocsSite(output = defaultOutput) {
       examples: writeExamples(staging, page, stamp),
       lintRules: writeLintRules(staging, page, stamp),
       formats: writeFormats(staging, page, stamp),
+      recipes: writeRecipes(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     // Last, from one list: every page written above (sitePages), so a new page is searchable with no edit

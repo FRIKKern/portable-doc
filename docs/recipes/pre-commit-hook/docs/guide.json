@@ -1,0 +1,7 @@
+{
+  "title": "Harbour guide",
+  "blocks": [
+    { "type": "heading", "level": 1, "content": [{ "type": "text", "value": "Harbour guide" }] },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The fuel dock opens at six." }] }
+  ]
+}

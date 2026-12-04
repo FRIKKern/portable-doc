@@ -1,0 +1,8 @@
+{
+  "title": "Harbour guide",
+  "blocks": [
+    { "type": "heading", "level": 1, "content": [{ "type": "text", "value": "Harbour guide" }] },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The fuel dock opens at " }, { "type": "text", "value": "six", "marks": ["bold"] }, { "type": "text", "value": "." }] },
+    { "type": "list", "ordered": false, "task": true, "items": [{ "checked": false, "text": "Book a berth" }, { "checked": true, "text": "Pay the harbour fee" }] }
+  ]
+}

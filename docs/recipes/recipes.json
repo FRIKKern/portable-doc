@@ -1,0 +1,65 @@
+[
+  {
+    "id": "new-problems-only",
+    "title": "Gate a pull request on new problems only",
+    "goal": "An old docs folder has problems nobody will fix today. Record them once, so CI fails only on the problems a pull request adds.",
+    "steps": [
+      { "say": "Record every problem the folder has now. Commit `check-baseline.json`.", "run": "check docs/ --write-baseline check-baseline.json", "shows": ["baseline: 1 hidden, written to check-baseline.json"] },
+      { "say": "A pull request adds a page.", "run": "import pr/tides.md -o docs/tides.json" },
+      { "say": "CI checks against the baseline: the old problem stays hidden, the new one fails the step.", "run": "check docs/ --baseline check-baseline.json", "exit": 1, "shows": ["docs/tides.json: lint heading-jump at /blocks/1", "baseline: 1 hidden"] }
+    ],
+    "then": "Without a file to keep, `check --new-since origin/main` asks git instead: only problems the branch adds fail."
+  },
+  {
+    "id": "notion-export",
+    "title": "Move a Notion export into docs",
+    "goal": "Notion's HTML export names every page and folder with a 32-digit id and links pages by those names. Import the folder whole, so the docs get plain names and links that still work.",
+    "steps": [
+      { "say": "Import the export folder.", "run": "import export/ -o docs/", "shows": ["-> docs/harbour-guide.json", "-> ./berths.json"] },
+      { "say": "Each page is now a doc named for its title, and its links point at the other docs.", "run": "check docs/", "shows": ["links: 0 problems"] }
+    ]
+  },
+  {
+    "id": "confluence",
+    "title": "Publish a folder to Confluence storage",
+    "goal": "Write every doc in a folder as Confluence storage format, the XHTML a Confluence page body is saved as.",
+    "steps": [
+      { "say": "Convert the folder. Each doc gets an `.xml` beside the same path.", "run": "convert docs/ confluence/ --from json --to confluence", "shows": ["confluence/guide.xml", "confluence/berths/north.xml"] },
+      { "say": "One doc to stdout, to paste or send to the Confluence API.", "run": "render docs/guide.json --format confluence", "shows": ["<h1>Harbour guide</h1>"] }
+    ],
+    "then": "`--format email` writes the same doc as an email body instead, every style inline."
+  },
+  {
+    "id": "team-words",
+    "title": "Keep a team's words consistent",
+    "goal": "Some docs say email, one says e-mail. Find the spellings that disagree, pick the team's word, and fix the docs.",
+    "steps": [
+      { "say": "List spellings that differ only by case, a hyphen or a space.", "run": "terms --suggest docs", "shows": ["email (4 uses)"] },
+      { "say": "Add the clear winners to `lint.terms` in `portable-doc.json`.", "run": "terms --suggest docs --write", "shows": ["e-mail"] },
+      { "say": "lint now flags the other spelling.", "run": "lint docs/", "exit": 1, "shows": ["docs/harbour.json: terms at /blocks/0"] },
+      { "say": "`--fix --write` puts the team's word in.", "run": "lint docs/ --fix --write", "shows": ["fixed terms"] },
+      { "run": "lint docs/" }
+    ]
+  },
+  {
+    "id": "agent-fixes-lint",
+    "title": "Give an agent the MCP server and ask it to fix lint problems",
+    "goal": "Let an AI agent read and fix the docs through the portable-doc MCP server, with no server or key to set up.",
+    "steps": [
+      { "say": "Print the lines to paste into the client's config (`cursor` and `vscode` work too). It prints the full path of the bin; here it is shown from the checkout's root.", "mcp": "--config claude", "shows": ["\"mcpServers\"", "packages/mcp/bin/portable-doc-mcp.mjs"] },
+      { "say": "What the agent will find:", "run": "lint docs/", "exit": 1, "shows": ["docs/notes.json: heading-jump at /blocks/1", "docs/notes.json: empty-paragraph at /blocks/2"] }
+    ],
+    "then": "Then ask the agent: \"Lint docs/notes.json with the portable-doc lint tool and fix: true, then fix what is left with apply_ops.\" The lint tool fixes the heading jump and the empty paragraph on a copy and gives back the fixed doc."
+  },
+  {
+    "id": "pre-commit-hook",
+    "title": "Add the pre-commit hook",
+    "goal": "Refuse a commit whose staged docs fail validate, lint or links, before it reaches CI. In a git checkout:",
+    "git": true,
+    "steps": [
+      { "say": "Install the hook. `--check` runs `check --staged` in it.", "run": "hook install --check", "shows": ["installed: .git/hooks/pre-commit"] },
+      { "run": "hook status", "shows": ["installed"] }
+    ],
+    "then": "`init` sets this up together with `portable-doc.json`, the schema and the editor settings."
+  }
+]
