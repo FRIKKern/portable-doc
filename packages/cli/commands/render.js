@@ -27,6 +27,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
+import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
@@ -252,7 +253,9 @@ export async function run(args, io) {
     const search = opts.search ? searchParts(doc) : null;
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
     const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null, wikilink: resolve && htmlWikilink(resolve) });
+    // A long page remembers where the reader stopped (meta.resume true or false decides); it needs the heading ids.
+    const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
@@ -264,9 +267,9 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
-      // Search and progress share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
-      const extras = [search, progress].filter(Boolean);
-      const joined = (key) => extras.map((x) => x[key]).join('\n');
+      // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
+      const extras = [search, progress, resume].filter(Boolean);
+      const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
       const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE].filter(Boolean).join('\n');
@@ -668,6 +671,17 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   neither shows. Headings get ids, as with \`--heading-ids\`. \`meta.progress\`
   set to \`true\` in a doc turns it on for that doc:
   \`npx portable-doc render notes.json --format html --standalone --progress -o notes.html\`.
+- \`--format html --standalone\` on a long doc, over 3,000 words, remembers
+  where each reader stopped: as the reader scrolls, at most once a second,
+  the id of the last heading passed is kept in that reader's browser storage
+  under the page's path. A later visit without a \`#\` anchor shows a small
+  bar, "Continue where you left off:" and that section's heading as a link,
+  with a Dismiss button that forgets the place. Only a heading id is stored;
+  nothing is sent anywhere, no cookie is set, the inline script holds no doc
+  text (it reads the heading off the page) and its Content-Security-Policy
+  allows it by its hash. With storage blocked the page works as before; in
+  print the bar is hidden. Headings get ids, as with \`--heading-ids\`.
+  \`meta.resume\` set to \`true\` turns it on for a shorter doc, \`false\` off.
 - \`--standalone --table-tools\` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with

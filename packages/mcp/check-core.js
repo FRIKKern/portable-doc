@@ -21,8 +21,8 @@ export function validateRows(doc) {
 }
 
 /** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, allowed local hosts, date form, table-wide's and image-heavy's limits (image-heavy weighing data: images) the links that reach each #name and the headings of the docs relative links go to (`headingsOf`), and `severity` on each rule lint.severity (`severity`) sets; `skip` unset, the rules off by default. */
-export const lintRows = (doc, { skip = offRules(new Set()), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, headingsOf } = {}) =>
-  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, headingsOf }).filter((p) => !skip.has(p.rule)), severity);
+export const lintRows = (doc, { skip = offRules(new Set()), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, headingsOf } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, headingsOf }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {
