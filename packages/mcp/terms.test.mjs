@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exactKeys, optionalNonNil, same, subsetKeys, termOrder } from './ops/terms.js';
+import { exactKeys, optionalNonNil, same, subsetKeys, termOrder } from '../cli/ops/terms.js';
 
 test('termOrder sorts like Elixir: numbers, atoms (false, nil, true), maps, lists, strings', () => {
   const mixed = ['b', [1], { a: 1 }, true, null, 2, 'a', false, 1];

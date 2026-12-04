@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { MAX_ERRORS, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
-import { applyOps } from './ops/apply.js';
-import { ensureIds, normalizeRenderShapes } from './ops/persist.js';
-import { project } from './ops/table.js';
+import { applyOps } from '../cli/ops/apply.js';
+import { ensureIds, normalizeRenderShapes } from '../cli/ops/persist.js';
+import { project } from '../cli/ops/table.js';
 import { callTool } from './tools.js';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
