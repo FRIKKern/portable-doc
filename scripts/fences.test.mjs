@@ -10,8 +10,10 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 test('npm run fences runs scripts/fences.mjs, and CI runs everything it runs', () => {
   assert.equal(pkg.scripts.fences, 'node scripts/fences.mjs');
-  // The checks are steps of npm run check; the scan files are root test files, which it runs whole.
-  for (const check of CHECKS) assert.ok(pkg.scripts.check.includes(`node ${check}`), `${check} is not in npm run check`);
+  // The checks are steps of npm run check:fast, which npm run check runs first; the scan files are root test files,
+  // which it runs whole.
+  assert.ok(pkg.scripts.check.startsWith('npm run check:fast && '), 'npm run check does not start with npm run check:fast');
+  for (const check of CHECKS) assert.ok(pkg.scripts['check:fast'].includes(`node ${check}`), `${check} is not in npm run check:fast`);
   for (const file of [...SCANS, PIN.file]) {
     assert.match(file, /^scripts\/[^/]+\.test\.mjs$/, file);
     assert.ok(fs.existsSync(path.join(root, file)), `${file} is gone`);
