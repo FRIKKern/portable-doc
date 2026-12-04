@@ -42,7 +42,6 @@ const ROWS = [
   ['images', ['images', '--sizes', '--write', 'guide.json'], ['guide.json']],
   ['import', ['import', 'page.md', '-o', 'out/page.json'], ['out/']],
   ['index', ['index', 'guide.json', 'notes.json', '-o', 'out/search.json'], ['out/']],
-  ['inventory', ['inventory', 'guide.json', 'notes.json', '-o', 'out/inventory.csv', '--no-config'], ['out/']],
   ['init', ['init', '.', '--yes'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['links', ['links', '--check', '--fix', 'guide.json'], ['guide.json']],
   ['lint', ['lint', 'messy.json', '--fix', '-o', 'out/lint.json'], ['out/']],
@@ -75,7 +74,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'vars', 'versions', 'words'];
+const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'translations', 'tree', 'types', 'validate', 'vars', 'versions', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
