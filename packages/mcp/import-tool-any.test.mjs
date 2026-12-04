@@ -45,6 +45,7 @@ const SAMPLES = {
   text: 'Notes\n\nPack water before noon.\n',
   rtf: '{\\rtf1\\ansi {\\info{\\title Notes}}Pack {\\b water} before noon.\\par}',
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
+  jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
 };
 
 const call = (args) => callTool({}, 'import', args);

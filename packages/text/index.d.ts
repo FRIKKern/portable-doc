@@ -818,6 +818,19 @@ export function fromBibtex(text: string, limits?: Partial<ImportLimits> | WorkMe
 };
 
 /**
+ * Jira wiki markup, the text of a Jira issue or comment, as a doc: h1. to h6. headings; *b* _i_ -s- +u+ and
+ * {{code}} marks, ^sup^ and ~sub~ as text marked sup or sub; [words|url] links when safeUrl keeps them; * and #
+ * lists nested by repeat; ||head|| and |cell| tables; {code:lang} and {noformat} code; {quote} and bq.
+ * blockquotes; {info} {tip} {note} {warning} and {panel:title=…} callouts; !url|alt=…! images, never fetched;
+ * ---- dividers; \x escapes and &#n; references. Any other {macro} keeps its words with one notice per name.
+ * Every line, inline run, cell and macro body is charged to the import's work meter. Never throws.
+ */
+export function fromJira(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { blocks: Block[] };
+  notices: ({ code: 'markup_kept_as_text'; importer: 'jira'; path: string; line: number; macro: string; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

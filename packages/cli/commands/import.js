@@ -173,6 +173,8 @@ An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold
 heading styles as headings, list paragraphs as lists, tables and HYPERLINK fields as links; pictures and objects noticed.
 A BibTeX or BibLaTeX file (.bib) imports as a References doc: one paragraph per entry, its id the citation key, so
 check resolves [@key] against it (portable-doc.json's references); doi and url kept as links, never fetched.
+Jira wiki markup (.jira, an issue's or comment's text; convert --from jira) imports too: h1. headings, marks, [links],
+nested * and # lists, || tables, {code}, {quote}, panels as callouts and !images! (never fetched); other macros noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
