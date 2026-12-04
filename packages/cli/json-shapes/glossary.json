@@ -1,0 +1,15 @@
+{
+  "description": "glossary <folder> --glossary <doc> --json: each term's first use in each doc with its definition's address, the terms nobody uses and the undefined jargon",
+  "type": "object", "additionalProperties": false, "required": ["links", "unused", "undefined"],
+  "properties": {
+    "links": {
+      "type": "array",
+      "items": {"type": "object", "required": ["file", "path", "term", "anchor", "href"], "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "term": {"type": "string"}, "anchor": {"type": ["string", "null"]}, "href": {"type": "string"}}}
+    },
+    "unused": {"type": "array", "items": {"type": "string"}},
+    "undefined": {
+      "type": "array",
+      "items": {"type": "object", "required": ["word", "docs"], "properties": {"word": {"type": "string"}, "docs": {"type": "integer"}}}
+    }
+  }
+}

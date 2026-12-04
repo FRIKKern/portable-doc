@@ -69,6 +69,8 @@ const FILES = {
   'note.textbundle/': { 'text.md': NOTE, 'info.json': '{"version":2,"type":"net.daringfireball.markdown"}' },
   'papers/': { 'intro.json': { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'As in ' }, { type: 'code', value: '[@knuth1984]' }] }] }, 'method.json': { blocks: [{ type: 'paragraph', content: [{ type: 'code', value: '[@knuth1984; @lamprt1994]' }] }] } },
   'refs.json': { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => para(id, id)) },
+  'glossary.json': { title: 'Glossary', blocks: [{ id: 'api', type: 'heading', level: 2, text: 'API' }, { id: 'tide-window', type: 'heading', level: 2, text: 'Tide window' }, para('also', 'Also: slack water'), { id: 'bollard', type: 'heading', level: 2, text: 'Bollard' }] },
+  'guides/': { 'deploy.json': { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Call the API before the tide window closes.' }] }] }, 'moor.json': { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Moor in slack water.' }] }] } },
   'notes.enex': '<?xml version="1.0" encoding="UTF-8"?>\n<en-export><note><title>Notes</title><content><![CDATA[<en-note><div>The fox jumps.</div></en-note>]]></content></note></en-export>\n',
 };
 

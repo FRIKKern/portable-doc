@@ -27,6 +27,7 @@ const every = {
   index: 'search.json',
   references: 'references.json',
   journal: 'journal',
+  glossary: 'glossary.json',
   extends: 'strict',
 };
 const keys = (o) => Object.keys(o).sort();

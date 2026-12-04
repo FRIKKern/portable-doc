@@ -63,6 +63,11 @@ export const EXAMPLES = {
     references: { title: 'References', blocks: ['darwin1898', 'kelvin1882', 'airy1845'].map((id) => para(id, id)) },
   },
   concat: { docs: [TIDES, MOORINGS] },
+  glossary: {
+    docs: [{ name: 'guides/moor.json', doc: { blocks: [{ id: 'moor', type: 'paragraph', content: [words('Moor at the berth in slack water.')] }] } }],
+    glossary: { title: 'Glossary', blocks: [{ type: 'heading', level: 2, text: 'Berth' }, { type: 'heading', level: 2, text: 'Tide window' }, para('also', 'Also: slack water')] },
+    link: true,
+  },
   config: { config: { extends: './team.json', lint: { maxWords: 120 } }, files: { 'team.json': { extends: 'strict', exclude: ['drafts/**'] } } },
   formats: {},
   convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },

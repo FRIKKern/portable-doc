@@ -69,6 +69,12 @@ const paperDocs = [{ name: 'a.json', doc: cites('knuth1984') }, { name: 'b.json'
 for (const { name, doc } of paperDocs) write(papers, name, doc);
 const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => ({ id, type: 'paragraph', text: id })) };
 const REFS = write(tmp, 'refs.json', refs);
+const glossaryDoc = { title: 'Glossary', blocks: [{ type: 'heading', level: 2, content: words('Berth') }, { type: 'paragraph', content: words('Also: mooring') }, { type: 'heading', level: 2, content: words('Tide') }, { type: 'heading', level: 2, content: words('Bollard') }] };
+const GLOSSARY = write(tmp, 'glossary.json', glossaryDoc);
+const glossed = path.join(tmp, 'glossed');
+fs.mkdirSync(glossed);
+const glossedDocs = [{ name: 'a.json', doc: { blocks: [{ type: 'paragraph', content: words('Book a berth before the tide turns.') }] } }, { name: 'b.json', doc: { blocks: [{ type: 'paragraph', content: words('A mooring is free.') }] } }];
+for (const { name, doc } of glossedDocs) write(glossed, name, doc);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -109,6 +115,8 @@ const PAIRS = {
       const named = ({ docs: files, ...row }) => ({ ...row, names: files.map(base) });
       return { cited: r.cited.map(named), missing: r.missing.map(named), unused: r.unused };
     } },
+  glossary: { cli: [glossed, '--glossary', GLOSSARY, '--json'], tool: { docs: glossedDocs, glossary: glossaryDoc, glossary_name: '../glossary.json' }, shape: ['name'],
+    cli_: (r) => ({ ...r, links: r.links.map((l) => ({ ...l, file: base(l.file) })) }) },
   convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
     cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },

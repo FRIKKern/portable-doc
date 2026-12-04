@@ -143,6 +143,8 @@ const CASES = [
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],
+  // The 2 MiB doc as the one doc and as the glossary, linked: every level-2 heading a term, each used once, and the doc sent back.
+  ['glossary', 'glossary', { docs: [{ name: 'doc.json', doc: DOC }], glossary: DOC, link: true }],
   // The 2 MiB doc twice, as diff sends it, the second reversed: a row per block, every block matched by id.
   // Every setting of a config with a profile under it: a reply of a few kilobytes, whatever the docs.
   ['config', 'config', { config: { extends: 'strict', lint: { maxWords: 120 } } }],
