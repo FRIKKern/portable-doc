@@ -866,6 +866,13 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
+    // With scroll sync on, the preview outlines the top-level block the jump lands in.
+    if (range && syncOn) setPicked(blockAtOffset(linesNow(area), range.start));
+  };
+  // The Images tab's alt field: the image's alt rewritten in the editor as the Fields pane does, one change Undo takes back.
+  const setImageAlt = (path, alt) => {
+    const done = setBlockField(path, 'alt', alt);
+    setStatus(done.error ? `Alt text not changed: ${done.error}.` : `Changed the alt text of ${path}.`);
   };
   // Scroll sync's pieces: the editor's block lines (read again only when its text changes), the
   // preview's marked blocks in its scroll space, and the follower moved to the leader's block.
@@ -1365,7 +1372,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} onSetAlt={editingMarkdown ? undefined : setImageAlt} />
       </div>
     </>
   );

@@ -300,7 +300,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
   // A writer file with a label (text-formats.js) adds a tab past the ten text tabs the playground had.
-  assert.equal(panels.length, 17 + TEXT_FORMATS.length - 10, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks, Lint, Check and Readability panels, and a tab added since');
+  assert.equal(panels.length, 18 + TEXT_FORMATS.length - 10, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks, Lint, Check, Readability and Images panels, and a tab added since');
   const labels = { latex: 'LaTeX', confluence: 'Confluence', man: 'Man page', wikitext: 'Wikitext', rst: 'reStructuredText', org: 'Org', asciidoc: 'AsciiDoc' };
   for (const row of TEXT_FORMATS.filter((r) => !['markdown', 'text', 'email'].includes(r.name))) labels[row.name] = row.label;
   for (const [id, label] of Object.entries(labels)) assert.match(html, new RegExp(`<button[^>]*id="pg-tab-${id}"[^>]*>${label}</button>`), `the ${id} tab`);

@@ -160,6 +160,7 @@ const PANES = [
   { pane: 'Lint', props: { view, json: JSON_TEXT, onJump: nothing, onFix: nothing }, page: false },
   { pane: 'Check', props: { view, found, fresh: new Set(found.rows.slice(0, 1)), onJump: nothing, onFix: nothing }, page: false },
   { pane: 'Readability', props: { view, onJump: nothing }, page: false },
+  { pane: 'Images', props: { view: { ...view, doc: { blocks: [{ type: 'image', src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', alt: 'IMG_01.png', width: 40 }, { type: 'figure', caption: 'The quay', child: { type: 'image', src: 'quay.png' } }] } }, onJump: nothing, onSetAlt: nothing }, page: false },
   { pane: 'MarkdownBox', props: { onDoc: nothing, onHtml: nothing, onClose: nothing } },
   { pane: 'FindPane', props: { doc: DOC, onJump: nothing, onReplace: () => ({ replaced: 0 }) } },
   { pane: 'ShortcutsPanel', props: { onClose: nothing } },

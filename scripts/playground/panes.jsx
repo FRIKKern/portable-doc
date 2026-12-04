@@ -1,6 +1,6 @@
 // The playground's output tabs (the live render, then its HTML, email HTML, Markdown, text and
 // every other text format of the formats table: LaTeX, Confluence, man page and more; what changed
-// since the doc was opened, every block with its path, lint's problems, check's problems and each section's readability) and the box that
+// since the doc was opened, every block with its path, lint's problems, check's problems, each section's readability and each image) and the box that
 // turns pasted Markdown into a doc, and the Find pane.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
@@ -12,6 +12,7 @@ import { Lint } from './lint-pane.jsx';
 import { Check } from './check-pane.jsx';
 import { checkTabOf, checkTitleOf, newRowsOf, openedOf } from './check.js';
 import { Readability } from './readability-pane.jsx';
+import { Images } from './images-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
@@ -32,11 +33,12 @@ const TABS = [
   ['lint', 'Lint'],
   ['check', 'Check'],
   ['readability', 'Readability'],
+  ['images', 'Images'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
 // The tabs that list rather than write the doc: nothing to copy or download from them.
-const LISTS = ['changes', 'blocks', 'lint', 'check', 'readability'];
+const LISTS = ['changes', 'blocks', 'lint', 'check', 'readability', 'images'];
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
 const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
@@ -176,8 +178,9 @@ export function Blocks({ view, onJump }) {
  * The Markdown tab's Flavour picks a flavour of MARKDOWN_FLAVORS: `flavor` ('' Readable) and `onFlavor` when the page keeps it, else the pane does.
  * With Citations on, the output tabs write `view.out` (the doc with its citations as references, cite.js) and Check
  * adds `view.citeRows`; `citeRowsOf(doc)` gives those rows for the doc as it was opened.
+ * Images lists each image with its alt text, which `onSetAlt(path, alt)` changes (none leaves the fields read-only).
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null, onSetAlt }) {
   const [tab, setTab] = useState('render');
   // What the output tabs write: the doc with its citations as references when Citations is on.
   const out = view.out ?? view.doc;
@@ -231,6 +234,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     if (tab === 'lint') return say?.('Nothing to download from the Lint tab: it lists the problems lint finds and their fixes.');
     if (tab === 'check') return say?.('Nothing to download from the Check tab: it lists the problems validate, lint and the doc\'s own links find.');
     if (tab === 'readability') return say?.('Nothing to download from the Readability tab: it lists each section\'s readability score.');
+    if (tab === 'images') return say?.('Nothing to download from the Images tab: it lists the images and their alt text.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, out);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
@@ -348,6 +352,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-readability" aria-labelledby="pg-tab-readability" hidden={tab !== 'readability'} tabIndex={0}>
         {tab === 'readability' ? <Readability view={view} onJump={onJump} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-images" aria-labelledby="pg-tab-images" hidden={tab !== 'images'} tabIndex={0}>
+        {tab === 'images' ? <Images view={view} onJump={onJump} onSetAlt={onSetAlt} options={lintOptions} /> : null}
       </div>
     </section>
   );
