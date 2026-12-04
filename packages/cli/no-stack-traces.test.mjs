@@ -72,7 +72,7 @@ const WRITES = {
   book: [['C', '-o', 'RO/book.epub']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
   index: [['C', '-o', 'RO/search.json']], merge: [['C', 'C', '-o', 'RO/out.json']], 'merge-file': [['C', 'C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
   replace: [['Tide', 'Ebb', 'RODOC', '--write']], schema: [['-o', 'RO/schema.json']], set: [['RODOC', '/blocks/1', 'text=Ebb']], split: [['C', '-o', 'RO/parts']],
-  toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']],
+  tasks: [['C', '--ics', '-o', 'RO/tasks.ics']], toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']],
 };
 
 /** The codes a usage's Exit: line lists ("Exit: 0 ok, 1 problems, 2 usage error" gives 0, 1, 2). */
