@@ -166,6 +166,7 @@ const ROWS = {
   format: (at) => ({ docs: at.list('docs'), indent: 8 }),
   anchors: (at) => ({ doc: at.doc, before: at.other }),
   report: (at) => ({ docs: at.list('docs') }),
+  accessibility: (at) => ({ docs: at.list('docs') }),
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   related: (at) => ({ docs: at.list('docs'), top: 10 }),

@@ -45,6 +45,7 @@ function samples({ git = false } = {}) {
 // How each command runs for the check; a function gets the samples folder. `call` runs it in place of
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
+  accessibility: { args: (d) => ['accessibility', d, '--json'] },
   anchors: { args: (d) => ['anchors', d, '--json'] },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
