@@ -199,6 +199,11 @@ function SectionSize({ size }) {
   return (
     <span className="pg-size" data-budget={size.state ?? undefined} title={size.title}>
       {size.words} words · {size.minutes} min{size.state ? ` · ${size.state}` : ''}
+      {size.outsized ? (
+        <span className="pg-outsized" data-state="outsized" title={size.outsized.title}>
+          {' '}· {size.outsized.ratio === null ? 'far longer than its siblings' : `${size.outsized.ratio}× its siblings`}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -213,7 +218,8 @@ function SectionSize({ size }) {
 // level, shown only when every level stays 1 to 6 and no heading jump opens (regradeHeading in outline.js).
 // With a folder open, its Move to… (or a drag onto a doc in the file list) moves the section to that doc.
 // Each top-level heading shows its section's words and minutes, coloured near or over the Settings'
-// budget, under a line with the doc's (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
+// budget and marked with its ratio when far longer than its siblings, under a line with the doc's
+// (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
 function Outline({ headings, doc, sizes, onJump, onExport, onMove, onRegrade, onCopySection, moveTargets = null, onMoveTo }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
