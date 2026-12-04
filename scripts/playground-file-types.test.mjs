@@ -1,13 +1,13 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira, gemtext, DITA and a Zim page too, from import's table);
+// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira, gemtext, DITA, a Zim page and man pages too, from import's table);
 // an .epub, a .docx or a feed names the command instead;
 // Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromMan, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -58,6 +58,7 @@ const FILES = [
   { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
   { name: 'page.dita', from: 'the DITA topic', text: '<topic id="s"><title>Sales</title><body><p>Some <i>words</i>.</p></body></topic>', cli: (t) => convertOrg(t, false, fromDita) },
   { name: 'board.canvas', from: 'the Obsidian JSON Canvas', text: '{"nodes":[{"id":"g","type":"group","label":"Sales","x":0,"y":0,"width":400,"height":300},{"id":"a","type":"text","text":"Some _words_.","x":20,"y":40,"width":200,"height":60}]}', cli: (t) => convertOrg(t, false, (x) => fromCanvas(x, undefined, { title: 'board' })) },
+  ...['1', '2', '3', '4', '5', '6', '7', '8', 'man'].map((end) => ({ name: `sales.${end}`, from: 'the man page', text: '.TH SALES 1\n.SH Q1\nSome \\fIwords\\fR.\n.so other.1\n', cli: (t) => convertOrg(t, false, fromMan), first: 'man_request_not_run at line 4' })),
 ];
 
 // The status the file way gives, as the Markdown way words it.

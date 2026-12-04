@@ -133,6 +133,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromZim', 'reads a Zim wiki page into a doc and notices, reading none of its images'],
   ['@portable-doc/text fromRtf', 'reads an RTF file into a doc and notices'],
   ['@portable-doc/text fromCanvas', 'reads an Obsidian JSON Canvas into a doc and notices, reading none of its files'],
+  ['@portable-doc/text fromMan', 'reads a roff man page into a doc and notices, running none of its requests'],
   ['@portable-doc/text fromTypst', 'reads a Typst document into a doc and notices, running none of its code'],
   ['@portable-doc/text fromRst', 'reads a reStructuredText file into blocks and notices'],
   ['@portable-doc/text fromWikitext', "reads a MediaWiki page's wikitext into blocks and notices"],
