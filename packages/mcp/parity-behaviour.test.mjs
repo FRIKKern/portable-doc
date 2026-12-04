@@ -141,6 +141,9 @@ const PAIRS = {
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
   redact: { cli: [OFFICE, '--json'], tool: { doc: office }, shape: ['file', 'extra: the tool gives the redacted doc'], cli_: fileless, tool_: (r) => r.findings },
+  // edited.json first, as the tool reads the docs in name order; it shares three texts with the guide.
+  duplicates: { cli: [EDITED, site, '--json', '--min-words', '3'], tool: { docs: [{ name: 'edited.json', doc: edited }, ...docs], min_words: 3 }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((g) => ({ ...g, copies: g.copies.map((c) => ({ ...c, file: base(c.file) })) })), tool_: (r) => r.duplicates },
   related: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
     cli_: (r) => r.map((d) => ({ doc: base(d.doc), related: d.related.map((m) => ({ ...m, doc: base(m.doc) })) })), tool_: (r) => r.related },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],

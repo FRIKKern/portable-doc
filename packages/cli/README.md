@@ -73,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`duplicates <folder or file...> [--min-words <n>] [--similarity <n>] [--json]`](#duplicates) | group the paragraphs, list items and callouts copied across docs, word for word or nearly |
 | [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
 | [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
@@ -2165,6 +2166,26 @@ linking each match by its title; a later run replaces that section rather than
 adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
+
+## Duplicates
+
+```console
+$ npx portable-doc duplicates docs --min-words 5
+2 copies, identical
+  docs/guide.json: /blocks/2  Stop the server before you back it…
+  docs/notes.json: /blocks/4  Stop the server before you back it…
+```
+
+Finds the warnings, prerequisites and install steps copied into many docs,
+so copies that drift apart are seen before readers get two answers. Every
+paragraph, list item and callout of at least `--min-words` words (default
+20) is read with its words folded as `search` folds them. Copies with the
+same words make one group; a text whose word 3-grams overlap another's by
+`--similarity` or more (0.5 to 1, default 0.9; one word changed in 30 scores
+about 0.8) joins it, marked `differs` with the words it adds (+) and lacks
+(-). Only texts that share one of their rarest 3-grams are ever compared, so a
+folder of thousands of docs takes seconds. `--json` prints `[{ similarity, copies: [{ file, path }] }]`.
+Exit 0 listed, 2 for a usage error or a doc that cannot be read.
 
 ## Vars
 

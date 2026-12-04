@@ -86,6 +86,7 @@ const CASES = [
   ...read('tasks'),
   ...read('tags'),
   ...read('related'),
+  ...read('duplicates'),
   ...read('vars'),
   ...read('redact'),
   ['tasks', 'open item', ['--check', open], /item is open/],
