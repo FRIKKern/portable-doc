@@ -197,12 +197,27 @@ function terminal(f, b) {
 
 /* ── splitting ── */
 
-/** `s` cut into pieces of at most `max` units, at a line break, else a space, never inside a surrogate pair. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** The last place at most `max` units into `s` where one character a reader sees ends (an emoji
+ * with its skin tone or ZWJ family, a letter with its accent), else 0: one character longer than `max`. */
+function clusterEnd(s, max) {
+  let at = 0;
+  for (const { index } of graphemes.segment(s)) {
+    if (index > max) break;
+    at = index;
+  }
+  return at;
+}
+
+/** `s` cut into pieces of at most `max` units, at a line break, else a space, else between two
+ * characters a reader sees, never inside one (nor inside a surrogate pair). */
 function cut(s, max) {
   const out = [];
   while (s.length > max) {
     let at = s.lastIndexOf('\n', max);
     if (at <= 0) at = s.lastIndexOf(' ', max);
+    if (at <= 0) at = clusterEnd(s, max);
     if (at <= 0) at = /[\ud800-\udbff]/.test(s[max - 1]) ? max - 1 : max;
     out.push(s.slice(0, at));
     s = s.slice(at).replace(/^[\n ]/, '');
