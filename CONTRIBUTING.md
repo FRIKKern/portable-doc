@@ -25,7 +25,7 @@ npm run fences
 npm run check
 ```
 
-GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. A red run on `main` is fixed before anything else lands.
+GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. When the repository variable `USE_STUDIO_RUNNER` is `true`, pushes and pull requests from branches in this repository run on the owner's Mac Studio (self-hosted, label `studio-pd`); pull requests from forks always run on GitHub's `ubuntu-latest`, and setting the variable to `false` sends everything back there. A red run on `main` is fixed before anything else lands.
 
 ## Run it
 
