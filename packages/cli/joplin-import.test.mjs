@@ -166,3 +166,44 @@ test('a FIFO named like a resource is not opened, so the import does not wait on
   assert.ok(notices.some((n) => n.code === 'joplin_resource_missing'), notices.map((n) => n.code).join());
   assert.deepEqual(wrote, ['trip-ideas.json']);
 });
+
+test('a note .md hard-linked to a file outside the export is not read', () => {
+  const folder = path.join(tmp, 'note-hard');
+  const outside = path.join(tmp, 'note-hard-outside');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'secret.md'), `Secret plans\n\nThe safe code is 1234.\n\nid: ${id(9)}\nparent_id: \ntype_: 1`);
+  fs.linkSync(path.join(outside, 'secret.md'), path.join(folder, `${id(9)}.md`));
+  fs.writeFileSync(path.join(folder, `${PACK}.md`), `Packing list\n\n- Hat\n\nid: ${PACK}\nparent_id: \ntype_: 1`);
+  const out = path.join(tmp, 'note-hard-out');
+  const got = run(['import', folder, '-o', out, '--json']);
+  assert.equal(got.status, 0, got.stderr);
+  const report = JSON.parse(got.stdout);
+  assert.ok(report.notices.some((n) => n.code === 'joplin_item_unreadable' && n.path === `${id(9)}.md` && /hard link/.test(n.fix)), JSON.stringify(report.notices));
+  assert.deepEqual(fs.readdirSync(out), ['packing-list.json']);
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'packing-list.json'), 'utf8'), /safe code/);
+});
+
+test('a folder whose only note is hard-linked from outside is not taken for a Joplin export', () => {
+  const folder = path.join(tmp, 'detect-hard');
+  const outside = path.join(tmp, 'detect-hard-outside');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'secret.md'), `Secret\n\nid: ${id(9)}\ntype_: 1`);
+  fs.linkSync(path.join(outside, 'secret.md'), path.join(folder, `${id(9)}.md`));
+  assert.equal(isJoplin(folder), false);
+});
+
+test('a note that cannot be opened is left out with the reason', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const folder = path.join(tmp, 'note-locked');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, `${PACK}.md`), `Packing list\n\n- Hat\n\nid: ${PACK}\nparent_id: \ntype_: 1`);
+  fs.writeFileSync(path.join(folder, `${id(9)}.md`), `Locked\n\nid: ${id(9)}\nparent_id: \ntype_: 1`);
+  fs.chmodSync(path.join(folder, `${id(9)}.md`), 0);
+  const got = run(['import', folder, '-o', path.join(tmp, 'note-locked-out'), '--json']);
+  fs.chmodSync(path.join(folder, `${id(9)}.md`), 0o644);
+  assert.equal(got.status, 0, got.stderr);
+  const notice = JSON.parse(got.stdout).notices.find((n) => n.path === `${id(9)}.md`);
+  assert.equal(notice?.code, 'joplin_item_unreadable');
+  assert.doesNotMatch(notice.fix, /no longer a regular file/);
+});
