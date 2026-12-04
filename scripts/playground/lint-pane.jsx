@@ -64,7 +64,7 @@ export function Lint({ view, json, onJump, onFix, options }) {
         {found.list.map((problem, index) => (
           <li key={`${index}:${problem.path}`}>
             <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump?.(problem.path)}>
-              <strong>{problem.rule}</strong> <code className="pg-error-path">{problem.path}</code> <span className="pg-error-text">{problem.message}</span>
+              {problem.severity ? <em className="pg-severity" data-severity={problem.severity}>{problem.severity} </em> : null}<strong>{problem.rule}</strong> <code className="pg-error-path">{problem.path}</code> <span className="pg-error-text">{problem.message}</span>
             </button>
           </li>
         ))}
