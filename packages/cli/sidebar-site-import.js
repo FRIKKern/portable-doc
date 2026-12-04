@@ -19,6 +19,7 @@ import path from 'node:path';
 import { meterFor } from '@portable-doc/text';
 import { isFolder } from './check.js';
 import { docHref, pagesUnder } from './github-wiki-import.js';
+import { fileInside, textInside } from './import-file.js';
 import { markdownDoc } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { dotRelative } from './import-url.js';
@@ -40,8 +41,8 @@ const KEY = /\s*:/y;
 /** The site in `folder`: { kind: 'docsify' | 'vuepress', root, config? }, or undefined (a folder it cannot read too). */
 export function siteOf(folder) {
   try {
-    const html = path.join(folder, 'index.html');
-    if (isFile(path.join(folder, '_sidebar.md')) && isFile(html) && fs.statSync(html).size <= HTML_MOST && fs.readFileSync(html, 'utf8').includes('window.$docsify')) return { kind: 'docsify', root: folder };
+    const html = () => fileInside(fs.realpathSync(folder), 'index.html', HTML_MOST, { link: false })?.data?.toString('utf8') ?? '';
+    if (isFile(path.join(folder, '_sidebar.md')) && html().includes('window.$docsify')) return { kind: 'docsify', root: folder };
     for (const root of [folder, path.join(folder, 'docs')]) {
       const config = isDir(root) && isDir(path.join(root, '.vuepress')) && ['config.js', 'config.ts', 'config.mjs'].map((n) => path.join(root, '.vuepress', n)).find(isFile);
       if (config) return { kind: 'vuepress', root, config };
@@ -178,10 +179,9 @@ export function importSite(folder, out, { ids = false, limits } = {}) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
   if (meter.over) notices.push({ code: meter.limits.notice, path: '', fix: `pages past the import's work budget of ${meter.limits.budget} left out` });
-  const read = (file) => {
-    if (fs.statSync(path.join(site.root, file)).size > meter.limits.budget) throw new Error(`the file is over the import's work budget of ${meter.limits.budget}`);
-    return fs.readFileSync(path.join(site.root, file), 'utf8');
-  };
+  // Each page, _sidebar.md and the config through fileInside (import-file.js): the site's own regular file, one name, no FIFO.
+  let root;
+  const read = (file) => textInside((root ??= fs.realpathSync(site.root)), file, meter.limits.budget);
   const pages = all.filter((p) => !NAV.test(p));
   const known = new Set(pages);
   const indexName = pages.some((p) => docOf(p) === 'index.json') ? 'site-index.json' : 'index.json';

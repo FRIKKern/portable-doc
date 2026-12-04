@@ -59,6 +59,7 @@ const ROWS = [
   ['split', ['split', 'guide.json', '-o', 'out/parts'], ['out/']],
   ['strings', ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'out/guide.xlf'], ['out/']],
   ['table', ['table', 'prices.json', 'prices', 'sort', 'Price', '--write'], ['prices.json']],
+  ['related', ['related', 'guide.json', 'notes.json', '--write'], ['guide.json', 'notes.json']],
   ['tags', ['tags', '--rename', 'harbour', 'port', 'notes.json', '--write'], ['notes.json']],
   ['terms', ['terms', '--suggest', 'mail.md', '--write'], ['portable-doc.json']],
   ['toc', ['toc', 'guide.json', '--write'], ['guide.json']],
