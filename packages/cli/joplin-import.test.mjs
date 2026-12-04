@@ -157,3 +157,12 @@ test('a resources/ folder that links to a folder inside the export is still copi
   assert.deepEqual(wrote, ['trip-ideas-files', path.join('trip-ideas-files', 'beach.png'), 'trip-ideas.json']);
   assert.deepEqual(fs.readFileSync(path.join(tmp, 'inner-link-out', 'trip-ideas-files', 'beach.png')), png);
 });
+
+test('a FIFO named like a resource is not opened, so the import does not wait on it', { skip: process.platform === 'win32' }, () => {
+  const { notices, wrote } = exported('fifo', (folder) => {
+    fs.mkdirSync(path.join(folder, 'resources'));
+    assert.equal(spawnSync('mkfifo', [path.join(folder, 'resources', `${PIC}.png`)]).status, 0);
+  });
+  assert.ok(notices.some((n) => n.code === 'joplin_resource_missing'), notices.map((n) => n.code).join());
+  assert.deepEqual(wrote, ['trip-ideas.json']);
+});
