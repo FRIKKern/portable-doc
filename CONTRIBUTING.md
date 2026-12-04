@@ -101,9 +101,18 @@ Never list the writer by hand anywhere else: not in `packages/cli/formats.js`, `
 README's formats table on main; their tests let them lag by whole writers).
 `packages/cli/writers-folder.test.mjs` fails on a writer listed by hand, and `writers-order.test.mjs` on a
 change to an older writer's order, row or output. Still shared: a format with a flag of its own adds the
-flag to `commands/render.js`, a format with an MCP render option of its own adds it to
-`packages/mcp/tools/render.js`, and the writers-keep tests hold their per-writer tables until they read
-them from the writer files.
+flag to `commands/render.js`, and a format with an MCP render option of its own adds it to
+`packages/mcp/tools/render.js`.
+
+What each writers-keep test (and `writers-escape`, `writers-parse`) owes a writer is declared in the
+writer's own file, as `keeps` on its registry entry, by test: `keeps: { code: { unread: 'why' },
+lists: { excused: [['checked', 'why']] }, callouts: { shows: 'label' }, parse: { parse: { as: 'xml' } } }`.
+A test reads its per-writer tables from there (`declared`, `excusedOf` and `readOf` in
+`scripts/lib/writers.mjs`), so a new writer brings its own: a reader where a test has one for its kind,
+else `unread` with why, and `excused` rows for what it loses. Every reason keeps its words; a test fails
+on a row nothing needs, as before. Reading code stays in the tests: a writer of a new kind that wants a
+test to read it adds that reader there. `packages/text/writers-keeps.test.mjs` fails on a topic or field
+no test reads.
 
 ## Decisions
 

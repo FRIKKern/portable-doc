@@ -11,38 +11,28 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its links are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its links are pinned there first",
-  SSML: 'speech: it says a link\'s words and no address, as a reader says them; writers-keep-words.test.mjs holds those words',
-};
+// Each writer's own, from its file: keeps['link-words'].unread on its registry entry.
+const UNREAD = declared('link-words', 'unread');
 // Formats with no way to attach words to an address: they write the words, then the address. Each with why, and how its words read.
+// Each writer's own, from its file: keeps['link-words'].wordsThenAddress, [why, read], on its registry entry ('opml text' is opmlText).
 const WORDS_THEN_ADDRESS = {
-  'plain text': ['plain text has no link form: the words, then the address in parentheses', (o) => o],
+  ...Object.fromEntries(Object.entries(declared('link-words', 'wordsThenAddress')).map(([name, [why, read]]) => [name, [why, read === 'opml text' ? opmlText : read]])),
   'plain text with link notes': ['plain text has no link form: the words, a note number, and the address in the notes', (o) => o],
-  'man page': ['a man page reader shows no link: the words, then the address in angle brackets', (o) => o.replace(/\\f\[[A-Z]*\]|\\&/g, '').replace(/\\\[rs\]|\\-/g, (e) => (e === '\\-' ? '-' : '\\'))],
-  OPML: ["an outline's text has no link form: its words, and the address in its url attribute or after the words", opmlText],
-  'search chunks': ["a chunk's text is plain text: the words, the address after them and in its links list", (o) => o.split('\n').filter(Boolean).map((l) => JSON.parse(l).text).join('\n')],
 };
 // What a writer may lose of a link, each with why: [writers, kind, why]. A kind is 'title', 'marks',
 // 'mailto', 'tel', 'words in <block type>', or 'words at the depth limit' (goldens/limits/). This list only shrinks: each row must excuse a link of each of its writers.
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const TITLED = ['readable Markdown', 'round-trip Markdown', ...HTML, 'email HTML', 'MJML', 'reveal.js', 'Confluence', 'DocBook', 'Textile'];
+// Each writer's own, from its file: keeps['link-words'].excused on its registry entry, as [kind, why].
 const EXCUSED = [
-  [TITLED.filter((w) => w !== 'round-trip Markdown'), 'title', "no writer writes a link mark's title yet: the renderers read only its href; round-trip Markdown keeps it in its block's JSON"],
-  [HTML, 'marks', "React writes a text leaf with a link mark and a code mark as the anchor alone, <a>code()</a>, the code lost; a link node keeps <code> inside"],
-  [['reStructuredText'], 'marks', 'reStructuredText cannot nest inline markup in a hyperlink reference: its words are written plain'],
-  [['BBCode'], 'mailto', "the BBCode writer links only http and https, which every forum's [url] takes: a mailto: link is its words, then the address as text"],
-  [['BBCode'], 'tel', "the BBCode writer links only http and https, which every forum's [url] takes: a tel: link is its words, then the address as text"],
-  [['MJML', 'reveal.js', 'email HTML', 'Slack messages', 'Discord messages'], 'tel', 'the email and chat writers link only http, https and mailto (emailHref in email-html.js), as a mail or chat app may not dial: a tel: link is its words, and in MJML and reveal.js the address after them'],
-  [['BBCode'], 'words in table', 'BBCode has no table every forum knows: a table is a [code] block of aligned columns, where a link is its words, then the address'],
-  [['Slack messages', 'Discord messages'], 'words in table', 'Slack and Discord have no tables: a table is a code block of aligned columns, where no link can be one'],
-  [['Slack messages', 'Discord messages'], 'words at the depth limit', "the chat writers stop an inline tree at validate's MAX_DEPTH, not MAX_VALUE_DEPTH, so a link at the depth limit is its bare address; scripts/depth-limit-writers.test.mjs leaves them out for the same cut"],
+  ...excusedOf('link-words').map(([name, ...row]) => [[name], ...row]),
+  [['email HTML'], 'title', "no writer writes a link mark's title yet: the renderers read only its href; round-trip Markdown keeps it in its block's JSON"],
+  [['email HTML'], 'tel', 'the email and chat writers link only http, https and mailto (emailHref in email-html.js), as a mail or chat app may not dial: a tel: link is its words, and in MJML and reveal.js the address after them'],
 ];
 
 const EXTRA = [

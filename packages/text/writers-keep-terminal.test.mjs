@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { codeSource } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
@@ -21,15 +21,11 @@ import { asList, isMap, str } from './util.js';
 // 'extra' | 'language' | 'title' | 'footer', why]. 'code': no code form holds the lines. 'extra':
 // the code holds lines the terminal does not. 'language': a console session's code is not marked as
 // one. This list only shrinks: each row must excuse a case in this run.
-const EXCUSED = [
-  ['Slack messages', 'output', "Slack's mrkdwn has no fence longer than ```, so a ``` line in code is written ʼʼʼ (packages/text/chat.js), or it would end the fence"],
-  ['Discord messages', 'output', "Discord's Markdown has no fence longer than ```, so a ``` line in code is written ʼʼʼ (packages/text/chat.js), or it would end the fence"],
-];
+// Each writer's own, from its file: keeps['terminal'].excused on its registry entry.
+const EXCUSED = excusedOf('terminal');
 // Writers this test does not read, each with why.
-const UNREAD = {
-  SSML: 'speech says a code block as its language and size, not its lines: packages/text/ssml.test.mjs pins it',
-  OPML: "an outline is one line of words: a terminal is an outline of its plain text, its lines joined; the word test holds its words",
-};
+// Each writer's own, from its file: keeps['terminal'].unread on its registry entry.
+const UNREAD = declared('terminal', 'unread');
 // A console session's languages: a Markdown fence of one shows prompts and output as a session.
 const SESSION = ['console', 'shell-session'];
 // The formats that write a code block's language where it can be read back.

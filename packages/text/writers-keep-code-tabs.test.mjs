@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { toMarkdown } from './index.js';
 import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
@@ -26,18 +26,11 @@ const FLAVORS = [
 // 'language' | 'apart' | 'tabs', why]. 'apart': the tabs read back are not one code each, in
 // order (two merged, or one dropped). 'tabs': a format with tabs writes none. This list only
 // shrinks: each row must excuse a case in this run.
-const EXCUSED = [
-  ['Confluence', 'tabs', 'Confluence has no tabs macro of its own (tabs come from marketplace apps): each tab is its label in bold over a code macro'],
-  ['AsciiDoc', 'tabs', "Asciidoctor's [tabs] comes from the asciidoctor-tabs extension, which a reader may not have: each tab is its label in bold over a [source] block"],
-  ['editor source', 'apart', "the synced editor's source mode writes a list item's text only, not the blocks under it (packages/editor, decision 0012): Barkpark writes it, so it is fixed there first"],
-];
+// Each writer's own, from its file: keeps['code-tabs'].excused on its registry entry.
+const EXCUSED = excusedOf('code-tabs');
 // Writers this test does not read, each with why.
-const UNREAD = {
-  SSML: 'speech says each label, then the code as its language and size, not its source: packages/text/ssml.test.mjs pins it',
-  OPML: "an outline is one line of words: a code-tabs block is an outline of its labels' and code's plain text, joined; the word test holds its words",
-  'Slack messages': "no chat reader here: Slack's mrkdwn turns a ``` in code into ʼʼʼ; packages/text/chat.test.mjs pins its code",
-  'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
-};
+// Each writer's own, from its file: keeps['code-tabs'].unread on its registry entry.
+const UNREAD = declared('code-tabs', 'unread');
 // The formats that write a tab's language as written (in lower case at most).
 const NAMES_LANGUAGE = ['markdown', 'mdx', 'mkdocs', 'typst', 'html', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst'];
 // The formats whose tabs are their own: a writer of one writes them, not labelled code.

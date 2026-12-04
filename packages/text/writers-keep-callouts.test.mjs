@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, byKey, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
 import { toEmailHtml } from './index.js';
@@ -22,20 +22,14 @@ const EXTRA = [{ name: 'email', writes: 'html', write: (blocks) => ({ output: to
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout label is pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout is pinned there first",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its callouts are read where plain text's are; scripts/callout-rule.test.mjs counts its words",
-  OPML: "an outline has no callout form: a callout is an outline of its plain text, written by toPlainText as the plain text row is, so its tone is read where plain text's is; scripts/callout-rule.test.mjs counts its words",
-};
+// Each writer's own, from its file: keeps['callouts'].unread on its registry entry.
+const UNREAD = declared('callouts', 'unread');
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer gets wrong of a callout, each with why: [writer, 'tone' | 'alias' | 'role' |
 // 'title' | 'order', why]. This list only shrinks: each row must excuse a callout in this run.
-const EXCUSED = [
-  ...HTML.map((w) => [w, 'alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"]),
-  ...HTML.map((w) => [w, 'role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"]),
-];
+// Each writer's own, from its file: keeps['callouts'].excused on its registry entry.
+const EXCUSED = excusedOf('callouts');
 
 /* ── how each format shows the tone ── */
 
@@ -43,7 +37,6 @@ const EXCUSED = [
 const LABEL = 'label';
 // The callout's own blocks read back: its tone and title.
 const READ_BACK = 'read back';
-const ADMONITIONS = { info: ['NOTE', 'IMPORTANT'], success: ['TIP'], warning: ['WARNING'], danger: ['CAUTION'], neutral: ['NOTE'], loss: ['CAUTION'], peace: ['NOTE'] };
 const rootTag = (html) => /<[^>]*\bclass="bp-callout bp-callout--[\w-]+"[^>]*>/.exec(html)?.[0] ?? '';
 const HTML_CLASS = {
   read: (html) => /\bclass="bp-callout bp-callout--([\w-]+)"/.exec(html)?.[1],
@@ -51,63 +44,10 @@ const HTML_CLASS = {
   role: (html) => /\srole="[a-z]+"/.test(rootTag(html)),
 };
 /** Each writer's way: LABEL, READ_BACK, or { read(output) → the kind it wrote, kinds: tone → the kinds that say it, role? }. */
+// Each writer's own, from its file: keeps['callouts'].shows on its registry entry.
 const SHOWS = {
-  'readable Markdown': LABEL,
-  'plain text': LABEL,
-  LaTeX: LABEL,
-  'man page': LABEL,
-  wikitext: LABEL,
-  // A stroked #block: the tone's label in bold, then the title.
-  Typst: LABEL,
+  ...byKey(declared('callouts', 'shows'), { 'html class': HTML_CLASS }),
   email: LABEL,
-  'Slack messages': LABEL,
-  'Discord messages': LABEL,
-  // Textile has no callout: its label in bold, as plain text's.
-  Textile: LABEL,
-  // BBCode has no callout: a [quote] led by its label in [b].
-  BBCode: LABEL,
-  // RTF: a bordered paragraph led by its label in bold.
-  RTF: LABEL,
-  // SSML: its label as the first sentence, as plain text's.
-  SSML: LABEL,
-  // MJML: an <mj-text> with a left border in the tone's colour, led by its label in <strong>.
-  MJML: LABEL,
-  // reveal.js: the MJML writer's box, led by its label in <strong>; one titled Notes is the speaker notes.
-  'reveal.js': LABEL,
-  Confluence: {
-    read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
-    kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
-  },
-  reStructuredText: {
-    read: (rst) => /^\.\. ([\w-]+)::/m.exec(rst)?.[1],
-    kinds: { info: ['note', 'important', 'hint', 'attention'], neutral: ['note'], peace: ['note'], success: ['tip'], warning: ['warning'], danger: ['danger', 'caution', 'error'], loss: ['danger'] },
-  },
-  Org: { read: (org) => /^#\+BEGIN_(\w+)/m.exec(org)?.[1], kinds: ADMONITIONS },
-  AsciiDoc: {
-    read: (adoc) => {
-      const m = /^\[(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$|^(NOTE|TIP|IMPORTANT|WARNING|CAUTION): /m.exec(adoc);
-      return m ? m[1] ?? m[2] : undefined;
-    },
-    kinds: ADMONITIONS,
-  },
-  DocBook: {
-    read: (xml) => /<(note|tip|important|warning|caution)>/.exec(xml)?.[1].toUpperCase(),
-    kinds: ADMONITIONS,
-  },
-  // Jira's panels, as Confluence's macros: {note} is its yellow caution, {warning} the red one.
-  Jira: {
-    read: (jira) => /^\{(info|tip|note|warning)[:}]/m.exec(jira)?.[1],
-    kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
-  },
-  // DITA's <note type>: caution, an alias of danger, keeps its own type.
-  DITA: {
-    read: (xml) => /<note type="(\w+)"/.exec(xml)?.[1],
-    kinds: { info: ['note', 'important'], neutral: ['note'], peace: ['note'], success: ['tip'], warning: ['warning'], danger: ['danger', 'caution'], loss: ['danger'] },
-  },
-  'round-trip Markdown': READ_BACK,
-  HTML: HTML_CLASS,
-  'HTML page': HTML_CLASS,
-  'HTML with field and embed blocks': HTML_CLASS,
 };
 
 /* ── words, and where they are ── */

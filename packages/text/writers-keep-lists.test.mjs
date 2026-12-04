@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { LIST_TYPES } from './blocks-prose.js';
 import { asList, isMap } from './util.js';
@@ -18,31 +18,11 @@ import { asList, isMap } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a list's shape, each with why: [writer, 'start' | 'nesting' |
 // 'checked', why]. This list only shrinks: each row must excuse a list in this run.
-const EXCUSED = [
-  ...HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]),
-  ['DITA', 'start', "DITA's <ol> has no start attribute: a list numbered from 4 is numbered from 1"],
-];
+// Each writer's own, from its file: keeps['lists'].excused on its registry entry.
+const EXCUSED = excusedOf('lists');
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
-  AsciiDoc: 'fromAsciiDoc reads no [x] boxes and nests by marker, five deep: packages/text/asciidoc.test.mjs pins its lists (* and . by level, [start=N] on the outer list, * [x] and * [ ] boxes)',
-  Org: 'fromOrg reads no [@n] start: packages/text/org.test.mjs pins its lists (- and 1. nested by indent, [ ] and [X] boxes, a start as [@n])',
-  wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its lists (* and # by level, ☐ and ☑ boxes; a start other than 1 is not kept)',
-  Typst: "no Typst reader here yet: packages/text/typst.test.mjs pins its lists (- and + nested by indent, ☐ and ☒ boxes, a start as the first item's number)",
-  Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
-  Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its lists (* and # by level, ☐ and ☒ boxes; a start other than 1 is not kept)',
-  BBCode: 'no BBCode reader here yet: packages/text/bbcode.test.mjs pins its lists ([list] and [list=1] round [*] items, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
-  RTF: 'fromRtf reads every list flat, its items at one level: packages/text/rtf.test.mjs pins its lists (\\pntext bullets, numbers from the start and ☐ ☒ boxes, \\li a quarter inch deeper for each list an item is in)',
-  SSML: 'speech has no list: each item is a sentence, a nested list\'s items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)',
-  'reveal.js': 'no reveal.js reader here yet: its lists are the MJML writer\'s (<ul> and <ol> of <li>, nested lists inside an item, ☐ and ☒ boxes), packages/text/revealjs.test.mjs pins their fragments',
-  MJML: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its lists (<ul> and <ol> of <li> in an <mj-text>, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
-  reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its lists (* and #. items, each start kept, nested lists indented between blank lines)',
-  'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
-  'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its lists are read where plain text's are",
-  OPML: 'an outline has no list marks: an item is an outline like a heading, so no reader here tells them apart; packages/text/opml.test.mjs pins its lists (each item an outline, a nested list inside its item, _status on a checklist item)',
-};
+// Each writer's own, from its file: keeps['lists'].unread on its registry entry.
+const UNREAD = declared('lists', 'unread');
 // Round-trip Markdown reads back each block it writes, which takes seconds on a list over KEEP_BYTES.
 const SLOW = ['round-trip Markdown'];
 

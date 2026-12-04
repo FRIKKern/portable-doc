@@ -10,12 +10,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { toChatMessages, toMarkdown, toPlainText } from './index.js';
 
 // What a writer may not keep whole, each with why: [writer, doc, why]. This list only shrinks: each
 // row must excuse a case in this run.
-const EXCUSED = [];
+// Each writer's own, from its file: keeps['unicode'].excused on its registry entry.
+const EXCUSED = excusedOf('unicode');
 
 const t = (value) => ({ type: 'text', value });
 const para = (value) => ({ type: 'paragraph', content: [t(value)] });

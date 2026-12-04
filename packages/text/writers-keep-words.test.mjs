@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { chunkText, excusedOf, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
@@ -46,34 +46,26 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const CHAT = ['Slack messages', 'Discord messages'];
 // Search chunks write each section's plain text.
 const CHUNKS = 'search chunks';
-// LaTeX, Confluence, Slack Block Kit, the chat messages, search chunks, the man page, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira, Typst, DITA, Textile, BBCode, RTF, SSML, MJML, reveal.js, PowerPoint and OpenDocument read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'SSML', 'MJML', 'reveal.js', POWERPOINT.name, OPENDOCUMENT.name, SLACK_KIT.name, ...CHAT, CHUNKS, ...HTML, 'editor export'];
-const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases; a diff's header lines, by the diff one). A row's fourth item, when there, narrows it to the words it holds true for. Each row must excuse a word in this run, so a stale row turns the test red.
+// Each writer's own, from its file: keeps['words'].listed on its registry entry, as [field, why, only?] ('git header words' is the diff's).
 const LISTED = [
-  ['xLabels', HTML, "the chart's HTML draws only the first and last label; a later change gives the chart a text alternative carrying every label"],
-  ['tone', READABLE, `a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; ${PLAIN_STRING}`],
-  ['verdict', READABLE, `a setting, written as the colour of the digits; ${PLAIN_STRING}`],
-  ['lang', READABLE, `a setting, written only as a fence's first word; ${PLAIN_STRING}`],
-  ['kind', READABLE, `a setting, written as the chart's shape; ${PLAIN_STRING}`],
-  ['align', READABLE, `a setting; ${PLAIN_STRING}`],
-  ['mode', READABLE, `a setting; ${PLAIN_STRING}`],
-  ['role', READABLE, `a setting; ${PLAIN_STRING}`],
-  ['id', READABLE, `a block's name; ${PLAIN_STRING}`],
-  ['source', READABLE, `a reference, written as an address or a short commit; ${PLAIN_STRING}`],
-  ['sourceDefault', READABLE, `a reference, written only when it is an address; ${PLAIN_STRING}`],
-  ['href', [...HTML, 'MJML', 'reveal.js'], 'an address, written in an attribute; the schema does not specify inline fields'],
-  ['src', [...HTML, 'MJML', 'reveal.js'], `an address, written in an attribute; ${PLAIN_STRING}`],
+  ...excusedOf('words', undefined, 'listed').map(([name, field, why, only]) => [field, [name], why, ...(only === undefined ? [] : [only === 'git header words' ? (w, value) => gitHeaderWords(value).has(w) : only])]),
+  ['tone', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
+  ['verdict', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
+  ['lang', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
+  ['kind', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
+  ['align', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+  ['mode', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+  ['role', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+  ['id', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
+  ['source', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
+  ['sourceDefault', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a reference, written only when it is an address; the schema types it as a plain string, so the test cannot tell its kind'],
   ['href', [POWERPOINT.name], "an address, written as the link's target in the slide's relationships"],
   ['href', [OPENDOCUMENT.name], "an address, written in the link's xlink:href attribute"],
-  // SSML is speech: a code block's source and a table's body cells are said as their size (the writer lists them as lost), and addresses are not read out.
-  ['href', ['SSML'], 'an address: speech says a link as its words'],
-  ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
-  ['tex', ['plain text', 'Typst', 'SSML', POWERPOINT.name, OPENDOCUMENT.name, ...CHAT, CHUNKS, ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>, \\frac as Typst\'s frac(a, b); the Markdown writers keep the TeX as written'],
-  ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
-  // A diff's git header lines first held words in a case when diffs came to round-trip through Markdown.
-  ['diff', HTML, "a git header line (diff --git, index, ---): the renderer draws a diff as its golden does, without them; +++ shows as the file's name", (w, value) => gitHeaderWords(value).has(w)],
+  ['posterAt', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting, the frame a player shows before it plays; the schema does not name it'],
+  ['tex', [POWERPOINT.name, OPENDOCUMENT.name], "math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>, \\frac as Typst's frac(a, b); the Markdown writers keep the TeX as written"],
+  ['style', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a field the schema does not name: blocks are open, and writers read only what it names'],
 ];
 
 /** The words of a diff's git header lines, which the renderer does not draw (react blocks/core.ts diffLineRow). */
@@ -183,7 +175,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const namedInBody = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
-    for (const writer of [...WRITERS, SLACK_KIT, POWERPOINT, OPENDOCUMENT]) {
+    // A writer whose file says this test does not read it (keeps['words'].unread, with why) is left out.
+    for (const writer of [...readOf('words'), SLACK_KIT, POWERPOINT, OPENDOCUMENT]) {
       if (big(blocks) && SLOW.includes(writer.name)) {
         bigSeen++;
         continue;

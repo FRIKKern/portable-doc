@@ -31,6 +31,95 @@ export const writer = {
   registry: [
     // SSML for text-to-speech, read through ssmlText (scripts/lib/writers.mjs). It says a table's size and head row, not its
     // body cells, and a code block's size, not its source: those paths are listed as lost.
-    { order: 180, name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }) },
+    {
+      order: 180, name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }),
+      keeps: {
+        anchors: {
+          noAnchors: 'speech has no anchors: it is heard, not linked into',
+        },
+        'block-ids': {
+          noAnchors: 'speech has no anchors: it is heard, not linked into',
+        },
+        callouts: {
+          // SSML: its label as the first sentence, as plain text's.
+          shows: 'label',
+        },
+        code: {
+          unread: 'speech says a code block as its language and size, not its source: packages/text/ssml.test.mjs pins it (Code example in python, 3 lines.)',
+        },
+        'code-tabs': {
+          unread: 'speech says each label, then the code as its language and size, not its source: packages/text/ssml.test.mjs pins it',
+        },
+        diagrams: {
+          unread: 'speech says the source as sentences; there is no code to read: packages/text/ssml.test.mjs pins it',
+        },
+        expandables: {
+          marks: { mark: /<p>([^\n]*?)<\/p>/ },
+        },
+        footnotes: {
+          excused: "speech says a table as its size and head row, so a marker in a table's body cell is not said; packages/text/ssml.test.mjs pins its notes, read at the doc's end with their numbers",
+        },
+        'item-blocks': {
+          unread: 'speech has no list: an item and the blocks under it are sentences in a row, and packages/text/ssml.test.mjs pins their order',
+        },
+        'link-words': {
+          unread: "speech: it says a link's words and no address, as a reader says them; writers-keep-words.test.mjs holds those words",
+        },
+        lists: {
+          unread: "speech has no list: each item is a sentence, a nested list's items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)",
+        },
+        marks: {
+          excused: [
+            ['strong', 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said'],
+            ['em', 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said'],
+            ['code', 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said'],
+            ['strike', 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said'],
+          ],
+        },
+        meta: {
+          noPlace: 'speech has no header; a <meta> in SSML names a resource, not the text',
+        },
+        parse: {
+          parse: { as: 'xml' },
+        },
+        quotes: {
+          excused: [
+            ['mark', 'SSML 1.1 has no quote element: a quote is spoken as its paragraphs, its source as one more, so nothing tells a listener where the quote is'],
+          ],
+        },
+        spans: {
+          excused: [
+            ['spread', "writes a table with spans in the plain-text form (tableParts gives null), as a paragraph, not its table form; the spaces before a row's first cell can go"],
+          ],
+        },
+        steps: {
+          form: null,
+        },
+        terminal: {
+          unread: 'speech says a code block as its language and size, not its lines: packages/text/ssml.test.mjs pins it',
+        },
+        title: {
+          lang: 'nb',
+        },
+        words: {
+          listed: [
+            ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
+            ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
+            ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
+            ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
+            ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['sourceDefault', 'a reference, written only when it is an address; the schema types it as a plain string, so the test cannot tell its kind'],
+            ['href', 'an address: speech says a link as its words'],
+            ['posterAt', 'a setting, the frame a player shows before it plays; the schema does not name it'],
+            ['tex', "math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>, \\frac as Typst's frac(a, b); the Markdown writers keep the TeX as written"],
+            ['style', 'a field the schema does not name: blocks are open, and writers read only what it names'],
+          ],
+        },
+      },
+    },
   ],
 };

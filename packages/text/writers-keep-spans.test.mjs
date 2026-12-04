@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, excusedOf, readOf } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { unzip } from '../cli/zip.js';
 import { toEmailHtml } from './index.js';
@@ -65,8 +65,9 @@ function docxCells(xml) {
 }
 
 const docxXml = (blocks) => unzip(toDocx({ blocks }, { files: false }).data).find((e) => e.name === 'word/document.xml').data.toString('utf8');
+// A writer whose file says this test does not read it (keeps['spans'].unread, with why) is left out.
 const ALL = [
-  ...WRITERS,
+  ...readOf('spans'),
   { name: 'Word', write: (blocks) => ({ output: docxXml(blocks) }) },
   { name: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
 ];
@@ -99,15 +100,8 @@ const CARRIES = ['round-trip Markdown', 'editor source'];
 // 'merged': its cells read back otherwise than the renderer's; 'spread': it writes otherwise than
 // for the spread table; 'words': it shows a covered cell's words. This list only shrinks: each row
 // must excuse a table in this run.
-const PLAIN = 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph';
-const EXCUSED = [
-  ...['Confluence', 'MJML', 'reveal.js', 'LaTeX', 'wikitext', 'AsciiDoc', 'DocBook', 'Typst', 'DITA', 'Textile', 'RTF'].map((w) => [w, 'merged', `${PLAIN}: no merged cells yet`]),
-  ...['man page', 'reStructuredText', 'Org', 'Jira', 'BBCode', 'SSML'].map((w) => [w, 'spread', `${PLAIN}, not its table form; the spaces before a row's first cell can go`]),
-  ...['Slack messages', 'Discord messages'].flatMap((w) => ['words', 'spread'].map((a) => [w, a, "the chat writer's table reads no spans: a covered cell's words show"])),
-  ...['words', 'spread'].map((a) => ['editor export', a, "the editor's Markdown reads no spans: a covered cell's words show"]),
-  ['email', 'words', 'toEmailHtml reads no spans: a covered cell is written too'],
-  ['email', 'merged', 'toEmailHtml reads no spans: no colspan or rowspan'],
-];
+// Each writer's own, from its file: keeps['spans'].excused on its registry entry.
+const EXCUSED = [...excusedOf('spans'), ['email', 'words', 'toEmailHtml reads no spans: a covered cell is written too'], ['email', 'merged', 'toEmailHtml reads no spans: no colspan or rowspan']];
 
 /** A table's body rows of cells and the index in `rows` where the body starts, as the writers find them. */
 function bodyOf(b) {

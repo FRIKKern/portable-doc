@@ -8,7 +8,7 @@
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const WRITER_KEYS = new Set(['order', 'format', 'registry']);
 const FORMAT_KEYS = new Set(['name', 'writer', 'about', 'key', 'ending', 'binary', 'mcp', 'options', 'flags', 'write', 'print', 'label', 'file', 'readme']);
-const ENTRY_KEYS = new Set(['order', 'name', 'package', 'export', 'method', 'writes', 'write']);
+const ENTRY_KEYS = new Set(['order', 'name', 'package', 'export', 'method', 'writes', 'write', 'keeps']);
 
 /**
  * The writers of `files`, [file name, module] pairs, each its module's `writer`, checked: a file that is
@@ -45,6 +45,7 @@ export function writerFiles(files) {
       if (!Number.isFinite(entry.order)) fail(`registry writer ${entry.name}: order is a number, its place in the registry`);
       for (const key of ['name', 'package', 'export', 'writes']) if (typeof entry[key] !== 'string' || !entry[key]) fail(`registry writer ${entry.name}: ${key} is a string`);
       if (typeof entry.write !== 'function') fail(`registry writer ${entry.name}: write is a function`);
+      if (entry.keeps !== undefined && (!entry.keeps || typeof entry.keeps !== 'object' || Object.values(entry.keeps).some((k) => !k || typeof k !== 'object' || Array.isArray(k)))) fail(`registry writer ${entry.name}: keeps holds, by writers-keep test, an object of what that test reads of it`);
       const keys = Object.keys(entry).filter((key) => !ENTRY_KEYS.has(key));
       if (keys.length) fail(`registry writer ${entry.name} has keys the registry does not know: ${keys.join(', ')}`);
     }
