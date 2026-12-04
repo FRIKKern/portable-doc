@@ -387,6 +387,18 @@ Problem heading when `meta.lang` is `en`, else nothing) unless
 the title, meta and headings, for `--set` to fill. It prints one line of what
 was kept and removed, and refuses a template that exists unless `--force`.
 
+A plan kept as an indented outline in a note or a ticket becomes a doc with
+`--outline plan.txt` (`-` reads stdin): each line a heading whose level is its
+indent, two spaces or one tab a level, the first level `--level` (default 2);
+a `- ` or `* ` line an item of one list under the heading above it; and under
+each heading with no items an empty paragraph to write in, or with `--hints` a
+`[Write about <heading>]` hint. The first line is the title unless `--title` is
+given. `--ids` gives each heading an id from its words, as `ids` does. An indent
+that jumps a level is kept and noted on stderr as `heading-jump`, lint's rule.
+The doc must pass `validate` and is written as `new` writes, refusing a file
+that exists. An outline over 5,000 lines or 1 MB, an empty one, or a heading
+indented past h6 exits 2.
+
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
 journal/2026-12-03.json
