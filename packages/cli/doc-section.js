@@ -1,9 +1,9 @@
 // The section tool: one heading and the blocks after it in its own list (the doc's, or a section's, tab's or callout's body), so a doc too big for one reply is read a part at a time.
-import { anchors } from '../cli/anchors.js';
+import { anchors } from './anchors.js';
 import { toPlainText } from '@portable-doc/text';
-import { eachBlock } from '../cli/block-walk.js';
-import { minutes, wordCount } from '../cli/doc-stats.js';
-import { isHeading, levelOf, outline } from '../cli/commands/outline.js';
+import { eachBlock } from './block-walk.js';
+import { minutes, wordCount } from './doc-stats.js';
+import { isHeading, levelOf, outline } from './commands/outline.js';
 
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
 export const clip = (text) => text.slice(0, text.length > 100 && /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100);

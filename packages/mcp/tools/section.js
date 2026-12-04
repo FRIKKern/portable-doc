@@ -2,7 +2,7 @@
 // The section MCP tool. tools.js lists this file as the tool section, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { missed, section } from '../section.js';
+import { missed, section } from '../../cli/doc-section.js';
 import { FORMAT, FORMAT_ABOUT, docWith, formatOf, written } from '../text-format.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 

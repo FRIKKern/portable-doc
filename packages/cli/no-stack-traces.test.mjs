@@ -139,7 +139,7 @@ async function problemsOf(name, command) {
 test('no command prints a stack trace or engine error text for a bad input, and each failure names it with a listed exit code', async () => {
   const commands = await loadCommands();
   assert.ok(commands.size > 40, `found ${commands.size} commands`);
-  const unshaped = [...commands.keys()].filter((name) => !Object.hasOwn(SHAPES, name) && !['codes', 'completion', 'hook', 'lsp', 'preview', 'schema', 'types'].includes(name));
+  const unshaped = [...commands.keys()].filter((name) => !Object.hasOwn(SHAPES, name) && !['codes', 'completion', 'formats', 'hook', 'lsp', 'preview', 'schema', 'types'].includes(name));
   assert.deepEqual(unshaped, [], 'a new command takes files: give it a row in SHAPES');
   const problems = [];
   let failures = 0;
