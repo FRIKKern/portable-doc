@@ -11,6 +11,7 @@ import { MAX_DOC_BYTES } from './commands/rename.js';
 import { findToc, writeToc } from './commands/toc.js';
 import { lossyAt } from './json.js';
 import { isRenderable } from './shared.js';
+import { isSectionToc } from './toc-sections.js';
 import { contentsActions } from './lsp-contents.js';
 import { docPointer, lineStarts, parseText, positionAt } from './lsp-text.js';
 
@@ -26,7 +27,7 @@ function tocState(text) {
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc) || lossyAt(parsed.body)) return null;
   const blocks = Array.isArray(parsed.doc) ? parsed.doc : parsed.doc.blocks;
-  if (!findToc(blocks)) return null;
+  if (!findToc(blocks) && !blocks.some(isSectionToc)) return null;
   // writeToc sets the items on this parse's own doc; changed is toc --check's verdict.
   const { path, changed } = writeToc(blocks);
   return { parsed, path, stale: changed };

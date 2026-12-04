@@ -111,8 +111,9 @@ function tocLevel(raw) {
 
 /** A static outline: `depth` relative levels from the shallowest, optional 1 / 1.1 numbering. */
 function toc(b, ctx) {
-  // flavor: 'gitlab': GitLab's own contents marker, filled from the page's headings.
-  if (gitlabOf(ctx)) return '[[_TOC_]]';
+  const section = b.scope === 'section';
+  // flavor: 'gitlab': GitLab's own contents marker, filled from the page's headings; not for one section's.
+  if (gitlabOf(ctx) && !section) return '[[_TOC_]]';
   const items = asList(b.items)
     .filter((it) => isMap(it) && str(it.text) !== '')
     .map((it) => ({ text: str(it.text), level: tocLevel(it.level), anchor: str(it.anchor) }));
@@ -135,7 +136,8 @@ function toc(b, ctx) {
     prev = nest + 1;
     lines.push(`${'  '.repeat(nest)}- ${ctx.start(text)}`);
   }
-  return lines.join('\n');
+  // A section contents (toc --sections) is titled, its title its own paragraph above the list.
+  return (section && lines.length ? `${ctx.text('In this section', { oneLine: true })}\n\n` : '') + lines.join('\n');
 }
 
 /* ── notes and cards ── */

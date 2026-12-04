@@ -1994,6 +1994,19 @@ current ones are not, and a folder's docs with no `toc` block are left
 alone. A doc whose repeated key or inexact number a rewrite would change is
 refused (exit 2), as `merge` refuses it.
 
+`--sections` gives each top-level heading with three or more subsections
+at the next level (`--min N` to change it) its own "In this section"
+contents right under it (below a lone title heading, sections are the
+level under the title): a `toc` block with `"scope": "section"`, the
+heading's anchor in `heading` and an id made from it (`install-contents`),
+listing those subsections. A heading with fewer loses it; the main toc is
+refreshed if there is one, never added, and a doc with section contents gets
+no main toc unless it has one. Every `toc` run keeps the section contents
+a doc has in step with its headings, so `toc --check` and the editor's
+stale-contents lens call a renamed subsection out, and
+`toc --check --sections` also calls out a missing one. Writers show it as
+their contents list under the title "In this section".
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, a doc with no

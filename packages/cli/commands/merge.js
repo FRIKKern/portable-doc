@@ -263,7 +263,7 @@ export async function run(args, io) {
   if (opts.toc) {
     // After the title page's list; else toc's own place, after the first top-level heading.
     if (opts.titlePage !== undefined) blocks.splice(2, 0, { type: 'toc' });
-    writeToc(blocks, { depth });
+    writeToc(blocks, { depth, insert: true });
   }
   const first = docs[0].doc;
   const merged = Array.isArray(first) ? { blocks } : { ...first, blocks };

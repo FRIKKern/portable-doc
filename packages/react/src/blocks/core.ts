@@ -359,6 +359,8 @@ function tocLevel(raw: unknown): number {
   return Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : 1
 }
 
+const SECTION_TITLE = 'In this section'
+
 const toc: Emit = (b) => {
   const items = tocItems(b.items)
   if (items.length === 0) return ''
@@ -387,7 +389,10 @@ const toc: Emit = (b) => {
 
   const sticky = b.sticky === true
   const navClass = sticky ? 'bp-toc bp-toc--sticky' : 'bp-toc'
-  return `<nav class="${navClass}"><ol class="bp-toc__list">${rows.join('')}</ol></nav>`
+  // A section contents (toc --sections) is titled, and named for screen readers by that title.
+  const title = b.scope === 'section' ? `<p class="bp-toc__title">${SECTION_TITLE}</p>` : ''
+  const label = title ? ` aria-label="${SECTION_TITLE}"` : ''
+  return `<nav class="${navClass}"${label}>${title}<ol class="bp-toc__list">${rows.join('')}</ol></nav>`
 }
 
 // scaffy:add-block-type Blockquote MARK:js-emitter-blockquote

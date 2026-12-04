@@ -37,7 +37,7 @@ export function tocReply(args) {
   const doc = structuredClone(args.doc);
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
   if (args.insert !== true && !findToc(blocks)) throw bad('the doc has no toc block; add one ({ "type": "toc" }) where it should go, or call toc with insert: true to add it after the first heading');
-  const { path, changed } = writeToc(blocks, { depth, numbered: args.numbered === true });
+  const { path, changed } = writeToc(blocks, { depth, numbered: args.numbered === true, insert: true });
   // As portable-doc toc: a changed doc that would not validate is not given.
   const checked = validate(doc);
   if (!checked.ok) {

@@ -9,6 +9,7 @@ import { outline } from './commands/outline.js';
 import { findToc, writeToc } from './commands/toc.js';
 import { lossyAt } from './json.js';
 import { isRenderable, jsonText } from './shared.js';
+import { isSectionToc } from './toc-sections.js';
 import { lineStarts, parseText, positionAt } from './lsp-text.js';
 
 /** The contents actions for `params` (an LSP codeAction request's) over `text`, of kind source; [] when params.context.only leaves it out. */
@@ -19,7 +20,8 @@ export function contentsActions(text, params) {
   if (!parsed || !isRenderable(parsed.doc) || lossyAt(parsed.body)) return [];
   const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
   const blocks = blocksOf(parsed.doc);
-  const fresh = !findToc(blocks);
+  // A doc with section contents only (toc --sections) gets them refreshed, no main toc inserted.
+  const fresh = !findToc(blocks) && !blocks.some(isSectionToc);
   if (fresh && !outline(blocks).length) return [];
   const copy = JSON.parse(parsed.body);
   if (!writeToc(blocksOf(copy)).changed || !validate(copy).ok) return [];
