@@ -35,27 +35,67 @@ const LINK = /:\/([0-9a-f]{32})/g;
 // The item .md files directly in `folder` (a symlink is not one), sorted, each listed on `meter`.
 const itemFiles = (folder, meter) => fs.readdirSync(folder, { withFileTypes: true }).filter((e) => meter.spend(ENTRY_WORK) && e.isFile() && /\.md$/i.test(e.name)).map((e) => e.name).sort();
 const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is over the import's work budget of ${meter.limits.budget}` } });
+// File `rel` under the export at real path `root` (resolved once per import, so swapping the folder itself for a
+// link part way through moves nothing): undefined when there is none, { left: why } when it is not read, else
+// { size, data, copy(to) }, its bytes held only when size <= max. Only a file whose real path is inside the folder's real
+// path is read, so a link anywhere on the way (resources/ itself, or the file) cannot reach a file outside the
+// export; the real path is then opened without following a link and without waiting (a FIFO would block), checked
+// to be a regular file with one name (a hard link can be a file from outside), and read from that same handle. The
+// path is resolved again after the open and must still name that same file, inside: a folder on the way swapped for
+// a link between the two is then refused. One swapped and swapped back in that moment is not caught; that needs
+// someone writing in the export while it is imported, who could read the file anyway.
+function inside(root, rel, max) {
+  const real = () => {
+    const at = fs.realpathSync(path.join(root, rel));
+    const under = path.relative(root, at);
+    return !under || under === '..' || under.startsWith(`..${path.sep}`) || path.isAbsolute(under) ? undefined : at;
+  };
+  let at;
+  try {
+    at = real();
+  } catch (error) {
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR' ? undefined : { left: readWords(error) };
+  }
+  if (!at) return { left: 'it leads outside the export, so it is not read' };
+  let fd;
+  try {
+    if (!fs.lstatSync(at).isFile()) return undefined;
+    fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return undefined;
+    const again = real();
+    const now = again && fs.statSync(again);
+    if (!now || now.dev !== stat.dev || now.ino !== stat.ino) return { left: 'it leads outside the export, so it is not read' };
+    if (stat.nlink > 1) return { left: 'it is a hard link, which can be a file from outside the export, so it is not read' };
+    if (stat.size > max) return { size: stat.size };
+    const data = Buffer.alloc(stat.size);
+    let got = 0;
+    for (let n = 1; n && got < stat.size; got += n) n = fs.readSync(fd, data, got, stat.size - got, got);
+    const bytes = data.subarray(0, got);
+    return { size: stat.size, data: bytes, copy: (to) => fs.writeFileSync(to, bytes) };
+  } catch (error) {
+    return { left: readWords(error) };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 // The export's files: from `folder`, or from `entries` (a .jex archive's, untar) in memory. Its item names at the top,
-// an item's size and text, and a file under it as { size, copy(to) } when it is a regular file.
+// and an item or a file under it as inside() tells it (an archive's entry is always inside): an item's name is read
+// through the same guard as a resource, since it can be swapped for a link after the listing or be a hard link.
 function source(folder, entries) {
   if (!entries) {
+    let root;
+    const real = () => (root ??= fs.realpathSync(folder));
     return {
-      names: (meter) => itemFiles(folder, meter),
-      size: (name) => fs.statSync(path.join(folder, name)).size,
-      text: (name) => fs.readFileSync(path.join(folder, name), 'utf8'),
-      file: (rel) => {
-        const from = path.join(folder, rel);
-        const stat = fs.lstatSync(from, { throwIfNoEntry: false });
-        return stat?.isFile() ? { size: stat.size, copy: (to) => fs.copyFileSync(from, to) } : undefined;
-      },
+      names: (meter) => itemFiles(real(), meter),
+      file: (rel, max) => inside(real(), rel, max),
     };
   }
   const held = new Map(entries.map((e) => [e.name, e.data]));
   return {
     names: (meter) => [...held.keys()].filter((name) => meter.spend(ENTRY_WORK) && /^[^/\\]+\.md$/i.test(name)).sort(),
-    size: (name) => held.get(name).length,
-    text: (name) => held.get(name).toString('utf8'),
-    file: (rel) => (held.has(rel) ? { size: held.get(rel).length, copy: (to) => fs.writeFileSync(to, held.get(rel)) } : undefined),
+    file: (rel) => (held.has(rel) ? { size: held.get(rel).length, data: held.get(rel), copy: (to) => fs.writeFileSync(to, held.get(rel)) } : undefined),
   };
 }
 const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, '') || or;
@@ -64,10 +104,9 @@ const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, 
 export function isJoplin(folder) {
   try {
     const meter = meterFor();
-    const small = (file) => fs.statSync(file).size <= 1 << 20;
-    return itemFiles(folder, meter).slice(0, 20).some((name) => {
-      const file = path.join(folder, name);
-      const tail = small(file) ? fs.readFileSync(file, 'utf8').trimEnd().slice(-4096) : '';
+    const root = fs.realpathSync(folder);
+    return itemFiles(root, meter).slice(0, 20).some((name) => {
+      const tail = (inside(root, name, 1 << 20)?.data?.toString('utf8') ?? '').trimEnd().slice(-4096);
       return /(?:^|\n)id: [0-9a-f]{32}\n/.test(tail) && /\ntype_: \d+$/.test(tail);
     });
   } catch {
@@ -129,7 +168,9 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
     const meter = meterFor(limits);
     let got;
     try {
-      got = src.size(name) > meter.limits.budget ? over(meter) : readJoplinItem(src.text(name), meter);
+      const at = src.file(name, meter.limits.budget);
+      if (!at || at.left) got = { skip: { code: 'joplin_item_unreadable', fix: at?.left ?? 'it is no longer a regular file in the folder' } };
+      else got = at.size > meter.limits.budget ? over(meter) : readJoplinItem(at.data.toString('utf8'), meter);
     } catch (error) {
       got = { skip: { code: 'joplin_item_unreadable', fix: readWords(error) } };
     }
@@ -215,8 +256,8 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
 // Resource `it` copied to <out>/<dir>/<base>-files/: its address from the doc, or undefined with a notice.
 function copy(src, out, dir, base, it, taken, maxAttachment, notices) {
   const ext = /^[a-z0-9]{1,10}$/i.test(it.props.file_extension ?? '') ? `.${it.props.file_extension}` : '';
-  const stat = src.file(`resources/${it.props.id}${ext}`);
-  if (!stat) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: 'the export holds no such file under resources/; export it again' });
+  const stat = src.file(`resources/${it.props.id}${ext}`, maxAttachment);
+  if (!stat || stat.left) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: stat?.left ?? 'the export holds no such file under resources/; export it again' });
   if (stat.size > maxAttachment) return void notices.push({ code: 'joplin_resource_too_large', path: '', file: `resources/${it.props.id}${ext}`, bytes: stat.size, fix: `resources over ${maxAttachment} bytes are left out` });
   const stem = safe(path.basename(it.title, path.extname(it.title)), it.props.id);
   const name = `${unique(stem, taken, new Map())}${ext.toLowerCase()}`;
