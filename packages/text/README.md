@@ -1564,6 +1564,20 @@ in a footnote block; `#set document(title:, author:)` gives the title and `meta.
 and table cell is charged on the import's meter; where it runs out the rest is one paragraph, with the
 `budget` notice. `import paper.typ` reads it.
 
+## From an Obsidian canvas
+
+`fromCanvas(text, limits, { title })` reads an Obsidian JSON Canvas board (`.canvas`) into `{ doc, notices }`,
+`title` the file name. Each group node is a heading (its label) over the nodes whose box lies inside it, a
+group inside another one level down; the nodes inside no group come first, under no heading, and each set
+goes top to bottom, then left to right. A text node's Markdown is read by `readMarkdown` on the same meter;
+a file node is a link to its path, a `.md` or `.canvas` as the relative `.json` the vault import writes and
+an image as an image block, and is never read; a path that leaves the canvas's folder stays words. A link
+node is a link to its url (`safeUrl`). Colours are dropped. The edges are a last Connections list, each
+"from words → to words: label". The JSON's text, each node, each containment test, each text node and each
+edge are charged on the import's meter; where it runs out the rest keeps its words as one paragraph, with
+the `budget` notice. Text that is not JSON Canvas is a usage failure. Nothing is fetched.
+`import board.canvas` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

@@ -47,6 +47,7 @@ const SAMPLES = {
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
+  canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack *water*","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"file","file":"setup.md","x":0,"y":100,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"then"}]}',
 };
 
 const call = (args) => callTool({}, 'import', args);
