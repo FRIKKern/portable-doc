@@ -839,15 +839,28 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --theme <t>` picks the page's look. Its colours, fonts and
+  spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
+  `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
+  light and a dark set, and code blocks, callouts, tables and a contents list
+  read only those, each text on its background at a contrast of 4.5:1 or
+  more. `auto`, the default, follows the reader's light or dark setting;
+  `light` and `dark` force one; `print` uses the print rules
+  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  stylesheet of your own after the built-in one, so it can set any property;
+  it must be inside the doc's folder or the working folder (else exit 2), and
+  one holding `</style>` is refused (exit 2), since a page cannot hold it.
+  With `--template`, both go into `{{themeCss}}`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
   doc's first 160 characters), `{{date}}` (`meta.date`),
   `{{social}}` (the tags `--standalone` writes; `--social` puts them
-  before `</head>` in a template with no `{{social}}`) and
+  before `</head>` in a template with no `{{social}}`), `{{themeCss}}`
+  (the `--theme` sheet and `--css` file, for a `<style>`) and
   `{{meta.key}}` for each string meta value. Every value but body,
-  contents and social is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  contents, social and themeCss is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
   lists the names there are. It works with `--section` and `-o`, not with
   `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
