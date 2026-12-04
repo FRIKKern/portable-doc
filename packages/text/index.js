@@ -346,6 +346,7 @@ export { fromBBCode } from './bbcode-import.js';
 export { fromTypst } from './typst-import.js';
 export { fromDita } from './dita-import.js';
 export { fromCanvas } from './canvas-import.js';
+export { fromCreole } from './creole-import.js';
 export { QUARTO_ECHO_FALSE, QUARTO_OPTIONS_DROPPED, fromQuarto } from './quarto-import.js';
 export { htmlMeta, importMeta } from './import-meta.js';
 export { meterFor } from './import-work.js';

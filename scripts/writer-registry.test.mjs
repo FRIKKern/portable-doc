@@ -118,6 +118,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromBibtex', 'reads a BibTeX file into a References doc and notices'],
   ['@portable-doc/text fromDita', 'reads a DITA topic into a doc and notices'],
   ['@portable-doc/text fromConfluence', 'reads Confluence storage format into blocks and notices'],
+  ['@portable-doc/text fromCreole', 'reads a WikiCreole page into a doc and notices'],
   ['@portable-doc/text fromDocBook', 'reads a DocBook file into a doc and notices'],
   ['@portable-doc/text fromDokuWiki', 'reads a DokuWiki page into a doc and notices'],
   ['@portable-doc/text fromHtml', 'reads an HTML page into blocks'],

@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromCreole, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -72,6 +72,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'jira', name: 'Jira wiki markup', ends: ['jira'], text: true, browser: true, read: (text, { limits } = {}) => fromJira(text, limits) },
   { id: 'gemtext', name: 'Gemini gemtext page', ends: ['gmi', 'gemini'], text: true, browser: true, read: (text, { limits } = {}) => fromGemtext(text, limits) },
   { id: 'canvas', name: 'Obsidian JSON Canvas', ends: ['canvas'], text: true, browser: true, read: (text, { name, limits } = {}) => fromCanvas(text, limits, { title: stem(name) }) },
+  { id: 'creole', name: 'WikiCreole page', ends: ['creole'], text: true, browser: true, read: (text, { limits } = {}) => fromCreole(text, limits) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
   { id: 'dita', name: 'DITA topic', ends: ['dita'], text: true, browser: true, read: (text, { limits } = {}) => fromDita(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },

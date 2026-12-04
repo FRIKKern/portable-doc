@@ -888,6 +888,9 @@ export function fromDita(text: string, limits?: Partial<ImportLimits> | WorkMete
     | ImportNotice
   )[];
   failure?: { kind: 'dita'; message: string };
+};
+
+/**
  * An Obsidian JSON Canvas (.canvas) as a doc: each group a heading over the nodes whose box lies inside it (a
  * group inside one a level down), nodes top to bottom then left to right, text nodes read as Markdown, file
  * nodes links (a .md or .canvas as its .json; an image an image block), link nodes links, and the edges a last
@@ -898,6 +901,19 @@ export function fromCanvas(text: string, limits?: Partial<ImportLimits> | WorkMe
   doc: { title?: string; blocks: Block[] } | null;
   notices: (ImportNotice | ImportWorkNotice)[];
   failure?: { kind: 'usage'; message: string };
+};
+
+/**
+ * A WikiCreole 1.0 page, the shared markup of several wiki engines, as a doc: = to ====== headings, **strong**
+ * //em// __underline__ ##code## marks, ^^sup^^ and ,,sub,, text marks, [[target|words]] links (a page name as
+ * ./name.json), bare http(s) addresses as links, {{src|alt}} images (never read), * and # lists nested by their
+ * marker run, |= head | cell | tables, {{{ }}} code inline and as a block, \\ breaks, ---- dividers and ~
+ * escapes. <<plugin>> calls keep their words, one notice per name. Every line, inline run and table cell is
+ * charged to the import's work meter. Never throws.
+ */
+export function fromCreole(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { blocks: Block[] };
+  notices: ({ code: 'creole_plugin_kept'; name: string; path: string; line: number; fix: string } | ImportWorkNotice)[];
 };
 
 /**
