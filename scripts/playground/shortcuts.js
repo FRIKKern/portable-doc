@@ -14,6 +14,7 @@ export const PANES = [
   ['fields', 'Fields'],
   ['table', 'Table grid'],
   ['goto', 'Go to'],
+  ['link', 'Link picker'],
   ['present', 'Present slides'],
   ['shortcuts', 'This panel'],
 ];
@@ -21,6 +22,7 @@ export const PANES = [
 export const SHORTCUTS = [
   { pane: 'everywhere', keys: 'Mod+P', action: 'goto', does: 'Goes to a heading, block id or problem' },
   { pane: 'page', keys: '?', action: 'shortcuts', does: 'Shows these shortcuts' },
+  { pane: 'page', keys: 'Mod+K', action: 'link', does: 'Links the words selected in the preview to a heading, a folder doc or an address' },
   { pane: 'editor', keys: 'Mod+Shift+F', action: 'format', does: 'Formats the JSON' },
   { pane: 'editor', keys: 'Mod+S', action: 'download', does: 'Downloads the open output tab' },
   { pane: 'editor', keys: 'Mod+Shift+L', action: 'share', does: 'Makes a share link' },
@@ -44,6 +46,10 @@ export const SHORTCUTS = [
   { pane: 'goto', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
   { pane: 'goto', keys: 'Enter', action: 'pick', does: 'Selects its block in the JSON' },
   { pane: 'goto', keys: 'Escape', action: 'close', does: 'Closes Go to' },
+  { pane: 'link', keys: 'ArrowUp', action: 'up', does: 'Picks the entry above' },
+  { pane: 'link', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
+  { pane: 'link', keys: 'Enter', action: 'pick', does: 'Makes the selected words a link to it' },
+  { pane: 'link', keys: 'Escape', action: 'close', does: 'Closes the picker, changing nothing' },
   { pane: 'present', keys: 'ArrowRight', action: 'next', does: 'Shows the next slide' },
   { pane: 'present', keys: 'ArrowDown', action: 'next', does: 'Shows the next slide' },
   { pane: 'present', keys: 'PageDown', action: 'next', does: 'Shows the next slide' },

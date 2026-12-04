@@ -34,7 +34,7 @@ import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
-import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
+import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
@@ -52,6 +52,8 @@ import { VersionsPane } from './versions-pane.jsx';
 import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { linkEdit, linkTargets } from './link-picker.js';
+import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
@@ -111,6 +113,24 @@ function viewOf(text, previous, citing = { style: '', references: null }, vars =
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
+// where they start in the block's text as shown; null for no selection there.
+function previewWords() {
+  const selection = window.getSelection?.();
+  const panel = document.getElementById('pg-panel-render');
+  if (!selection || selection.isCollapsed || !selection.rangeCount || !panel || panel.hidden) return null;
+  const range = selection.getRangeAt(0);
+  const markOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(`[${BLOCK_ATTR}]`) ?? null;
+  const marked = markOf(range.startContainer);
+  if (!marked || marked !== markOf(range.endContainer) || !panel.contains(marked)) return null;
+  const before = document.createRange();
+  before.setStart(marked, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  const words = raw.trim();
+  return words ? { block: Number(marked.getAttribute(BLOCK_ATTR)), words, offset: before.toString().length + raw.length - raw.trimStart().length } : null;
 }
 
 function dropHash() {
@@ -447,6 +467,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
+  const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -569,6 +591,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'goto') {
         event.preventDefault();
         return setShowGoto(true);
+      }
+      // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
+      if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
+        event.preventDefault();
+        const words = previewWords();
+        return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
       }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
@@ -1013,6 +1041,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
     setPicked(index);
   };
+  // The link picker's pick: the selected words linked through the browser's own edit, so one Undo takes it back.
+  const linkWords = (href) => {
+    const area = editor.current;
+    const at = linking;
+    setLinking(null);
+    if (!at || !area || editingMarkdown) return setStatus('Cannot link while editing as Markdown: switch to Edit as JSON first.');
+    const made = linkEdit(area.value, { ...at, href });
+    if (made.error) return setStatus(`Cannot link: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
     saveSync(pageStorage(), !syncOn);
     setSyncOn(!syncOn);
@@ -1252,6 +1292,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
