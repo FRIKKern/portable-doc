@@ -7,9 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildSync } from 'esbuild';
 import { main } from '../packages/cli/index.js';
 import { renameTag, undoRename } from './playground/tags-rename.js';
+import { browserBuildSync as buildSync } from './playground/build.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const t = (value) => ({ type: 'text', value });
