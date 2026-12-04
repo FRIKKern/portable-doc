@@ -32,6 +32,8 @@ export const LINT_RULES = {
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
   'heading-long': ['A heading holds more words than portable-doc.json lint.headingMaxWords (12 by default), so its contents entry, outline line and anchor run long', 'Shorten the heading and move the rest into the text below it; give it its anchor as its id first (linked-heading-id) so links to it keep working.'],
   'link-local': ['An address goes to localhost, a private or link-local network address, a .local or .internal name or a file: path, so it works on the writer\'s machine and nowhere else', 'Link to a public address, or add a team host to portable-doc.json lint.allowHosts.'],
+  'callout-empty': ['A callout or expandable has no words in its body, so readers see a box or a summary that opens on nothing', 'Write what it tells them, or remove it; a title or tone alone does not count.'],
+  'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
