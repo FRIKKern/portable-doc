@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -48,6 +48,8 @@ const FILES = [
   { name: 'report.qmd', from: 'the Quarto document', text: '---\ntitle: Sales\n---\n\n## Q1\n\nSome *words*.\n', cli: (t) => convertOrg(t, false, fromQuarto) },
   { name: 'notes.txt', from: 'the Plain text note', text: 'Sales\n\nSome words.\n', cli: (t) => convertOrg(t, false, fromPlainText) },
   { name: 'notes.rtf', from: 'the RTF document', text: '{\\rtf1\\ansi {\\pict 00}Sales\\par Some {\\i words}.\\par}', cli: (t) => convertOrg(t, false, fromRtf), first: 'rtf_object_skipped at line 1' },
+  { name: 'post.bbcode', from: 'the BBCode forum post', text: '[b]Sales[/b]\n\nSome [i]words[/i] in [color=red]red[/color].\n', cli: (t) => convertOrg(t, false, fromBBCode), first: 'markup_kept_as_text at line 3' },
+  { name: 'post.bb', from: 'the BBCode forum post', text: '[quote="Ana"]Some words.[/quote]\n', cli: (t) => convertOrg(t, false, fromBBCode) },
   { name: 'refs.bib', from: 'the BibTeX references', text: '@article{lamport1986, author = {Leslie Lamport}, title = {LaTeX}, journal = {Notes}, year = 1986}\n', cli: (t) => convertOrg(t, false, fromBibtex) },
 ];
 
