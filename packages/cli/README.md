@@ -890,6 +890,17 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --collapsible <n>` folds each section at heading level n
+  (1 to 6), from its heading to the next heading as high, in a
+  `<details>`, for a long reference page or FAQ: the heading, its id kept so
+  `#links` work, is the summary, and deeper headings stay inside. Sections
+  start closed (`--open` starts them open); Expand all and Collapse all
+  buttons sit above the first one. A `#anchor` in the address, or a click on
+  a link (a contents list's too) to a heading in a closed section, opens it
+  and scrolls there, by one fixed inline script the page's policy allows by
+  its hash. With scripts off the sections still open and close, and print
+  opens them all. `meta.collapsible` (1 to 6) does the same without the flag:
+  `npx portable-doc render notes.json --format html --standalone --collapsible 2 -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
