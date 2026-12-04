@@ -147,6 +147,23 @@ test('keys, mark attributes, a link outside an array, a private block held by a 
   for (const secret of [EMAIL, PHONE, 'build.internal', 'gate code', 'a1B2', 'aaaaaaaa', 'eyJ']) assert.ok(!out.includes(secret), `${secret.slice(0, 20)} is kept`);
 });
 
+test('a token that overlaps an email, values under shape keys and a private mark are taken out too', () => {
+  const GHP = `ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}`;
+  const RAND = 'Zq8xW3vB7nM2kL9pR4tY6uI1oP5aS0dF3gH8jK2lQ7wE4rT9yU6iO1pA5sD0fGh';
+  const doc = {
+    blocks: [
+      { type: 'paragraph', text: `mail ops@corp.io.${GHP}` },
+      { type: 'code', code: `a@b.cc/${RAND}` },
+      { type: 'paragraph', meta: { lang: { note: EMAIL }, type: [GHP] } },
+      { type: 'paragraph', content: [t('hi', [{ type: 'note', role: 'private', text: 'gate code' }])] },
+    ],
+  };
+  const { doc: out, findings } = redactDoc(doc);
+  const text = JSON.stringify(out);
+  for (const secret of ['A1b2C3d4', RAND.slice(10, 30), EMAIL, 'gate code']) assert.ok(!text.includes(secret), `${secret} is kept`);
+  assert.ok(findings.some((f) => f.kind === 'private' && f.path === '/blocks/3/content/0/marks/0'));
+});
+
 test('the MCP depth limit and redact agree: the CLI refuses what checkDoc refuses', async () => {
   const file = path.join(tmp, 'deep-array.json');
   fs.writeFileSync(file, JSON.stringify(nested('array', 1001)));

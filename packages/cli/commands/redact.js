@@ -177,8 +177,12 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       });
     }
     spans.sort((a, b) => a.start - b.start || b.end - a.end);
+    // Overlapping spans merge into their union, so text one finding covers in part is never left in.
     const kept = [];
-    for (const s of spans) if (!kept.length || s.start >= kept.at(-1).end) kept.push(s);
+    for (const s of spans) {
+      if (kept.length && s.start < kept.at(-1).end) kept.at(-1).end = Math.max(kept.at(-1).end, s.end);
+      else kept.push({ ...s });
+    }
     return kept;
   };
   const found = (spans, at) => spans.forEach((s) => findings.push({ path: at, kind: s.kind, length: s.end - s.start }));
@@ -233,11 +237,12 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
         findings.push({ path: at, kind: 'private', length: JSON.stringify(x).length });
         continue;
       }
-      if (PLAIN.has(k)) continue;
+      if (PLAIN.has(k) && typeof x === 'string') continue;
       if (k === 'marks' && Array.isArray(x)) {
         const marks = [];
         x.forEach((m, j) => {
           const mat = `${at}/${j}`;
+          if (hidden.has(m)) return void findings.push({ path: mat, kind: 'private', length: JSON.stringify(m).length });
           if (isMap(m) && m.type === 'link' && typeof (m.attrs?.href ?? m.href) === 'string' && gone(m.attrs?.href ?? m.href, `${mat}/href`)) return;
           marks.push(typeof m === 'string' ? words(m, mat, false) : typeof m === 'object' && m !== null ? walk(m, mat, inCode, depth + 1) : m);
         });
