@@ -777,6 +777,15 @@ $ cat notes.json | npx portable-doc render --format text
   text, named on stderr. A section's notes blocks are its speaker notes. The
   file holds no clock, so the same doc writes the same bytes. `-o` is needed,
   and `--section` works as for html.
+- `--format gemtext` prints the doc as Gemini gemtext (`.gmi`) for Gemini
+  capsules: `#`, `##` and `###` headings (deeper levels as `###`), a paragraph
+  one line, each link a `=> address words` line after its paragraph, an image
+  `=> src alt`, list items as `*` lines (nested ones flattened, numbered ones
+  keeping their number), `>` quotes, code, diagrams and tables in
+  preformatted blocks, a callout a `>` line of its label then its body, and
+  the footnotes as a list at the end. A line of text that would read as
+  gemtext line syntax gets a zero-width space first; only safe addresses are
+  written. `-o` and `--section` work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
