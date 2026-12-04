@@ -36,6 +36,7 @@ export const LINT_RULES = {
   'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
   'table-wide': ['A table has more columns than a phone or an email shows (more than 7), or a cell of more than 60 words, so readers scroll sideways or meet a wall of text', 'Split the table into narrower ones, or make it a list; lint.maxColumns and lint.maxCellWords set the limits.'],
   'image-heavy': ['An image weighs more than 500 KB (a local file in the doc\'s folder, or a data: image in MCP and the playground), so every page and email that shows it loads slower', 'Shrink it, or save it as WebP or JPEG; lint.maxKB sets the limit.'],
+  'date-format': ['A date is not written in the team\'s form (portable-doc.json lint.dateFormat), as 12/04/2026 where the team writes 2026-12-04; one whose day and month are both 12 or less could be read two ways', 'Write it in the team\'s form; lint --fix does, but leaves a date that reads two ways or has a two-digit year to you.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
