@@ -281,6 +281,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `typst` | Typst markup for papers and reports, to compile with typst compile | `.typ` | `writers/typst.js` | no | yes |
 | `dita` | a DITA topic for DITA-OT and other DITA publishing tools | `.dita` | `writers/dita.js` | no | yes |
 | `textile` | Textile for Redmine issues and wikis and other Textile wikis | `.textile` | `writers/textile.js` | no | yes |
+| `dokuwiki` | DokuWiki markup, the text of a DokuWiki page | `.txt` | `writers/dokuwiki.js` | no | yes |
 | `creole` | WikiCreole 1.0, the common markup many wikis take | `.creole` | `writers/creole.js` | no | yes |
 | `bbcode` | BBCode for phpBB, vBulletin, Steam and game forums | `.txt` | `writers/bbcode.js` | no | yes |
 | `rtf` | Rich Text Format for WordPad, TextEdit and any word processor | `.rtf` | `writers/rtf.js` | no | yes |
@@ -1767,6 +1768,9 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
 | `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
+| `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
+| `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
+| `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |

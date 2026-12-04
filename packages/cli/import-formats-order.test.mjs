@@ -87,15 +87,17 @@ const CHOICE = {
   'doc.rss': Array(11).fill('feed -'),
   'doc.txt': ['text text', 'text text', 'text text', 'text text', 'text text', 'text text', 'zim zim', 'text text', 'text text', 'text text', 'text text'],
   'data/pages/ns/start.txt': ['text text', 'text text', 'text text', 'text text', 'text text', 'text text', 'zim zim', 'text text', 'text text', 'text text', 'text text'],
-  'doc.json': Array(11).fill('- -'),
-  'doc.JSON': Array(11).fill('- -'),
+  // An OpenAPI 3 description's .json is the openapi format's, by its root; every other .json text is still no row's.
+  'doc.json': ['- -', '- -', '- -', '- -', '- -', '- -', '- -', '- -', '- -', 'openapi openapi', '- -'],
+  'doc.JSON': ['- -', '- -', '- -', '- -', '- -', '- -', '- -', '- -', '- -', 'openapi openapi', '- -'],
 };
 
 // Every ending of the rows above, and the shared ones in capitals: the names the digest below is taken over.
 const ENDINGS = ['md', 'markdown', 'html', 'htm', 'ipynb', 'adoc', 'asciidoc', 'rst', 'mdx', 'csv', 'tsv', 'org', 'tex', 'rss', 'atom', 'xml', 'confluence', 'wiki', 'mediawiki', 'opml', 'qmd', 'dbk', 'txt', 'rtf', 'bib', 'bbcode', 'bb', 'jira', 'gmi', 'gemini', 'canvas', 'typ', 'dita', 'epub', 'docx', 'odt', 'xlsx', 'pptx', 'mhtml', 'mht', 'enex', 'bear2bk', 'textbundle', 'textpack', 'json', 'XML', 'JSON', 'TXT'];
 // sha256 of every `<name> <text>=<all> <text rows> <first 12 hex of sha256 of importText's whole result>` line, sorted:
-// what each name, each text, imported to, on main before the move.
-const DIGEST = '6a453910d1ad36c2bb917fe069c3cde6a2a5f5de5d824037e514fce0bab8be60';
+// what each name, each text, imported to, on main before the move, but an OpenAPI 3 .json now the openapi format's
+// (with that row left out, the digest is the move's, 6a453910...).
+const DIGEST = 'c76c0d9bb0aadf17c8949ab41e46a43280c1f38f89eeb8ffaa264926a2d4057e';
 
 const legacy = (ids) => ids.filter((id) => ORDER.includes(id));
 const ids = (rows) => rows.map((row) => row.id);
