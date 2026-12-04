@@ -86,6 +86,9 @@ export function fillVars(doc, vars) {
   return { doc: out, uses, unknown, refused };
 }
 
+/** Every {{name}} fillVars reads in `doc`, defined or not, in order: [{ name, path }]. Filled with a var no {{name}} can name, so each one is kept and listed. */
+export const varRefs = (doc) => fillVars(doc, { ' ': '' }).unknown;
+
 /** check's vars problems in one doc, { rule, path, message }: an unknown {{name}}, with the closest var, and an unsafe filled address. */
 export function varsProblems(doc, vars) {
   const { unknown, refused } = fillVars(doc, vars);
