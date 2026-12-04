@@ -83,6 +83,42 @@ test('a tag outside lint.tags is skipped with a note; --out picks the folder', a
   assert.equal(linksOf(read(path.join(out, 'tags', 'ops.json')))[0].href, '../../docs/deploys.json');
 });
 
+test('a hand-written doc where a tag page goes stops --index, nothing written', async () => {
+  const dir = folder();
+  const own = path.join(dir, 'tags', 'ops.json');
+  fs.mkdirSync(path.dirname(own));
+  fs.writeFileSync(own, JSON.stringify({ title: 'Ops notes', meta: { tags: ['ops'] }, blocks: [para('Written by hand.')] }));
+  const before = fs.readFileSync(own);
+  const r = await call(['tags', dir, '--index']);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /ops\.json: a file that is not a tag page is where --index puts a tag page; nothing written/);
+  assert.deepEqual(fs.readFileSync(own), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(own)), ['ops.json']);
+});
+
+test('a symlink at tags/ or at a page path stops --index, nothing written through it', async (t) => {
+  const dir = folder();
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'tags-elsewhere-'));
+  try {
+    fs.symlinkSync(elsewhere, path.join(dir, 'tags'), 'dir');
+  } catch {
+    return t.skip('no symlinks here');
+  }
+  const r = await call(['tags', dir, '--index']);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /tags: a symlink is where --index puts the tag pages; nothing written/);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+  fs.unlinkSync(path.join(dir, 'tags'));
+  fs.mkdirSync(path.join(dir, 'tags'));
+  const target = path.join(elsewhere, 'keep.json');
+  fs.writeFileSync(target, '{"title":"Keep","meta":{"generated":true},"blocks":[]}');
+  fs.symlinkSync(target, path.join(dir, 'tags', 'index.json'));
+  const again = await call(['tags', dir, '--index']);
+  assert.equal(again.status, 2, again.stderr);
+  assert.match(again.stderr, /index\.json: a symlink is where --index puts a tag page/);
+  assert.equal(fs.readFileSync(target, 'utf8'), '{"title":"Keep","meta":{"generated":true},"blocks":[]}');
+});
+
 test('tag names become safe file names, a clash numbered', () => {
   assert.equal(tagFile('Ops/On Call'), 'ops-on-call');
   assert.equal(tagFile('../x'), 'x');
