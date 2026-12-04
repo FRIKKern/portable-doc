@@ -138,6 +138,8 @@ const PAIRS = {
   lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool gives each row its severity and its rule\'s uri'], cli_: fileless, tool_: (r) => unrated(r.problems) },
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
+  related: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((d) => ({ doc: base(d.doc), related: d.related.map((m) => ({ ...m, doc: base(m.doc) })) })), tool_: (r) => r.related },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.moved },
   rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],

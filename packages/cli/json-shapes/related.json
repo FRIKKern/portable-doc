@@ -1,0 +1,14 @@
+{
+  "description": "related <folder> --json: each doc with the docs most like it, best first", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["doc", "related"],
+    "properties": {
+      "doc": {"type": "string"},
+      "related": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["doc", "score"], "properties": {"doc": {"type": "string"}, "score": {"type": "number"}}}
+      }
+    }
+  }
+}

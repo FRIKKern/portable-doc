@@ -71,6 +71,7 @@ published before `@portable-doc/cli`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -2017,6 +2018,30 @@ a doc was added, removed or edited since, every doc is read as without it, and
 `index` key of `portable-doc.json` gives the file too. Exit 0 when a section
 holds a word, 1 when none does, 2 for an unreadable file, bad JSON, a file that
 is not a doc or an index that cannot be rewritten.
+
+## Related
+
+```console
+$ npx portable-doc related docs
+docs/guide.json
+  0.42  docs/notes.json
+docs/notes.json
+  0.42  docs/guide.json
+```
+
+For each doc, the docs most like it, so a reader who finishes a page finds what
+else covers the same ground. Every pair is scored in one pass over the words
+`search` indexes (folded, a heading word counted three times, common words left
+out, each word weighted down by how many docs hold it): the cosine of the two
+docs' word weights, plus 0.1 for each tag both use and 0.2 when either links to
+the other. No network, no model. `--top 5` lists five for each (1 to 10,
+default 3), `--doc docs/guide.json` only that doc's, and `--json` prints
+`[{ doc, related: [{ doc, score }] }]`. `--write` ends each doc with a
+Related section, a heading with id `related` and a list (id `related-list`)
+linking each match by its title; a later run replaces that section rather than
+adding another, and does not count it as words or links. Exit 0 listed or
+written, 1 when a doc would not validate with its section and is left as it is,
+2 for a usage error or a doc that cannot be read or written.
 
 ## Index
 
