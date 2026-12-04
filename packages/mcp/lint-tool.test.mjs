@@ -50,7 +50,7 @@ test('lint tool gives a heading jump, a blank alt, a wordless link and an empty 
       ['empty-paragraph', '/blocks/4'],
     ],
   );
-  assert.deepEqual(out, { problems: lint(doc.blocks).map((p) => ({ ...p, severity: 'warning' })) });
+  assert.deepEqual(out, { problems: lint(doc.blocks).map((p) => ({ ...p, severity: 'warning', uri: `portable-doc://rules/${p.rule}` })) });
   assert.deepEqual(JSON.parse(reply.content[0].text), out);
   // A blocks array is a doc too.
   assert.deepEqual((await callTool({}, 'lint', { doc: doc.blocks })).structuredContent, out);

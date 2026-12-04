@@ -273,7 +273,8 @@ export function toAsciiDoc(doc: Doc | unknown): string;
 
 /**
  * The document as a DocBook 5 article: the DocBook namespace, xml:lang from meta.lang and an
- * <info><title>; headings as nested <section>s with their id as xml:id (a <bridgehead> inside a
+ * <info> of the title, meta.author as <author>s, meta.date as <date> and meta.description as
+ * <abstract>; headings as nested <section>s with their id as xml:id (a <bridgehead> inside a
  * block); <emphasis>, <literal> and <link xlink:href> or <link linkend>; <itemizedlist>,
  * <orderedlist startingnumber> and checklists with a role; <informaltable> with <thead>;
  * <programlisting language>; <note>, <tip>, <important>, <warning> and <caution> with a <title>;

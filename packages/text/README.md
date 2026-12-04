@@ -539,7 +539,8 @@ prints it.
 
 `toDocBook(doc)` writes the doc as a DocBook 5 article for DocBook XSL, Oxygen
 and publishing pipelines: the DocBook namespace, `xml:lang` from `meta.lang` and
-an `<info><title>` of the doc's title; each heading opens a `<section>` nested
+an `<info>` of the doc's title, an `<author>` for each name in `meta.author`,
+`meta.date` as `<date>` and `meta.description` as `<abstract>`; each heading opens a `<section>` nested
 by level, its id as `xml:id` (a heading inside another block is a
 `<bridgehead>`); `<emphasis>`, `<emphasis role="strong">`, `<literal>`,
 `<link xlink:href>` and `<link linkend>` for a section of the doc;
@@ -1764,6 +1765,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jira` | Jira wiki markup | `.jira` | `formats/jira.js` | yes |
 | `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
+| `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |

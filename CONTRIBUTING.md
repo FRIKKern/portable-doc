@@ -101,7 +101,8 @@ Never list the writer by hand anywhere else: not in `packages/cli/formats.js`, `
 README's formats table on main; their tests let them lag by whole writers).
 `packages/cli/writers-folder.test.mjs` fails on a writer listed by hand, and `writers-order.test.mjs` on a
 change to an older writer's order, row or output. Still shared: a format with a flag of its own adds the
-flag to `commands/render.js`, and the writers-keep tests hold their per-writer tables until they read
+flag to `commands/render.js`, a format with an MCP render option of its own adds it to
+`packages/mcp/tools/render.js`, and the writers-keep tests hold their per-writer tables until they read
 them from the writer files.
 
 ## Decisions

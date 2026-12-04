@@ -19,6 +19,7 @@ import { WRITER_FOLDERS, loadWriters, writerFileUrls } from './writer-files.js';
 import { formatTable, registryTable, writerFiles } from './writer-rows.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const OTHER = new URL('../../scripts/lib/writers/', import.meta.url);
 const rel = (file) => path.relative(root, fileURLToPath(file)).split(path.sep).join('/');
 
 test("render's table, the text tabs and the registry are every writer file, in order", async () => {
@@ -27,8 +28,9 @@ test("render's table, the text tabs and the registry are every writer file, in o
   assert.deepEqual(FORMATS, formatTable(writers));
   assert.deepEqual(FORMATS.map((row) => row.name).sort(), writerFileUrls().map((url) => path.basename(fileURLToPath(url), '.js')).sort());
   assert.deepEqual(TEXT_FORMATS, FORMATS.filter((row) => row.label));
-  const registered = registryTable(writers).map((w) => w.name);
-  assert.deepEqual(WRITERS.map((w) => w.name).filter((name) => registered.includes(name)), registered);
+  // The registry is every registry writer of the writer files, @portable-doc/text's and scripts/lib/writers/'s, and nothing else.
+  const other = await Promise.all(fs.readdirSync(OTHER).filter((f) => f.endsWith('.mjs')).sort().map(async (f) => [fileURLToPath(new URL(f, OTHER)), await import(new URL(f, OTHER).href)]));
+  assert.deepEqual(WRITERS, registryTable([...writers, ...writerFiles(other)]));
   // @portable-doc/text's writers need no Node, so the playground bundles them.
   for (const url of writerFileUrls([WRITER_FOLDERS[0]])) assert.doesNotMatch(fs.readFileSync(url, 'utf8'), /from\s+['"]node:|\bBuffer\b|\bprocess\.|@portable-doc\/cli|\.\.\/\.\.\//, rel(url));
 });
@@ -101,10 +103,18 @@ test('no source lists a writer by hand: no render row or registry writer outside
   const files = sources();
   assert.ok(files.includes('packages/cli/formats.js') && files.includes('scripts/lib/writers.mjs') && files.length > 300, `read ${files.length} files`);
   // A render row names its writer; a registry writer its package and export.
-  const ROW = [/\{[^{}]*\bname:\s*['"][^'"]+['"],\s*writer:\s*['"]@portable-doc\//, /\{[^{}]*\bname:\s*['"][^'"]+['"],\s*package:\s*['"]@portable-doc\/[^'"]+['"],\s*export:/];
+  // In any key order: a render row's `writer` with a `name`, or a registry writer's `package` with its `export`.
+  const ROW = [
+    /\{[^{}]*\bwriter:\s*['"]@portable-doc\/[^'"]+ \w+['"][^{}]*\bname:\s*['"]/,
+    /\{[^{}]*\bname:\s*['"][^'"]+['"][^{}]*\bwriter:\s*['"]@portable-doc\/[^'"]+ \w+['"]/,
+    /\{[^{}]*\bpackage:\s*['"]@portable-doc\/[^'"]+['"][^{}]*\bexport:\s*['"]\w+['"]/,
+    /\{[^{}]*\bexport:\s*['"]\w+['"][^{}]*\bpackage:\s*['"]@portable-doc\/[^'"]+['"]/,
+  ];
   const rows = files.filter((file) => ROW.some((re) => re.test(fs.readFileSync(path.join(root, file), 'utf8'))));
   assert.deepEqual(rows, [], 'a writer written as a row outside its own file. Fix: move it to packages/text/writers/<name>.js, packages/cli/render-formats/<name>.js or scripts/lib/writers/<name>.mjs, exporting `writer`');
   const writers = Object.keys(text).filter((name) => /^to[A-Z]/.test(name) && typeof text[name] === 'function');
+  const declared = [...fs.readFileSync(path.join(root, 'packages/text/index.d.ts'), 'utf8').matchAll(/^export (?:declare )?(?:function|const) (to[A-Z]\w*)/gm)].map((m) => m[1]);
+  assert.deepEqual(declared.filter((name) => !ROOT_WRITERS.includes(name)), [], 'a writer declared in @portable-doc/text\'s index.d.ts. Fix: leave it out; writers.d.ts types its writer file');
   assert.deepEqual(writers.filter((name) => !ROOT_WRITERS.includes(name)), [], "a writer exported from @portable-doc/text's root. Fix: leave it out of index.js and index.d.ts; its writer file (packages/text/writers/<name>.js) exports it, and is how render, MCP, the playground and the registry reach it");
 });
 
@@ -113,7 +123,9 @@ test('no source lists a writer by hand: no render row or registry writer outside
 test('no writer file reaches formats.js, text-formats.js or the writer loaders through its imports', () => {
   const cli = path.join(root, 'packages/cli');
   const WAITS = new Set(['formats.js', 'text-formats.js', 'writer-files.js', 'text-writer-files.js'].map((f) => path.join(cli, f)));
-  const specs = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map((m) => m[1] ?? m[2]);
+  const specs = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)|(?:^|\n)\s*import\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  // The ways back to the loaders that are not a relative path: the CLI's package imports and its package name.
+  const BACK = /^#(?:text-)?writer-files$|^@portable-doc\/cli(?:\/|$)/;
   const bad = [];
   for (const start of writerFileUrls().map((url) => fileURLToPath(url))) {
     const seen = new Set();
@@ -122,7 +134,10 @@ test('no writer file reaches formats.js, text-formats.js or the writer loaders t
       seen.add(file);
       if (WAITS.has(file)) return bad.push([...via, file].map((f) => path.relative(root, f).split(path.sep).join('/')).join(' -> '));
       if (!fs.existsSync(file)) return;
-      for (const spec of specs(file)) walk(path.resolve(path.dirname(file), spec), [...via, file]);
+      for (const spec of specs(file)) {
+        if (BACK.test(spec)) bad.push([...via, file].map((f) => path.relative(root, f).split(path.sep).join('/')).concat(spec).join(' -> '));
+        else if (/^\.{1,2}\//.test(spec)) walk(path.resolve(path.dirname(file), spec), [...via, file]);
+      }
     };
     walk(start, []);
   }
