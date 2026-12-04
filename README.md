@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 49 changes · check, lint, report, stats and the other folder commands take --include and --exclude globs for one run, after portable-doc.json's skips ([#2025](https://github.com/FRIKKern/portable-doc/pull/2025))
+- **Today** · 51 changes · Every writer keeps each stat's label, value and signed change together and in order, held by a test ([#2017](https://github.com/FRIKKern/portable-doc/pull/2017))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
