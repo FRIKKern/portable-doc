@@ -87,7 +87,7 @@ const hasHtml = (html) => typeof html === 'string' && /<[a-z]/i.test(html);
 const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
 
 // Plain text a code editor copies from JSON: a whole doc or value that parses, or a piece of one that opens an object.
-function looksLikeJson(plain) {
+export function looksLikeJson(plain) {
   const text = String(plain ?? '').replace(/^\uFEFF/, '').trim();
   if (text.startsWith('{')) return true;
   if (!text.startsWith('[')) return false;
@@ -99,7 +99,7 @@ function looksLikeJson(plain) {
 }
 
 // Whether offset `caret` in `text` (JSON that parses) sits inside a string, between its quotes.
-function inString(text, caret) {
+export function inString(text, caret) {
   if (caret === null) return false;
   let inside = false;
   let escaped = false;

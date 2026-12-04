@@ -17,6 +17,7 @@ import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, flavoredMarkdownOf, knownFlavor, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
 import { treeOf } from './tree.js';
+import { withoutMarks } from './scroll-sync.js';
 import { emailTextOf } from './wrap.js';
 import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 
@@ -248,7 +249,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const downloadEpub = async () => {
     if (out === undefined || !view.html) return say?.('Nothing to put in a book: the render is empty.');
     const css = await fetch(new URL('playground/paper-surface.css', document.baseURI)).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-    const file = await epubOf(out, view.html, { css, prefix: headingPrefix });
+    const file = await epubOf(out, withoutMarks(view.html), { css, prefix: headingPrefix });
     save(file);
     say?.(`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.`);
   };
