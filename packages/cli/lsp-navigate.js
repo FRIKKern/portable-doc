@@ -182,7 +182,7 @@ export function prepareRename(text, position) {
 }
 
 // An id a #link can name: no spaces, no #, nothing a URL would have to escape.
-const VALID = /^[^\s#%?"\\/<>]+$/;
+export const VALID = /^[^\s#%?"\\/<>]+$/;
 
 /** The WorkspaceEdit giving the block at `position` the id `to` and moving each #link to its old id, as ids --rename does; else { refused }. */
 export function rename(text, uri, position, to) {

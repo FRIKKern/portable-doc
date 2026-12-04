@@ -207,6 +207,10 @@ A client that lists resources can attach the rules to a chat without a tool call
 
 The list has one `blocks/<type>` per block type; an alias such as `h2` reads too. An unknown uri is `InvalidParams` naming it; an unknown rule id is resource-not-found (`-32002`) naming the closest rule.
 
+## Completions
+
+The server answers `completion/complete`, so a client can offer an argument's values as they are typed. A tool is named as `{ type: 'ref/tool', name }`, a prompt as `ref/prompt`. A tool argument offers the values its schema lists (render's `format`, lint's `only` and `ignore`, check's `rule` and `profile`, apply_ops' `view`, explain's `code`), and blocks' `type` offers every block type and alias. Values start with the typed text, case ignored; at most 100 come back, with `total` and `hasMore`. An unknown tool, prompt or argument gives an empty list.
+
 ## Run
 
 ```sh
