@@ -28,6 +28,8 @@ export const LINT_RULES = {
   'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
   'code-language': ['A code block or code tab names no language, so it is shown unhighlighted and copy buttons cannot tell shell from JSON', 'Name its language, such as bash or json, or text for plain text.'],
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
+  'callout-empty': ['A callout or expandable has no words in its body, so readers see a box or a summary that opens on nothing', 'Write what it tells them, or remove it; a title or tone alone does not count.'],
+  'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

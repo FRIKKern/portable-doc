@@ -6,6 +6,7 @@ import { footnoteBlock, footnoteMarkers, toPlainText } from '@portable-doc/text'
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
+import { calloutEmptyProblems, singleItemProblems } from './lint-callout-list.js';
 import { caseProblems, insecureProblems } from './lint-case.js';
 import { codeLanguageProblems, headingPunctuationProblems } from './lint-code-heading.js';
 import { domainProblems } from './lint-domains.js';
@@ -18,7 +19,7 @@ import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'callout-empty', 'list-single-item', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -248,6 +249,10 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('code-language');
   for (const p of headingPunctuationProblems(blocks, headingAbbreviations, show)) out.push(p);
   mark('heading-punctuation');
+  for (const p of calloutEmptyProblems(blocks, show)) out.push(p);
+  mark('callout-empty');
+  for (const p of singleItemProblems(blocks)) out.push(p);
+  mark('list-single-item');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
