@@ -7,13 +7,14 @@ import { canonical } from '../canonical.js';
 import { pickedFiles } from '../changed-docs.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
+import { headingLines, shiftHeadings } from '../format-headings.js';
 import { indentUnit, laidWith } from '../format-indent.js';
 import { lossyAt } from '../json.js';
-import { UsageError, inputName, parseArgs, parseDoc, readUtf8, readWords, stdinText, utf8Text, withStdinFilename, writeWords } from '../shared.js';
+import { UsageError, inputName, number, parseArgs, parseDoc, readUtf8, readWords, stdinText, utf8Text, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
-export const synopsis = '[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]';
+export const synopsis = '[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]';
 export const summary = "lay a doc's JSON out one way, or list the files that are not";
 export const usage = `Usage: portable-doc format [file] [--stdin-filename <path>]
        portable-doc format <file...> --write
@@ -35,18 +36,22 @@ as validate reads it.
                 the rest. Values never change, only key order.
   --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
   --indent <n>  indent by 2 spaces (the default), 4 spaces, or tab; --lines indents only its wrapper
+  --headings <n>  also shift each doc's headings so its highest one is at level n (1 to 6), then
+                close any jump as lint --fix closes heading-jump; ids and order are kept. --check
+                names each doc whose levels would change, --write lists each heading it moved
   --stdin-filename <path>  read the doc from stdin and name it by path; the file there is never read or
                 written: the doc goes to stdout, and --write is a usage error
-Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
+Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not (or its
+headings would change), 2 usage error,
 --staged or --since outside a git checkout, an unknown --since ref, unreadable file, bad JSON
 (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { '--headings': 'headings=', '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
 
 export { canonical };
 
-/** One input's text and its laid-out form: { name, text, laid } or { name, failure }; `staged`, the file as git gave it. */
+/** One input's text and its laid-out form: { name, text, moved, laid } or { name, failure }; `moved`, the headings --headings moved; `staged`, the file as git gave it. */
 async function lay(file, io, opts, staged) {
   const name = staged ? staged.name : inputName(file, io);
   if (staged?.failure) return { name, failure: staged.failure };
@@ -62,7 +67,8 @@ async function lay(file, io, opts, staged) {
   // Layout only: a file whose keys or numbers JSON.parse would not keep as written is refused, never rewritten.
   const lossy = lossyAt(body);
   if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
-  return { name, file, text, laid: laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines) };
+  const moved = opts.top === undefined ? [] : shiftHeadings(parsed.doc, opts.top);
+  return { name, file, text, moved, laid: laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines) };
 }
 
 export async function run(args, given) {
@@ -70,6 +76,7 @@ export async function run(args, given) {
   const { opts } = parsed;
   const { files, io } = withStdinFilename(parsed.files, opts, given, { staged: '--staged', since: '--since' });
   opts.unit = indentUnit(opts.indent);
+  opts.top = number('--headings', opts.headings, { max: 6 });
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
   const picking = opts.staged || opts.since !== undefined;
   if (picking && !opts.write && !opts.check) throw new UsageError('--staged and --since go with --check or --write');
@@ -94,14 +101,17 @@ export async function run(args, given) {
       code = 2;
     } else if (!opts.write && !opts.check) io.stdout(input.laid);
     else if (input.text === input.laid) continue;
-    else if (opts.check) {
+    else if (opts.check && input.moved.length) {
+      io.stdout(`${input.name}: headings would change\n${headingLines(input.moved)}`);
+      code ||= 1;
+    } else if (opts.check) {
       const d = firstDiff(input.text, input.laid);
       io.stdout(`${input.name}: not formatted\n  line ${d.line}: has ${d.have}, want ${d.want}\n`);
       code ||= 1;
     } else {
       try {
         fs.writeFileSync(input.file, input.laid);
-        io.stdout(`${input.name}: formatted${opts.staged ? '; git add it to commit the change' : ''}\n`);
+        io.stdout(`${input.name}: formatted${opts.staged ? '; git add it to commit the change' : ''}\n${headingLines(input.moved)}`);
       } catch (error) {
         io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
         code = 2;
@@ -152,6 +162,22 @@ four spaces can run \`format --check --indent 4\` in CI; \`--write\` writes that
 indentation. With \`--lines\` each block stays one line and only the wrapper is
 indented. Any other value is a usage error.
 
+\`--headings <n>\` evens out the outline of docs gathered from many sources:
+in each doc it shifts every heading by the same amount, so the doc's highest
+heading sits at level \`n\` (1 to 6; \`2\` when the doc's title is its h1), a
+level past 6 staying 6, then closes any jump the way \`lint --fix\` closes
+\`heading-jump\`. Ids, text and order are kept. \`--check --headings 2\` names
+each doc whose levels would change, with each heading's path and its old and
+new level, and exits 1; \`--write --headings 2\` rewrites those docs and lists
+the same lines under each name.
+
+\`\`\`console
+$ npx portable-doc format --check --headings 2 content/
+content/imported.json: headings would change
+  /blocks/0: h3 -> h2
+  /blocks/4: h4 -> h3
+\`\`\`
+
 \`--staged\` and \`--since <ref>\` take only the docs that changed, picked as
 \`validate --staged\` and \`validate --since\` pick them, with \`--check\` or
 \`--write\`; the files given after \`--\` are git pathspecs, and nothing changed
@@ -171,5 +197,5 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with \`--check\`, every file is laid out |
-| 1 | with \`--check\`, some file is not |
+| 1 | with \`--check\`, some file is not, or with \`--headings\` its headings would change |
 | 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, \`--staged\` or \`--since\` outside a git checkout, or an unknown \`--since\` ref |`;
