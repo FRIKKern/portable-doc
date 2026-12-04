@@ -11,13 +11,38 @@ import { TOOLS, helpLines, loadTools } from './tools.js';
 const tools = await loadTools();
 const inside = parts(fs.readFileSync(FILE, 'utf8')).inside;
 
+// The import and convert rows name each import format (`format` and `from`, one of …). A format is added
+// by its file alone (packages/text/formats/, packages/cli/import-formats/), so those two lists may lag the
+// same way, by whole formats.
+const FORMAT_LIST = /(`(?:format|from)` \(one of )([a-z0-9-]+(?:, [a-z0-9-]+)*)\)/g;
+const IMPORTING = /^\| `(?:import|convert)` \|/;
+const lines = (text) => text.split('\n').filter((line) => IMPORTING.test(line));
+const formatsListed = (text) => new Set(lines(text).flatMap((line) => [...line.matchAll(FORMAT_LIST)].flatMap((m) => m[2].split(', '))));
+/** `text` with the import and convert rows' format lists cut to the formats `known` (a README's, when it lags by whole formats). */
+const onlyFormats = (text, known) =>
+  text.split('\n').map((line) => (IMPORTING.test(line) ? line.replace(FORMAT_LIST, (_, head, list) => `${head}${list.split(', ').filter((name) => known.has(name)).join(', ')})`) : line)).join('\n');
+
 // A pull request that adds a tool file leaves the README alone (the housekeeping job adds the
 // tool on main), so the README may lag by whole tools, never by a changed or a removed one.
-test("README.md's tool block is what node packages/mcp/readme.mjs writes, but for tools added since", () => {
+test("README.md's tool block is what node packages/mcp/readme.mjs writes, but for tools and import formats added since", () => {
   const names = listed(inside);
   const files = new Set(tools.map((t) => t.name));
   assert.deepEqual(names.filter((n) => !files.has(n)), [], 'the README lists tools with no file in tools/: run node packages/mcp/readme.mjs');
-  assert.equal(inside, block(tools.filter((t) => names.includes(t.name))), 'stale: run node packages/mcp/readme.mjs');
+  const written = block(tools.filter((t) => names.includes(t.name)));
+  const formats = formatsListed(written);
+  assert.deepEqual([...formatsListed(inside)].filter((name) => !formats.has(name)), [], 'the README lists an import format with no format file: run node packages/mcp/readme.mjs');
+  assert.equal(inside, onlyFormats(written, formatsListed(inside)), 'stale: run node packages/mcp/readme.mjs');
+});
+
+test('a README that lags by a whole import format still passes, and one that lists a format wrongly does not', () => {
+  const written = block(tools);
+  const lagging = onlyFormats(written, new Set([...formatsListed(written)].filter((name) => name !== 'rst')));
+  assert.ok(formatsListed(written).has('rst') && !formatsListed(lagging).has('rst'));
+  assert.ok(lines(lagging).some((line) => line.includes('`to` (one of') && line.includes(', rst,')), "convert's `to` list is a writer list, left as it is");
+  assert.equal(onlyFormats(written, formatsListed(lagging)), lagging);
+  assert.notEqual(lagging, written);
+  const wrong = written.replace('(one of markdown, ', '(one of markdown, nonesuch, ');
+  assert.ok(formatsListed(wrong).has('nonesuch') && !formatsListed(written).has('nonesuch'));
 });
 
 test('the tools are the files in tools/, in order, as tools/list gives them', () => {

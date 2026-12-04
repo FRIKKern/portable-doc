@@ -24,7 +24,7 @@ import { importMeta, meterFor, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { MAX_ENTRIES, MAX_FEED, kid, parseFeed, unique, words } from './feed-import.js';
-import { FEED_ROOT } from './import-formats.js';
+import { FEED_ROOT } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';

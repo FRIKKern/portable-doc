@@ -46,6 +46,38 @@ npm run docs:site    # build dist/docs-site (or --out <dir>); open playground.ht
 
 The editor is in `packages/editor/`, copied by the sync ([0012](docs/decisions/0012-editor-copy-by-sync.md)); the workbench and the host pages arrive with R2 and R5.
 
+## Adding an import format
+
+```
+packages/text/formats/<id>.js        a format @portable-doc/text reads (no Node)
+packages/cli/import-formats/<id>.js  a format the command line reads (a zip, a folder, Node)
+        │  export const format = { order, id, name, ends, read | module/is/run, … }
+        ▼
+import · convert --from · MCP import · playground · docs site · README tables
+```
+
+A new format is its reader's module, its tests and **one format file**. The file exports only `format`:
+`order` (its place in the table: among formats sharing an ending, the first whose `root` rule takes the text
+wins), `id` (the file's name), `name`, `ends`, and `read` (or `module`, `is` and `run` for one Node reads),
+plus `help` (its paragraph in `import --help`) and `sample` (a short text of it: the MCP, playground and
+import-formats tests read every format from text by it, so a format read from text needs one). Import
+helpers come from `import-kit.js` or `format-kit.js`, never from `import-formats.js`.
+
+Never list the format by hand anywhere else:
+
+- not as a row in `packages/cli/import-formats.js` (it lists none);
+- not as a root export of `@portable-doc/text` or in its `index.d.ts` (the readers there are frozen; a new
+  one is reached through its file, `@portable-doc/text/formats/<id>`, typed by `formats.d.ts`), so it needs
+  no NOT_A_WRITER pin;
+- not in `import --help` or a README: the MCP README's format lists and the text README's import formats
+  table are written on main by the housekeeping job, and their tests let them lag by whole formats. No new
+  "From X" README section either; the words go in `help`.
+
+`packages/cli/import-formats-folder.test.mjs` fails on a format listed by hand, and
+`import-formats-order.test.mjs` on a change to how an older format's ending is told apart. Still shared:
+an importer of an export that is no file ending (a `.json` or `.html` told apart by its content, such as
+Roam or Ghost) is a branch in `commands/import.js`, and a format with a flag of its own adds the flag there.
+
 ## Decisions
 
 A decision gets its own page in `docs/decisions/NNNN-title.md`. Pages are superseded by a new page, never edited.

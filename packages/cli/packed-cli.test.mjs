@@ -140,15 +140,31 @@ test('the packed packages install offline into a new project, whose portable-doc
   const deps = {};
   const schemaJs = path.join(packages, 'validate', 'schema.js');
   const schemaBefore = fs.readFileSync(schemaJs, 'utf8');
+  const schemaTime = fs.statSync(schemaJs).mtimeMs;
+  // A file made and removed in packages/validate (the schema copy) changes the folder's mtime, even for a moment.
+  const folderTime = fs.statSync(path.join(packages, 'validate')).mtimeMs;
+  // validate's prepack points schema.js at a copy of the schema and its postpack removes the copy. Run in the
+  // repo, a test file importing validate in another process meanwhile read schema.js pointing at the copy,
+  // which was gone by the time it loaded (ENOENT on packages/validate/blocks.schema.json, main red at
+  // 790aacba). So validate is packed from a copy laid out as the repo is (its folder, the script and the
+  // schema), and the repo's files are never touched while the other tests run.
+  const mirror = path.join(tmp, 'mirror');
+  const root = path.join(packages, '..');
+  fs.cpSync(path.join(packages, 'validate'), path.join(mirror, 'packages', 'validate'), { recursive: true, filter: (src) => !/[/\\]node_modules([/\\]|$)/.test(src) });
+  for (const file of ['scripts/pack-validate-schema.mjs', 'spec/blocks.schema.json']) fs.cpSync(path.join(root, file), path.join(mirror, file));
+  const folderOf = (name) => (name === 'validate' ? path.join(mirror, 'packages', 'validate') : path.join(packages, name));
   for (const name of WORKSPACES) {
     // React's prepack rebuilds dist, which other tests read while they run, so its build is packed as it is.
     // The CLI's prepack runs: it writes the man pages.
-    npm(['pack', '--pack-destination', packs, ...(name === 'react' ? ['--ignore-scripts'] : [])], path.join(packages, name));
+    npm(['pack', '--pack-destination', packs, ...(name === 'react' ? ['--ignore-scripts'] : [])], folderOf(name));
     const m = manifest(path.join(packages, name));
     deps[m.name] = `file:${path.join(packs, tarball(m.name, m.version))}`;
   }
   // validate's postpack points schema.js back at spec/ and removes the copy its prepack made.
   assert.equal(fs.readFileSync(schemaJs, 'utf8'), schemaBefore, 'packing validate left packages/validate/schema.js changed');
+  assert.equal(fs.statSync(schemaJs).mtimeMs, schemaTime, 'packing validate wrote packages/validate/schema.js in the repo, where other tests read it');
+  assert.equal(fs.statSync(path.join(packages, 'validate')).mtimeMs, folderTime, 'packing validate made or removed a file in packages/validate in the repo (its schema copy), where other tests read it');
+  assert.equal(fs.readFileSync(path.join(mirror, 'packages', 'validate', 'schema.js'), 'utf8'), schemaBefore, 'packing the copy of validate left its schema.js changed');
   assert.ok(!fs.existsSync(path.join(packages, 'validate', 'blocks.schema.json')), 'packing validate left its schema copy behind');
   // --offline reads npm's cache only, and npm ci leaves no registry listings there, so npm cannot
   // resolve markdown-it or react by version. Each package from outside the repo is packed from the
@@ -174,6 +190,12 @@ test('the packed packages install offline into a new project, whose portable-doc
   const applied = run('apply', 'doc.json', '--ops', 'ops.json');
   assert.equal(applied.status, 0, applied.stderr);
   assert.deepEqual(JSON.parse(applied.stdout).blocks.map((b) => b.id), ['intro', 'prices', 'outro']);
+
+  // import reads its table from the format folders of the installed text and cli packages.
+  fs.writeFileSync(path.join(app, 'notes.rst'), 'Notes\n=====\n\nPack water.\n');
+  const imported = run('import', 'notes.rst');
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.equal(JSON.parse(imported.stdout).blocks.at(-1).content[0].value, 'Pack water.');
 
   const sorted = run('table', 'doc.json', 'prices', 'sort', 'Item');
   assert.equal(sorted.status, 0, sorted.stderr);

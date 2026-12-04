@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { meterFor } from '@portable-doc/text';
 import { isFolder } from './check.js';
-import { markdownDoc } from './import-formats.js';
+import { markdownDoc } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { dotRelative } from './import-url.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';

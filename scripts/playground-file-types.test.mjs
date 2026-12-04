@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim } from '@portable-doc/text';
-import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
+import { convert, convertHtml, convertOrg, importText } from '../packages/cli/commands/import.js';
+import { INPUT_FORMATS } from '../packages/cli/import-formats.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
 import { bundlePlayground } from './playground/build.mjs';
@@ -59,6 +60,16 @@ const FILES = [
   { name: 'page.dita', from: 'the DITA topic', text: '<topic id="s"><title>Sales</title><body><p>Some <i>words</i>.</p></body></topic>', cli: (t) => convertOrg(t, false, fromDita) },
   { name: 'board.canvas', from: 'the Obsidian JSON Canvas', text: '{"nodes":[{"id":"g","type":"group","label":"Sales","x":0,"y":0,"width":400,"height":300},{"id":"a","type":"text","text":"Some _words_.","x":20,"y":40,"width":200,"height":60}]}', cli: (t) => convertOrg(t, false, (x) => fromCanvas(x, undefined, { title: 'board' })) },
 ];
+
+// A format added since by its file alone (packages/text/formats/, packages/cli/import-formats/) brings its
+// own file here: its `sample`, under each of its endings the files above leave out, read as import reads it.
+const COVERED = new Set(FILES.map(({ name }) => /\.([^.]+)$/.exec(name)[1].toLowerCase()));
+for (const row of INPUT_FORMATS.filter((r) => r.browser && r.read)) {
+  for (const end of row.ends.filter((e) => !COVERED.has(e))) {
+    assert.equal(typeof row.sample, 'string', `${row.id}: a browser format whose .${end} has no file above gives its format a \`sample\``);
+    FILES.push({ name: `sample.${end}`, from: `the ${row.name}`, text: row.sample, cli: (t) => importText(`sample.${end}`, t) });
+  }
+}
 
 // The status the file way gives, as the Markdown way words it.
 function said(name, from, { doc, notices }) {

@@ -16,6 +16,15 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 // default, nested ones). Code is a .js, .mjs or .cjs file; a stylesheet, JSON or types file is not.
 const filesOf = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(filesOf) : []);
 const isCode = (file) => /\.[cm]?js$/.test(file);
+// An `exports` pattern (`./formats/*.js`, a star in its last part) stands for each file it matches.
+const expand = (dir, file) => {
+  if (!file.includes('*')) return [file];
+  const folder = path.posix.dirname(file);
+  const [head, tail] = path.posix.basename(file).split('*');
+  const at = path.join(root, 'packages', dir, folder);
+  if (!fs.existsSync(at)) return [file];
+  return fs.readdirSync(at).filter((name) => name.startsWith(head) && name.endsWith(tail) && name.length > head.length + tail.length).sort().map((name) => `${folder}/${name}`);
+};
 
 /** Every function each package exports, as `<package> <export>`, and the problems met on the way. */
 async function exportedFunctions() {
@@ -28,7 +37,7 @@ async function exportedFunctions() {
     if (!fs.existsSync(at)) continue;
     const { name, exports = {} } = JSON.parse(fs.readFileSync(at, 'utf8'));
     for (const [entry, value] of Object.entries(exports)) {
-      const files = [...new Set(filesOf(value).filter(isCode))];
+      const files = [...new Set(filesOf(value).filter(isCode).flatMap((file) => expand(dir, file)))];
       if (!files.length) continue;
       const key = `${name} ${entry}`;
       let sources = files.map((file) => [file, path.join(root, 'packages', dir, file)]);

@@ -21,7 +21,7 @@ import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { docHref, pagesUnder } from './github-wiki-import.js';
-import { markdownDoc } from './import-formats.js';
+import { markdownDoc } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { dotRelative } from './import-url.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
