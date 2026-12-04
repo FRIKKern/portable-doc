@@ -51,6 +51,8 @@ import { VersionsPane } from './versions-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
+import { Present } from './present-pane.jsx';
+import { slideHash, splitSlide } from './present.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
 const DRAG_TYPE = 'application/x-portable-doc-heading';
@@ -58,6 +60,17 @@ const DRAG_TYPE = 'application/x-portable-doc-heading';
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
 const LONG_LINK = 8000;
+const renderSlide = (blocks) => renderPortableDocument(blocks, { blocks: renderOptions.blocks });
+// Present keeps the slide shown in the hash (#slide-n, or &slide-n after a link) without a hashchange.
+const showSlide = (n) => {
+  const { hash } = splitSlide(location.hash);
+  const want = n === null ? hash : slideHash(hash, n);
+  try {
+    if (want !== location.hash) history.replaceState(history.state, '', `${location.pathname}${location.search}${want}`);
+  } catch {
+    // as dropHash: a file:// page may refuse; the slide still shows
+  }
+};
 const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
 // The doc's errors in plain words, each with its path, as the Check pane lists them.
@@ -368,7 +381,7 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
   );
 }
 
-function App({ examples, initial, startSettings, startFlavor, startCite }) {
+function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null }) {
   // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
   const [importNotes, setImportNotes] = useState(null);
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes);
@@ -536,7 +549,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
-      const { hash: rest, flavor: linkedFlavor } = splitFlavor(location.hash);
+      const { hash: rest, flavor: linkedFlavor } = splitFlavor(splitSlide(location.hash).hash);
       const { hash: inner, cite: linkedCite } = splitCite(rest);
       const { hash, field } = splitSettings(inner);
       const linked = field === null ? {} : settingsFromLink(field);
@@ -1241,6 +1254,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
             <h2 id="pg-read">Read aloud</h2>
             <ReadAloud doc={view.doc} headings={view.outline ?? []} onBlock={markBlock} />
           </section>
+          <section className="pg-pane pg-present-pane" aria-labelledby="pg-present">
+            <h2 id="pg-present">Present</h2>
+            <Present doc={view.out ?? view.doc} render={renderSlide} startSlide={startSlide} onSlide={showSlide} />
+          </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
             <Links links={(folderLinkView && folderLinkView.docs[folder.open]) ?? view.links ?? { list: [], more: 0 }} onJump={jump} folderDead={folderLinkView ? folderLinkView.dead : null} open={folder ? folder.open : null} onFollow={editingMarkdown ? undefined : followLink} />
@@ -1276,14 +1293,15 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
-  const { hash: rest, flavor } = splitFlavor(location.hash);
+  const { hash: linkHash, slide } = splitSlide(location.hash);
+  const { hash: rest, flavor } = splitFlavor(linkHash);
   const { hash: inner, cite } = splitCite(rest);
   const { hash, field } = splitSettings(inner);
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} startSlide={slide} />);
 }
 
 start();
