@@ -843,6 +843,18 @@ export function fromTypst(text: string, limits?: Partial<ImportLimits> | WorkMet
 };
 
 /**
+ * A roff man page as a doc, read and never run: .TH as title and meta.date, .SH and .SS as headings, .TP and .IP
+ * items as an option table or a list, .EX and .nf as code, .TS tables, fonts as marks, .UR and .MT links, and
+ * under SEE ALSO name(N) as a link to ./name.N when `beside` says that file is there. Macros are never defined or
+ * expanded; .so, .sy and the other requests that read, write or run give a notice. All the work is charged to
+ * the import's work meter. Never reads a file or fetches.
+ */
+export function fromMan(text: string, limits?: Partial<ImportLimits> | WorkMeter, options?: { beside?: (name: string) => boolean }): {
+  doc: { title?: string; meta?: { date?: string }; blocks: Block[] };
+  notices: ({ code: 'man_macro_kept' | 'man_request_not_run'; path: string; line: number; kind: string; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

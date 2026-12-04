@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromMan, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -52,6 +52,7 @@ const FILES = [
   { name: 'post.bb', from: 'the BBCode forum post', text: '[quote="Ana"]Some words.[/quote]\n', cli: (t) => convertOrg(t, false, fromBBCode) },
   { name: 'refs.bib', from: 'the BibTeX references', text: '@article{lamport1986, author = {Leslie Lamport}, title = {LaTeX}, journal = {Notes}, year = 1986}\n', cli: (t) => convertOrg(t, false, fromBibtex) },
   { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
+  ...['1', '2', '3', '4', '5', '6', '7', '8', 'man'].map((end) => ({ name: `sales.${end}`, from: 'the man page', text: '.TH SALES 1\n.SH Q1\nSome \\fIwords\\fR.\n.so other.1\n', cli: (t) => convertOrg(t, false, fromMan), first: 'man_request_not_run at line 4' })),
 ];
 
 // The status the file way gives, as the Markdown way words it.
