@@ -16,6 +16,7 @@ commit it copied; a hand-edited copy is not a copy.
 | `text-work/` | inputs and rules only; see its README |
 | `round-trip/` | nothing kept; see its README |
 | `form-scale/` | `bounds.json`: rows of a form scale's `min` and `max` as written, and the options every writer shows (`options`, `first`, `last`) |
+| `import-claims/` | `<row id>.<ending>`: one small file per file row of the import formats table (`packages/cli/import-formats.js`), claimed by that row alone; a zip or bundle row's file is empty, as its ending alone tells it |
 | `writers/` | `{ blocks, markdown, text, html }`: each writer's output, pinned byte for byte; see its README |
 
 The case files in `nesting/`, `headings/`, `list-split/`, `text-work/` and `round-trip/` are generated:
