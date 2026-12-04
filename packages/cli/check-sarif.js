@@ -57,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -188,6 +188,10 @@ export const LINT_EXAMPLES = {
     config: { lint: { dateFormat: 'iso' } },
     fails: [para('High water on 25/12/2026 is at six.')],
     fixed: [para('High water on 2026-12-25 is at six.')],
+  },
+  'literal-markdown': {
+    fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
+    fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
