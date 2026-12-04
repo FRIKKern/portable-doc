@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 99 changes · portable-doc lsp previews a doc: portable-doc.preview returns its unsaved text as render writes it, in html or any text format, and previewChanged follows its edits ([#2167](https://github.com/FRIKKern/portable-doc/pull/2167))
+- **Today** · 101 changes · import reads WebVTT and SRT captions as a transcript doc: cues in time order, tags stripped, rolling repeats dropped, one paragraph per speaker turn or pause over 2 s, each led by the speaker in bold and its start time ([#2164](https://github.com/FRIKKern/portable-doc/pull/2164))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
