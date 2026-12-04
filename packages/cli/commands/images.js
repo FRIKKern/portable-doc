@@ -10,7 +10,7 @@ import { dataImageFile, writeDataImages } from '../data-images.js';
 import { fieldSrc, images } from '../doc-assets.js';
 import { fileImageSize } from '../image-file.js';
 import { fixedHeight, sizedImages } from '../image-size-check.js';
-import { sizeWords, unusedImages } from '../images-unused.js';
+import { deleteUnused, keepList, sizeWords, unusedFiles } from '../images-unused.js';
 import { lossyAt } from '../json.js';
 import { localImageSize } from '../lint-image-file.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, writeWords } from '../shared.js';
@@ -24,7 +24,7 @@ export const order = 8.55;
 export const synopsis = '[file...]';
 export const summary = 'list every image in docs; name missing files, read and fill in width and height';
 export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg] | --fix | --fill-alt] [--root <folder>] [--json]
-       portable-doc images <folder> --unused [--root <folder>] [--json]
+       portable-doc images <folder> --unused [--delete] [--yes] [--root <folder>] [--json]
 
 Each image, figure and field-image in a doc, nested blocks too: its src, alt (a field-image's
 label), the width and height the block sets, and the block path it sits in.
@@ -47,20 +47,25 @@ A folder stands for every .json file under it; each doc's images are listed unde
            a leading "Figure 3:" or "Fig. 3." label off, when 3 to 150 characters are left and they are
            not a file name, in place; print one line per image filled and one per image still with no
            alt. No alt is made from anything else. Needs files, not stdin.
-  --unused  list each image file under the folder (png, jpg, jpeg, gif, webp, svg, avif) that no doc
-           under it references by an image, figure, card media, field-image or link, each address
-           resolved from its doc's folder; largest first, with a total. Deletes nothing: remove them
-           with git rm. Dot folders and portable-doc.json's excludes are left out; at most 10000 docs
+  --unused  list each image or attachment file under the folder (png, jpg, jpeg, gif, webp, svg, avif,
+           pdf, zip, mp4 and portable-doc.json's images.extensions) that no doc under it references
+           by an image, figure, card media, field-image, embed, data file or link, nor a bundle's
+           manifest.json, each address resolved from its doc's folder; largest first, with a total.
+           Dot folders, symbolic links, portable-doc.json's excludes and its images.keep globs are
+           left out; a file only an excluded doc references is listed with a note. At most 10000 docs
            and 50000 files; a doc that cannot be read is named and the run exits 2.
+  --delete  with --unused, remove the files listed, when they are the exact list the last --unused
+           run over the folder printed; one with a note is kept. Refused when a doc cannot be read.
+  --yes    with --delete, remove the files listed without that earlier run
   --root <folder>  with --check, --sizes or --unused, look up each /path (/img/a.png) from that folder
   --json   print rows of { file, path, type, src, alt, width, height }, with --sizes also
            fileWidth and fileHeight (null when not read); --check prints { missing: [{ file, src, path }], checked, skipped };
-           --unused prints rows of { file, bytes }; --fill-alt prints { filled: [{ file, path, alt }],
+           --unused prints rows of { file, bytes } (with --delete, the ones removed); --fill-alt prints { filled: [{ file, path, alt }],
            missing: [{ file, path, src }] }
-Exit: 0 listed or nothing missing, 1 a local image file is missing or --extract left one, 2 usage error, unreadable file,
+Exit: 0 listed or nothing missing, 1 a local image file is missing, --extract left one or --delete could not remove one, 2 usage error, unreadable file,
 bad JSON or not a doc.`;
 
-export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--fix': 'fix', '--fill-alt': 'fillAlt', '--root': 'root=', '--unused': 'unused', '--json': 'json' };
+export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--fix': 'fix', '--fill-alt': 'fillAlt', '--root': 'root=', '--unused': 'unused', '--delete': 'delete', '--yes': 'yes', '--json': 'json' };
 
 // --extract's work limit: data: images moved per doc in one run, and the largest one decoded.
 const MAX_EXTRACT = 1000;
@@ -287,23 +292,33 @@ function extract(loaded, io, { write: save, allowSvg }) {
   return code;
 }
 
-/** --unused: the image files under each folder that no doc under it references, largest first; nothing deleted. */
-function unused(folders, io, { json, root }) {
+/** --unused: the image and attachment files under each folder that no doc under it references, largest first; with --delete, removed. */
+function unused(folders, io, { json, root, delete: remove, yes }) {
   const rows = [];
   let failed = false;
   for (const folder of folders) {
-    const found = unusedImages(folder, (blocks) => images(blocks).map((r) => r.src), { root });
+    const found = unusedFiles(folder, { root });
     for (const f of found.failures) io.stderr(`${f.name}: ${f.message}\n`);
     failed ||= found.failures.length > 0;
     for (const r of found.rows) rows.push(r);
   }
   rows.sort((a, b) => b.bytes - a.bytes);
-  if (json) io.stdout(jsonText(rows));
+  const total = (list) => sizeWords(list.reduce((sum, r) => sum + r.bytes, 0));
+  const files = (n) => `${n} unused ${n === 1 ? 'file' : 'files'}`;
+  if (remove) {
+    if (failed) throw new UsageError('--delete removes nothing while a doc cannot be read, as the files only it references are listed');
+    const done = deleteUnused(folders, rows, { yes });
+    for (const f of done.failures) io.stderr(`${shown(f.file)}: not removed: ${f.message}\n`);
+    if (json) io.stdout(jsonText(done.deleted.map(({ file, bytes }) => ({ file, bytes }))));
+    else io.stdout(`${done.deleted.map((r) => `removed ${shown(r.file)}\n`).join('')}${files(done.deleted.length)} removed, ${total(done.deleted)} in all${done.kept.length ? `; ${done.kept.length} kept, as an excluded doc references them` : ''}\n`);
+    return done.failures.length ? 1 : 0;
+  }
+  keepList(folders, rows);
+  if (json) io.stdout(jsonText(rows.map(({ file, bytes }) => ({ file, bytes }))));
   else if (!rows.length) io.stdout('no unused image files\n');
   else {
-    const total = rows.reduce((sum, r) => sum + r.bytes, 0);
-    const out = rows.map((r) => `${sizeWords(r.bytes).padStart(10)}  ${shown(r.file)}\n`);
-    io.stdout(`${out.join('')}${rows.length} unused image ${rows.length === 1 ? 'file' : 'files'}, ${sizeWords(total)} in all; nothing deleted (git rm each to remove it)\n`);
+    const out = rows.map((r) => `${sizeWords(r.bytes).padStart(10)}  ${shown(r.file)}${r.note ? `  (${r.note})` : ''}\n`);
+    io.stdout(`${out.join('')}${rows.length} unused image ${rows.length === 1 ? 'file' : 'files'}, ${total(rows)} in all; nothing deleted (git rm each to remove it)\n`);
   }
   return failed ? 2 : 0;
 }
@@ -311,6 +326,8 @@ function unused(folders, io, { json, root }) {
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.unused && (opts.check || opts.sizes || opts.extract || opts.write || opts.allowSvg)) throw new UsageError('--unused cannot be used with --check, --sizes, --extract, --write or --allow-svg');
+  if ((opts.delete || opts.yes) && !opts.unused) throw new UsageError('--delete works only with --unused');
+  if (opts.yes && !opts.delete) throw new UsageError('--yes works only with --delete');
   if (opts.unused && (!files.length || files.some((f) => f === '-' || !isFolder(f)))) throw new UsageError('--unused needs a folder, the one whose image files it lists');
   if (opts.check && opts.sizes) throw new UsageError('--check and --sizes cannot be used together');
   if (opts.fix && (opts.check || opts.sizes || opts.extract || opts.write || opts.allowSvg || opts.unused || opts.json || opts.root !== undefined)) throw new UsageError('--fix cannot be used with --check, --sizes, --extract, --write, --allow-svg, --unused, --json or --root');
@@ -408,12 +425,21 @@ each image, figure and field-image at its file, with width and height when the
 block sets neither. One that does not decode or is over 20 MB is left with a
 message and the run exits 1; at most 1000 are moved a run.
 
-Docs repos gather screenshots no doc uses any more. \`images docs/ --unused\`
-walks the folder for png, jpg, jpeg, gif, webp, svg and avif files (dot folders
-and \`portable-doc.json\`'s excludes left out), reads every image, figure, card
-media, field-image and link address in every doc under it, each resolved from
-its doc's folder, and lists the image files none of them names, largest first,
-with their size and a total. It deletes nothing: remove them with \`git rm\`.
-\`--json\` prints rows of \`{ file, bytes }\`. At most 10000 docs and 50000
-files are walked; a doc that cannot be read is named and the run exits 2, as
-the images only it names may then be listed.`;
+Docs repos gather screenshots and attachments no doc uses any more.
+\`images docs/ --unused\` walks the folder for png, jpg, jpeg, gif, webp, svg,
+avif, pdf, zip and mp4 files, and the endings \`portable-doc.json\`'s
+\`images.extensions\` adds. It reads every image, figure, card media,
+field-image, embed, data file and link address in every doc under it, each
+resolved from its doc's folder, and every entry a bundle's \`manifest.json\`
+names, and lists the files none of them names, largest first, with their size
+and a total. Dot folders, symbolic links, the config's \`exclude\` globs and
+its \`images.keep\` globs are left out; a file only an excluded doc names is
+listed with a note. \`--json\` prints rows of \`{ file, bytes }\`. At most 10000
+docs and 50000 files are walked; a doc that cannot be read is named and the run
+exits 2, as the files only it names may then be listed.
+
+\`--unused --delete\` removes the listed files, but only when they are the
+exact list the last \`--unused\` run over that folder printed, so you always
+see what goes first; \`--yes\` skips that check. It never removes a file a
+symbolic link leads to or one outside the folder, keeps a file an excluded doc
+names, and removes nothing while a doc cannot be read.`;

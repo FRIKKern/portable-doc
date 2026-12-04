@@ -3136,15 +3136,24 @@ each image, figure and field-image at its file, with width and height when the
 block sets neither. One that does not decode or is over 20 MB is left with a
 message and the run exits 1; at most 1000 are moved a run.
 
-Docs repos gather screenshots no doc uses any more. `images docs/ --unused`
-walks the folder for png, jpg, jpeg, gif, webp, svg and avif files (dot folders
-and `portable-doc.json`'s excludes left out), reads every image, figure, card
-media, field-image and link address in every doc under it, each resolved from
-its doc's folder, and lists the image files none of them names, largest first,
-with their size and a total. It deletes nothing: remove them with `git rm`.
-`--json` prints rows of `{ file, bytes }`. At most 10000 docs and 50000
-files are walked; a doc that cannot be read is named and the run exits 2, as
-the images only it names may then be listed.
+Docs repos gather screenshots and attachments no doc uses any more.
+`images docs/ --unused` walks the folder for png, jpg, jpeg, gif, webp, svg,
+avif, pdf, zip and mp4 files, and the endings `portable-doc.json`'s
+`images.extensions` adds. It reads every image, figure, card media,
+field-image, embed, data file and link address in every doc under it, each
+resolved from its doc's folder, and every entry a bundle's `manifest.json`
+names, and lists the files none of them names, largest first, with their size
+and a total. Dot folders, symbolic links, the config's `exclude` globs and
+its `images.keep` globs are left out; a file only an excluded doc names is
+listed with a note. `--json` prints rows of `{ file, bytes }`. At most 10000
+docs and 50000 files are walked; a doc that cannot be read is named and the run
+exits 2, as the files only it names may then be listed.
+
+`--unused --delete` removes the listed files, but only when they are the
+exact list the last `--unused` run over that folder printed, so you always
+see what goes first; `--yes` skips that check. It never removes a file a
+symbolic link leads to or one outside the folder, keeps a file an excluded doc
+names, and removes nothing while a doc cannot be read.
 
 ## Relink
 

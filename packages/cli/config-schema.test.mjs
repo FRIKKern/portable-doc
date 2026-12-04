@@ -34,6 +34,7 @@ const every = {
   vars: { product: 'Acme', 'support-mail': 'help@example.com' },
   root: true,
   editUrl: 'https://forge.example.com/edit/main/{path}',
+  images: { keep: ['brand/**'], extensions: ['psd'] },
 };
 const keys = (o) => Object.keys(o).sort();
 
