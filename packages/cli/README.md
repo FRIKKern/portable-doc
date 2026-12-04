@@ -812,6 +812,17 @@ $ cat notes.json | npx portable-doc render --format text
   words in brackets. The print rules are inline CSS, so the page's
   Content-Security-Policy is unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
+- `--standalone --search` adds a search box at the top of the page, for a
+  long manual or runbook: typing ranks the page's sections as `portable-doc
+  search` does and lists up to ten, each with its heading and a snippet; the
+  arrow keys move through them, and Enter or a click scrolls to the section
+  and marks the words for a moment. The doc's search index, built as
+  `portable-doc index` builds it, and the reader are inline, so the page
+  needs no server and no network, and its Content-Security-Policy allows the
+  one more script by its hash. With scripts off, and in print, the box is
+  hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
+  refused (exit 2), naming its size:
+  `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
