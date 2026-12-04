@@ -23,7 +23,7 @@ export function findConfig(from = process.cwd()) {
 }
 
 /** A glob as a RegExp over a /-separated path: ** any folders, * and ? within one name. */
-function globRegex(glob) {
+export function globRegex(glob) {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];

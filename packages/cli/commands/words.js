@@ -4,6 +4,7 @@
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -26,9 +27,10 @@ A note is read as import reads it, so block paths in the output are its imported
                    and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+${PICK_USAGE}
 Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-export const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
