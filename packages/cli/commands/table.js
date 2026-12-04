@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { chartToTable, tableToChart } from '../table-chart.js';
 import { Refused, editTableWith } from '../table-core.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
@@ -25,6 +26,11 @@ Finds the table as get finds a block (its id, or a block path such as /blocks/3)
   add-column <title>       an empty column at the end, <title> its head cell (the table needs a head row)
   remove-column <column>   the column, its head cell and its cols entry
   drop-empty-rows          the body rows whose cells hold no words
+  to-chart                 the table as a chart block: a head row, a first column of labels and the
+                           rest numbers (1,234, 12 MB, 40%); a series per number column, named by its
+                           head cell; a line when the first column is dates, months or rising numbers,
+                           else bars
+  from-chart               a chart block (give its id) back as a table, its series as columns
 A column is its head cell's text (any case when only one matches) or its number from 1. Cells move
 whole, so marks, links and each cell's align move with them, and a cols entry (a num column, say)
 follows its column. A table with merged cells (spans) is refused. The changed doc must validate,
@@ -45,7 +51,9 @@ export { Refused };
 export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
 
 // Each action and how many words it takes after it.
-const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0 };
+const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0, 'to-chart': 0, 'from-chart': 0 };
+// The actions that turn a block into another type, by the block type they take.
+const TURNS = { 'to-chart': ['table', tableToChart, 'chart'], 'from-chart': ['chart', chartToTable, 'table'] };
 
 /**
  * `block`, a table, after `action` (sort, transpose, add-column, remove-column, drop-empty-rows) with its
@@ -59,9 +67,9 @@ export async function editTable(block, action, word, opts) {
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const [file, key, action, ...words] = files;
-  if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column or drop-empty-rows');
+  if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column, drop-empty-rows, to-chart or from-chart');
   if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
-  if (!Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column or drop-empty-rows`);
+  if (!Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column, drop-empty-rows, to-chart or from-chart`);
   if (words.length !== ACTIONS[action]) throw new UsageError(ACTIONS[action] ? `${action} takes one ${action === 'add-column' ? 'title' : 'column'}` : `${action} takes no more words`);
   if ((opts.desc || opts.numeric) && action !== 'sort') throw new UsageError('--desc and --numeric go with sort');
   if (opts.after !== undefined && action !== 'add-column') throw new UsageError('--after goes with add-column');
@@ -76,13 +84,20 @@ export async function run(args, io) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
   if (!found.block) return io.stderr(`${input.name}: no block ${key.startsWith('/') ? 'at' : 'with id'} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
-  if (found.block.type !== 'table') return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a table\n`), 1;
+  const [takes, turn, gives] = TURNS[action] ?? ['table'];
+  if (found.block.type !== takes) return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a ${takes}\n`), 1;
   let done;
-  try {
-    done = await editTable(found.block, action, words[0], opts);
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    return io.stderr(`${input.name}: table ${shown(found.path)}: ${error.message}\n`), 1;
+  if (turn) {
+    const turned = turn(found.block);
+    if (turned.reason) return io.stderr(`${input.name}: ${takes} ${shown(found.path)}: not made a ${gives}: ${shown(turned.reason)}\n`), 1;
+    done = { table: turned[gives], did: `made a ${gives}` };
+  } else {
+    try {
+      done = await editTable(found.block, action, words[0], opts);
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return io.stderr(`${input.name}: table ${shown(found.path)}: ${error.message}\n`), 1;
+    }
   }
   replaceBlock(found.block, done.table);
   const result = validate(input.doc);
@@ -96,7 +111,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stdout(`${shown(output)}: table ${shown(found.path)} ${done.did}\n`);
+  io.stdout(`${shown(output)}: ${takes} ${shown(found.path)} ${done.did}\n`);
   return 0;
 }
 
