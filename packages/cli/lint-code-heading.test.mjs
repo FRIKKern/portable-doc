@@ -77,7 +77,7 @@ test('severities off in portable-doc.json silence each rule', async () => {
 
 test('MCP lint gives what the CLI gives, and fix takes the colon off', async () => {
   const { problems } = (await callTool({}, 'lint', { doc: doc() })).structuredContent;
-  assert.deepEqual(problems.map(({ severity, ...p }) => p), JSON.parse((await cli(null, ['lint', 'doc.json', '--json'])).stdout));
+  assert.deepEqual(problems.map(({ severity, uri, ...p }) => p), JSON.parse((await cli(null, ['lint', 'doc.json', '--json'])).stdout));
   const reply = (await callTool({}, 'lint', { doc: doc(), fix: true })).structuredContent;
   assert.deepEqual(reply.fixed, [{ rule: 'heading-punctuation', path: '/blocks/2', before: 'Setup:', after: 'Setup' }]);
   assert.deepEqual(reply.problems.map((p) => p.rule), ['code-language']);
