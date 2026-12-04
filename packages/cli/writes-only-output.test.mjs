@@ -53,6 +53,7 @@ const ROWS = [
   ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site', '--tag-pages'], ['out/']],
   ['relink', ['relink', './notes.json', './notes-2.json', 'guide.json', '--write'], ['guide.json']],
   ['rename', ['rename', 'notes.json', 'out/notes.json', '--root', '.'], ['notes.json', 'guide.json', 'out/']],
+  ['append', ['append', 'guide.json', '--from', 'swap.md', '--under', '#install', '--write'], ['guide.json']],
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],
   ['replace', ['replace', 'tide', 'river', 'guide.json', '--write'], ['guide.json']],
   ['report', ['report', 'guide.json', 'notes.json', '-o', 'out/report.html', '--no-config'], ['out/']],
@@ -74,7 +75,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'vars', 'versions'];
+const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'vars', 'versions'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
