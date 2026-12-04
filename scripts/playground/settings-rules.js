@@ -9,7 +9,7 @@ import { profileOf, settingsText } from './settings-profile.js';
 
 /**
  * Each rule's options: its lint key and how the table edits it: `number` a number (a whole one but for lint.maxShare), `choice` one of
- * `choices` ('' leaves it unset), `list` words split at commas and line breaks, `dictionary` a pasted word
+ * `choices` ('' leaves it unset), `switch` true or false as one of its `choices`, `list` words split at commas and line breaks, `dictionary` a pasted word
  * list, `text` the words as typed (lint.idStyle: kebab, snake or a regular expression), one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
  */
 export const RULE_OPTIONS = {
@@ -26,6 +26,7 @@ export const RULE_OPTIONS = {
   'date-format': [{ key: 'dateFormat', kind: 'choice', choices: Object.keys(DATE_FORMATS) }],
   'emphasis-overuse': [{ key: 'maxShare', kind: 'number' }],
   'id-style': [{ key: 'idStyle', kind: 'text' }],
+  'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
@@ -54,6 +55,7 @@ function written(kind, raw) {
   const text = raw.trim();
   if (text === '') return undefined;
   if (kind === 'number') return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : text;
+  if (kind === 'switch') return text === 'true' ? true : text === 'false' ? false : text;
   if (kind === 'list') return words(text);
   if (kind === 'dictionary') return [words(text)];
   return text;
