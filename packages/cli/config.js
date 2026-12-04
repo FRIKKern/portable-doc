@@ -69,12 +69,25 @@ export function readConfigSources(from = process.cwd()) {
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
-  const real = fs.realpathSync(file);
-  const merged = withSources(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real)));
+  const { real, ...merged } = configChain(data, file, name);
   const parsed = parseConfig(merged.data, name, file);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
   const config = { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
   return { config, sources };
+}
+
+/**
+ * `data`, a portable-doc.json's JSON as read (or typed) at `file`, shown as `name`, with its extends chain merged
+ * as readConfig merges it: withSources' { data, sources } and `real`, the file's real path (its path when not on disk).
+ */
+export function configChain(data, file, name = shown(path.relative(process.cwd(), file) || file)) {
+  let real;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    real = path.resolve(file);
+  }
+  return { real, ...withSources(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real))) };
 }
 
 /** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
