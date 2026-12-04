@@ -27,6 +27,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
+import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -50,7 +51,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--table-tools] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--table-tools] [--image-zoom] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -62,6 +63,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         its index and script inline; hidden with scripts off and in print
   --table-tools         with --standalone: tables with a head row sort by a click on a header, numbers
                         and dates as such, and over 10 rows get a filter box; else meta.tableTools
+  --image-zoom          with --standalone: images with no width given open full size on a click, as
+                        those wider than the text column do unless meta.imageZoom is false
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -126,7 +129,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--table-tools': 'tableTools', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -141,6 +144,7 @@ export async function run(args, io) {
   if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
+  if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -252,6 +256,9 @@ export async function run(args, io) {
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
+    // Images wider than the column zoom unless meta.imageZoom is false; --image-zoom adds those with no width.
+    if (opts.standalone && (opts.imageZoom || metaImageZoom(doc))) out = markImages(out, { all: Boolean(opts.imageZoom) });
+    const zoom = opts.standalone && out.includes(' data-pd-zoom');
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
     if (opts.standalone) {
       const css = stylesheet();
@@ -259,9 +266,9 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
-      const scripts = [search?.script, tables && TABLE_SCRIPT].filter(Boolean);
+      const scripts = [search?.script, tables && TABLE_SCRIPT, zoom && ZOOM_SCRIPT].filter(Boolean);
       const parts = { ...(search === null ? {} : { top: search.top, end: search.end }), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, search?.style, tables && TABLE_STYLE].filter(Boolean).join('\n');
+      const styled = [head, search?.style, tables && TABLE_STYLE, zoom && ZOOM_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -660,6 +667,17 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   doc text, adds the buttons, so with scripts off the table is unchanged;
   print shows the current order, every row, and no controls:
   \`npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html\`.
+- \`--standalone\` pages let readers enlarge an image too wide for the text
+  column (its \`width\` over 768 px): it becomes a button named \`Enlarge:\`
+  and its alt text, which opens the image at its natural size, scrolling
+  when larger than the screen, in a dialog with the figure's caption and a
+  Close button. Focus moves into the dialog and back to the image on close,
+  Escape closes it, and the page behind is inert. One small fixed script,
+  which holds no doc text and reuses the image's own address, adds the
+  buttons, so with scripts off, and in print, images are plain.
+  \`meta.imageZoom: false\` turns it off; \`--image-zoom\` also lets images
+  with no \`width\` open:
+  \`npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html\`.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a

@@ -902,6 +902,17 @@ $ cat notes.json | npx portable-doc render --format text
   doc text, adds the buttons, so with scripts off the table is unchanged;
   print shows the current order, every row, and no controls:
   `npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html`.
+- `--standalone` pages let readers enlarge an image too wide for the text
+  column (its `width` over 768 px): it becomes a button named `Enlarge:`
+  and its alt text, which opens the image at its natural size, scrolling
+  when larger than the screen, in a dialog with the figure's caption and a
+  Close button. Focus moves into the dialog and back to the image on close,
+  Escape closes it, and the page behind is inert. One small fixed script,
+  which holds no doc text and reuses the image's own address, adds the
+  buttons, so with scripts off, and in print, images are plain.
+  `meta.imageZoom: false` turns it off; `--image-zoom` also lets images
+  with no `width` open:
+  `npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
