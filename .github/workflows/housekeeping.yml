@@ -1,5 +1,5 @@
-# Keeps README's timeline, the roadmap picture, the conformance heatmap, the MCP README's tool table and the
-# text README's import formats table current.
+# Keeps README's timeline, the roadmap picture, the conformance heatmap, the MCP README's tool table, the
+# text README's import formats and writers tables and the CLI README's render section current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md
 #
 # Two jobs, so no code from this repo runs in this workflow while a token can push to main:
@@ -53,6 +53,8 @@ jobs:
           node scripts/check-docs.mjs --timeline-from-job
           node packages/mcp/readme.mjs
           node packages/cli/import-formats-readme.mjs
+          node packages/cli/writers-readme.mjs
+          node packages/cli/readme.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: housekeeping
@@ -62,6 +64,7 @@ jobs:
             docs/images/conformance.svg
             packages/mcp/README.md
             packages/text/README.md
+            packages/cli/README.md
           if-no-files-found: error
           retention-days: 1
 
@@ -86,8 +89,8 @@ jobs:
           FROM: ${{ needs.generate.outputs.sha }}
         run: |
           set -euo pipefail
-          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md packages/text/README.md'
-          DIRS='docs docs/images packages packages/mcp packages/text'
+          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md packages/text/README.md packages/cli/README.md'
+          DIRS='docs docs/images packages packages/cli packages/mcp packages/text'
           [[ "$FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::generate gave no commit sha"; exit 1; }
           # Exactly these files, each a regular file, under exactly these folders: nothing more, nothing else.
           got=$(cd "$GEN" && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)
