@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 84 changes · import --from &lt;format> reads one file or stdin as any import format, whatever its ending ([#2134](https://github.com/FRIKKern/portable-doc/pull/2134))
+- **Today** · 85 changes · Each writer declares its own losses in its file: the writers-keep, escape and parse tests read unread, excused and their other per-writer rows from keeps, so a new writer edits no test (2 of 2) ([#2126](https://github.com/FRIKKern/portable-doc/pull/2126))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
