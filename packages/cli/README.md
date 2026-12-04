@@ -1251,6 +1251,23 @@ file, never over an input. It works for two files, `--rev` and two folders,
 exits as the listing does, and cannot go with `--json`, `--markdown`,
 `--stat`, `--text` or `--git` (exit 2).
 
+`--outline` compares only the two docs' sections, for a reorganised doc:
+an indented outline of the new doc's top-level headings, each marked `+`
+added, `-` removed (shown where it was, `was at [7]`), `>` moved
+(`moved [7] → [2]`, block positions) or `~` retitled (`was "Setup"`),
+`=` unchanged (dim on a terminal), each with its section's words before and
+after (`120 → 134 words`), the section cut as `section` cuts it.
+Headings pair by id, then by the block match below, then by the closest text
+(at most half the longer title changed). `--json` prints one row per section,
+`{ path, status, heading, was, rank, from, to, words: { before, after } }`:
+`status` is `added`, `removed`, `moved`, `retitled` or `same`, `from`
+and `to` the heading's block positions (`null` on a side it is not on),
+`was` the old title when it changed, `rank` its heading level. `--markdown`
+writes the outline as a nested list for a pull request. Two folders give each
+paired doc whose sections differ (`--json`: `[{ from, to, sections }]`).
+It exits 0 when no section changed, else 1, and cannot go with `--stat`,
+`--text`, `--html` or `--git` (exit 2).
+
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
 and prints `{ equal, from, to, summary: { added, removed, moved, changed, doc },

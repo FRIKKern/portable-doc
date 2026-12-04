@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isFolder } from '../check.js';
 import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
 import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folders.js';
+import { OUTLINE_SGR, outlineLines, outlineMarkdown, outlineRows, outlineSame } from '../diff-outline.js';
 import { docSection, page, writePage } from '../diff-html.js';
 import { atRev, readme as revReadme } from '../diff-rev.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
@@ -37,6 +38,9 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --stat            print only the counts, as one line: "2 added, 1 moved" ("no changes" when the same)
   --text            print a unified line diff of the two docs' plain text, as a reader sees it; prints
                     nothing when the text is the same; each side at most 20,000 lines
+  --outline         compare only the sections: an indented outline of the new doc, each section + added,
+                    - removed (where it was), > moved (from where), ~ retitled (old title), = unchanged
+                    (dim), with its words before and after; with --json or --markdown, as rows or a nested list
   --html            write one HTML page (inline CSS, no script, light and dark): a summary line, then each
                     added, removed, moved and changed block, changed text marked word by word
   -o, --output <file>  write the --html page there instead of stdout ("-" is stdout); never an input
@@ -58,7 +62,7 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose' };
+export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose', '--outline': 'outline' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
@@ -68,6 +72,8 @@ function parse(args) {
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
   const other = ['json', 'markdown', 'stat', 'text', 'git'].find((k) => opts[k]);
   if (opts.html && other) throw new UsageError(`--html cannot go with --${other}`);
+  const notOutline = ['stat', 'text', 'html', 'git'].find((k) => opts[k]);
+  if (opts.outline && notOutline) throw new UsageError(`--outline cannot go with --${notOutline}`);
   if (opts.output !== undefined && !opts.html) throw new UsageError('-o goes with --html');
   if (opts.output !== undefined && opts.output !== '-' && files.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   if (opts.ignoreIds && opts.git) throw new UsageError('--ignore-ids cannot go with --git');
@@ -227,6 +233,15 @@ function tellNotices(name, notices, verbose, io) {
   else io.stderr(`${name}: imported with ${notices.length} ${notices.length === 1 ? 'notice' : 'notices'} (--verbose lists them)\n`);
 }
 
+/** --outline for docs a and b: the section rows as JSON, a nested Markdown list or the outline. Exit 0 no section changed, else 1. */
+function outline(a, b, names, head, color, opts, io) {
+  const rows = outlineRows(a, b);
+  const code = outlineSame(rows) ? 0 : 1;
+  if (opts.json) return io.stdout(jsonText(rows)), code;
+  if (opts.markdown) return io.stdout(`${outlineMarkdown(rows, names).join('\n')}\n`), code;
+  return io.stdout(`${outlineLines(rows, head, (status, text) => sgr(color, OUTLINE_SGR[status], text)).join('\n')}\n`), code;
+}
+
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
@@ -259,6 +274,7 @@ export async function run(args, io) {
   const paint = (op, text) => sgr(color, SGR[op], text);
   if (opts.text) return textDiff(sides, names, paint, io);
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
+  if (opts.outline) return outline(a, b, names, head, color, opts, io);
   const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
   if (opts.html) return writePage(htmlPage(result, a, b, names), opts.output, io, ok);
@@ -331,6 +347,23 @@ setting; every string from a doc is escaped. \`-o report.html\` writes it to a
 file, never over an input. It works for two files, \`--rev\` and two folders,
 exits as the listing does, and cannot go with \`--json\`, \`--markdown\`,
 \`--stat\`, \`--text\` or \`--git\` (exit 2).
+
+\`--outline\` compares only the two docs' sections, for a reorganised doc:
+an indented outline of the new doc's top-level headings, each marked \`+\`
+added, \`-\` removed (shown where it was, \`was at [7]\`), \`>\` moved
+(\`moved [7] → [2]\`, block positions) or \`~\` retitled (\`was "Setup"\`),
+\`=\` unchanged (dim on a terminal), each with its section's words before and
+after (\`120 → 134 words\`), the section cut as \`section\` cuts it.
+Headings pair by id, then by the block match below, then by the closest text
+(at most half the longer title changed). \`--json\` prints one row per section,
+\`{ path, status, heading, was, rank, from, to, words: { before, after } }\`:
+\`status\` is \`added\`, \`removed\`, \`moved\`, \`retitled\` or \`same\`, \`from\`
+and \`to\` the heading's block positions (\`null\` on a side it is not on),
+\`was\` the old title when it changed, \`rank\` its heading level. \`--markdown\`
+writes the outline as a nested list for a pull request. Two folders give each
+paired doc whose sections differ (\`--json\`: \`[{ from, to, sections }]\`).
+It exits 0 when no section changed, else 1, and cannot go with \`--stat\`,
+\`--text\`, \`--html\` or \`--git\` (exit 2).
 
 Color: \`--color auto\` (the default) colors only on a terminal, and not when
 \`NO_COLOR\` is set; \`always\` and \`never\` force it. \`--json\` is never colored

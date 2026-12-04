@@ -11,7 +11,8 @@ import { diffDocs, withoutIds } from './diff-core.js';
 import { docSection, page, writePage } from './diff-html.js';
 import { countsLine } from './diff-sections.js';
 import { pairMoved } from './diff-moved.js';
-import { UsageError, jsonText } from './shared.js';
+import { OUTLINE_SGR, outlineLines, outlineMarkdown, outlineRows, outlineSame } from './diff-outline.js';
+import { UsageError, colorOn, jsonText, paint } from './shared.js';
 import { shown } from './words.js';
 
 export { countsLine };
@@ -82,6 +83,22 @@ export async function compareSets(olds, news, ignoreIds, load) {
   return { out, same, errors, diffs, lines };
 }
 
+/** --outline on two folders: the outline of each doc diff pairs (changed or moved) whose sections differ. */
+function outlines(lines, diffs, errors, opts, io) {
+  if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));
+  const docs = lines.filter((l) => diffs.has(l.rel)).map((l) => ({ from: l.rel, to: l.to ?? l.rel, sections: outlineRows(diffs.get(l.rel).a, diffs.get(l.rel).b) })).filter((d) => !outlineSame(d.sections));
+  const code = errors.length ? 2 : docs.length ? 1 : 0;
+  if (opts.json) return io.stdout(jsonText(docs)), code;
+  const color = !opts.markdown && colorOn(opts.color, io);
+  const blocks = docs.map((d) => {
+    const names = [shown(d.from), shown(d.to)];
+    if (opts.markdown) return outlineMarkdown(d.sections, names).join('\n');
+    return outlineLines(d.sections, d.from === d.to ? names[0] : `${names[0]} → ${names[1]}`, (status, text) => paint(color, OUTLINE_SGR[status], text)).join('\n');
+  });
+  if (blocks.length) io.stdout(`${blocks.join('\n\n')}\n`);
+  return code;
+}
+
 /**
  * Compare two folders of docs. `folders` is how many of `files` are folders; `load(file)` resolves to
  * { doc } or { error }, as diff loads one side. Resolves to the exit code: 0 the same docs, 1 they differ, 2 an error.
@@ -96,6 +113,7 @@ export async function diffFolders(files, folders, opts, io, load) {
   const [olds, news] = files.map(docsUnder);
   if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
   const { out, errors, diffs, lines } = await compareSets(olds, news, opts.ignoreIds, load);
+  if (opts.outline) return outlines(lines, diffs, errors, opts, io);
   const code = errors.length ? 2 : lines.length ? 1 : 0;
   if (opts.json) return io.stdout(jsonText(errors.length ? { ...out, errors } : out)), code;
   if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));
