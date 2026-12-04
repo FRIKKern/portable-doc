@@ -54,7 +54,7 @@ test('three docs give each doc its problems, sorted by name, and a summary by ru
   assert.equal(run.status, 1);
   const printed = JSON.parse(run.stdout);
   assert.deepEqual(printed.map((d) => path.relative(tmp, d.file).split(path.sep).join('/')), out.docs.map((d) => d.name));
-  assert.deepEqual(out.docs.map((d) => d.problems.map(({ severity, ...p }) => p)), printed.map((d) => d.problems));
+  assert.deepEqual(out.docs.map((d) => d.problems.map(({ severity, uri, ...p }) => p)), printed.map((d) => d.problems));
   assert.deepEqual(out.docs.map((d) => d.problems.map((p) => p.rule)), [['insecure-link'], ['image-alt', 'repeated-word'], ['heading-jump', 'empty-paragraph']]);
   assert.deepEqual(out.summary, { by_rule: { 'heading-jump': 1, 'image-alt': 1, 'empty-paragraph': 1, 'repeated-word': 1, 'insecure-link': 1 }, docs_with_problems: 3 });
   // One doc's row is what lint gives that doc alone.
@@ -64,7 +64,7 @@ test('three docs give each doc its problems, sorted by name, and a summary by ru
 test('ignore, terms and config apply to every doc, as the same flags and portable-doc.json do for the folder', async () => {
   const run = await cli(['lint', tmp, '--json', '--no-config', '--ignore', 'image-alt,insecure-link']);
   const out = await lint({ docs, ignore: ['image-alt', 'insecure-link'] });
-  assert.deepEqual(out.docs.map((d) => d.problems.map(({ severity, ...p }) => p)), JSON.parse(run.stdout).map((d) => d.problems));
+  assert.deepEqual(out.docs.map((d) => d.problems.map(({ severity, uri, ...p }) => p)), JSON.parse(run.stdout).map((d) => d.problems));
   assert.deepEqual(out.summary, { by_rule: { 'heading-jump': 1, 'empty-paragraph': 1, 'repeated-word': 1 }, docs_with_problems: 2 });
   const terms = await lint({ docs, config: { lint: { only: ['terms'], terms: { 'e-mail': 'email' } } } });
   assert.deepEqual(terms.docs.map((d) => d.problems.length), [0, 1, 0]);

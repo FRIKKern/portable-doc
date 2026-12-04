@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourceTemplatesRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { getPrompt, listPrompts } from './prompts.js';
-import { listResources, readResource } from './resources.js';
+import { listResources, listResourceTemplates, readResource } from './resources.js';
 import { TOOLS, callTool } from './tools.js';
 
 export { TOOLS } from './tools.js';
@@ -27,6 +27,7 @@ export function createServer(config = configFromEnv()) {
   server.setRequestHandler(ListPromptsRequestSchema, () => listPrompts());
   server.setRequestHandler(GetPromptRequestSchema, (request) => getPrompt(request.params.name, request.params.arguments));
   server.setRequestHandler(ListResourcesRequestSchema, () => listResources());
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, () => listResourceTemplates());
   server.setRequestHandler(ReadResourceRequestSchema, (request) => readResource(request.params.uri));
   server.setRequestHandler(ToolCall, (request) => callTool(config, request.params.name, request.params.arguments));
   return server;

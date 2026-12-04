@@ -52,7 +52,7 @@ test('lint with config gives the problems portable-doc lint gives beside that po
   const { problems } = (await callTool({}, 'lint', { doc, config: lintConfig })).structuredContent;
   const run = await cli(lintConfig, ['lint']);
   assert.equal(run.status, 1, run.stderr);
-  assert.deepEqual(problems.map(({ severity, ...p }) => p), run.json);
+  assert.deepEqual(problems.map(({ severity, uri, ...p }) => p), run.json);
   assert.deepEqual(problems.map((p) => p.rule), ['heading-jump', 'terms']);
 });
 
@@ -78,7 +78,7 @@ test('check with config applies its lint and budget, failing as portable-doc che
   const run = await cli(config, ['check']);
   assert.equal(run.status, 1, run.stderr);
   assert.equal(reply.ok, false);
-  assert.deepEqual(reply.problems.map(({ severity, ...p }) => p), run.json.map(({ file, ...p }) => p));
+  assert.deepEqual(reply.problems.map(({ severity, uri, ...p }) => p), run.json.map(({ file, ...p }) => p));
   assert.equal(reply.counts.budget, 1);
   assert.equal(reply.problems.find((p) => p.check === 'budget').rule, 'doc-words');
   // budget beside config wins over its budget; skip budget leaves config's budget out with no error.
