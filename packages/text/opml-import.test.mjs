@@ -74,7 +74,7 @@ test('a file whose root is not <opml> is refused with a plain message, by fromOp
   assert.equal(read.doc.blocks.filter((b) => b.type === 'heading' && b.level === 2).length, 2);
 });
 
-test('hostile OPML is cut by the work meter: 10,000 deep and a 500 kB line each finish under 1 s, 10,000 repeats under 2 s', () => {
+test('hostile OPML is cut by the work meter: 10,000 deep, a 500 kB line and 10,000 repeats each finish under 1 s', () => {
   const deep = `<opml><body>${'<outline text="x">'.repeat(10_000)}${'</outline>'.repeat(10_000)}</body></opml>`;
   const cut = underBudget(1000, () => fromOpml(deep));
   assert.ok(validate(cut.doc).ok);
@@ -86,10 +86,12 @@ test('hostile OPML is cut by the work meter: 10,000 deep and a 500 kB line each 
   assert.ok(validate(long.doc).ok);
   assert.equal(long.doc.blocks[0].type, 'list');
 
-  // Nothing here is cut: all 10,000 items go through the Markdown read, about 1.0 to 1.25 s of CPU on CI.
-  const many = underBudget(2000, () => fromOpml(`<opml><body>${'<outline text="a"/>'.repeat(10_000)}</body></opml>`));
+  // Each item is charged OUTLINE_WORK, so 10,000 short ones pass the budget: the rest is one paragraph, every word kept.
+  const many = underBudget(1000, () => fromOpml(`<opml><body>${'<outline text="a"/>'.repeat(10_000)}</body></opml>`));
   assert.ok(validate(many.doc).ok);
-  assert.equal(many.doc.blocks[0].items.length, 10_000);
+  assert.ok(many.notices.some((n) => n.code === 'import_work_spent'), many.notices.map((n) => n.code).join());
+  assert.ok(many.doc.blocks[0].items.length < 10_000);
+  assert.equal(JSON.stringify(many.doc).match(/\ba\b/g).length, 10_000);
 });
 
 test('a tiny budget cuts the parse, and the rest of the outline is kept as one plain paragraph', () => {
