@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 97 changes · lint gains callout-empty (a callout or expandable whose body has no words) and list-single-item (a bullet or numbered list of one item), and lint --fix makes that list a paragraph with its marks and id kept ([#2151](https://github.com/FRIKKern/portable-doc/pull/2151))
+- **Today** · 98 changes · lint gains table-wide (a table wider than a phone or email shows, or a cell of more than 60 words) and image-heavy (a local image file, or a data: image in MCP and the playground, over 500 KB) ([#2166](https://github.com/FRIKKern/portable-doc/pull/2166))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
