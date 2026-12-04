@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CODES } from '@portable-doc/validate';
 import { lineColumn } from './json.js';
+import { LINT_RULES } from './lint-meaning.js';
 import { RULES } from './lint-core.js';
 import { readUtf8 } from './shared.js';
 import { refusedWhen } from './words.js';
@@ -15,33 +16,8 @@ import { codeDetail } from './commands/codes.js';
 const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 const SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 
-/** Each lint rule: what it flags, and the fix; the docs site's Lint rules page reads them too. */
-export const LINT_RULES = {
-  'heading-jump': ['A heading level skips one, as h2 then h4', 'Make the heading one level below the one before it; lint --fix does.'],
-  'image-alt': ['An image has no alt text', 'Say in alt what the image shows.'],
-  'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
-  'empty-paragraph': ['A paragraph has no words', 'Write some or remove it; lint --fix removes it.'],
-  'duplicate-anchor': ['Two headings have the same anchor, so links reach the first only', 'Give one heading other words or its own id.'],
-  'linked-heading-id': ['Links reach a heading by the anchor its words make, so editing the words breaks them', 'Give the heading the anchor the links use as its id; lint --fix does.'],
-  'bare-url': ['A link shows its address as its words', 'Give the link words that say where it goes.'],
-  'long-paragraph': ['A paragraph holds more words than --max-words', 'Split the paragraph.'],
-  'alt-filename': ['Alt text is a file name', 'Say in alt what the image shows.'],
-  'link-vague': ['A link says only "click here", "read more" or the like', 'Give the link words that say where it goes.'],
-  'table-head': ['A table of more than one row has no head row, so screen readers name no columns', 'Give the table a head row.'],
-  'long-sentence': ['A sentence of prose holds more words than --max-sentence-words (35 by default)', 'Split the sentence.'],
-  'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
-  'link-ambiguous': ['Two links read the same but go to different places', 'Give each link words that say where it goes.'],
-  'heading-empty': ['A heading has no words', 'Write the heading or remove it.'],
-  'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
-  'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
-  spelling: ['A word in none of the team\'s dictionaries (portable-doc.json lint.dictionaries) or lint.words', 'Fix the spelling, or add the word to lint.words.'],
-  'footnote-unused': ['A note of the footnote block has no [n] marker in the doc', 'Refer to the note or remove it; --fix-footnotes with --fix removes it and renumbers the rest.'],
-  'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
-  'tag-unknown': ['A tag is not in the team\'s allowed tags (portable-doc.json lint.tags)', 'Rename it to the allowed tag named, or add it to lint.tags; lint --fix renames it when exactly one allowed tag is within two edits.'],
-  'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
-  'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
-  terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
-};
+/** Each lint rule: what it flags, and the fix (lint-meaning.js, which the playground reads too). */
+export { LINT_RULES };
 
 /**
  * Each lint rule's own portable-doc.json keys under "lint", as { key, type, default, meaning, example }; `example` is
