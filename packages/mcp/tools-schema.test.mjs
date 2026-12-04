@@ -153,7 +153,7 @@ const SAMPLES = {
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },
   validate: { base: { doc: DOC } },
-  words: { base: { doc: DOC }, args: { docs: [NAMED], skip_types: [['code']], known: [['water']] }, with: { docs: { doc: undefined } } },
+  words: { base: { doc: DOC }, args: { docs: [NAMED], skip_types: [['code']], known: [['water']] }, with: { docs: { doc: undefined }, bigrams: { top: 10 } } },
 };
 
 const isDoc = (prop) => Array.isArray(prop.type) && prop.type.includes('object') && prop.type.includes('array');
