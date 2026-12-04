@@ -14,6 +14,7 @@ import { statsTable } from '../stats-markdown.js';
 import { authorLines, authorRows, statsAuthors } from '../stats-authors.js';
 import { folderLines, folderOf, folderTable, grouped, sinceFolderLines, sinceFolderTable, sinceFolders } from '../stats-folders.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
+import { MAX_PERIODS, PERIODS, sinceDate, trendRows, trendTable } from '../stats-trend.js';
 import { UsageError, jsonText, load, number, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -23,7 +24,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N]] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder [--depth N]] [--authors [--by-doc] [--emails]] [--trend week|month [--since date] [--problems]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -60,6 +61,13 @@ ${PICK_USAGE}
   --by-doc     with --authors, then one line per doc: its top author and their words of the doc's;
                --json { authors, docs: [{ file, author, words, total }] }
   --emails     with --authors, each author's email addresses too, --json as emails: [...]
+  --trend week|month  how the docs grew, from git: at the last commit before each week's (from Monday,
+               UTC) or month's end, from the one of the first commit that touched them to HEAD's (the
+               last ${MAX_PERIODS}), their docs, words and sections; a table, --json [{ period, docs, words,
+               sections, problems }]; each version read as history reads it (32 MiB at most)
+  --since date with --trend, start at the week or month that holds this date (YYYY-MM-DD)
+  --problems   with --trend, also each check's problems (validate, lint, links) at each period's end,
+               links looked up in the folder as it is now; lint as portable-doc.json sets it
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
   --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
                links, images; a total row when more than one doc (not with --json or --sections)
@@ -68,9 +76,9 @@ ${PICK_USAGE}
 With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
 shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
-Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
+Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since, --trend or --authors not in a git repository or no such commit.`;
 
-export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
+export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=', '--trend': 'trend=', '--problems': 'problems' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 export function total(list) {
@@ -176,6 +184,23 @@ function runAuthors(files, opts, io) {
   return 0;
 }
 
+// --trend: one row per week or month from git, with --problems each check's problems too.
+async function runTrend(files, opts, io) {
+  if (!PERIODS.includes(opts.trend)) throw new UsageError(`--trend takes week or month, not "${shown(opts.trend)}"`);
+  const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'all', 'authors', 'by', 'depth'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  if (other) throw new UsageError(`--trend cannot be used with --${other}`);
+  if (!files.length || files.includes('-')) throw new UsageError('--trend reads files and folders in a git repository, not stdin: give one');
+  const since = opts.since === undefined ? undefined : sinceDate(opts.since);
+  let checks;
+  if (opts.problems) {
+    const { RUN, lintOptionsOf } = await import('./check.js');
+    checks = { names: ['validate', 'lint', 'links'], run: RUN, lintOptions: lintOptionsOf({}, opts.noConfig ? null : readConfig()) };
+  }
+  const rows = await trendRows(files, opts.trend, { since, checks });
+  io.stdout(opts.json ? jsonText(rows) : trendTable(rows));
+  return 0;
+}
+
 export async function run(args, io) {
   // A bare --near (no number after it) is --near 90; after -- it is a file name.
   const end = args.includes('--') ? args.indexOf('--') : args.length;
@@ -184,6 +209,8 @@ export async function run(args, io) {
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   const top = number('--top', opts.top);
+  if (opts.trend !== undefined) return runTrend(files, opts, io);
+  if (opts.problems) throw new UsageError('--problems goes with --trend');
   if (opts.all && opts.since === undefined) throw new UsageError('--all goes with --since <ref>');
   if ((opts.byDoc || opts.emails) && !opts.authors) throw new UsageError(`${opts.byDoc ? '--by-doc' : '--emails'} goes with --authors`);
   if (opts.by !== undefined) checkBy(files, opts);
@@ -360,4 +387,18 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, \`--json\` as \`folders: [{ folder, then, now, delta }]\`
 beside \`since\` and \`total\`. It cannot go with \`--csv\`, \`--sections\`,
 \`--readability\`, \`--top\`, \`--near\` or \`--authors\`, nor read stdin.
+\`--trend week\` (or \`month\`) shows whether the docs grow, shrink or
+rot: git is read at the last commit before each week's end (weeks start on
+Monday, UTC) or month's end, from the period of the first commit that
+touched the files and folders given to the one of \`HEAD\`, the last 104 at
+most, and each row gives the period's first day, the docs, their words and
+their sections as \`--sections\` cuts them. \`--since <date>\`
+(\`YYYY-MM-DD\`) starts at the period holding that date. \`--problems\`
+adds each check's problems (validate, lint, links), counted as \`check\`
+counts them, links looked up in the folder as it is now. \`--json\` prints
+\`[{ period, docs, words, sections, problems }]\`, \`problems\` null
+without \`--problems\`. git runs without a shell, as \`history\` runs it, a
+version read as \`diff --rev\` reads it; a file that is not a doc then is
+left out. \`report --trend\` draws the same rows as a chart. Outside a git
+repository it exits 2.
 An unreadable file or bad JSON exits 2 and gets no row.`;

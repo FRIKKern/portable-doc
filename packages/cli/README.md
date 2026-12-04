@@ -776,6 +776,15 @@ $ cat notes.json | npx portable-doc render --format text
   text, named on stderr. A section's notes blocks are its speaker notes. The
   file holds no clock, so the same doc writes the same bytes. `-o` is needed,
   and `--section` works as for html.
+- `--format gemtext` prints the doc as Gemini gemtext (`.gmi`) for Gemini
+  capsules: `#`, `##` and `###` headings (deeper levels as `###`), a paragraph
+  one line, each link a `=> address words` line after its paragraph, an image
+  `=> src alt`, list items as `*` lines (nested ones flattened, numbered ones
+  keeping their number), `>` quotes, code, diagrams and tables in
+  preformatted blocks, a callout a `>` line of its label then its body, and
+  the footnotes as a list at the end. A line of text that would read as
+  gemtext line syntax gets a zero-width space first; only safe addresses are
+  written. `-o` and `--section` work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -1946,6 +1955,20 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--trend week` (or `month`) shows whether the docs grow, shrink or
+rot: git is read at the last commit before each week's end (weeks start on
+Monday, UTC) or month's end, from the period of the first commit that
+touched the files and folders given to the one of `HEAD`, the last 104 at
+most, and each row gives the period's first day, the docs, their words and
+their sections as `--sections` cuts them. `--since <date>`
+(`YYYY-MM-DD`) starts at the period holding that date. `--problems`
+adds each check's problems (validate, lint, links), counted as `check`
+counts them, links looked up in the folder as it is now. `--json` prints
+`[{ period, docs, words, sections, problems }]`, `problems` null
+without `--problems`. git runs without a shell, as `history` runs it, a
+version read as `diff --rev` reads it; a file that is not a doc then is
+left out. `report --trend` draws the same rows as a chart. Outside a git
+repository it exits 2.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -3512,6 +3535,14 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+`--trend week` (or `month`) adds the folder's growth from git, the rows
+`stats --trend --problems` gives: a Growth section with an inline SVG line
+chart of words (solid, left axis) and docs (dashed, right axis) per period,
+drawn with no chart library and no script, and beside it a table of each
+period's docs, words, sections and problems for a screen reader. In JSON
+the data gains `trend: [{ period, docs, words, sections, problems }]`. It
+cannot go with `--markdown`; outside a git checkout it exits 2.
 
 ## Watch
 
