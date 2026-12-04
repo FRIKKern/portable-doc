@@ -181,6 +181,14 @@ function image(b) {
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
 
+// An action: a link of its label, as the page's button is; its label alone when the address is not http, https or mailto.
+function action(b) {
+  const label = escapeHtml(str(b.label).trim());
+  if (label === '') return '';
+  const href = emailHref(str(b.href));
+  return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${S.link}">${label}</a>`);
+}
+
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
 const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
@@ -214,6 +222,7 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    case 'action': return action(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
