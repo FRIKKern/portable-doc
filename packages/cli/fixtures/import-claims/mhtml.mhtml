@@ -1,0 +1,9 @@
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="b1"
+
+--b1
+Content-Type: text/html; charset=utf-8
+Content-Location: https://example.com/pack.html
+
+<html><body><h1>Packing list</h1><p>Pack water before noon.</p></body></html>
+--b1--
