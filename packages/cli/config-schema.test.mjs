@@ -28,6 +28,7 @@ const every = {
   references: 'references.json',
   journal: 'journal',
   extends: 'strict',
+  kinds: { rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem', level: 2, aliases: ['Background'], optional: false, minWords: 1 }] } },
 };
 const keys = (o) => Object.keys(o).sort();
 
