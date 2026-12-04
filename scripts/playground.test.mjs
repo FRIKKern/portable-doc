@@ -197,6 +197,9 @@ const SIZE_COMPARES = {
   'near.js: Math.min(...next) > MAX_EDITS': [1, 'the edit distance stops once every path is past the limit; an edit count'],
   'near.js: d <= MAX_EDITS': [1, 'an example counts as close within MAX_EDITS edits; an edit count'],
   'epub.js: packed.length < data.length': [1, 'the EPUB zip keeps an entry deflated only when that is smaller; nothing is refused'],
+  'paste-table.js: r.length === rows[0].length': [1, 'tab-separated lines are a range only when each has as many cells as the first; a cell count'],
+  'paste-table.js: c < pending.length': [1, 'the pasted grid fills the columns a merged cell above still covers; an index'],
+  'paste-table.js: (grid.length + 1) * wide > MAX_PASTE_CELLS': [1, 'a pasted range keeps whole rows within MAX_PASTE_CELLS cells; a cell count, not a size'],
 };
 
 test('every playground size rule counts UTF-8 bytes through overCap, and any other size compare is listed with a reason', () => {

@@ -43,6 +43,7 @@ import { citedOf, readReferences, referencesSource, splitCite, storedCite, store
 import { CitePane } from './cite-pane.jsx';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
+import { pastedTable } from './paste-table.js';
 import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 import { draftAge, pageStorage } from './draft.js';
@@ -53,6 +54,7 @@ import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
+import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
 const DRAG_TYPE = 'application/x-portable-doc-heading';
@@ -99,7 +101,7 @@ function viewOf(text, previous, citing = { style: '', references: null }) {
     const outputs = outputsOf(cited.doc);
     // Round-trip Markdown reads back as the doc as written: render --cite is not for --round-trip either.
     if (cited.doc !== parsed.value) outputs.roundTrip = outputsOf(parsed.value).roundTrip;
-    return { html: renderPortableDocument(blocksOf(cited.doc), renderOptions), ...outputs, doc: parsed.value, out: cited.doc, citeRows: cited.rows, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(tagBlocks(blocksOf(cited.doc)), { ...renderOptions, blockAttributes: blockMark }), ...outputs, doc: parsed.value, out: cited.doc, citeRows: cited.rows, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
@@ -407,6 +409,13 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  // Scroll sync: the JSON and the Render preview keep the same top-level block at their tops, and a click
+  // in the preview or a caret move in the editor picks that block in both. The toolbar turns it off, kept per viewer.
+  const [syncOn, setSyncOn] = useState(() => readSync(pageStorage()));
+  const [picked, setPicked] = useState(-1);
+  const linesKept = useRef({ text: null, blocks: [] });
+  const syncNow = useRef({ on: syncOn, follow: () => {} });
+  const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
@@ -831,8 +840,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       return addImage(area, image);
     }
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
-    const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
-    if (!pasted) return;
+    const text = plain ? '' : (event.clipboardData?.getData('text/plain') ?? '');
+    // A spreadsheet range goes in as one table block; one cell pastes as text.
+    const pasted = pastedTable(html, text, area.value, area.selectionStart) ?? pastedHtml(html, area.value, area.selectionStart, undefined, text);
+    if (!pasted || pasted.plain) return;
     event.preventDefault();
     if (pasted.newDoc) return fromHtml(html);
     if (pasted.error) return setStatus(`Cannot paste: ${pasted.error}.`);
@@ -850,6 +861,78 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
+  };
+  // Scroll sync's pieces: the editor's block lines (read again only when its text changes), the
+  // preview's marked blocks in its scroll space, and the follower moved to the leader's block.
+  const linesNow = (area) => {
+    if (linesKept.current.text !== area.value) linesKept.current = { text: area.value, blocks: blockLines(area.value) };
+    return linesKept.current.blocks;
+  };
+  const renderPanel = () => document.getElementById('pg-panel-render');
+  const topsIn = (panel) => {
+    const base = panel.getBoundingClientRect().top - panel.scrollTop;
+    return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { index: Number(el.getAttribute(BLOCK_ATTR)), top: box.top - base, height: box.height };
+    });
+  };
+  const follow = (lead) => {
+    const area = editor.current;
+    const panel = renderPanel();
+    const lineHeight = area ? parseFloat(getComputedStyle(area).lineHeight) : 0;
+    if (!panel || panel.hidden || !(lineHeight > 0)) return;
+    const blocks = linesNow(area);
+    if (lead === 'editor') {
+      const at = blockAtLine(blocks, area.scrollTop / lineHeight + 1);
+      const top = at ? topOfBlock(topsIn(panel), at.index, at.fraction) : null;
+      if (top !== null) panel.scrollTop = top;
+    } else {
+      const at = blockAtTop(topsIn(panel), panel.scrollTop);
+      const line = at ? lineOfBlock(blocks, at.index, at.fraction) : null;
+      if (line !== null) area.scrollTop = (line - 1) * lineHeight;
+    }
+  };
+  syncNow.current = { on: syncOn, follow };
+  useEffect(() => {
+    const area = editor.current;
+    const panel = renderPanel();
+    if (!syncOn || !area || !panel) return undefined;
+    const fromEditor = () => sync.scrolled('editor');
+    const fromPreview = () => sync.scrolled('preview');
+    area.addEventListener('scroll', fromEditor, { passive: true });
+    panel.addEventListener('scroll', fromPreview, { passive: true });
+    return () => {
+      area.removeEventListener('scroll', fromEditor);
+      panel.removeEventListener('scroll', fromPreview);
+    };
+  }, [syncOn, markdownMode]);
+  // The picked block outlined in the preview; a new render draws it again.
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel) return;
+    for (const el of panel.querySelectorAll('.pg-picked')) el.classList.remove('pg-picked');
+    if (syncOn && picked !== -1) panel.querySelector(`[${BLOCK_ATTR}="${picked}"]`)?.classList.add('pg-picked');
+  }, [picked, syncOn, view.html]);
+  const pickAtCaret = (event) => {
+    if (syncOn) setPicked(blockAtOffset(linesNow(event.currentTarget), event.currentTarget.selectionStart));
+  };
+  // A click on a block in the preview (not on a link) puts the editor's caret on its first line; a nested
+  // block picks its top-level block. A click that ends a text selection leaves the focus in the preview.
+  const clickRender = (event) => {
+    openLinksElsewhere(event);
+    if (!syncOn || event.defaultPrevented || event.target.closest?.('a[href]')) return;
+    const marked = event.target.closest?.(`[${BLOCK_ATTR}]`);
+    const area = editor.current;
+    const index = marked && event.currentTarget.contains(marked) ? Number(marked.getAttribute(BLOCK_ATTR)) : -1;
+    const block = area && index !== -1 ? linesNow(area)[index] : null;
+    if (!block) return;
+    sync.hold('preview');
+    selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
+    setPicked(index);
+  };
+  const toggleSync = () => {
+    saveSync(pageStorage(), !syncOn);
+    setSyncOn(!syncOn);
   };
   // Move a heading's section in the Outline: one edit through the browser's own, so Undo takes it back
   // and the Changes tab shows moved blocks; the editor's selection follows the heading. The heading's new path, or null.
@@ -1060,6 +1143,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
         <button type="button" title="Open every doc in a folder, with a file list; nothing is uploaded" onClick={() => folderInput.current?.click()}>Open folder</button>
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
+        <button type="button" aria-pressed={syncOn} title="Scroll the JSON and the Render preview together, and outline the block the caret is in" onClick={toggleSync}>Scroll sync</button>
         <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
@@ -1227,12 +1311,13 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
                   if (take('typed', event.target.value, false)) setExampleId('');
                 }}
                 onKeyDown={onKeyDown}
+                onSelect={pickAtCaret}
                 onPaste={pasteHtml}
                 onDragOver={dragOver}
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in, and a range from a spreadsheet adds a table; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
           <ImportNotices notes={importNotes} onJump={jump} />
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
@@ -1275,7 +1360,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
       </div>
     </>
   );

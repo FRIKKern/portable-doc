@@ -1,0 +1,6 @@
+= Packing
+
+Pack **water** before //noon//; see [[Map|the map]].
+
+* tent
+** pegs
