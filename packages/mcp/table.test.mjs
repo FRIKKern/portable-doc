@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseAction, project } from './ops/table.js';
+import { parseAction, project } from '../cli/ops/table.js';
 
 const text = (value) => [{ type: 'text', value }];
 const table = (extra) => ({ id: 'tb', type: 'table', rows: [[text('a'), text('b')]], ...extra });
