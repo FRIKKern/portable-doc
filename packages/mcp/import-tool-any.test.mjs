@@ -48,6 +48,7 @@ const SAMPLES = {
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
+  man: '.TH NOTES 1 2026-12-04\n.SH NAME\nnotes \\- pack \\fBwater\\fR before noon\n',
 };
 
 const call = (args) => callTool({}, 'import', args);
@@ -65,7 +66,7 @@ async function cli(format) {
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z0-9]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }

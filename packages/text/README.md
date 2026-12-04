@@ -1562,6 +1562,23 @@ words kept, one `markup_kept_as_text` notice per name. Every line, inline run, t
 and closer search is charged on the import's meter; where it runs out the rest is one paragraph, with
 the `budget` notice. `import issue.jira` and `convert --from jira` read it.
 
+## From a man page
+
+`fromMan(text, limits, { beside })` reads a roff man page into `{ doc, notices }`, running none of it.
+`.TH name section date` gives the title `name(section)` and `meta.date`; `.SH` and `.SS` are headings;
+`.PP`, `.P` and `.LP` paragraphs; `.TP` and `.IP` items a two-column table of option and meaning, or a
+list when every tag is a bullet, a number or `[x]`, with an `.RS`/`.RE` after an item nested in it;
+`.EX`/`.EE` and `.nf`/`.fi` code; `.TS`/`.TE` a table; `.B`, `.I`, `.BR` and the other font macros and
+`\fB`, `\fI`, `\f[B]` marks; `\-`, `\(em`, `\[aq]` and the other named escapes their characters;
+`.UR`/`.UE` and `.MT`/`.ME` links (`safeUrl`). Under SEE ALSO, `name(N)` links to `./name.N` when
+`beside('name.N')` says that file is there (import passes it; nothing else is looked at). mdoc's `.Dd`,
+`.Dt`, `.Sh`, `.Pp` and `.Bd -literal` read the same; its other macros keep their words. `.de` and `.am`
+are never defined or run (the body is kept as code), and any macro not read keeps its words, with one
+`man_macro_kept` notice per kind; `.so`, `.mso`, `.pso`, `.sy`, `.pi`, `.open`, `.nx` and the other
+requests that read, write or run are never acted on, with one `man_request_not_run` notice per kind.
+Every line, escape and table cell is charged on the import's meter; where it runs out the rest is one
+paragraph, with the `budget` notice. `import ls.1` reads it.
+
 ## From Typst
 
 `fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
