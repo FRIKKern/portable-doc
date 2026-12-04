@@ -107,6 +107,8 @@
               "heading-punctuation",
               "alt-repeated",
               "link-self",
+              "callout-empty",
+              "list-single-item",
               "alt-long",
               "terms"
             ]
@@ -300,6 +302,8 @@
           "heading-punctuation",
           "alt-repeated",
           "link-self",
+          "callout-empty",
+          "list-single-item",
           "alt-long",
           "terms"
         ]

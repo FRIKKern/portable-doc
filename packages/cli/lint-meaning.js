@@ -30,6 +30,8 @@ export const LINT_RULES = {
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
   'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
+  'callout-empty': ['A callout or expandable has no words in its body, so readers see a box or a summary that opens on nothing', 'Write what it tells them, or remove it; a title or tone alone does not count.'],
+  'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
