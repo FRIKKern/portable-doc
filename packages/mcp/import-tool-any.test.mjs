@@ -48,6 +48,7 @@ const SAMPLES = {
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
+  canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack *water*","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"file","file":"setup.md","x":0,"y":100,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"then"}]}',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
 };
 
