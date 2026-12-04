@@ -31,9 +31,10 @@ A folder stands for every .json doc and .md or .markdown note under it. At most 
   --sitemap          with --base-url and -o: also write sitemap.xml beside the index, each page's address and the day
                      its doc last changed (its last git commit, else its file's time), and robots.txt naming it; a doc
                      with meta.draft or meta.noindex true is left out
-  --force            with --sitemap: overwrite a robots.txt already there (else it is kept as it is)
+  --force            with --sitemap: overwrite a robots.txt, or a sitemap.xml index did not write, already there (else
+                     robots.txt is kept as it is, and such a sitemap.xml is kept and stops the sitemap with exit 2)
 Exit: 0 written, 2 usage error, unreadable file, bad JSON, a file that is not a doc, over 10,000 docs,
-an index over 20 MB or an output that cannot be written.`;
+an index over 20 MB, an output that cannot be written or, without --force, a sitemap.xml there that index did not write.`;
 
 export const flags = { '--output': 'output=', '-o': 'output=', '--base-url': 'baseUrl=', '--ext': 'ext=', '--sitemap': 'sitemap', '--force': 'force' };
 
@@ -142,7 +143,8 @@ or \`/\` for folder-style addresses); with no \`-o\` the index goes to stdout.
 \`--sitemap\` also writes \`sitemap.xml\` beside the index, each page's
 address with the day its doc last changed in git, and \`robots.txt\` naming
 it (one already there is kept unless \`--force\`); drafts and docs with
-\`meta.noindex\` are left out.
+\`meta.noindex\` are left out. A \`sitemap.xml\` already there that index did
+not write is kept too, and the sitemap is not written (exit 2), unless \`--force\`.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.`;

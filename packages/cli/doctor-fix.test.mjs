@@ -69,15 +69,44 @@ test('a configured baseline that is missing is written by check --write-baseline
   assert.ok(fs.statSync(at('templates')).isDirectory());
 });
 
-test('a baseline, templates or journal path outside the repo is refused, and nothing is written there', () => {
-  for (const [key, name] of [['baseline', 'escape-baseline.json'], ['templates', 'escape-templates'], ['journal', 'escape-journal']]) {
+test('a baseline, templates or journal path outside the repo, by .., an absolute path or a link, is refused even with --yes, and nothing is written there', () => {
+  const away = path.join(tmp, 'away');
+  fs.mkdirSync(away, { recursive: true });
+  fs.writeFileSync(path.join(away, 'kept.json'), 'not a baseline\n');
+  const cases = [
+    ['baseline', '../escape-baseline.json', path.join(tmp, 'escape-baseline.json')],
+    ['templates', '../escape-templates', path.join(tmp, 'escape-templates')],
+    ['journal', '../escape-journal', path.join(tmp, 'escape-journal')],
+    ['baseline', '../away/kept.json', path.join(away, 'kept.json')],
+    // An absolute baseline is read from the repo folder (path.join, as check does), so templates and journal name one.
+    ['templates', path.join(away, 'absolute-templates'), path.join(away, 'absolute-templates')],
+    ['journal', path.join(away, 'absolute-journal'), path.join(away, 'absolute-journal')],
+    ['templates', 'out/templates', path.join(away, 'templates')],
+    ['journal', 'out/journal/2026', path.join(away, 'journal')],
+    ['baseline', 'out/baseline.json', path.join(away, 'baseline.json')],
+    ['baseline', 'dangling.json', path.join(away, 'dangling.json')],
+  ];
+  for (const [key, value, there] of cases) {
     const { cli, at } = repo();
-    fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ [key]: `../${name}` }));
+    fs.symlinkSync(away, at('out'));
+    fs.symlinkSync(path.join(away, 'dangling.json'), at('dangling.json'));
+    fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ [key]: value }));
     const r = cli('doctor', '--fix', '--yes');
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, new RegExp(`^${key}: refused \\.\\./${name.replace('.', '\\.')} \\(is outside the repo; nothing is written there: edit "${key}" in portable-doc\\.json\\)$`, "m"));
-    assert.ok(!fs.existsSync(path.join(tmp, name)), name);
+    assert.equal(r.status, 1, `${key} ${value}: ${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`^${key}: refused .+ \\(is outside the repo; nothing is written there: edit "${key}" in portable-doc\\.json\\)$`, 'm'), value);
+    if (there.endsWith('kept.json')) assert.equal(fs.readFileSync(there, 'utf8'), 'not a baseline\n');
+    else assert.ok(!fs.existsSync(there), `${value} wrote ${there}`);
   }
+});
+
+test('a file at the baseline path that is not a baseline is refused without --yes and kept byte for byte', () => {
+  const { cli, at } = repo();
+  fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ baseline: 'notes.json' }));
+  fs.writeFileSync(at('notes.json'), 'my notes\n');
+  const r = cli('doctor', '--fix', '--only', 'baseline');
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /^baseline: refused notes\.json \(is there and is not a baseline; --yes writes one over it\)$/m);
+  assert.equal(fs.readFileSync(at('notes.json'), 'utf8'), 'my notes\n');
 });
 
 test('--dry-run prints the steps and writes nothing', () => {

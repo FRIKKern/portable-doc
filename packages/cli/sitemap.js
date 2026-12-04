@@ -90,9 +90,36 @@ export function sitemapFiles(pages, root) {
 /** robots.txt letting every crawler in and naming the sitemap under `root`. */
 export const robotsTxt = (root) => `User-agent: *\nAllow: /\n\nSitemap: ${new URL('sitemap.xml', root).href}\n`;
 
-/** index --sitemap: the sitemap files of `pages` into `dir`, and robots.txt when none is there (or `force`). Returns an exit code. */
+// A line inside a sitemap file sitemapFiles writes: an entry's tags, or its loc, lastmod or priority.
+const LINE = /^(?: {2}<\/?(?:url|sitemap)>| {4}<(loc|lastmod|priority)>[^<]*<\/\1>)$/;
+
+/** Whether `text` is a sitemap file sitemapFiles writes: our head, a urlset or sitemapindex of the sitemaps.org namespace, and only the lines it writes. */
+export function isOurSitemap(text) {
+  const lines = text.split('\n');
+  const top = /^<(urlset|sitemapindex) xmlns="([^"]*)">$/.exec(lines[1] ?? '');
+  return `${lines[0]}\n` === HEAD && top !== null && top[2] === NS && lines.at(-1) === '' && lines.at(-2) === `</${top[1]}>` && lines.slice(2, -2).every((l) => LINE.test(l));
+}
+
+/** Whether the file at `file` may be written over without --force: there is none, or it is a sitemap sitemapFiles wrote. */
+function ours(file) {
+  try {
+    return isOurSitemap(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
+/**
+ * index --sitemap: the sitemap files of `pages` into `dir`, and robots.txt when none is there (or `force`). A sitemap
+ * file there that is not one it wrote is kept and nothing is written (exit 2), unless `force`. Returns an exit code.
+ */
 export function writeSitemap(dir, pages, root, force, io) {
   const files = sitemapFiles(pages, root);
+  const kept = force ? [] : [...files.keys()].filter((name) => !ours(path.join(dir, name)));
+  if (kept.length) {
+    const names = kept.map((name) => shown(path.join(dir, name))).join(', ');
+    return io.stderr(`${names}: ${kept.length === 1 ? 'is' : 'are'} there and not a sitemap index --sitemap wrote; kept as ${kept.length === 1 ? 'it is' : 'they are'} and no sitemap written (--force writes over ${kept.length === 1 ? 'it' : 'them'})\n`), 2;
+  }
   if (force || !fs.existsSync(path.join(dir, 'robots.txt'))) files.set('robots.txt', robotsTxt(root));
   for (const [name, text] of files) {
     try {

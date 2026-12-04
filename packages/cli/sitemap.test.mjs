@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { main } from './index.js';
-import { MAX_URLS, sitemapFiles } from './sitemap.js';
+import { MAX_URLS, isOurSitemap, sitemapFiles } from './sitemap.js';
 
 const made = [];
 after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -86,12 +86,32 @@ test('index --sitemap writes beside the index: an & escaped, noindex left out, a
   assert.equal(read(dir, 'out/robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: https://docs.example.com/r&d/sitemap.xml\n');
 });
 
+test('index --sitemap keeps a sitemap.xml it did not write byte for byte and exits 2; --force writes it, and one it wrote is written again', async () => {
+  const dir = repo();
+  fs.mkdirSync(path.join(dir, 'out'));
+  const hand = '<?xml version="1.0"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://x.test/hand.html</loc></url></urlset>\n';
+  fs.writeFileSync(path.join(dir, 'out/sitemap.xml'), hand);
+  const args = ['index', 'src', '-o', 'out/search.json', '--base-url', 'https://x.test/', '--sitemap'];
+  const r = await run(args, dir);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /out\/sitemap\.xml: is there and not a sitemap index --sitemap wrote; kept as it is and no sitemap written \(--force writes over it\)/);
+  assert.equal(read(dir, 'out/sitemap.xml'), hand);
+  assert.ok(!fs.existsSync(path.join(dir, 'out/robots.txt')));
+  const forced = await run([...args, '--force'], dir);
+  assert.equal(forced.status, 0, forced.stderr);
+  const ourText = read(dir, 'out/sitemap.xml');
+  assert.match(ourText, /<loc>https:\/\/x\.test\/index\.html<\/loc>/);
+  assert.equal((await run(args, dir)).status, 0);
+  assert.equal(read(dir, 'out/sitemap.xml'), ourText);
+});
+
 test('over 50,000 pages split into sitemap-1.xml, sitemap-2.xml and a sitemap index naming them', () => {
   const pages = Array.from({ length: MAX_URLS + 1 }, (_, i) => ({ loc: `https://docs.example.com/p${i}.html`, lastmod: '2024-01-02', start: i === 0 }));
   const files = sitemapFiles(pages, new URL('https://docs.example.com/'));
   assert.deepEqual([...files.keys()], ['sitemap-1.xml', 'sitemap-2.xml', 'sitemap.xml']);
   assert.equal(files.get('sitemap-1.xml').split('<url>').length - 1, MAX_URLS);
   assert.equal(files.get('sitemap-2.xml').split('<url>').length - 1, 1);
+  for (const text of files.values()) assert.ok(isOurSitemap(text));
   assert.equal(
     files.get('sitemap.xml'),
     '<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <sitemap>\n    <loc>https://docs.example.com/sitemap-1.xml</loc>\n  </sitemap>\n  <sitemap>\n    <loc>https://docs.example.com/sitemap-2.xml</loc>\n  </sitemap>\n</sitemapindex>\n',
