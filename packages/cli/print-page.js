@@ -31,9 +31,22 @@ export function printCover(doc, title) {
   ].join('\n');
 }
 
+/** The print rules alone, each indented two spaces, for a media block: what --print applies on paper and --theme print on screen too. */
+export function printRules(breakAt = 2) {
+  const heads = Array.from({ length: breakAt }, (_, i) => `main h${i + 1}`).join(', ');
+  return `  body { padding: 0; background: #fff; color: #000; }
+  main { max-width: none; }
+  .pd-cover { display: flex; flex-direction: column; justify-content: center; min-height: 80vh; text-align: center; break-after: page; page-break-after: always; }
+  .pd-cover-title { font-size: 2.4em; font-weight: 700; margin: 0 0 1em; }
+  .pd-cover-author, .pd-cover-date { font-size: 1.2em; margin: 0.25em 0; }
+  ${heads} { break-before: page; page-break-before: always; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
+  table, pre, figure { break-inside: avoid; page-break-inside: avoid; }
+  a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }`;
+}
+
 /** The print stylesheet: a page break before each heading of level 1 to `breakAt` (2 unless given). */
 export function printStyle(breakAt = 2) {
-  const heads = Array.from({ length: breakAt }, (_, i) => `main h${i + 1}`).join(', ');
   return `@media screen {
   .pd-cover { display: none; }
 }
@@ -45,14 +58,6 @@ export function printStyle(breakAt = 2) {
   @bottom-center { content: none; }
 }
 @media print {
-  body { padding: 0; background: #fff; color: #000; }
-  main { max-width: none; }
-  .pd-cover { display: flex; flex-direction: column; justify-content: center; min-height: 80vh; text-align: center; break-after: page; page-break-after: always; }
-  .pd-cover-title { font-size: 2.4em; font-weight: 700; margin: 0 0 1em; }
-  .pd-cover-author, .pd-cover-date { font-size: 1.2em; margin: 0.25em 0; }
-  ${heads} { break-before: page; page-break-before: always; }
-  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
-  table, pre, figure { break-inside: avoid; page-break-inside: avoid; }
-  a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }
+${printRules(breakAt)}
 }`;
 }

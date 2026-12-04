@@ -255,14 +255,16 @@ export const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
+ * `theme` ({ css, scheme }, from page-theme.js) adds the theme's stylesheet; a scheme (light or dark)
+ * fixes the page to it, with no script. `team` is a team's own stylesheet, written after all the others.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print }) => `<!doctype html>
-<html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, theme, team }) => `<!doctype html>
+<html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}${theme?.scheme ? ` data-theme="${theme.scheme}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${standalonePolicy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="${theme?.scheme ?? 'light dark'}">
 <title>${escHtml(title)}</title>
 ${head ? `${head}\n` : ''}<style>
 ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
@@ -271,7 +273,7 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-${print ? `<style>\n${print.style}\n</style>\n` : ''}<script>${themeScript}</script>
+${theme ? `<style>\n${theme.css}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${team === undefined ? '' : `<style>\n${team}\n</style>\n`}${theme?.scheme ? '' : `<script>${themeScript}</script>`}
 </head>
 <body>
 ${print ? `${print.cover}\n` : ''}<main>

@@ -13,6 +13,7 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { printCover, printStyle } from '../print-page.js';
+import { THEMES, pageTheme, readTeamCss } from '../page-theme.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
@@ -44,7 +45,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -52,8 +53,15 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --print               with --standalone: also print-ready: a cover (title, author, date), a page
                         break before each h1 and h2, page numbers and link addresses after links
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
+  --theme <t>           with --standalone or --template: the page's colours as --pd-* properties,
+                        auto (the default, light or dark as the reader's system asks), light, dark,
+                        or print (light, with the --print rules on screen too); a template gets
+                        them as {{themeCss}}
+  --css <file>          with --standalone or --template: a team stylesheet, inside the doc's folder
+                        or the working folder, inlined after the built-in ones; </style in it exits 2
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
-                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
+                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}}, {{themeCss}} and
+                        {{meta.key}}
   --social              with --template: write the og: and twitter: tags into <head> when the
                         template has no {{social}}
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
@@ -102,11 +110,12 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
-references doc, an unreadable --template or a {{name}} in it the doc has no value for, or an output
+references doc, an unreadable --template or a {{name}} in it the doc has no value for, a --css file
+that cannot be read, sits outside the doc's or working folder or holds </style, or an output
 that cannot be written, 3 rendered with --round-trip but some blocks not kept, or with --read-back
 but some blocks changed (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -123,6 +132,8 @@ export async function run(args, io) {
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
   if (opts.social && opts.template === undefined) throw new UsageError('--social is for --template');
+  for (const [flag, value] of [['--theme', opts.theme], ['--css', opts.css]]) if (value !== undefined && (format !== 'html' || (!opts.standalone && opts.template === undefined))) throw new UsageError(`${flag} is for --format html with --standalone or --template`);
+  if (opts.theme !== undefined && !THEMES.includes(opts.theme)) throw new UsageError(`--theme must be ${orList(THEMES)}, not "${shown(opts.theme)}"`);
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
@@ -163,6 +174,13 @@ export async function run(args, io) {
       if (template === null) return io.stderr(`${shown(opts.template)}: --social needs a </head> to write the tags before, or a {{social}}\n`), 2;
     }
   }
+  let team;
+  if (opts.css !== undefined) {
+    const read = readTeamCss(opts.css, files[0] ?? '-');
+    if (read.failure) return io.stderr(`${read.failure}\n`), 2;
+    team = read.css;
+  }
+  const theme = pageTheme(opts.theme ?? 'auto');
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const result = validate(input.doc);
@@ -218,8 +236,8 @@ export async function run(args, io) {
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }), print });
-    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }), print, theme, team });
+    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team === undefined ? theme.css : `${theme.css}\n${team}` });
   } else if (format === 'slides') {
     const missing = htmlMissing();
     if (missing) return io.stderr(`portable-doc render: ${missing.replace(/^html/, 'slides')}\n`), 2;
