@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { formatFiles } from '../../packages/cli/import-format-files.js';
+import { WRITER_FOLDERS, writerFileUrls } from '../../packages/cli/writer-files.js';
+import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { DOC_CAP_BYTES } from './share.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -25,18 +27,42 @@ export function formatFilesModule(files = formatFiles()) {
   ].join('\n');
 }
 
+// The text tabs' writers: the only writer files the bundle takes.
+const TABS = new Set(TEXT_FORMATS.map((row) => row.name));
+
+/**
+ * The module the bundle takes for @portable-doc/text's writer files (#text-writer-files, which
+ * text-formats.js reads for the playground's text tabs): each file in packages/text/writers/ whose format is
+ * a tab (has a label) imported by name and handed to writerFiles as Node's loader hands them, made at build
+ * time as the format files are; the writers that are no tab stay out of the bundle.
+ */
+export function writerFilesModule(files = writerFileUrls([WRITER_FOLDERS[0]]).filter((url) => TABS.has(path.basename(fileURLToPath(url), '.js')))) {
+  const at = (file) => JSON.stringify(fileURLToPath(file));
+  const named = (file) => JSON.stringify(path.relative(root, fileURLToPath(file)).split(path.sep).join('/'));
+  const rows = new URL('../../packages/cli/writer-rows.js', import.meta.url);
+  return [
+    `import { writerFiles } from ${at(rows)};`,
+    ...files.map((file, i) => `import * as w${i} from ${at(file)};`),
+    `export const WRITER_FILES = writerFiles([${files.map((file, i) => `[${named(file)}, w${i}]`).join(', ')}]);`,
+    '',
+  ].join('\n');
+}
+
 /**
  * esbuild's buildSync for code that reaches import's table (packages/cli/import-formats.js, as the
- * playground's file-types.js does): `options` with #import-format-files taken by formatFilesModule's
- * module, written to a temporary folder for the build and removed after it. A plain buildSync of such
- * code fails on import-format-files.js's node: imports, naming them.
+ * playground's file-types.js does) or the text tabs (packages/cli/text-formats.js, as outputs.js does):
+ * `options` with #import-format-files and #text-writer-files taken by formatFilesModule's and
+ * writerFilesModule's modules, written to a temporary folder for the build and removed after it. A plain
+ * buildSync of such code fails on the Node loaders' node: imports, naming them.
  */
 export function browserBuildSync(options) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-playground-formats-'));
   const formats = path.join(dir, 'format-files.js');
+  const writers = path.join(dir, 'writer-files.js');
   fs.writeFileSync(formats, formatFilesModule());
+  fs.writeFileSync(writers, writerFilesModule());
   try {
-    return buildSync({ ...options, alias: { ...options.alias, '#import-format-files': formats } });
+    return buildSync({ ...options, alias: { ...options.alias, '#import-format-files': formats, '#text-writer-files': writers } });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

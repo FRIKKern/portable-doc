@@ -172,9 +172,9 @@ export async function load(file, io, { markdown = false } = {}) {
   return { name: input.name, doc, notices };
 }
 
-/** Parse a doc's text: { name, doc } or { name, failure: { kind: 'json', message, line?, column? } }. */
+/** Parse a doc's text: { name, doc } or { name, failure: { kind: 'json', message, line?, column? } }; a leading byte order mark is skipped, as read skips it. */
 export function parseDoc(name, text) {
-  const parsed = parseJson(text);
+  const parsed = parseJson(text.replace(/^\uFEFF/, ''));
   if (parsed.ok) return { name, doc: parsed.value };
   const { line, column } = parsed;
   return { name, failure: { kind: 'json', message: shown(jsonFailureText(parsed)), ...(line ? { line, column } : {}) } };

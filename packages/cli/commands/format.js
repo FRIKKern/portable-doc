@@ -68,7 +68,11 @@ async function lay(file, io, opts, staged) {
   const lossy = lossyAt(body);
   if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
   const moved = opts.top === undefined ? [] : shiftHeadings(parsed.doc, opts.top);
-  return { name, file, text, moved, laid: laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines) };
+  // A file saved on Windows keeps its CRLF (as its first line ends) and its byte order mark, so format never flips a
+  // whole file; a raw newline in laid-out JSON is only ever layout, as JSON escapes the ones inside strings.
+  const laid = laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines);
+  const eol = /^[^\n]*\r\n/.test(body) ? '\r\n' : '\n';
+  return { name, file, text, moved, laid: (text === body ? '' : '\uFEFF') + (eol === '\n' ? laid : laid.replace(/\n/g, eol)) };
 }
 
 export async function run(args, given) {
@@ -132,9 +136,10 @@ content/notes.json: formatted
 $ npx portable-doc format --check content/
 \`\`\`
 
-Lays a doc's JSON out one way: two-space indent, a final newline, keys in the
-order the file has them, and no byte order mark. With no flag it prints the one
-doc to stdout. \`--write\` rewrites each file that is not laid out that way and
+Lays a doc's JSON out one way: two-space indent, a final newline and keys in
+the order the file has them. A file saved with Windows line endings (CRLF) or a
+byte order mark keeps them, so format never flips a whole file. With no flag it
+prints the one doc to stdout. \`--write\` rewrites each file that is not laid out that way and
 names it; \`--check\` names each such file and changes nothing, so a CI step
 fails on a doc someone saved by hand, and shows the first line that differs, as
 the file has it and as format would write it (cut to 80 characters). A folder

@@ -7,10 +7,10 @@
   "engines": { "node": ">=22" },
   "scripts": { "prepack": "node ../../scripts/generate-cli-man.mjs man", "man": "node ../../scripts/generate-cli-man.mjs man" },
   "directories": { "man": "man" },
-  "files": ["*.js", "bin", "commands", "import-formats", "ops", "templates", "json-shapes", "man"],
+  "files": ["*.js", "bin", "commands", "import-formats", "ops", "render-formats", "templates", "json-shapes", "man"],
   "bin": { "portable-doc": "./bin/portable-doc.mjs" },
   "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js" },
-  "imports": { "#import-format-files": "./import-format-files.js" },
+  "imports": { "#import-format-files": "./import-format-files.js", "#text-writer-files": "./text-writer-files.js", "#writer-files": "./writer-files.js" },
   "dependencies": {
     "@portable-doc/react": "0.1.0-alpha.1",
     "@portable-doc/text": "0.0.0",
