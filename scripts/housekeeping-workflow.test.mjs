@@ -51,7 +51,7 @@ test('every generator runs in the read-only job, and a failing one fails it', ()
   const { generate } = jobs();
   assert.match(generate, /^ {6}contents: read$/m);
   assert.ok(!writes(generate));
-  for (const cmd of ['scripts/readme-timeline.mjs', 'scripts/generate-roadmap.mjs', 'scripts/generate-heatmap.mjs', 'scripts/check-docs.mjs --timeline-from-job', 'packages/mcp/readme.mjs', 'packages/cli/import-formats-readme.mjs']) {
+  for (const cmd of ['scripts/readme-timeline.mjs', 'scripts/generate-roadmap.mjs', 'scripts/generate-heatmap.mjs', 'scripts/check-docs.mjs --timeline-from-job', 'packages/mcp/readme.mjs', 'packages/cli/import-formats-readme.mjs', 'packages/cli/writers-readme.mjs', 'packages/cli/readme.mjs']) {
     assert.match(generate, new RegExp(`^ +node ${cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), cmd);
   }
   assert.match(generate, /set -euo pipefail/);

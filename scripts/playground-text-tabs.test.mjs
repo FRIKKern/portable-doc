@@ -25,7 +25,9 @@ test('the text tabs are the browser-safe text formats of the formats table, in t
   assert.ok(!textRows.some((row) => ['docx', 'ipynb', 'html', 'slides'].includes(row.name)));
   const tabs = textTabsOf();
   assert.deepEqual(tabs.map(([name]) => name).sort(), TEXT_FORMATS.map((row) => row.name).sort());
-  assert.deepEqual(tabs, [
+  // The tabs when text-formats.js was a hand-kept list, in the playground's order; a writer file with a
+  // label added since is a tab too, anywhere among them, under its label.
+  const was = [
     ['email', 'Email'],
     ['markdown', 'Markdown'],
     ['text', 'Text'],
@@ -36,12 +38,16 @@ test('the text tabs are the browser-safe text formats of the formats table, in t
     ['rst', 'reStructuredText'],
     ['org', 'Org'],
     ['asciidoc', 'AsciiDoc'],
-  ]);
+  ];
+  assert.deepEqual(tabs.filter(([name]) => was.some(([n]) => n === name)), was);
+  for (const row of TEXT_FORMATS) assert.ok(tabs.some(([name, label]) => name === row.name && label === row.label), row.name);
 });
 
 test("each writer tab shows that row's writer output, as render --format prints it", () => {
   const rows = writerRowsOf();
-  assert.deepEqual(rows.map((row) => row.name), ['latex', 'confluence', 'man', 'wikitext', 'rst', 'org', 'asciidoc']);
+  const was = ['latex', 'confluence', 'man', 'wikitext', 'rst', 'org', 'asciidoc'];
+  assert.deepEqual(rows.map((row) => row.name).filter((name) => was.includes(name)), was);
+  assert.deepEqual(rows.map((row) => row.name), TEXT_FORMATS.map((row) => row.name).filter((name) => !['markdown', 'text', 'email'].includes(name)));
   for (const row of rows) {
     const text = row.write(doc);
     assert.equal(typeof text, 'string', row.name);
@@ -58,7 +64,9 @@ test("Download saves each text tab with the table's extension and media type, Co
     assert.equal(downloadOf(row.name, { [row.name]: '' }, '{}', undefined, doc), null, `${row.name}: an empty tab saves nothing`);
   }
   const names = Object.fromEntries(TEXT_FORMATS.map((row) => [row.name, row.file[0]]));
-  assert.deepEqual(names, { markdown: 'md', text: 'txt', email: 'html', latex: 'tex', confluence: 'xml', man: '1', wikitext: 'wiki', rst: 'rst', org: 'org', asciidoc: 'adoc' });
+  // The tabs' endings when text-formats.js was a hand-kept list; a tab added since saves with its file's own.
+  const was = { markdown: 'md', text: 'txt', email: 'html', latex: 'tex', confluence: 'xml', man: '1', wikitext: 'wiki', rst: 'rst', org: 'org', asciidoc: 'adoc' };
+  assert.deepEqual(Object.fromEntries(Object.entries(names).filter(([name]) => Object.hasOwn(was, name))), was);
   assert.deepEqual(copyOf('asciidoc', { asciidoc: 'x' }, '{}'), { label: 'AsciiDoc', text: 'x' });
   assert.deepEqual(copyOf('confluence', { confluence: 'x' }, '{}'), { label: 'Confluence storage format', text: 'x' });
   assert.equal(downloadOf('docx', { docx: 'x' }, '{}', undefined, doc), null, 'no Word tab');
