@@ -6,6 +6,7 @@
 import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toRevealJs, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
+import { toOdt } from './odt.js';
 import { toPptx } from './pptx.js';
 import { TEXT_FORMATS } from './text-formats.js';
 
@@ -85,6 +86,11 @@ export const FORMATS = [
     name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', ending: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],
     write: (doc, o = {}) => toDocx(doc, o.base === undefined ? { files: false } : { base: o.base }),
   },
+  {
+    // The OpenDocument schema, not the Word one; with no base folder nothing is read: a local image is its alt text.
+    name: 'odt', writer: '@portable-doc/cli toOdt', about: 'an OpenDocument Text file for LibreOffice', key: 'odt', ending: 'odt', binary: true, mcp: true, options: [], flags: [],
+    write: (doc, o = {}) => toOdt(doc, o.base === undefined ? { files: false } : { base: o.base }),
+  },
   { name: 'ipynb', writer: '@portable-doc/cli toIpynb', about: 'a Jupyter notebook', key: 'ipynb', ending: 'ipynb', mcp: true, options: [], flags: ['--language'], write: (doc, o = {}) => toIpynb(doc, { language: o.language }) },
   {
     name: 'slack-blocks', writer: '@portable-doc/text toSlackBlocks', about: 'Slack Block Kit messages as JSON, for a bot to send; nothing is sent', key: 'slack_blocks', ending: 'json', mcp: true, options: [], flags: [],
@@ -125,7 +131,7 @@ export const orList = (words) => (words.length < 2 ? words.join('') : `${words.s
 
 /**
  * The formats get and section print a block or section in: html and each row that writes text with its own writer, in the
- * table's order. A binary row (docx, pptx) and slides make a file of a whole doc, so render alone writes them.
+ * table's order. A binary row (docx, odt, pptx) and slides make a file of a whole doc, so render alone writes them.
  */
 export const pieceNames = () => FORMATS.filter((row) => !row.binary && (row.write !== null || row.name === 'html')).map((row) => row.name);
 
