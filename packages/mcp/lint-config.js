@@ -27,6 +27,8 @@ export const ALLOW_HOSTS = Symbol('allowHosts');
 export const LIMITS = Symbol('limits');
 /** Where withConfig puts config's lint.dateFormat, the form date-format holds dates to: a symbol, the same. */
 export const DATE_FORMAT = Symbol('dateFormat');
+/** Where withConfig puts config's vars, the names check holds each {{name}} to: a symbol, the same. */
+export const VARS = Symbol('vars');
 
 // portable-doc.json's lint keys, each as the argument the lint tool takes.
 const ARGUMENTS = { maxWords: 'max_words', maxSentenceWords: 'max_sentence_words', terms: 'terms', headingCase: 'heading_case' };
@@ -70,6 +72,7 @@ export function withConfig(args, budget = false) {
   if (lint.allowHosts !== undefined) out[ALLOW_HOSTS] = lint.allowHosts;
   out[LIMITS] = limitsOf(lint);
   if (lint.dateFormat !== undefined) out[DATE_FORMAT] = lint.dateFormat;
+  if (config.vars) out[VARS] = config.vars;
   for (const [key, argument] of Object.entries(ARGUMENTS)) if (lint[key] !== undefined && !Object.hasOwn(args, argument)) out[argument] = lint[key];
   if (lint.dictionaries) out[DICTIONARY] = spellingSet(lint.dictionaries, lint.words);
   if (budget && config.budget && !Object.hasOwn(args, 'budget')) out.budget = Object.fromEntries(BUDGET_KEYS.filter((k) => config.budget[k] !== undefined).map((k) => [k, config.budget[k]]));
