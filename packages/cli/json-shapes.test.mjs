@@ -70,6 +70,8 @@ const RUNS = {
   outline: { args: (d) => ['outline', d, '--json'] },
   redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
+  // A copy of b.json beside it, so the shape checks a real group.
+  duplicates: { args: (d) => (fs.copyFileSync(`${d}/b.json`, `${d}/c.json`), ['duplicates', d, '--json', '--min-words', '3']) },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },

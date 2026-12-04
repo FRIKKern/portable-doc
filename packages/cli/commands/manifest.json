@@ -28,6 +28,7 @@
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
   {"name":"related","order":7.612,"synopsis":"<folder or file...> [--top <n>] [--doc <file>] [--write] [--json]","summary":"name the docs most like each doc by shared words, tags and links, or write a Related section"},
+  {"name":"duplicates","order":7.6125,"synopsis":"<folder or file...> [--min-words <n>] [--similarity <n>] [--json]","summary":"group the paragraphs, list items and callouts copied across docs, word for word or nearly"},
   {"name":"vars","order":7.6135,"synopsis":"[file or folder...] [--json]","summary":"list the vars portable-doc.json defines, each with its value and how many times the docs use it"},
   {"name":"redact","order":7.614,"synopsis":"<file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]","summary":"take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out"},
   {"name":"index","order":7.615,"synopsis":"<file or folder...>","summary":"write the search index of a folder as one JSON file a static site loads, ranked as search ranks"},
