@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -12,6 +12,8 @@ import { readNotebook } from './notebook-read.js';
 export const FEED_ROOT = /^﻿?\s*(?:(?:<\?[^<>]*\?>|<!--(?:(?!-->)[^])*-->|<!DOCTYPE[^<>[]*(?:\[[^\]]*\])?\s*>)\s*)*<(rss|feed)[\s/>]/i;
 // Confluence storage format holds ac: or ri: elements.
 const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
+// A Zim wiki page opens with its Content-Type header line; any other .txt is a plain text note.
+const ZIM = /^\uFEFF?Content-Type:[ \t]*text\/x-zim-wiki[ \t]*(?:\r?\n|\r|$)/i;
 // A file name without its folder and last ending, as a CSV doc's title.
 /** A .txt file under a data/pages/ folder is a DokuWiki page: its id, the path below that folder (ns/page.txt as ns:page); else undefined. */
 export const dokuPage = (name) => /(?:^|[/\\])data[/\\]pages[/\\](.+)\.txt$/i.exec(String(name ?? ''))?.[1].split(/[/\\]/).join(':');
@@ -45,7 +47,8 @@ export function htmlDoc(text, { wholePage = false, limits } = {}) {
  * - `module`, `is` and `run`: the file in packages/cli and its two functions, for a file Node must read
  *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
  * `root(text, end)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
- * feed, Confluence or DocBook) is told apart. A file no row takes imports as Markdown.
+ * feed, Confluence or DocBook, .txt for a Zim page) is told apart; a row whose root rule takes the text wins
+ * its ending over one with none. A file no row takes imports as Markdown.
  */
 export const INPUT_FORMATS = Object.freeze([
   { id: 'markdown', name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true, browser: true, read: (text, { outliner, limits } = {}) => markdownDoc(text, { outliner, limits }) },
@@ -66,6 +69,7 @@ export const INPUT_FORMATS = Object.freeze([
   // A .xml file whose root is not DocBook's is another row's, or Markdown; a .dbk file that is not DocBook fails.
   { id: 'docbook', name: 'DocBook 5', ends: ['dbk', 'xml'], root: (text, end) => end === 'dbk' || !fromDocBook(text).failure, browser: true, read: (text) => fromDocBook(text) },
   { id: 'text', name: 'Plain text note', ends: ['txt'], browser: true, read: (text, { name } = {}) => (dokuPage(name) ? fromDokuWiki(text, undefined, { page: dokuPage(name) }) : fromPlainText(text)) },
+  { id: 'zim', name: 'Zim wiki page', ends: ['txt'], root: (text) => ZIM.test(text), browser: true, read: (text, { name, limits } = {}) => fromZim(text, limits, { page: name === undefined ? undefined : stem(name) }) },
   { id: 'rtf', name: 'RTF document', ends: ['rtf'], text: true, browser: true, read: (text, { limits } = {}) => fromRtf(text, limits) },
   { id: 'bibtex', name: 'BibTeX references', ends: ['bib'], text: true, browser: true, read: (text, { limits } = {}) => fromBibtex(text, limits) },
   { id: 'bbcode', name: 'BBCode forum post', ends: ['bbcode', 'bb'], text: true, browser: true, read: (text, { limits } = {}) => fromBBCode(text, limits) },
@@ -98,8 +102,9 @@ export const TEXT_READS = INPUT_FORMATS.filter((row) => row.read);
 /** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
 export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
 
-/** The first row of `rows` (no folder row) that has `name`'s ending and whose root rule takes `text`; undefined when none. */
+/** The first row of `rows` (no folder row) that has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
   const end = endingOf(name);
-  return rows.find((row) => !row.folder && row.ends.includes(end) && (!row.root || row.root(text, end)));
+  const fits = rows.filter((row) => !row.folder && row.ends.includes(end));
+  return fits.find((row) => row.root && row.root(text, end)) ?? fits.find((row) => !row.root);
 }

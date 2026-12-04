@@ -1,13 +1,13 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira and gemtext too, from import's table);
+// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira, gemtext and a Zim page too, from import's table);
 // an .epub, a .docx or a feed names the command instead;
 // Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -47,6 +47,7 @@ const FILES = [
   { name: 'plan.opml', from: 'the OPML outline', text: OPML, cli: (t) => convertOrg(t, false, fromOpml) },
   { name: 'report.qmd', from: 'the Quarto document', text: '---\ntitle: Sales\n---\n\n## Q1\n\nSome *words*.\n', cli: (t) => convertOrg(t, false, fromQuarto) },
   { name: 'notes.txt', from: 'the Plain text note', text: 'Sales\n\nSome words.\n', cli: (t) => convertOrg(t, false, fromPlainText) },
+  { name: 'Sales.txt', from: 'the Zim wiki page', text: 'Content-Type: text/x-zim-wiki\n\n====== Sales ======\nSome //words//.\n', cli: (t) => convertOrg(t, false, (s) => fromZim(s, undefined, { page: 'Sales' })) },
   { name: 'notes.rtf', from: 'the RTF document', text: '{\\rtf1\\ansi {\\pict 00}Sales\\par Some {\\i words}.\\par}', cli: (t) => convertOrg(t, false, fromRtf), first: 'rtf_object_skipped at line 1' },
   { name: 'post.bbcode', from: 'the BBCode forum post', text: '[b]Sales[/b]\n\nSome [i]words[/i] in [color=red]red[/color].\n', cli: (t) => convertOrg(t, false, fromBBCode), first: 'markup_kept_as_text at line 3' },
   { name: 'post.bb', from: 'the BBCode forum post', text: '[quote="Ana"]Some words.[/quote]\n', cli: (t) => convertOrg(t, false, fromBBCode) },

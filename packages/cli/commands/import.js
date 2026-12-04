@@ -188,6 +188,9 @@ nested * and # lists, || tables, {code}, {quote}, panels as callouts and !images
 A Gemini gemtext page (.gmi, .gemini; convert --from gemtext) imports too: # headings (a first-line # the title), * lists,
 quotes, \`\`\` blocks as code, and => links on the paragraph above when it holds their words, else a list; an image
 address an image; nothing is fetched.
+A Zim wiki page (a .txt that opens with Content-Type: text/x-zim-wiki; convert --from zim; any other .txt stays plain
+text) imports too: ====== headings (the first the title), marks, [[Page:Sub]] and [[+Child]] links to the .json beside
+it, {{./image.png?width=200}} images (never read), tab-nested lists and checklists, ''' and {{{code: blocks, @tags.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a

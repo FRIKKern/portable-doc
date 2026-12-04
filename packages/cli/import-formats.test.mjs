@@ -16,7 +16,7 @@ import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 const here = (file) => new URL(file, import.meta.url);
 const FILES = INPUT_FORMATS.filter((row) => !row.folder);
 // A text each row with a root rule takes under its own ending; every other row takes any text there.
-const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>' };
+const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', zim: 'Content-Type: text/x-zim-wiki\n\n====== Hi ======\n' };
 const XML = {
   feed: '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>\n',
   confluence: ROOTED.confluence,
@@ -50,11 +50,11 @@ test('every importer in packages/cli that runs a file or folder has a row naming
   }
 });
 
-test('the rows are whole: one id each, a file row has its own first ending, a folder row none, and each reads or runs', () => {
+test('the rows are whole: one id each, a file row has its own first ending (or a root rule), a folder row none, and each reads or runs', () => {
   assert.equal(new Set(INPUT_FORMATS.map((row) => row.id)).size, INPUT_FORMATS.length);
   for (const row of INPUT_FORMATS) {
     if (row.folder) assert.deepEqual(row.ends, [], row.id);
-    else assert.ok(FILES.every((other) => other === row || !other.ends.includes(row.ends[0])), `${row.id}: .${row.ends[0]} is another row's too`);
+    else if (!row.root) assert.ok(FILES.every((other) => other === row || !other.ends.includes(row.ends[0])), `${row.id}: .${row.ends[0]} is another row's too`);
     if (row.browser) assert.equal(typeof row.read, 'function', row.id);
     assert.ok(row.read || row.module || row.id === 'notion', `${row.id}: neither reads nor runs`);
   }
@@ -98,6 +98,18 @@ test('a .xml file goes to the feed, Confluence or DocBook import by its root, el
   // Read from text alone (MCP, diff), a feed is no text row: Markdown, as before.
   assert.equal(formatOf('page.xml', XML.feed, TEXT_READS), undefined);
   assert.ok(importText('page.dbk', '# Notes\n').failure);
+});
+
+test('a .txt is a Zim page only when it opens with its Content-Type line; any other .txt stays a plain text note', () => {
+  for (const name of ['Home.txt', 'data/pages/wiki/start.txt']) assert.equal(formatOf(name, ROOTED.zim)?.id, 'zim', name);
+  for (const body of ['Notes\n\nContent-Type: text/x-zim-wiki\n', 'Content-Type: text/plain\n\nHi\n', '', '====== Hi ======\n']) {
+    assert.equal(formatOf('notes.txt', body)?.id, 'text', JSON.stringify(body));
+    assert.equal(formatOf('notes.txt', body, TEXT_READS)?.id, 'text', JSON.stringify(body));
+  }
+  assert.equal(importText('Home.txt', ROOTED.zim).doc.title, 'Hi');
+  assert.deepEqual(importText('notes.txt', 'Pack water.\n'), text.fromPlainText('Pack water.\n'));
+  assert.equal(fileTypeOf('notes.txt').read('Pack water.\n', 'notes.txt').from, 'the Plain text note');
+  assert.equal(fileTypeOf('Home.txt').read(ROOTED.zim, 'Home.txt').from, 'the Zim wiki page');
 });
 
 test('a row added to the table is in import, convert, MCP import and the playground', () => {
