@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 63 changes · portable-doc formats lists every format the CLI reads and writes, with its id, endings, whether the playground has it and whether it round-trips, and MCP formats gives the same list ([#2073](https://github.com/FRIKKern/portable-doc/pull/2073))
+- **Today** · 64 changes · render --format rtf writes a doc as Rich Text that WordPad, TextEdit and any word processor open: heading styles with outline levels, bold and italic, lists, tables, hyperlinks and footnotes, every character escaped ([#2074](https://github.com/FRIKKern/portable-doc/pull/2074))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
