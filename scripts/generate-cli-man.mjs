@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Writes packages/cli/man/: portable-doc.1 and one portable-doc-<command>.1 per command file, each
-// built from the command's usage text as a small doc and written with the man writer (toMan), and
-// packages/cli/package.json's man field, so npm installs them. `node scripts/generate-cli-man.mjs`
-// writes them; packages/cli/man-pages.test.mjs fails when one is stale.
+// Writes the CLI's man pages into a folder: portable-doc.1 and one portable-doc-<command>.1 per
+// command file, each built from the command's usage text as a small doc and written with the man
+// writer (toMan). The pages are not kept in git: packages/cli's prepack runs
+// `node ../../scripts/generate-cli-man.mjs man`, so npm pack builds them from the current usage
+// and directories.man installs them. `node scripts/generate-cli-man.mjs [folder]` writes them by
+// hand (packages/cli/man when no folder is given).
 //
 // A usage text reads: "Usage:" lines up to the first blank line (SYNOPSIS); then lines of text
 // (DESCRIPTION) and entries, a line indented two spaces with its deeper-indented lines after it.
@@ -16,10 +18,7 @@ import { toMan } from '../packages/text/index.js';
 import { mainUsage } from '../packages/cli/index.js';
 import { loadCommands } from '../packages/cli/registry.js';
 
-const CLI = fileURLToPath(new URL('../packages/cli/', import.meta.url));
-export const MAN_DIR = path.join(CLI, 'man');
-const PACKAGE = path.join(CLI, 'package.json');
-const MAN_FIELD = /"man": \[[^\]]*\]/;
+export const MAN_DIR = fileURLToPath(new URL('../packages/cli/man/', import.meta.url));
 const HELP = '--help, -h';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
@@ -124,23 +123,16 @@ export async function manPages(commands) {
   return pages;
 }
 
-/** package.json's man field as the generator writes it: each page under ./man/, sorted. */
-export const manField = (pages) => [...pages.keys()].sort().map((f) => `./man/${f}`);
-
-/** The file names in `dir` that differ from `pages`: missing, changed, or a .1 file no command writes. */
-export function stalePages(pages, dir = MAN_DIR) {
-  const there = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.1')) : [];
-  const read = (f) => (there.includes(f) ? fs.readFileSync(path.join(dir, f), 'utf8') : null);
-  return [...[...pages].filter(([f, text]) => read(f) !== text).map(([f]) => f), ...there.filter((f) => !pages.has(f))].sort();
+/** Write `pages` into `dir` (made when missing), taking out any other .1 file there; the file names written. */
+export function writeManPages(dir, pages) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.1') && !pages.has(f)) fs.unlinkSync(path.join(dir, f));
+  for (const [f, text] of pages) fs.writeFileSync(path.join(dir, f), text);
+  return [...pages.keys()];
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  const pages = await manPages();
-  fs.mkdirSync(MAN_DIR, { recursive: true });
-  for (const f of fs.readdirSync(MAN_DIR)) if (f.endsWith('.1') && !pages.has(f)) fs.unlinkSync(path.join(MAN_DIR, f));
-  for (const [f, text] of pages) fs.writeFileSync(path.join(MAN_DIR, f), text);
-  const json = fs.readFileSync(PACKAGE, 'utf8');
-  const field = `"man": [\n${manField(pages).map((f) => `    ${JSON.stringify(f)}`).join(',\n')}\n  ]`;
-  fs.writeFileSync(PACKAGE, MAN_FIELD.test(json) ? json.replace(MAN_FIELD, field) : json.replace(/\n {2}"bin": /, `\n  ${field},\n  "bin": `));
-  console.log(`wrote ${pages.size} man pages to packages/cli/man and the man field of packages/cli/package.json`);
+  const dir = path.resolve(process.argv[2] ?? MAN_DIR);
+  const written = writeManPages(dir, await manPages());
+  console.log(`wrote ${written.length} man pages to ${path.relative(process.cwd(), dir) || '.'}`);
 }

@@ -30,6 +30,8 @@ written: `format` prints to stdout, and `--write` is a usage error. At most
 
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
+After a global install, `man portable-doc` and `man portable-doc-<command>`
+show the same text as man pages, built from each usage when the package is packed.
 
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->
