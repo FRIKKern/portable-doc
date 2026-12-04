@@ -17,9 +17,9 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all thirty-seven rules, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config and profile', () => {
+test('the lint description names all thirty-eight rules, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config and profile', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 37);
+  assert.equal(RULES.length, 38);
   for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'docs', 'ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'heading_case', 'fix', 'fix_footnotes', 'config', 'profile']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);

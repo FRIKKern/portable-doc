@@ -14,10 +14,11 @@ export const MAX_IMAGE_KB = 500;
 /** Each limit's portable-doc.json lint key, as [least, most]. */
 export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [50, 20000] };
 
-// The keys limitsOf passes on: these limits, and emphasis-overuse's lint.maxShare (lint-emphasis.js SHARE_RANGE), a fraction.
-const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare'];
+// The keys limitsOf passes on: these limits, emphasis-overuse's lint.maxShare (lint-emphasis.js SHARE_RANGE), a fraction,
+// and section-empty's lint.sectionEmpty, true or false.
+const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'sectionEmpty'];
 
-/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare too. */
+/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare and lint.sectionEmpty too. */
 export const limitsOf = (o) => Object.fromEntries(LIMIT_KEYS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

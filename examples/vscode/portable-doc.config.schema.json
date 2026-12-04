@@ -116,6 +116,7 @@
               "date-format",
               "literal-markdown",
               "emphasis-overuse",
+              "section-empty",
               "alt-long",
               "terms"
             ]
@@ -196,6 +197,10 @@
           "minimum": 0.1,
           "maximum": 0.9,
           "description": "The most of a paragraph's words (from 12 words) that may be bold before emphasis-overuse warns, such as 0.34; it also names more than three paragraphs in a row opening in bold. Off when unset."
+        },
+        "sectionEmpty": {
+          "type": "boolean",
+          "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -509,6 +514,7 @@
           "date-format",
           "literal-markdown",
           "emphasis-overuse",
+          "section-empty",
           "alt-long",
           "terms"
         ]
