@@ -126,6 +126,7 @@ const CASES = [
   ['schema', 'ok', []],
   ['config', 'ok', [tmp]],
   ['config', 'unset key', ['--key', 'lint.only', tmp], /unset/],
+  ['config', 'ok', ['--check', tmp]],
 ];
 
 // The commands whose other causes need what a temp folder cannot give, so only their unknown flag is driven here.
