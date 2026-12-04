@@ -128,7 +128,7 @@ export function starter(title = 'Untitled') {
 }
 
 /** The template `name` (a file, a team's own, or built-in), titled `title`, `set` filled: { doc, missing }, { error }, or a UsageError naming the closest template. */
-function shaped(name, title = 'Untitled', set = {}) {
+export function shaped(name, title = 'Untitled', set = {}) {
   if (name.endsWith('.json') || /[/\\]/.test(name)) return fromTemplateFile(name, { title, set });
   const team = teamTemplates();
   if (team.error) return team;
@@ -162,7 +162,7 @@ function takeSets(args) {
 }
 
 /** The made doc with `sets` filled, `label` naming it: the doc, or a UsageError naming each {{name}} left; { error } when it no longer validates. */
-function filledDoc({ doc, missing }, { keep, label }) {
+export function filledDoc({ doc, missing }, { keep, label }) {
   if (missing.length && !keep) {
     throw new UsageError(`${label} needs ${missing.map((n) => `{{${n}}}`).join(', ')}: give ${missing.map((n) => `--set ${n}=VALUE`).join(' ')}, or --keep-placeholders`);
   }
