@@ -818,6 +818,20 @@ export function fromBibtex(text: string, limits?: Partial<ImportLimits> | WorkMe
 };
 
 /**
+ * A forum post in BBCode (phpBB, vBulletin, XenForo, Steam) as a doc, read whatever the tags' case: [h1] to [h3],
+ * and a line all in [b] (in [size=N] or not), headings by size; [b] [i] [u] [s] [code] marks, [sup] and [sub] as
+ * text marks; [url] links and [img] images, their addresses kept when safeUrl and safeImageUrl keep them, never
+ * fetched; [list], [list=1] and [olist] with [*] items, nested; [quote="name"] a blockquote with the name as
+ * cite; [code=lang] blocks; [table] with a first row of [th] as head; [spoiler] an expandable; [hr] a divider.
+ * [color], [font], [size] and other tags are left out, their words kept, one notice per kind. Every tag and run of
+ * text is charged to the import's work meter. Never throws.
+ */
+export function fromBBCode(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { blocks: Block[] };
+  notices: ({ code: 'markup_kept_as_text'; importer: 'bbcode'; path: string; line: number; kind: string; count: number; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
