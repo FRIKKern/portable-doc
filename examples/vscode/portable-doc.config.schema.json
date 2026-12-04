@@ -115,6 +115,7 @@
               "image-heavy",
               "date-format",
               "literal-markdown",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -487,6 +488,7 @@
           "image-heavy",
           "date-format",
           "literal-markdown",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]

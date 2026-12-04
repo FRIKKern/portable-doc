@@ -44,7 +44,7 @@ function skipped(args) {
 // The rules to leave out, the long-paragraph and long-sentence limits, the team's terms and heading case `args` asks for.
 function options(args) {
   const severity = args[SEVERITY];
-  const skip = offRules(skipped(args), severity);
+  const skip = offRules(skipped(args), severity, Object.hasOwn(args, 'only'));
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
   const maxSentenceWords = Object.hasOwn(args, 'max_sentence_words') ? args.max_sentence_words : MAX_SENTENCE_WORDS;
@@ -78,10 +78,11 @@ const problems = lintRows;
 /**
  * The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at
  * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset);
- * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self).
+ * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self); `headingsOf(href)` the
+ * headings of the doc sent with it that a relative link goes to (link-target-mismatch).
  */
-export function lintProblems(args, linkedAnchors, fileName) {
-  return problems(args.doc, { ...options(args), linkedAnchors, fileName });
+export function lintProblems(args, linkedAnchors, fileName, headingsOf) {
+  return problems(args.doc, { ...options(args), linkedAnchors, fileName, headingsOf });
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -107,10 +108,10 @@ function row({ rule, path, message }) {
  * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
  * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
- * `linkedAnchors` and `fileName` as lintProblems takes them.
+ * `linkedAnchors`, `fileName` and `headingsOf` as lintProblems takes them.
  */
-export function lintFix(args, linkedAnchors, fileName) {
-  const opts = { ...options(args), linkedAnchors, fileName };
+export function lintFix(args, linkedAnchors, fileName, headingsOf) {
+  const opts = { ...options(args), linkedAnchors, fileName, headingsOf };
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);

@@ -57,7 +57,7 @@ export function readSettings(text, files = {}) {
 /** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, dictionary, tags, domains, headingMaxWords, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB }, skip the rules left out (lint.severity's off ones too), dictionary the Set of lint.dictionaries' word lists and lint.words. */
 export function lintOptionsOf(config) {
   const lint = config?.lint ?? {};
-  const skip = offRules(lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []), lint.severity);
+  const skip = offRules(lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []), lint.severity, !!lint.only);
   return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, dictionary: lint.dictionaries ? spellingSet(lint.dictionaries, lint.words) : undefined, tags: lint.tags, domains: lint.domains, headingMaxWords: lint.headingMaxWords, allowHosts: lint.allowHosts, dateFormat: lint.dateFormat, maxColumns: lint.maxColumns, maxCellWords: lint.maxCellWords, maxKB: lint.maxKB };
 }
 

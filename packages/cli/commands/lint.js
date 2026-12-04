@@ -70,6 +70,9 @@ nothing fetched). With lint.dateFormat
 04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
 A paragraph that shows Markdown as typed, **bold**, __bold__, [words](https://...) or lines
 starting # , - , * or 1. (two of them, or one # heading), is literal-markdown (code left alone).
+Off until lint.severity sets it to warning or error (or --only names it): a #name link, or a
+./doc.json#name link to a doc linted with it, whose words, see, the, section and chapter left out,
+are another heading's there and not the heading's it points at (link-target-mismatch).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -84,7 +87,7 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, alt-long, terms
+             date-format, literal-markdown, link-target-mismatch, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -173,7 +176,7 @@ export async function run(args, given) {
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
-  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
+  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity, o.only !== undefined);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -186,9 +189,10 @@ export async function run(args, given) {
   const target = fixTarget(opts, files, one);
   // With the fixed doc on stdout, the problems left go to stderr.
   const say = target && !target.write && target.output === null ? io.stderr : io.stdout;
-  // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
+  // A folder or more than one doc: linked-heading-id counts the links of every doc, link-target-mismatch reads
+  // the headings of the doc a relative link goes to; one doc counts its own links and reads its own headings.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
-  const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.counts.get(path.resolve(file)));
   const docs = [];
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
@@ -205,7 +209,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), headingsOf: file === '-' ? undefined : linkedBy?.headingsOf(file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);

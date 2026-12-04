@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, readConfigSources } from '../config.js';
-import { HEADING_MAX_WORDS, MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from '../lint-core.js';
+import { HEADING_MAX_WORDS, MAX_SENTENCE_WORDS, MAX_WORDS, OFF_BY_DEFAULT, RULES } from '../lint-core.js';
 import { MAX_CELL_WORDS, MAX_COLUMNS, MAX_IMAGE_KB } from '../lint-table-image.js';
 import { DEBOUNCE_MS, MAX_PROBLEMS } from '../lsp-limits.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
@@ -34,7 +34,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** Each setting's value when nothing sets it; null is unset. */
 const DEFAULTS = {
   lint: {
-    severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
+    severity: Object.fromEntries(RULES.map((rule) => [rule, OFF_BY_DEFAULT.has(rule) ? 'off' : 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
     dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB,
   },

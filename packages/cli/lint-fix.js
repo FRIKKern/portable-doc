@@ -8,6 +8,7 @@ import { resolved } from './commands/links.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
 import { fixTags } from './lint-tags.js';
+import { headings } from './lint-core.js';
 import { anchorLinks } from './lint-linked.js';
 import { UsageError, isRenderable, jsonText, load, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -43,9 +44,11 @@ export function fixTarget(opts, files, one) {
 }
 
 /**
- * linked-heading-id over a run of more than one doc: each of `files`' resolved path to the Map of #name to how
- * many links of all of them reach it, relative links resolved as links --check resolves them. Notes are read as
- * import reads them; stdin and a file that does not read as a doc add no links.
+ * linked-heading-id and link-target-mismatch over a run of more than one doc: { counts, headingsOf }, counts each of
+ * `files`' resolved path to the Map of #name to how many links of all of them reach it, relative links resolved as
+ * links --check resolves them, and headingsOf(file) the function giving the headings of the doc a relative link
+ * of `file` goes to, when it is one of them. Notes are read as import reads them; stdin and a file that does not
+ * read as a doc add no links and no headings.
  */
 export async function linkedByFile(files, io) {
   const docs = [];
@@ -53,7 +56,8 @@ export async function linkedByFile(files, io) {
     const loaded = file === '-' ? null : await load(file, io, { markdown: true });
     if (loaded && !loaded.failure && isRenderable(loaded.doc)) docs.push({ name: path.resolve(file), blocks: Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks });
   }
-  return anchorLinks(docs, resolved);
+  const heads = new Map(docs.map((d) => [d.name, headings(d.blocks)]));
+  return { counts: anchorLinks(docs, resolved), headingsOf: (file) => (href) => heads.get(resolved(path.resolve(file), href)) };
 }
 
 /**
