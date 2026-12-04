@@ -28,6 +28,8 @@ export const LINT_RULES = {
   'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
   'code-language': ['A code block or code tab names no language, so it is shown unhighlighted and copy buttons cannot tell shell from JSON', 'Name its language, such as bash or json, or text for plain text.'],
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
+  'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
+  'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

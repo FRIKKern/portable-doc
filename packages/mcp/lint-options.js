@@ -71,10 +71,11 @@ const problems = lintRows;
 
 /**
  * The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at
- * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset).
+ * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset);
+ * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self).
  */
-export function lintProblems(args, linkedAnchors) {
-  return problems(args.doc, { ...options(args), linkedAnchors });
+export function lintProblems(args, linkedAnchors, fileName) {
+  return problems(args.doc, { ...options(args), linkedAnchors, fileName });
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -100,10 +101,10 @@ function row({ rule, path, message }) {
  * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
  * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
- * `linkedAnchors` as lintProblems takes it.
+ * `linkedAnchors` and `fileName` as lintProblems takes them.
  */
-export function lintFix(args, linkedAnchors) {
-  const opts = { ...options(args), linkedAnchors };
+export function lintFix(args, linkedAnchors, fileName) {
+  const opts = { ...options(args), linkedAnchors, fileName };
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);

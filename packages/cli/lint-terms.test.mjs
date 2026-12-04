@@ -118,16 +118,16 @@ test('terms match whole words, case and all, never in inline code, maths, a term
 test('lint --fix --write of a term in a heading with no id keeps its old #anchor, so links to it still find it', async () => {
   const dir = repo({ terms });
   const blocks = [
-    { type: 'heading', level: 2, text: 'Send e-mail' },
-    { type: 'paragraph', content: [{ type: 'link', href: '#send-e-mail', children: [{ type: 'text', value: 'how to write' }] }] },
     { type: 'heading', level: 2, text: 'Keep it', id: 'own' },
+    { type: 'paragraph', content: [{ type: 'link', href: '#send-e-mail', children: [{ type: 'text', value: 'how to write' }] }] },
+    { type: 'heading', level: 2, text: 'Send e-mail' },
   ];
   fs.writeFileSync(path.join(dir, 'doc.json'), JSON.stringify({ blocks }));
   const r = await call(dir, ['lint', 'doc.json', '--fix', '--write']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const fixed = read(dir);
-  assert.deepEqual(fixed.blocks[0], { type: 'heading', level: 2, text: 'Send email', id: 'send-e-mail' });
-  assert.deepEqual(fixed.blocks[2], blocks[2]);
+  assert.deepEqual(fixed.blocks[2], { type: 'heading', level: 2, text: 'Send email', id: 'send-e-mail' });
+  assert.deepEqual(fixed.blocks[0], blocks[0]);
   const links = await call(dir, ['links', 'doc.json', '--check']);
   assert.equal(links.status, 0, links.stdout + links.stderr);
 });
