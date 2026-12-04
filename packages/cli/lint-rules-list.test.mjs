@@ -14,7 +14,7 @@ async function call(args) {
   return r;
 }
 
-const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms', 'link-vague'];
+const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms', 'link-vague'];
 
 test('every rule in RULES has a meaning, a fix, an example that fails with exactly that rule and a fixed form that passes', () => {
   assert.deepEqual(Object.keys(LINT_RULES).sort(), [...RULES].sort());

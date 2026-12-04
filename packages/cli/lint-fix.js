@@ -94,6 +94,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   for (const f of fixed.fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
+  // A problem the fix chose to leave (a code block whose language is unclear, an external vague link), with why.
   io.stderr(fixed.left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
