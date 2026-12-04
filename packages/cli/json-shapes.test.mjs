@@ -46,6 +46,7 @@ function samples({ git = false } = {}) {
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
@@ -84,6 +85,8 @@ const RUNS = {
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  // With a portable-doc.json beside the samples, so the rows are real ones.
+  vars: { args: (d) => (fs.writeFileSync(path.join(d, 'portable-doc.json'), '{ "vars": { "place": "Harbour" } }\n'), ['vars', d, '--json']) },
   versions: { args: (d) => {
     for (const v of ['v1', 'v2']) fs.mkdirSync(path.join(d, v)), fs.copyFileSync(path.join(d, 'a.json'), path.join(d, v, 'a.json'));
     fs.copyFileSync(path.join(d, 'b.json'), path.join(d, 'v1', 'b.json'));

@@ -5,7 +5,7 @@
 /** Each lint rule: what it flags, and the fix; the docs site's Lint rules page reads them too. */
 export const LINT_RULES = {
   'heading-jump': ['A heading level skips one, as h2 then h4', 'Make the heading one level below the one before it; lint --fix does.'],
-  'image-alt': ['An image has no alt text', 'Say in alt what the image shows.'],
+  'image-alt': ['An image has no alt text', 'Say in alt what the image shows; lint --fix takes it from the image\'s caption or its figure\'s, a "Figure 3:" label off, and leaves one with no caption to you.'],
   'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
   'empty-paragraph': ['A paragraph has no words', 'Write some or remove it; lint --fix removes it.'],
   'duplicate-anchor': ['Two headings have the same anchor, so links reach the first only', 'Give one heading other words or its own id.'],
