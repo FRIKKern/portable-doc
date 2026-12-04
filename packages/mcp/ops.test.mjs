@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { applyOp, applyOps } from './ops/apply.js';
-import { applyPatch, applyPatches } from './ops/patch.js';
-import { normalizeRenderShapes } from './ops/persist.js';
-import { project } from './ops/table.js';
+import { applyOp, applyOps } from '../cli/ops/apply.js';
+import { applyPatch, applyPatches } from '../cli/ops/patch.js';
+import { normalizeRenderShapes } from '../cli/ops/persist.js';
+import { project } from '../cli/ops/table.js';
 import { digest } from './test/digest.mjs';
 import { batchGenerator, generator, intentGenerator, normalizeGenerator, shapeAnswer } from './test/random-ops.mjs';
 

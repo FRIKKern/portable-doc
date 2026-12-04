@@ -5,7 +5,7 @@
 import { fold, wordList } from '../../cli/commands/words.js';
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 import { MAX_WORDS_DOCS, wordSetRows } from '../words-sets.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
