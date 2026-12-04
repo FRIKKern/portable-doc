@@ -28,6 +28,7 @@ export const style = `<style>
   .pg-stale { text-transform: none; letter-spacing: 0; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--pg-bad-bg); color: var(--pg-bad); }
   .pg-editor { display: block; width: 100%; height: 50vh; min-height: 300px; resize: vertical; padding: 12px 14px; border: 1px solid var(--pg-line); border-radius: 12px; background: var(--pg-field); color: var(--pg-ink); font: .84rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; }
   .pg-hint { margin: 6px 0 0; font-size: .8rem; color: var(--pg-muted); }
+  .pg-rules { max-height: 16rem; overflow: auto; margin: 8px 0; } .pg-rules table { border-collapse: collapse; font-size: .82rem; } .pg-rules td, .pg-rules th { padding: 2px 8px; text-align: left; } .pg-rules tr[data-changed] { background: var(--pg-bad-bg); } .pg-rules tr[data-changed] td:last-child { font-weight: 600; } .pg-severity[data-severity="error"] { color: var(--pg-bad); font-style: normal; font-weight: 600; }
   .pg-banner { padding: 10px 14px; border-radius: 10px; line-height: 1.45; overflow-wrap: anywhere; }
   .pg-ok { background: var(--pg-ok-bg); color: var(--pg-ok); } .pg-bad { background: var(--pg-bad-bg); color: var(--pg-bad); }
   .pg-banner + .pg-banner { margin-top: 8px; }
