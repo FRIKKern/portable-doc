@@ -845,6 +845,14 @@ $ cat notes.json | npx portable-doc render --format text
   the footnotes as a list at the end. A line of text that would read as
   gemtext line syntax gets a zero-width space first; only safe addresses are
   written. `-o` and `--section` work as for html.
+- `--format marp -o talk.md` writes the doc as a Marp slide deck in Markdown,
+  for Marp in VS Code or on the command line: front matter with `marp: true`,
+  the doc's title and `paginate: true`; a title slide of the title, author
+  and date; then a `---` break before each heading that starts a slide, as
+  for `--format slides`. Each slide is the Markdown writer's, so no text of
+  the doc becomes a directive. An expandable titled Notes is the speaker
+  notes, a slide past 12 list items or 120 words goes on under its heading
+  marked (continued), and an image with a width is `![alt w:N](src)`.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
