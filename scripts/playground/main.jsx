@@ -49,6 +49,7 @@ import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -368,7 +369,9 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
 }
 
 function App({ examples, initial, startSettings, startFlavor, startCite }) {
-  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
+  // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
+  const [importNotes, setImportNotes] = useState(null);
+  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
   const settings = useMemo(() => readSettings(settingsText), [settingsText]);
@@ -586,6 +589,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
     setStatus('Reading the folder…');
     const read = await readFolder(list);
     if (!read.docs.length) return setStatus(read.message || 'The folder holds no doc the playground opens.');
+    setImportNotes(null);
     setMarkdownMode(null);
     setPickedTag(null);
     setFolder(read);
@@ -1217,6 +1221,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
             )}
             <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
+          <ImportNotices notes={importNotes} onJump={jump} />
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
