@@ -34,6 +34,7 @@ export const LINT_RULES = {
   'link-local': ['An address goes to localhost, a private or link-local network address, a .local or .internal name or a file: path, so it works on the writer\'s machine and nowhere else', 'Link to a public address, or add a team host to portable-doc.json lint.allowHosts.'],
   'callout-empty': ['A callout or expandable has no words in its body, so readers see a box or a summary that opens on nothing', 'Write what it tells them, or remove it; a title or tone alone does not count.'],
   'list-single-item': ['A bullet or numbered list has one item with nothing nested under it, which reads better as a paragraph', 'Make it a paragraph or add items; lint --fix makes it a paragraph, marks and id kept. Checklists and lists in a table, a step or a list item are left alone.'],
+  'date-format': ['A date is not written in the team\'s form (portable-doc.json lint.dateFormat), as 12/04/2026 where the team writes 2026-12-04; one whose day and month are both 12 or less could be read two ways', 'Write it in the team\'s form; lint --fix does, but leaves a date that reads two ways or has a two-digit year to you.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
