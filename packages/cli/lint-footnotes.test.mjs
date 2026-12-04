@@ -20,7 +20,7 @@ const notes = (...texts) => ({ type: 'footnote', notes: texts.map((text) => ({ t
 const doc = () => ({
   blocks: [
     words('High water is at six.[1] Low water is at noon.[3]'),
-    { type: 'code', code: 'tides[2] = "spring";' },
+    { type: 'code', lang: 'js', code: 'tides[2] = "spring";' },
     words('The ferry runs twice a day.[4]'),
     notes('Spring tides run higher.', 'Tide tables are printed yearly.', 'Neap tides run lower.'),
   ],
