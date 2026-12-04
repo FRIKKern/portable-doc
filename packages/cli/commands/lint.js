@@ -11,6 +11,7 @@
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { compactLines, failureRow, formatOf } from '../compact.js';
+import { ndjsonWriter } from '../ndjson.js';
 import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
@@ -30,7 +31,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--summary | --summary-only] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact | --format ndjson] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--summary | --summary-only] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
        portable-doc lint --suggest-config [file...] [--max <n>] [--write]
@@ -85,6 +86,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --json     print the problems as a JSON list of { rule, path, message, severity? }; more than one doc as a list of { file, problems }
   --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
+  --format ndjson    print one JSON object per line as each doc is linted, as check --format ndjson: a
+             { type: "problem", ... } line per problem, then { type: "summary", docs, problems, errors, warnings, exit }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
@@ -196,7 +199,7 @@ export async function run(args, given) {
   else if (opts.max !== undefined) throw new UsageError('--max says how many problems --suggest-config allows a warning, so it goes with --suggest-config');
   const most = suggest ? maxOf(opts.max) : undefined;
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
-  const compact = formatOf(opts.format);
+  const compact = formatOf(opts.format, ['ndjson']);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
@@ -222,6 +225,10 @@ export async function run(args, given) {
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
+  const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
+  // --format ndjson writes each doc's problems as soon as it is linted.
+  const stream = compact === 'ndjson' ? ndjsonWriter({ stdout: say }, placed) : null;
   // --fix over more than one doc: the ids id-style renames in each, so the links to them in the others move too.
   const moves = target && !one && o.idStyle !== undefined && !ignore.has('id-style') ? await idMoves(inputs, io, o.idStyle) : null;
   const docs = [];
@@ -235,12 +242,14 @@ export async function run(args, given) {
       // Under --format compact it is a line among the problems instead.
       if (!compact) io.stderr(`${input.name}: ${input.failure.message}\n`);
       docs.push({ file: input.name, error: input.failure });
+      stream?.problems([failureRow(input.name, input.failure)]);
       continue;
     }
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
     docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -265,11 +274,10 @@ export async function run(args, given) {
     return failed ? 2 : 0;
   }
   const found = docs.some((d) => d.problems?.length);
+  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0);
   if (compact) {
-    // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
-    const placed = inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write));
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
-    say(compactLines(rows, new Map(placed.map((f) => [shown(f), f]))));
+    say(compactLines(rows, placed));
   } else {
     // One doc: its problems; one that failed: its error row under --json, so stdout is always JSON, else stderr said it.
     const listed = one && !failed ? docs[0].problems : docs;
