@@ -888,6 +888,16 @@ export function fromDita(text: string, limits?: Partial<ImportLimits> | WorkMete
     | ImportNotice
   )[];
   failure?: { kind: 'dita'; message: string };
+ * An Obsidian JSON Canvas (.canvas) as a doc: each group a heading over the nodes whose box lies inside it (a
+ * group inside one a level down), nodes top to bottom then left to right, text nodes read as Markdown, file
+ * nodes links (a .md or .canvas as its .json; an image an image block), link nodes links, and the edges a last
+ * Connections list. All the work is charged to the import's work meter. Reads no file and never fetches.
+ * Text that is not JSON Canvas gives a usage failure and no doc.
+ */
+export function fromCanvas(text: string, limits?: Partial<ImportLimits> | WorkMeter, options?: { title?: string }): {
+  doc: { title?: string; blocks: Block[] } | null;
+  notices: (ImportNotice | ImportWorkNotice)[];
+  failure?: { kind: 'usage'; message: string };
 };
 
 /**
