@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, opmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
@@ -160,6 +160,12 @@ const typst = (o) => all(/#link\("((?:\\.|[^"\\])*)"\)\[/g, o, (m) => {
   const [raw] = group(o, m.index + m[0].length - 1, '[', ']');
   return { href: m[1].replace(/\\(.)/g, '$1'), raw, words: mdWords(raw) };
 });
+// RTF's HYPERLINK field: {\field{\*\fldinst HYPERLINK "url"}{\fldrslt {\ul\cf1 words}}}, the words read as a word processor shows them.
+const rtf = (o) => all(/\{\\field\{\\\*\\fldinst HYPERLINK "((?:\\.|[^"\\])*)"\}\{\\fldrslt /g, o, (m) => {
+  const [raw] = group(o, m.index + m[0].length, '{', '}');
+  const words = raw.replace(/^\\ul\\cf1 ?/, '');
+  return { href: rtfText(m[1]), raw: words, words: rtfText(words) };
+});
 const READ = {
   'readable Markdown': md,
   'round-trip Markdown': md,
@@ -173,6 +179,7 @@ const READ = {
   reStructuredText: (o) => all(/`((?:\\.|[^`\\])*?)\s*<([^<>`\s]+)>`__?/g, o, ([, raw, href]) => ({ href: href.replace(/\\(.)/g, '$1'), raw, words: raw.replace(/\\(.)/g, '$1') })),
   Org: (o) => all(/\[\[([^\]]+)\]\[((?:[^\]]|\](?!\]))*)\]\]/g, o, ([, href, raw]) => ({ href, raw, words: raw.replace(/\u200b/g, '').replace(/(^|[\s(])[*/~=+_]+|[*/~=+_]+(?=$|[\s).,])/g, '$1') })),
   Textile: (o) => all(/"((?:[^"]|"(?!:))*?)(?:\(([^()]*)\))?":([^\s\]]+?)(?=[\]\s]|[.,;!?](?:\s|$)|$)/g, o, ([, raw, title = '', href]) => ({ href: ents(href), raw, words: ents(raw.replace(/\[?[*@_]\]?|^\[|\]$/g, '')), title: ents(title) })),
+  RTF: rtf,
   BBCode: (o) => all(/\[url(?:=([^\]]+))?\]([\s\S]*?)\[\/url\]/g, o, ([, href, raw]) => ({ href: decodeURI(href ?? raw), raw, words: raw.replace(/\[\/?[a-z*]+(?:=[^\]]*)?\]|\u200b/g, '') })),
 };
 for (const w of [...HTML, 'email HTML', 'MJML', 'reveal.js', 'Confluence', 'DocBook', 'DITA']) READ[w] = xmlLinks;
