@@ -10,24 +10,18 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toLatex, toMarkdown, toPlainText } from './index.js';
 import { isMap, mdUrl, safeImageUrl, str } from './util.js';
 
 const HTML = ['HTML', 'HTML page'];
 // What a writer may lose of an image, each with why: [writer, kind, 'alt' | 'address' | 'size' |
 // 'caption' | 'unsafe', why]. This list only shrinks: each row must excuse an image in this run.
-const EXCUSED = [
-  ...HTML.flatMap((w) => ['alt', 'address'].map((what) => [w, 'field-image', what, 'field blocks are opt-in in the React renderer (@portable-doc/react/field-blocks): without them a field-image is an unsupported block; the HTML with field and embed blocks writer writes it'])),
-  ...['alt', 'address'].map((what) => ['email HTML', 'field-image', what, 'the email writer has no form for a field block yet: the whole block, its label too, is left out']),
-  ...['alt', 'address'].map((what) => ['email HTML', 'card media', what, 'the email writer has no form for a card yet: the whole card, its words too, is left out']),
-];
+// Each writer's own, from its file: keeps['images'].excused in its file's keeps.
+const EXCUSED = [...excusedOf('images'), ['email HTML', 'field-image', 'alt', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'field-image', 'address', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'card media', 'alt', 'the email writer has no form for a card yet: the whole card, its words too, is left out'], ['email HTML', 'card media', 'address', 'the email writer has no form for a card yet: the whole card, its words too, is left out']];
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its images are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its images are pinned there first",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its images are read where plain text's are, and each address is in its line's links",
-};
+// Each writer's own, from its file: keeps['images'].unread in its file's keeps.
+const UNREAD = declared('images', 'unread');
 // Shared-case folders whose images this test does not read, each with why.
 const FOLDERS_UNREAD = {
   'round-trip': "generated forms of each block with sample values ('Sample text' as a width, an address or a label), no images a writer owes a size or an address; round-trip.test.mjs reads each back",

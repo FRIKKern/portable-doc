@@ -42,8 +42,9 @@ export function writerFilesModule(files = writerFileUrls([WRITER_FOLDERS[0]]).fi
   const rows = new URL('../../packages/cli/writer-rows.js', import.meta.url);
   return [
     `import { writerFiles } from ${at(rows)};`,
-    ...files.map((file, i) => `import * as w${i} from ${at(file)};`),
-    `export const WRITER_FILES = writerFiles([${files.map((file, i) => `[${named(file)}, w${i}]`).join(', ')}]);`,
+    // `writer` alone: a file's `keeps` is the writers-keep tests' and stays out of the bundle.
+    ...files.map((file, i) => `import { writer as w${i} } from ${at(file)};`),
+    `export const WRITER_FILES = writerFiles([${files.map((file, i) => `[${named(file)}, { writer: w${i} }]`).join(', ')}]);`,
     '',
   ].join('\n');
 }
