@@ -114,6 +114,7 @@
               "table-wide",
               "image-heavy",
               "date-format",
+              "literal-markdown",
               "alt-long",
               "terms"
             ]
@@ -403,6 +404,28 @@
         }
       },
       "additionalProperties": false
+    },
+    "versions": {
+      "type": "object",
+      "description": "Docs kept per product version.",
+      "properties": {
+        "folders": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The product's version folders, from this file's folder, oldest first, such as [\"v1\", \"v2\"]: portable-doc versions checks links across them and pages the newest lacks."
+        },
+        "latest": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder name publish --latest writes the newest version's pages under (default \"latest\")."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -444,6 +467,7 @@
           "table-wide",
           "image-heavy",
           "date-format",
+          "literal-markdown",
           "alt-long",
           "terms"
         ]
