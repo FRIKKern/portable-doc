@@ -72,6 +72,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -2076,6 +2077,22 @@ linking each match by its title; a later run replaces that section rather than
 adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
+
+## Redact
+
+```console
+$ npx portable-doc redact guide.json -o public/guide.json
+guide.json: /blocks/1/content/0/value: email (17 characters)
+guide.json: /blocks/5: private (212 characters)
+```
+
+Takes out, before a doc goes out, email addresses, phone numbers, keys and tokens
+(by their shapes, and long random hex or base64 in code), addresses only the
+writer's network reaches (as lint's `link-local` reads them) and blocks with role
+`private` or `meta.private: true`. Each finding becomes `[redacted <kind>]` and is
+printed by file, path, kind and length, never the text found. `-o` writes the
+result, `--check` exits 1 when anything would go, for CI, `--keep` leaves kinds,
+and portable-doc.json's `redact.allow` lists strings never redacted.
 
 ## Index
 
