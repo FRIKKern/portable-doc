@@ -65,6 +65,9 @@ export function readConfig(from = process.cwd()) {
   return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
 }
 
+/** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
+const outside = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+
 /** The folder at or above `dir` holding .git, the repo's root; `dir` itself outside git. */
 function repoRoot(dir) {
   let root = dir;
@@ -92,7 +95,7 @@ function sharedConfig(root, dir) {
       throw refuse(`cannot be read (${error.code ?? error.message})`);
     }
     const rel = path.relative(root, real);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) throw refuse('is outside the repo');
+    if (outside(rel)) throw refuse('is outside the repo');
     if (!fs.statSync(real).isFile()) throw refuse('is not a file');
     const name = nameOf(real);
     let data;
@@ -168,7 +171,7 @@ export function dictionaryOf(config) {
       throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} cannot be read (${error.code ?? error.message})`);
     }
     const rel = path.relative(root, real);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} is not under the repo`);
+    if (outside(rel)) throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} is not under the repo`);
     const stat = fs.statSync(real);
     if (!stat.isFile()) throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} is not a file`);
     return { d, real, size: stat.size, time: stat.mtimeMs };
