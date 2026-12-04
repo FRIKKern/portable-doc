@@ -4,6 +4,7 @@
 // apply them. The settings ride in a share link as `&settings=<base64url>` after the doc and are
 // kept in localStorage. Plain functions: the tests run them without a browser.
 import { BUDGET_KEYS, overBudget } from '../../packages/cli/budget.js';
+import { withExtends } from '../../packages/cli/config-extends.js';
 import { parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES } from '../../packages/cli/lint-core.js';
 import { errorOffset, lineColumn } from './parse.js';
@@ -28,9 +29,10 @@ function placeOf(text, message) {
 
 /**
  * `text` read as portable-doc.json: { config } (null for blank text, the defaults), or { error, place }
- * with the reader's message and where in the text it points (null when nowhere).
+ * with the reader's message and where in the text it points (null when nowhere). Its extends takes a
+ * profile, or a shared config's path when `files` (a path, as extends names it, to its text) holds it.
  */
-export function readSettings(text) {
+export function readSettings(text, files = {}) {
   if (!/\S/.test(text)) return { config: null };
   if (overCap(text, SETTINGS_CAP_BYTES)) return { error: tooBig(), place: null };
   let data;
@@ -41,7 +43,11 @@ export function readSettings(text) {
     return { error: `${NAME}: cannot be read as JSON (${error.message})`, place: at === null ? null : { ...lineColumn(text, at), start: at, end: at } };
   }
   try {
-    return { config: parseConfig(data, NAME) };
+    const load = (path) => {
+      if (!Object.hasOwn(files, path)) throw new Error(`${NAME}: extends "${path}" is not among the opened files`);
+      return { file: path, name: path, data: JSON.parse(files[path]) };
+    };
+    return { config: parseConfig(withExtends(data, NAME, NAME, load), NAME) };
   } catch (error) {
     return { error: error.message, place: placeOf(text, error.message) };
   }

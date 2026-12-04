@@ -11,7 +11,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -116,6 +116,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (index !== null && !(typeof index === 'string' && index !== '')) throw bad('"index" must be the path, from this file\'s folder, of the index file search reads, such as "search.json"', ['index']);
   const references = data.references ?? null;
   if (references !== null && !(typeof references === 'string' && references !== '')) throw bad('"references" must be the path, from this file\'s folder, of the doc check reads [@key] citations against, such as "references.json"', ['references']);
+  // extends: a profile's name or a shared file; config.js and the playground merge what it names (config-extends.js).
+  if (data.extends !== undefined && !(typeof data.extends === 'string' && data.extends !== '')) throw bad('"extends" must be "strict", "relaxed" or the path, from this file\'s folder, of a shared portable-doc.json', ['extends']);
   const journal = data.journal ?? null;
   if (journal !== null && !(typeof journal === 'string' && journal !== '')) throw bad('"journal" must be the folder, from this file\'s folder, new --daily writes the day\'s note into, such as "journal"', ['journal']);
   return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal };
