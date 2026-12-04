@@ -869,6 +869,22 @@ export function fromZim(text: string, limits?: Partial<ImportLimits> | WorkMeter
 };
 
 /**
+ * A day of a Slack channel export (<channel>/<date>.json, an array of messages) as a doc: each message in ts
+ * order led by its author and UTC time, its mrkdwn read (*b* _i_ ~s~ `code`, ``` code blocks, > quotes,
+ * <url|words> links, <@U1> as @name, <#C1|name> as #name), a thread's replies as blockquotes under it, files as
+ * links to their permalink by name (url_private never read), attachments as callouts. Bot messages and joins or
+ * leaves are left out, one notice per kind. `name`: the file's path, a day file's channel folder the title; `users`: the
+ * export's users.json; `thread`: a ts, only that thread. All the work is charged to the import's work meter.
+ * Fetches nothing; never throws.
+ */
+export function fromSlackExport(json: string, options?: { name?: string; users?: unknown[]; thread?: string; limits?: Partial<ImportLimits> | WorkMeter }):
+  | {
+      doc: { title?: string; blocks: Block[] };
+      notices: ({ code: 'slack_message_left_out'; path: string; kind: string; count: number; fix: string } | ImportWorkNotice)[];
+    }
+  | { doc: null; notices: []; failure: { kind: 'slack'; message: string } };
+
+/**
  * A Typst document as a doc, read and never run: = headings with their <label> ids, marks, links, lists and
  * ☐ ☒ checklists, term lists and #table as tables, raw blocks as code, maths as its Typst source, figures,
  * footnotes, and #set document's title and author. Other code keeps the words of its content with a notice per

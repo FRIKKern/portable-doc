@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, fromZim, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromSlackExport, fromTypst, fromWikitext, fromZim, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -17,6 +17,8 @@ const ZIM = /^\uFEFF?Content-Type:[ \t]*text\/x-zim-wiki[ \t]*(?:\r?\n|\r|$)/i;
 // A file name without its folder and last ending, as a CSV doc's title.
 /** A .txt file under a data/pages/ folder is a DokuWiki page: its id, the path below that folder (ns/page.txt as ns:page); else undefined. */
 export const dokuPage = (name) => /(?:^|[/\\])data[/\\]pages[/\\](.+)\.txt$/i.exec(String(name ?? ''))?.[1].split(/[/\\]/).join(':');
+/** A Slack channel export's day: a JSON array whose first 4 kB holds a message object with a ts. */
+export const isSlack = (text) => /^\uFEFF?\s*\[\s*\{/.test(text) && /"type"\s*:\s*"message"/.test(text.slice(0, 4096)) && /"ts"\s*:\s*"\d+(?:\.\d+)?"/.test(text.slice(0, 4096));
 const stem = (name) => String(name ?? '').replace(/^.*[/\\]/, '').replace(/(.)\.[^.]*$/, '$1');
 
 /**
@@ -77,6 +79,8 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'jira', name: 'Jira wiki markup', ends: ['jira'], text: true, browser: true, read: (text, { limits } = {}) => fromJira(text, limits) },
   { id: 'gemtext', name: 'Gemini gemtext page', ends: ['gmi', 'gemini'], text: true, browser: true, read: (text, { limits } = {}) => fromGemtext(text, limits) },
   { id: 'canvas', name: 'Obsidian JSON Canvas', ends: ['canvas'], text: true, browser: true, read: (text, { name, limits } = {}) => fromCanvas(text, limits, { title: stem(name) }) },
+  // A .json file that is not a Slack export is a doc, or another row's; .slack is read as one.
+  { id: 'slack', name: 'Slack channel export', ends: ['slack', 'json'], root: (text, end) => end === 'slack' || isSlack(text), browser: true, read: (text, { name, thread, limits } = {}) => fromSlackExport(text, { name, thread, limits }) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
   { id: 'dita', name: 'DITA topic', ends: ['dita'], text: true, browser: true, read: (text, { limits } = {}) => fromDita(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },

@@ -16,7 +16,7 @@ import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 const here = (file) => new URL(file, import.meta.url);
 const FILES = INPUT_FORMATS.filter((row) => !row.folder);
 // A text each row with a root rule takes under its own ending; every other row takes any text there.
-const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', zim: 'Content-Type: text/x-zim-wiki\n\n====== Hi ======\n' };
+const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', zim: 'Content-Type: text/x-zim-wiki\n\n====== Hi ======\n', slack: '[{"type": "message", "ts": "1712345678.000100", "text": "Hi"}]' };
 const XML = {
   feed: '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>\n',
   confluence: ROOTED.confluence,
