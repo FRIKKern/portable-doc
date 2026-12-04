@@ -5,12 +5,13 @@ import fs from 'node:fs';
 import { docsAndNotes, isFolder } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { readConfig } from '../config.js';
+import { indexFile } from '../index-file.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
 import { searchFile } from '../search-reader.js';
 import { UsageError, jsonText, number, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { indexFile, isCurrent, stampOf } from './index.js';
+import { isCurrent, stampOf } from './index.js';
 
 export const order = 7.61;
 export const synopsis = '<words> <file or folder...>';

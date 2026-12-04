@@ -5,15 +5,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { MAX_DOCS, indexBuilder, tooBig } from '../index-file.js';
 import { loadDoc } from '../load-doc.js';
-import { createIndex } from '../search-index.js';
 import { INDEX_FORMAT, INDEX_VERSION } from '../search-reader.js';
 import { UsageError, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { EXT, feedRoot } from './feed.js';
-
-export const MAX_DOCS = 10_000;
-export const MAX_INDEX_BYTES = 20 * 1024 * 1024;
 
 export const order = 7.615;
 export const synopsis = '<file or folder...>';
@@ -35,7 +32,6 @@ an index over 20 MB or an output that cannot be written.`;
 
 export const flags = { '--output': 'output=', '-o': 'output=', '--base-url': 'baseUrl=', '--ext': 'ext=' };
 
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const hashOf = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 /** A doc as the index file stamps it, so search can tell the file is current: [file, size, mtime in ms, sha256 of its bytes]. */
@@ -66,26 +62,6 @@ export function isCurrent(saved, files) {
 /** The docs under `inputs`, as [{ file, rel }]: rel the path under its folder, or a lone file's name. */
 const docsOf = (inputs) => inputs.flatMap((input) => (isFolder(input) ? docsAndNotes(input).map((file) => ({ file, rel: path.relative(input, file) })) : [{ file: input, rel: path.basename(input) }]));
 
-/**
- * `index` (createIndex, every doc added) as the index file's value: docs ([{ file, url? }]) by `urls` (file to address),
- * sections, words and `stamps` (stampOf each doc read, in order), which search --index holds the docs to.
- */
-export function indexFile(index, urls = new Map(), stamps = []) {
-  const docs = [];
-  const at = new Map();
-  const sections = [];
-  const words = new Map();
-  for (const { file, section, tf, length } of index.entries()) {
-    if (!at.has(file)) at.set(file, docs.push(urls.has(file) ? { file, url: urls.get(file) } : { file }) - 1);
-    const s = sections.push([at.get(file), section.heading, section.anchor, section.path, length, section.blocks.flatMap((b) => [b.path, b.text])]) - 1;
-    for (const [word, n] of tf) {
-      if (!words.has(word)) words.set(word, []);
-      words.get(word).push(s, n);
-    }
-  }
-  return { format: INDEX_FORMAT, version: INDEX_VERSION, docs, sections, words: Object.fromEntries(words), stamps };
-}
-
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (!files.length) throw new UsageError('give a file or folder to index');
@@ -98,9 +74,7 @@ export async function run(args, io) {
   // The index written last time (-o docs/search.json) is not a doc; read it as one and the next run fails.
   const docs = docsOf(files).filter(({ file }) => output === null || !sameFile(file, output));
   if (docs.length > MAX_DOCS) return io.stderr(`${docs.length} docs to index, over the ${MAX_DOCS.toLocaleString('en')} an index holds; index a smaller folder\n`), 2;
-  const index = createIndex();
-  const urls = new Map();
-  const stamps = [];
+  const builder = indexBuilder({ root, ext });
   let failed = false;
   for (const { file, rel } of docs) {
     // Stamped before it is read: a doc changed in between then looks stale to search, never current.
@@ -114,16 +88,12 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    index.add(input.name, Array.isArray(input.doc) ? input.doc : isMap(input.doc) ? input.doc.blocks : []);
-    if (stamp) stamps.push(stamp);
-    const page = rel.split(path.sep).join('/').replace(/\.(json|md|markdown)$/i, ext === '/' ? '/' : ext);
-    if (root !== null) urls.set(input.name, new URL(page.split('/').map(encodeURIComponent).join('/'), root).href);
+    builder.add(input.name, rel.split(path.sep).join('/'), input.doc, stamp);
   }
   if (failed) return 2;
-  const value = indexFile(index, urls, stamps);
-  const text = `${JSON.stringify(value)}\n`;
-  const bytes = Buffer.byteLength(text);
-  if (bytes > MAX_INDEX_BYTES) return io.stderr(`the index is ${(bytes / 1024 / 1024).toFixed(1)} MB, over the 20 MB a page should load; index a smaller folder\n`), 2;
+  const { value, text, bytes } = builder.done();
+  const big = tooBig(bytes);
+  if (big) return io.stderr(`${big}; index a smaller folder\n`), 2;
   if (output === null) return io.stdout(text), 0;
   try {
     fs.writeFileSync(output, text);
