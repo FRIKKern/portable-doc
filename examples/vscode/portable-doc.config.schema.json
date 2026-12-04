@@ -445,6 +445,29 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}",
       "description": "An http or https address of a page's Edit this page link, {path} the doc's path from the repo's root, URL-encoded, such as \"https://forge.example.com/edit/main/{path}\": render --standalone and --template show it with the date the doc last changed."
+    },
+    "images": {
+      "type": "object",
+      "description": "What images --unused lists.",
+      "properties": {
+        "keep": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs, from this file's folder, of files images --unused never lists or deletes, such as [\"brand/**\"]."
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\.?[A-Za-z0-9]+$"
+          },
+          "description": "File endings images --unused also walks for, beside png, jpg, jpeg, gif, webp, svg, avif, pdf, zip and mp4, such as [\"psd\"]."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
