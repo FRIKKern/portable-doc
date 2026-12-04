@@ -5,7 +5,7 @@
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
-import { RULES } from './lint-core.js';
+import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -64,6 +64,7 @@ export function configSchema() {
             items: { type: 'string', minLength: 1 },
             description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
           },
+          headingMaxWords: { ...whole(HEADING_WORDS_RANGE[0], 'The most words a heading may have before heading-long warns; 12 by default.'), maximum: HEADING_WORDS_RANGE[1] },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

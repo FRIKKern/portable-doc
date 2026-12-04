@@ -107,6 +107,7 @@
               "heading-punctuation",
               "alt-repeated",
               "link-self",
+              "heading-long",
               "alt-long",
               "terms"
             ]
@@ -137,6 +138,12 @@
             "minLength": 1
           },
           "description": "The hosts docs may link to, such as [\"example.com\", \"*.example.org\"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them."
+        },
+        "headingMaxWords": {
+          "type": "integer",
+          "minimum": 3,
+          "description": "The most words a heading may have before heading-long warns; 12 by default.",
+          "maximum": 50
         }
       },
       "additionalProperties": false,
@@ -300,6 +307,7 @@
           "heading-punctuation",
           "alt-repeated",
           "link-self",
+          "heading-long",
           "alt-long",
           "terms"
         ]
