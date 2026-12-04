@@ -48,7 +48,7 @@ test('read_back on a doc rst keeps whole gives an empty changed; read_back: fals
 });
 
 test('read_back with a format import cannot read is InvalidParams naming those it can', async () => {
-  await assert.rejects(callTool({}, 'render', { doc: DOC, format: 'man', read_back: true }), (e) => e.code === ErrorCode.InvalidParams && /read_back is for a format import reads back, html, markdown, .*rst, .* or ipynb; man has no reader/.test(e.message));
+  await assert.rejects(callTool({}, 'render', { doc: DOC, format: 'email', read_back: true }), (e) => e.code === ErrorCode.InvalidParams && /read_back is for a format import reads back, html, markdown, .*man, .*rst, .* or ipynb; email has no reader/.test(e.message));
 });
 
 test('convert takes read_back as render does: markdown to rst gives { output, changed } plus notices', async () => {

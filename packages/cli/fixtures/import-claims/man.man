@@ -1,0 +1,4 @@
+.\" pack.1: a sample page
+.TH PACK 1 2026-12-04
+.SH NAME
+pack \- fill a bag
