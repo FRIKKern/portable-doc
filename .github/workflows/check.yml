@@ -8,9 +8,12 @@
 #
 # Runner choice: every job runs on the owner's Mac Studio (self-hosted runners labelled studio-pd) only when the
 # repository variable USE_STUDIO_RUNNER is 'true' AND the run is a push to main or a pull request whose head branch
-# lives in this repository. A pull request from a fork never matches, so fork code never reaches the Studio; it runs
-# on ubuntu-latest (and fork runs also wait for approval, policy all_external_contributors). Setting the variable to
-# anything else, or deleting it, is the off switch: every job goes back to ubuntu-latest with no other change.
+# lives in this repository; a fork's pull request runs on ubuntu-latest. This file alone cannot keep forks off the
+# Studio, because a fork's pull request runs the workflow as the fork edited it. Two guards outside the repository
+# do: every fork run waits for the owner's approval (policy all_external_contributors; never approve one whose diff
+# touches .github/), and the Studio runners' job-started hook fails any job whose pull request head is not this
+# repository, or whose event is not push, merge_group, workflow_dispatch or pull_request, before a step runs.
+# Setting the variable to anything but true (or deleting it) is the off switch: every job goes back to ubuntu-latest.
 name: check
 on:
   push:
