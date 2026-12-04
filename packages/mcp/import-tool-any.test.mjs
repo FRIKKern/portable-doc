@@ -43,6 +43,7 @@ const SAMPLES = {
   quarto: '---\ntitle: Report\n---\n\n## Intro\n\nSee [the data](./data.csv).\n',
   docbook: '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Guide</title><section><title>Install</title><para>Run it.</para></section></article>\n',
   text: 'Notes\n\nPack water before noon.\n',
+  zim: 'Content-Type: text/x-zim-wiki\nWiki-Format: zim 0.6\n\n====== Notes ======\nPack **water** before noon. @trip\n',
   rtf: '{\\rtf1\\ansi {\\info{\\title Notes}}Pack {\\b water} before noon.\\par}',
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
