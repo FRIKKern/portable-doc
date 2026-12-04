@@ -83,6 +83,30 @@ test('every format row and every writer writes each golden as it did: one digest
   assert.equal(digest, OUTPUT_DIGEST, `a writer writes something else:\n${lines.join('\n')}`);
 });
 
+// Every option render hands a row's write (each row reads those it takes), and a page of HTML for html's print.
+const OPTIONS = { name: 'tide', manSection: '3p', language: 'python', maxWords: 4, bbcodeFlavor: 'vbulletin', standalone: true, fragments: true };
+
+test("every format row writes each golden with render's options as it did, and prints it as render prints it: one digest", () => {
+  const lines = [];
+  for (const row of FORMATS.filter((r) => FORMAT_ORDER.includes(r.name))) {
+    if (row.print) lines.push(`print ${row.name} page=${hash(row.print(row.write ? row.write(structuredClone(DOCS.at(-1)[1]), {}) : '<p>Tides</p>'))}`);
+    if (typeof row.write !== 'function') continue;
+    for (const [name, doc] of DOCS) {
+      let out;
+      try {
+        const value = row.write(structuredClone(doc), { ...OPTIONS });
+        out = `${hash(value)} ${row.print ? hash(row.print(value)) : '-'}`;
+      } catch (error) {
+        out = `threw ${error.message}`;
+      }
+      lines.push(`options ${row.name} ${name}=${out}`);
+    }
+  }
+  const digest = crypto.createHash('sha256').update(lines.sort().join('\n')).digest('hex');
+  assert.equal(digest, OPTIONS_DIGEST, `a writer writes something else with options, or prints it otherwise:\n${lines.join('\n')}`);
+});
+
+const OPTIONS_DIGEST = '6f55e8ea15c3058928454effbf2fbee6e5a18411439656b11a63597c2b4dd2e7';
 const ROWS_DIGEST = '6cebac8aee343c0cf6e9c703d4218a547fb1a6f52146b1c59357ba73972f5f0d';
 const WRITERS_DIGEST = 'c5e39559c91dd400fbb7ec5b56f9eda7e45f54ac3266c9d455c3616013a701e6';
 const OUTPUT_DIGEST = 'a437885e0d64742063a0c73d5cd8f65fdf7ed52d633183700ff0b8f12f6c6924';

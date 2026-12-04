@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { formatFiles } from '../../packages/cli/import-format-files.js';
 import { WRITER_FOLDERS, writerFileUrls } from '../../packages/cli/writer-files.js';
+import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { DOC_CAP_BYTES } from './share.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -26,12 +27,16 @@ export function formatFilesModule(files = formatFiles()) {
   ].join('\n');
 }
 
+// The text tabs' writers: the only writer files the bundle takes.
+const TABS = new Set(TEXT_FORMATS.map((row) => row.name));
+
 /**
  * The module the bundle takes for @portable-doc/text's writer files (#text-writer-files, which
- * text-formats.js reads for the playground's text tabs): each file in packages/text/writers/ imported by
- * name and handed to writerFiles as Node's loader hands them, made at build time as the format files are.
+ * text-formats.js reads for the playground's text tabs): each file in packages/text/writers/ whose format is
+ * a tab (has a label) imported by name and handed to writerFiles as Node's loader hands them, made at build
+ * time as the format files are; the writers that are no tab stay out of the bundle.
  */
-export function writerFilesModule(files = writerFileUrls([WRITER_FOLDERS[0]])) {
+export function writerFilesModule(files = writerFileUrls([WRITER_FOLDERS[0]]).filter((url) => TABS.has(path.basename(fileURLToPath(url), '.js')))) {
   const at = (file) => JSON.stringify(fileURLToPath(file));
   const named = (file) => JSON.stringify(path.relative(root, fileURLToPath(file)).split(path.sep).join('/'));
   const rows = new URL('../../packages/cli/writer-rows.js', import.meta.url);

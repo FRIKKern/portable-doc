@@ -41,7 +41,8 @@ test('zsh and fish hold the same values for diff --color and render --format', a
   assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
   // render --format's values are formats.js's names, a writer file each.
   assert.ok(zsh.includes(`\n    "render --format") compadd -- ${formatNames().join(' ')}; return ;;\n`));
-  assert.match(zsh, /"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode .*slides pptx; return/);
+  const was = 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst dita textile bbcode rtf ssml mjml revealjs docx odt ipynb slack-blocks slack discord chunks slides pptx'.split(' ');
+  assert.deepEqual(formatNames().filter((name) => was.includes(name)), was, 'the formats it held, in their order; a writer file added since may sit anywhere among them');
   assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish powershell\) ;;\n/);
   const fish = completionScript('fish', commands);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
