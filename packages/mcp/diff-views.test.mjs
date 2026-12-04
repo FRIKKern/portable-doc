@@ -38,10 +38,10 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('diff takes view, rows by default, one of the four', () => {
+test('diff takes view, rows by default, one of the four (and outline for diff)', () => {
   for (const name of ['diff', 'apply_ops']) {
     const view = TOOLS.find((t) => t.name === name).inputSchema.properties.view;
-    assert.deepEqual(view.enum, ['rows', 'text', 'markdown', 'html']);
+    assert.deepEqual(view.enum, ['rows', 'text', 'markdown', 'html', ...(name === 'diff' ? ['outline'] : [])]);
     assert.equal(view.default, 'rows');
   }
 });

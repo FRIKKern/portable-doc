@@ -1263,6 +1263,34 @@ file, never over an input. It works for two files, `--rev` and two folders,
 exits as the listing does, and cannot go with `--json`, `--markdown`,
 `--stat`, `--text` or `--git` (exit 2).
 
+`--outline` compares only the sections, for reviewing a reorganised doc
+without reading every block change. It prints the counts, then the new doc's
+headings as an indented outline, numbered as they stand, each section with its
+words (as `section --list` counts them, heading to the next heading as high)
+before and after:
+
+```text
+old.json → new.json: 1 added, 1 removed, 1 moved, 1 retitled, 4 unchanged
+  1 Guide  41 → 42 words
+>   1.1 Usage (was 1.4)  6 → 8 words
+    1.2 Install  6 words
+~   1.3 Configure (was "Setup")  8 words
+-   Old notes (was 1.3)  7 words
+    1.4 FAQ  4 words
++   1.5 Upgrade  6 words
+    1.6 Support  5 words
+```
+
+Sections pair by heading id, then by the block match below, then by the
+closest section text. A removed section shows where it was; a moved one (out of
+order, or under another heading) and a removed one give their old number; an
+unchanged one is dim on a terminal. `--json` prints `[{ path, status, from,
+to, words: { before, after } }]`, `path` the heading's JSON pointer, `from`
+and `to` `{ path, number, heading }` or `null`; `--markdown` a nested
+list. Two folders show each changed doc's outline under its line (`--json`:
+an `outline` list). It cannot go with `--stat`, `--text`, `--html` or
+`--git` (exit 2).
+
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
 and prints `{ equal, from, to, summary: { added, removed, moved, changed, doc },

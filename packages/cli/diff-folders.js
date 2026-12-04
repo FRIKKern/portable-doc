@@ -10,6 +10,7 @@ import { TEXT_ENDINGS } from './commands/import.js';
 import { diffDocs, withoutIds } from './diff-core.js';
 import { docSection, page, writePage } from './diff-html.js';
 import { countsLine } from './diff-sections.js';
+import { outlineLines, outlineMarkdown, outlineOf } from './diff-outline.js';
 import { pairMoved } from './diff-moved.js';
 import { UsageError, jsonText } from './shared.js';
 import { shown } from './words.js';
@@ -97,6 +98,12 @@ export async function diffFolders(files, folders, opts, io, load) {
   if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
   const { out, errors, diffs, lines } = await compareSets(olds, news, opts.ignoreIds, load);
   const code = errors.length ? 2 : lines.length ? 1 : 0;
+  // --outline: each changed or moved doc's sections, keyed by its old path as diffs is.
+  const outlines = new Map(opts.outline ? [...diffs].map(([rel, d]) => [rel, outlineOf(d.a, d.b)]) : []);
+  if (opts.outline) {
+    for (const c of out.changed) c.outline = outlines.get(c.path).rows;
+    for (const m of out.moved) m.outline = outlines.get(m.from).rows;
+  }
   if (opts.json) return io.stdout(jsonText(errors.length ? { ...out, errors } : out)), code;
   if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));
   const total = ['added', 'removed', 'moved', 'changed'].filter((k) => out[k].length).map((k) => `${out[k].length} ${k}`).join(', ') || 'no changes';
@@ -112,9 +119,10 @@ export async function diffFolders(files, folders, opts, io, load) {
   const sign = { added: '+', removed: '-', moved: '>', changed: '~' };
   const to = (l, esc) => (l.to === undefined ? '' : ` → ${esc(shown(l.to))}`);
   const names = files.map(shown);
+  const sections = (l, write, indent) => (outlines.has(l.rel) ? write(outlines.get(l.rel)).map((x) => `${indent}${x}`) : []);
   const listed = opts.markdown
-    ? [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${total}`, ...(lines.length ? [''] : []), ...lines.map((l) => `- **${l.kind}** ${mdEscape(shown(l.rel))}${to(l, mdEscape)}${l.counts ? `: ${l.counts}` : ''}`)]
-    : [...lines.map((l) => `${sign[l.kind]} ${shown(l.rel)}${to(l, (x) => x)}${l.counts ? `  ${l.counts}` : ''}`), `${names[0]} → ${names[1]}: ${total}`];
+    ? [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${total}`, ...(lines.length ? [''] : []), ...lines.flatMap((l) => [`- **${l.kind}** ${mdEscape(shown(l.rel))}${to(l, mdEscape)}${l.counts ? `: ${l.counts}` : ''}`, ...sections(l, (o) => outlineMarkdown(o, (x) => mdEscape(shown(x))), '  ')])]
+    : [...lines.flatMap((l) => [`${sign[l.kind]} ${shown(l.rel)}${to(l, (x) => x)}${l.counts ? `  ${l.counts}` : ''}`, ...sections(l, (o) => outlineLines(o, shown), '    ')]), `${names[0]} → ${names[1]}: ${total}`];
   io.stdout(`${listed.join('\n')}\n`);
   return code;
 }
