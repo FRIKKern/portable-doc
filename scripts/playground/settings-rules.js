@@ -18,6 +18,7 @@ export const RULE_OPTIONS = {
   spelling: [{ key: 'dictionaries', kind: 'dictionary' }, { key: 'words', kind: 'list' }],
   'tag-unknown': [{ key: 'tags', kind: 'list' }],
   'link-domain': [{ key: 'domains', kind: 'list' }],
+  'link-local': [{ key: 'allowHosts', kind: 'list' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
