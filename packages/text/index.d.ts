@@ -912,6 +912,9 @@ export function fromDita(text: string, limits?: Partial<ImportLimits> | WorkMete
     | ImportNotice
   )[];
   failure?: { kind: 'dita'; message: string };
+};
+
+/**
  * An Obsidian JSON Canvas (.canvas) as a doc: each group a heading over the nodes whose box lies inside it (a
  * group inside one a level down), nodes top to bottom then left to right, text nodes read as Markdown, file
  * nodes links (a .md or .canvas as its .json; an image an image block), link nodes links, and the edges a last

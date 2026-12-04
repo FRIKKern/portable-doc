@@ -22,6 +22,7 @@ export const SCANS = [
   'scripts/number-door-scan.test.mjs',
   'scripts/react-sources.test.mjs',
   'scripts/style-formats.test.mjs',
+  'scripts/types-parse.test.mjs',
   'scripts/wall-clock.test.mjs',
   'scripts/write-readme.test.mjs',
 ];
