@@ -42,7 +42,7 @@
       "--since": "since", "--base-url": "base_url", "--title": "title", "--by": "by_tag", "--ext": { "none": "gap" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--html": { "none": "file" }, "--text": { "none": "file" } } },
     "diff": { "tool": "diff", "flags": {
-      "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
+      "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view", "--outline": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--rev": { "none": "git" }, "--git": { "none": "git" },
       "--outputs": { "none": "file" }, "--verbose": { "none": "format" } } },
