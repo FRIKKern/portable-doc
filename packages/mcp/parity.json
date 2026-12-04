@@ -106,7 +106,7 @@
     "duplicates": { "tool": "duplicates", "flags": { "--min-words": "min_words", "--similarity": "similarity", "--json": { "none": "format" } } },
     "related": { "tool": "related", "flags": { "--top": "top", "--doc": { "none": "format" }, "--write": { "none": "file" }, "--json": { "none": "format" } } },
     "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" }, "--redirects": { "none": "gap" }, "--dry-run": { "none": "file" }, "--domain": "from_host", "--include-subdomains": "include_subdomains", "--https": "https" } },
-    "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--title": "title", "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
+    "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--title": "title", "--dry-run": { "none": "file" }, "--force": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
       "--ignore-case": "ignore_case", "--word": "word", "--regex": "regex", "--type": "type", "--json": { "none": "format" }, "--write": { "none": "file" } } },
     "render": { "tool": "render", "flags": {
