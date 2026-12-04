@@ -49,6 +49,8 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
+import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
+import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
@@ -390,7 +392,19 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
 function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null }) {
   // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
   const [importNotes, setImportNotes] = useState(null);
-  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes);
+  // Where the editor's doc goes in Recent (recent.js): its entry id, its folder path, and `quiet`, a text
+  // not kept until it changes (the doc the page opened on, a share link or an example, a doc reopened).
+  // `recentBack` is the doc it replaced, so an Undo back to that text goes on in that doc's entry.
+  const recentAt = useRef({ id: null, path: null, quiet: initial.text });
+  const recentBack = useRef(null);
+  const recentNew = (next, before) => {
+    recentBack.current = { at: recentAt.current, text: before };
+    recentAt.current = next;
+  };
+  const onEnter = (way, entered) => {
+    if (way !== 'typed') recentNew({ id: null, path: null, quiet: way === 'link' || way === 'example' ? entered : null }, textNow.current);
+  };
+  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes, onEnter);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
   const settings = useMemo(() => readSettings(settingsText), [settingsText]);
@@ -503,6 +517,39 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     }, EDIT_SNAPSHOT_MS);
   }, [settled]);
   useEffect(() => () => clearTimeout(editTimer.current), []);
+  // Recent: the doc kept after RECENT_PAUSE_MS of quiet; a new doc coming in keeps the one before it at once.
+  const [recent, setRecent] = useState(() => readRecent(pageStorage()));
+  const [recentNote, setRecentNote] = useState('');
+  const recentSave = useRef(null);
+  const saveRecent = ({ at, text: kept }) => {
+    at.quiet = null;
+    const made = keepRecent(pageStorage(), { id: at.id, path: at.path, text: kept });
+    if (!made) return setRecent(null);
+    at.id = made.id;
+    setRecent(made.list);
+    setRecentNote(made.note);
+  };
+  useEffect(() => {
+    const back = recentBack.current;
+    if (back && settled === back.text && back.at !== recentAt.current) {
+      back.at.quiet = settled;
+      recentAt.current = back.at;
+      recentBack.current = null;
+    }
+    const at = recentAt.current;
+    const pending = recentSave.current;
+    recentSave.current = null;
+    if (pending) clearTimeout(pending.timer);
+    if (pending && pending.at !== at) saveRecent(pending);
+    if (settled === at.quiet) return;
+    const save = { at, text: settled };
+    save.timer = setTimeout(() => {
+      recentSave.current = null;
+      saveRecent(save);
+    }, RECENT_PAUSE_MS);
+    recentSave.current = save;
+  }, [settled]);
+  useEffect(() => () => clearTimeout(recentSave.current?.timer), []);
   // ? opens the Shortcuts panel from anywhere but a text field, where it types a ?.
   useEffect(() => {
     const onKey = (event) => {
@@ -621,6 +668,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setPickedTag(null);
     setFolder(read);
     take('typed', read.docs[0].text);
+    recentAt.current = { id: null, path: read.docs[0].path, quiet: null };
     setExampleId('');
     setLink('');
     dropHash();
@@ -638,7 +686,25 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (index === folder.open) return heading && document.getElementById(`${ID_PREFIX}${heading}`)?.scrollIntoView({ block: 'start' });
     headingTo.current = heading;
     take('typed', next.docs[index].text);
+    recentAt.current = { id: null, path: next.docs[index].path, quiet: null };
     setStatus(`Opened ${next.docs[index].path}.`);
+  };
+  // A Recent doc back in the editor through the browser's own edit, so Undo takes it back; a folder's doc through its open folder.
+  const openRecent = (id) => {
+    const entry = recent?.find((e) => e.id === id);
+    if (!entry) return setStatus('Cannot reopen: that recent doc is gone.');
+    if (entry.path) {
+      const index = folder ? folder.docs.findIndex((d) => d.path === entry.path) : -1;
+      return index === -1 ? setStatus(`Open its folder again to reopen ${entry.path}.`) : openDoc(index);
+    }
+    const area = editor.current;
+    if (folder || !area) return setStatus(folder ? `Close the folder to reopen ${entry.title}.` : 'Cannot reopen while editing as Markdown: switch to Edit as JSON first.');
+    recentNew({ id: entry.id, path: null, quiet: entry.text }, area.value);
+    replaceRange(area, 0, area.value.length, entry.text);
+    setExampleId('');
+    setLink('');
+    dropHash();
+    setStatus(`Reopened ${entry.title}. Undo takes it back.`);
   };
   // A folder search hit: its doc opened, the preview at its heading and the heading selected in the JSON.
   const openHit = (hit) => {
@@ -1158,6 +1224,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
+      <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
@@ -1172,7 +1239,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
                 {folder.lastMove ? <button type="button" data-state="undo-move" title="Take the last section move back in every doc it changed" onClick={undoLastMove}>Undo move</button> : null}
                 {folder.lastRename ? <button type="button" data-state="undo-rename" title="Take the last tag rename back in every doc it changed" onClick={undoLastRename}>Undo rename</button> : null}
                 {folder.lastRelink ? <button type="button" data-state="undo-relink" title="Take the last relink back in every doc it changed" onClick={undoLastRelink}>Undo relink</button> : null}
-                <button type="button" onClick={() => setFolder(null)}>Close folder</button>
+                <button type="button" title="Later edits of the doc left in the editor are a Recent doc of their own" onClick={() => { setFolder(null); recentAt.current = { id: null, path: null, quiet: text }; }}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
               <input type="search" className="pg-find" data-state="folder-search-box" value={folderQuery} onChange={(event) => setFolderQuery(event.target.value)} placeholder="Search every doc in the folder" aria-label="Search every doc in the folder" disabled={editingMarkdown || !searchIndex?.index} title={searchIndex?.index ? 'Ranks each heading section as portable-doc search does' : 'The folder is past the folder limits, so it is not indexed'} />
