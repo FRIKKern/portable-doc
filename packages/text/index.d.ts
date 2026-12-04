@@ -856,6 +856,29 @@ export function fromTypst(text: string, limits?: Partial<ImportLimits> | WorkMet
 };
 
 /**
+ * A DITA topic, concept, task or reference as a doc: <title> the title, xml:lang and <prolog>'s author,
+ * created and last revised dates the meta (lang, author, date, modified); shortdesc and p paragraphs;
+ * section, example and a nested topic headings one level down (h2 first), their id kept; ul, ol, sl, dl
+ * and steps (cmd then info) lists; note type a callout of its tone; codeblock code (outputclass language-x
+ * its language); simpletable and CALS tables, the thead row the head; xref and link links (#topic/id as
+ * #id, file.dita#id as ./file.dita#id); image an image kept only as a web address or a relative one inside
+ * the folder, never read; b, i, codeph and uicontrol marks; fn footnotes. A conref is never resolved and no
+ * entity but the five XML ones is expanded, one notice each. Its parse and read draw on the import's one
+ * meter. Any other root gives { doc: null, failure }. Never throws.
+ */
+export function fromDita(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: (
+    | { code: 'markup_kept_as_text'; importer: 'dita'; path: string; line: number; element: string; fix: string }
+    | { code: 'nesting_flattened'; importer: 'dita'; path: string; line: number; fix: string }
+    | { code: 'dita_conref_kept'; path: string; line: number; ref: string; count: number; fix: string }
+    | { code: 'dita_image_dropped' | 'dita_entity_kept'; path: string; line: number; fix: string }
+    | ImportNotice
+  )[];
+  failure?: { kind: 'dita'; message: string };
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

@@ -185,6 +185,8 @@ A Typst file (.typ) imports without running any of its code: headings with their
 checklists, term lists and #table as tables, raw blocks, maths as its source, figures, footnotes and #set document.
 Jira wiki markup (.jira, an issue's or comment's text; convert --from jira) imports too: h1. headings, marks, [links],
 nested * and # lists, || tables, {code}, {quote}, panels as callouts and !images! (never fetched); other macros noticed.
+A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sections as headings, steps as a numbered
+list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a

@@ -48,6 +48,7 @@ const SAMPLES = {
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
+  dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
 
 const call = (args) => callTool({}, 'import', args);
