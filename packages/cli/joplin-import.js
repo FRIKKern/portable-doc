@@ -36,7 +36,7 @@ const LINK = /:\/([0-9a-f]{32})/g;
 const itemFiles = (folder, meter) => fs.readdirSync(folder, { withFileTypes: true }).filter((e) => meter.spend(ENTRY_WORK) && e.isFile() && /\.md$/i.test(e.name)).map((e) => e.name).sort();
 const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is over the import's work budget of ${meter.limits.budget}` } });
 // File `rel` under the export `folder`: undefined when there is none, { left: why } when it is not read, else
-// { size, copy(to) }, its bytes held only when size <= max. Only a file whose real path is inside the folder's real
+// { size, data, copy(to) }, its bytes held only when size <= max. Only a file whose real path is inside the folder's real
 // path is read, so a link anywhere on the way (resources/ itself, or the file) cannot reach a file outside the
 // export; the real path is then opened without following a link and without waiting (a FIFO would block), checked
 // to be a regular file with one name (a hard link can be a file from outside), and read from that same handle. The
@@ -72,7 +72,8 @@ function inside(folder, rel, max) {
     const data = Buffer.alloc(stat.size);
     let got = 0;
     for (let n = 1; n && got < stat.size; got += n) n = fs.readSync(fd, data, got, stat.size - got, got);
-    return { size: stat.size, copy: (to) => fs.writeFileSync(to, data.subarray(0, got)) };
+    const bytes = data.subarray(0, got);
+    return { size: stat.size, data: bytes, copy: (to) => fs.writeFileSync(to, bytes) };
   } catch {
     return undefined;
   } finally {
@@ -81,22 +82,19 @@ function inside(folder, rel, max) {
 }
 
 // The export's files: from `folder`, or from `entries` (a .jex archive's, untar) in memory. Its item names at the top,
-// an item's size and text, and a file under it as inside() tells it (an archive's entry is always inside).
+// and an item or a file under it as inside() tells it (an archive's entry is always inside): an item's name is read
+// through the same guard as a resource, since it can be swapped for a link after the listing or be a hard link.
 function source(folder, entries) {
   if (!entries) {
     return {
       names: (meter) => itemFiles(folder, meter),
-      size: (name) => fs.statSync(path.join(folder, name)).size,
-      text: (name) => fs.readFileSync(path.join(folder, name), 'utf8'),
       file: (rel, max) => inside(folder, rel, max),
     };
   }
   const held = new Map(entries.map((e) => [e.name, e.data]));
   return {
     names: (meter) => [...held.keys()].filter((name) => meter.spend(ENTRY_WORK) && /^[^/\\]+\.md$/i.test(name)).sort(),
-    size: (name) => held.get(name).length,
-    text: (name) => held.get(name).toString('utf8'),
-    file: (rel) => (held.has(rel) ? { size: held.get(rel).length, copy: (to) => fs.writeFileSync(to, held.get(rel)) } : undefined),
+    file: (rel) => (held.has(rel) ? { size: held.get(rel).length, data: held.get(rel), copy: (to) => fs.writeFileSync(to, held.get(rel)) } : undefined),
   };
 }
 const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, '') || or;
@@ -105,10 +103,8 @@ const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, 
 export function isJoplin(folder) {
   try {
     const meter = meterFor();
-    const small = (file) => fs.statSync(file).size <= 1 << 20;
     return itemFiles(folder, meter).slice(0, 20).some((name) => {
-      const file = path.join(folder, name);
-      const tail = small(file) ? fs.readFileSync(file, 'utf8').trimEnd().slice(-4096) : '';
+      const tail = (inside(folder, name, 1 << 20)?.data?.toString('utf8') ?? '').trimEnd().slice(-4096);
       return /(?:^|\n)id: [0-9a-f]{32}\n/.test(tail) && /\ntype_: \d+$/.test(tail);
     });
   } catch {
@@ -170,7 +166,9 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
     const meter = meterFor(limits);
     let got;
     try {
-      got = src.size(name) > meter.limits.budget ? over(meter) : readJoplinItem(src.text(name), meter);
+      const at = src.file(name, meter.limits.budget);
+      if (!at || at.left) got = { skip: { code: 'joplin_item_unreadable', fix: at?.left ?? 'it is no longer a regular file in the folder' } };
+      else got = at.size > meter.limits.budget ? over(meter) : readJoplinItem(at.data.toString('utf8'), meter);
     } catch (error) {
       got = { skip: { code: 'joplin_item_unreadable', fix: readWords(error) } };
     }
