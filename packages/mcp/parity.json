@@ -76,7 +76,7 @@
       "--watch": { "none": "file" }, "--prune": { "none": "file" }, "--notion": { "none": "file" }, "--no-notion": { "none": "file" }, "--drafts": { "none": "file" }, "--from": { "none": "file" }, "--published-only": { "none": "file" }, "--base-url": { "none": "file" }, "--research": { "none": "file" },
       "--sheet": { "none": "file" }, "--all-sheets": { "none": "file" }, "--no-head": { "none": "file" }, "--hidden": { "none": "file" }, "--archived": { "none": "file" }, "--keep-ids": { "none": "file" }, "--keep-wikilinks": { "none": "file" }, "--thread": { "none": "gap" },
       "--report": { "none": "gap" }, "--strict": { "none": "gap" }, "--dry-run": { "none": "file" } } },
-    "index": { "tool": "index", "flags": { "--base-url": "base_url", "--ext": "ext", "--output": { "none": "file" }, "-o": { "none": "file" } } },
+    "index": { "tool": "index", "flags": { "--base-url": "base_url", "--ext": "ext", "--output": { "none": "file" }, "-o": { "none": "file" }, "--sitemap": { "none": "file" }, "--force": { "none": "file" } } },
     "init": { "tool": "check", "flags": {
       "--profile": "profile", "--docs": { "none": "file" }, "--force": { "none": "file" }, "--no-hook": { "none": "file" }, "--no-editor": { "none": "file" }, "--yes": { "none": "file" }, "--json": { "none": "format" } } },
     "links": { "tool": "links", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },

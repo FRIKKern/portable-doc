@@ -23,6 +23,8 @@ import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publi
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
+import { EXT, feedRoot } from './feed.js';
+import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>';
@@ -60,6 +62,12 @@ hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.
                             saved doc again: its page, and the nav file only when the outline's order or titles
                             change; a file is written, and named, only when its bytes differ. Runs until Ctrl-C.
   --prune                   with --watch: a deleted doc's page is removed too, else it is left and named
+  --sitemap                 with --base-url: also write sitemap.xml, each page's address and the day its doc last
+                            changed (its last git commit, else its file's time), and robots.txt naming it (one there
+                            is kept unless --force), where the site serves its top: docs/ (mkdocs), static/ (docusaurus,
+                            hugo) or the site folder (docsify); a doc with meta.draft or meta.noindex true is left out
+  --base-url <url>          with --sitemap: the http or https address the pages live under
+  --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
@@ -68,11 +76,13 @@ hugo: a link to a doc of the folder is {{< ref "/page.md#anchor" >}}; docsify: /
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
+// --sitemap: the folder of the site source each site serves as its top.
+const SITEMAP_DIR = { mkdocs: 'docs/', docusaurus: 'static/', hugo: 'static/', docsify: '' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
@@ -331,6 +341,17 @@ function siteFiles(site, docs, pages, io) {
   return { planned, yml: antoraYml(old, site.name, site.version) };
 }
 
+/** --sitemap: sitemap.xml, and robots.txt when none is there (or --force), joined to siteFiles' `files` (or its exit code). */
+function withSitemap(site, docs, files) {
+  if (typeof files === 'number' || site.sitemap === null) return files;
+  const { root, ext } = site.sitemap;
+  const dir = SITEMAP_DIR[site.to];
+  const pages = sitemapPages(docs.map((d) => ({ file: d.file, rel: `${d.id}.json`, dir: site.folder, doc: d.doc })), root, ext);
+  for (const [name, text] of sitemapFiles(pages, root)) files.planned.set(dir + name, { data: text });
+  if (site.opts.force || !fs.existsSync(path.join(site.out, dir, 'robots.txt'))) files.planned.set(`${dir}robots.txt`, { data: robotsTxt(root) });
+  return files;
+}
+
 /**
  * Write each planned file whose bytes differ from the file there; one publish did not write, or that changed
  * since, is in the way (unless --force) and then nothing is written. Returns { code, wrote: [site paths] }.
@@ -430,7 +451,7 @@ function watchSite(site, docs, pages, list, io, hooks) {
     const nextIds = next.map((d) => d.id).join('\n');
     if (nextIds !== ids) pages.clear(), (ids = nextIds);
     pages.delete(saved);
-    const files = siteFiles(site, next, pages, io);
+    const files = withSitemap(site, next, siteFiles(site, next, pages, io));
     if (typeof files === 'number') return;
     const { wrote } = writeSite(site, files, io);
     if (wrote.length) io.stdout(wrote.map((rel) => `${shown(path.join(site.output, rel))}: written\n`).join(''));
@@ -459,6 +480,13 @@ export async function run(args, io, hooks = {}) {
   const name = opts.name ?? (docsify ? path.basename(folder) : path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
   if (docsify && (name.trim() === '' || /[\n\r]/.test(name))) throw new UsageError('--name is one line of words');
   if (!docsify && !/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
+  if (!opts.sitemap && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap');
+  if (opts.sitemap && SITEMAP_DIR[opts.to] === undefined) throw new UsageError('--sitemap is for mkdocs, docusaurus, hugo or docsify: an Antora component or a GitHub wiki is not served as it is');
+  if (opts.sitemap && opts.baseUrl === undefined) throw new UsageError('--sitemap needs --base-url, the address the pages live under');
+  const siteRoot = opts.sitemap ? feedRoot(opts.baseUrl) : null;
+  if (opts.sitemap && siteRoot === null) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
+  const ext = opts.ext ?? '.html';
+  if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   const version = opts.version ?? '~';
   if (version.trim() === '' || /[\n\r]/.test(version)) throw new UsageError('--version is one line of words');
   const list = jsonFiles(files[0]).filter((f) => !inside(path.relative(out, path.resolve(f))));
@@ -480,9 +508,9 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext } };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
-  const planned = siteFiles(site, docs, pages, io);
+  const planned = withSitemap(site, docs, siteFiles(site, docs, pages, io));
   if (typeof planned === 'number') return planned;
   const { code } = writeSite(site, planned, io);
   if (code !== 0 || opts.dryRun) return code;
@@ -563,5 +591,11 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   nothing writes nothing. A doc saved invalid keeps its last page. A deleted
   doc's page is left and named; \`--prune\` removes it. The site folder is
   never watched, even inside the docs folder. Ctrl-C stops it with exit 0.
+- \`--sitemap --base-url <url>\` also writes \`sitemap.xml\`, each page's
+  address under the URL (\`--ext\` as \`index\` takes it) with the day its doc
+  last changed in git, and \`robots.txt\` naming it (one already there is
+  kept unless \`--force\`), where the site serves its top: \`docs/\` for
+  MkDocs, \`static/\` for Docusaurus and Hugo, the site folder for Docsify.
+  Drafts and docs with \`meta.noindex\` are left out.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.`;
