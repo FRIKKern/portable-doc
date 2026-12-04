@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { zip } from '../cli/zip.js';
 import { measure } from './limits.js';
 import { callTool, loadTools } from './tools.js';
 
@@ -37,6 +38,8 @@ const cell = (value) => [{ type: 'text', value }];
 const TABLE_DOC = { blocks: [DOC.blocks[2], { id: 'fees', type: 'table', head: [cell('Berth'), cell('Fee')], rows: [[cell('North pier'), cell('12')], [cell('Buoy'), cell('8.5')]] }] };
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARKDOWN = '# Harbour\n\nPack water.\n';
+// One zip both the docx and the pptx reader take: the import tool's binary data, its format enum ending on pptx.
+const OFFICE = zip([{ name: 'word/document.xml', data: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>' }, { name: 'ppt/presentation.xml', data: '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>' }]).toString('base64');
 const NOTEBOOK = { nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', language: 'python', display_name: 'Python 3' } }, cells: [{ cell_type: 'markdown', metadata: {}, source: ['# Harbour\n', '\n', 'Pack water.\n'] }] };
 const TEXTS = { notebook: NOTEBOOK, html: '<p>Pack water.</p>', confluence: '<p>Pack water.</p>', dita: '<topic id="harbour"><title>Harbour</title><body><p>Pack water.</p></body></topic>' };
 const XLIFF = (await callTool({}, 'strings', { action: 'export', doc: DOC, to: 'nb' })).structuredContent.text;
@@ -84,7 +87,7 @@ const SAMPLES = {
   graph: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }] }, args: { to: ['b.json'], root: ['a.json'], from: ['a.json'] } },
   history: { base: { versions: [{ label: 'v1', doc: DOC }, { label: 'v2', doc: DOC }] }, args: { section: ['start', '/blocks/2'] } },
   images: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
-  import: { base: { text: MARKDOWN, format: 'markdown' }, args: { name: ['report'], base_url: ['https://example.com/'] }, with: { format: (v) => ({ text: TEXTS[v] ?? MARKDOWN }) } },
+  import: { base: { text: MARKDOWN, format: 'markdown' }, args: { name: ['report'], base_url: ['https://example.com/'], data: [OFFICE] }, with: { format: (v) => (/^(?:docx|pptx)$/.test(v) ? { text: undefined, data: OFFICE } : { text: TEXTS[v] ?? MARKDOWN }), data: { text: undefined, format: 'docx' } } },
   import_html: { base: { html: TEXTS.html }, args: { base_url: ['https://example.com/'] } },
   import_markdown: { base: { markdown: MARKDOWN } },
   import_notebook: { base: { notebook: NOTEBOOK }, args: { name: ['report'] } },

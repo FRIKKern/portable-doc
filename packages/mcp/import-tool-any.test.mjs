@@ -72,13 +72,13 @@ async function cli(format) {
   return { doc, notices, files };
 }
 
-test('import is listed, local and read-only, takes text, format, name, ids and base_url, and lists each format', () => {
+test('import is listed, local and read-only, takes text or data, format, name, ids and base_url, and lists each format', () => {
   const tool = TOOLS.find((t) => t.name === 'import');
   assert.ok(tool);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['text', 'format']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['text', 'format', 'name', 'ids', 'base_url']);
-  assert.deepEqual(tool.inputSchema.properties.format.enum, Object.keys(FORMATS));
+  assert.deepEqual(tool.inputSchema.required, ['format']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['text', 'data', 'format', 'name', 'ids', 'base_url']);
+  assert.deepEqual(tool.inputSchema.properties.format.enum.slice(0, Object.keys(FORMATS).length), Object.keys(FORMATS));
   assert.match(tool.description, /never fetches/);
   assert.deepEqual(Object.keys(SAMPLES), Object.keys(FORMATS), 'each format has a sample');
 });
@@ -133,7 +133,7 @@ test('base_url makes a relative link and image full, keeps the images the import
   assert.equal(fetched, 0);
 });
 
-test('a format with no importer, such as docx, is InvalidParams naming the formats', async () => {
+test('text with a binary format, such as docx, is InvalidParams naming the text formats', async () => {
   await assert.rejects(call({ text: 'x', format: 'docx' }), (e) => {
     assert.equal(e.code, ErrorCode.InvalidParams);
     assert.match(e.message, /docx/);
