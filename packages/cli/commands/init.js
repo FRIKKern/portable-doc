@@ -44,11 +44,11 @@ Exit: 0 each step wrote or skipped, 1 a step was refused, 2 usage error or a fil
 export const flags = { '--docs': 'docs=', '--profile': 'profile=', '--force': 'force', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
 
 export const DEFAULTS = PROFILES.relaxed.config;
-const SCHEMA_FILE = 'portable-doc.schema.json';
+export const SCHEMA_FILE = 'portable-doc.schema.json';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Write `text` to `file` unless it is there; with `yes`, overwrite it. */
-function writeOnce(file, text, yes) {
+export function writeOnce(file, text, yes) {
   if (fs.existsSync(file) && !yes) return { done: 'skipped', why: 'already there; --yes overwrites it' };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
@@ -78,7 +78,7 @@ function profileStep(file, profile, force) {
   return { done: 'wrote', why: keptWhy };
 }
 
-function hookStep(dir, yes, newOnly = false) {
+export function hookStep(dir, yes, newOnly = false) {
   const file = hookFile(dir);
   if (file === undefined) return { file: null, done: 'skipped', why: 'not in a git checkout' };
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
@@ -88,7 +88,7 @@ function hookStep(dir, yes, newOnly = false) {
   return { file, done: 'wrote' };
 }
 
-function editorStep(file, docs) {
+export function editorStep(file, docs) {
   const entry = { fileMatch: [`${docs}/**/*.json`], url: `./${SCHEMA_FILE}` };
   let settings = {};
   if (fs.existsSync(file)) {
@@ -106,7 +106,7 @@ function editorStep(file, docs) {
   return { done: 'wrote' };
 }
 
-function docStep(folder) {
+export function docStep(folder) {
   const file = path.join(folder, 'index.json');
   if (fs.existsSync(folder) && fs.readdirSync(folder).some((name) => !name.startsWith('.'))) return { file, done: 'skipped', why: 'the docs folder has files already' };
   fs.mkdirSync(folder, { recursive: true });
