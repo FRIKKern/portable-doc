@@ -97,7 +97,7 @@
     "replace": { "tool": "replace", "flags": {
       "--ignore-case": "ignore_case", "--word": "word", "--regex": "regex", "--type": "type", "--json": { "none": "format" }, "--write": { "none": "file" } } },
     "render": { "tool": "render", "flags": {
-      "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--section": "section",
+      "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--read-back": "read_back", "--section": "section",
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--base-url": { "none": "gap" }, "--print": { "none": "gap" }, "--break-level": { "none": "gap" }, "--heading-ids": { "none": "gap" }, "--images": { "none": "gap" }, "--front-matter": { "none": "gap" }, "--flavor": { "none": "gap" },
       "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--bbcode-flavor": { "none": "gap" }, "--fragments": { "none": "gap" }, "--cite": { "none": "file" }, "--references": { "none": "file" }, "--latex-bib": { "none": "file" }, "--force": { "none": "gap" } } },
