@@ -15,7 +15,7 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -154,6 +154,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     if (!(Array.isArray(folders) && folders.length && folders.every(name) && new Set(folders).size === folders.length)) throw bad('"versions.folders" must be a list of the version folders, from this file\'s folder, oldest first, each once, such as ["v1", "v2"]', ['versions', 'folders']);
     if (!name(latest) || folders.includes(latest)) throw bad('"versions.latest" must be a folder name no version has, such as "latest"', ['versions', 'latest']);
   }
+  // root: true stops the walk up for more portable-doc.json files to layer under this one (config.js).
+  if (data.root !== undefined && typeof data.root !== 'boolean') throw bad('"root" must be true or false: true layers no portable-doc.json above this one under it', ['root']);
   // vars: names to strings, each {{name}} filled when docs are rendered, published or converted (vars.js).
   const vars = data.vars ?? null;
   const varsBad = vars === null ? null : varsWrong(vars);
