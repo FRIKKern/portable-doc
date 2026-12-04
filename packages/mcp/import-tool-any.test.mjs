@@ -48,6 +48,7 @@ const SAMPLES = {
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
+  creole: '== Notes\n\nPack **water** before //noon//.\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
 };
 
