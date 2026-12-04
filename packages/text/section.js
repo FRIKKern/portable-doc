@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writers' `section` option: one top-level heading and the blocks under it, cut as the React
-// renderer's section option and the MCP section tool cut it (packages/mcp/section.js).
+// renderer's section option and the MCP section tool cut it (packages/cli/doc-section.js).
 
 import { anchor } from './heading-anchors.js';
 import { isMap } from './util.js';

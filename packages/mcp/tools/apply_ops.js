@@ -3,8 +3,8 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { validate } from '@portable-doc/validate';
-import { applyOps } from '../ops/apply.js';
-import { TABLE_OPS } from '../ops/intents.js';
+import { applyOps } from '../../cli/ops/apply.js';
+import { TABLE_OPS } from '../../cli/ops/intents.js';
 import { VIEWS, diffView } from '../diff-ids.js';
 import { DOC, LOCAL, bad, checkDoc, checkDecoded, result, viewOf } from '../tool-kit.js';
 

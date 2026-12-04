@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyOp } from './ops/apply.js';
-import { applyPatch, applyPatches } from './ops/patch.js';
+import { applyOp } from '../cli/ops/apply.js';
+import { applyPatch, applyPatches } from '../cli/ops/patch.js';
 import { digest } from './test/digest.mjs';
 import { answer, elixirAnswers, portable, requireCheckout, sourceCommit } from './test/elixir.mjs';
 import { batchGenerator, generator, intentGenerator, normalizeGenerator, shapeAnswer } from './test/random-ops.mjs';

@@ -4,7 +4,7 @@
 
 import { tree } from '../../cli/commands/tree.js';
 import { branchAt } from '../../cli/tree-at.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/doc-section.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 330;
