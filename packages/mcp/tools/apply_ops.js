@@ -50,7 +50,7 @@ export function handler(args, size) {
   if (Object.hasOwn(args, 'diff') && typeof args.diff !== 'boolean') throw bad('diff must be true or false');
   const view = viewOf(args);
   if (Object.hasOwn(args, 'view') && args.diff !== true) throw bad('view goes with diff: true');
-  if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`);
+  if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`, 'too_many');
   if (args.ops.some((op) => TABLE_OPS.includes(op?.op))) checkDecoded(args);
   const applied = applyOps(args.doc, args.ops);
   if (!applied.ok) return result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');

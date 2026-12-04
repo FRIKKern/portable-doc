@@ -109,6 +109,8 @@
               "link-self",
               "heading-long",
               "link-local",
+              "callout-empty",
+              "list-single-item",
               "alt-long",
               "terms"
             ]
@@ -319,6 +321,8 @@
           "link-self",
           "heading-long",
           "link-local",
+          "callout-empty",
+          "list-single-item",
           "alt-long",
           "terms"
         ]

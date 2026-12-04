@@ -60,7 +60,8 @@ function codeWords(chunk) {
  * One page's sections: the words of its <main>, cut at each heading, section or article with an id. Each has
  * the page title, its heading (the page title when it has none), its anchor ('' for the page's top), its text
  * and, when it holds code listings, `code`: their distinct words. The page's top is always one, so every page
- * is in the index. Scripts, rendered sample docs, the contents list and hidden parts are left out.
+ * is in the index. Scripts, rendered sample docs, the contents list, hidden parts and parts marked
+ * data-search="skip" (the manual's copies of other pages) are left out.
  */
 export function pageSections(html) {
   const title = textOf(/<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? '').replace(/ · PortableDoc$/, '');
@@ -69,6 +70,7 @@ export function pageSections(html) {
     .replace(/<a class="anchor"[^>]*>#<\/a>/g, '');
   main = dropElements(main, /<(div)\b[^>]*\s(?:id="playground"|class="golden[\s"])[^>]*>/);
   main = dropElements(main, /<(div|p|span|ul|section)\b[^>]*\shidden\b[^>]*>/);
+  main = dropElements(main, /<(div)\b[^>]*\sdata-search="skip"[^>]*>/);
   const cuts = [{ index: 0, anchor: '' }, ...[...main.matchAll(/<(?:h[1-6]|section|article)\b[^>]*?\sid="([^"]*)"[^>]*>/g)].map((m) => ({ index: m.index, anchor: decode(m[1]) }))];
   return cuts.map((cut, i) => {
     const chunk = main.slice(cut.index, cuts[i + 1]?.index ?? main.length);

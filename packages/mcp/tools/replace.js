@@ -49,7 +49,7 @@ function checkType(type) {
   const known = [...blocks, ...aliases].map((t) => t.type);
   if (known.includes(type)) return;
   const near = closest(type, known);
-  throw bad(`unknown block type ${JSON.stringify(clip(type))}; ${near === undefined ? 'the blocks tool lists them' : `Did you mean ${JSON.stringify(near)}?`}`);
+  throw bad(`unknown block type ${JSON.stringify(clip(type))}; ${near === undefined ? 'the blocks tool lists them' : `Did you mean ${JSON.stringify(near)}?`}`, 'unknown_name');
 }
 
 // old as a regular expression, refused as portable-doc replace --regex refuses it.
@@ -85,7 +85,7 @@ export function handler(args, size) {
     const rows = [];
     for (const p of seen.out) {
       for (const c of changes(p.text, pattern, args.new, regex, budget)) rows.push({ path: p.path, ...c });
-      if (budget.over) throw bad(`not replaced: the changes alone would be at least ${MAX_REPLY_BYTES - budget.chars} bytes, over the ${MAX_REPLY_BYTES} bytes one reply may carry; send fewer blocks or match less`);
+      if (budget.over) throw bad(`not replaced: the changes alone would be at least ${MAX_REPLY_BYTES - budget.chars} bytes, over the ${MAX_REPLY_BYTES} bytes one reply may carry; send fewer blocks or match less`, 'too_large');
     }
     for (const p of seen.out) p.set(rewrite(p.text, pattern, args.new, regex));
     return { seen, rows };
@@ -93,8 +93,8 @@ export function handler(args, size) {
   // Matching runs under a hard time limit, words too: the server answers one call at a time, a pattern may backtrack
   // without end, such as (a+)+$, and even plain words with ignore_case cost the text's length times theirs.
   const timeout = () =>
-    bad(`matching old ${JSON.stringify(clip(args.old))} took longer than ${MATCH_TIME_MS} ms, so it was stopped; ${regex ? 'a pattern with a repeat inside a repeat, such as (a+)+, can take forever' : 'send fewer blocks or shorter words'}`);
-  const tooLarge = (error) => bad(`not replaced: the match or the text it makes is too large (${error.message}); send fewer blocks, or a shorter old or new`);
+    bad(`matching old ${JSON.stringify(clip(args.old))} took longer than ${MATCH_TIME_MS} ms, so it was stopped; ${regex ? 'a pattern with a repeat inside a repeat, such as (a+)+, can take forever' : 'send fewer blocks or shorter words'}`, 'time_limit');
+  const tooLarge = (error) => bad(`not replaced: the match or the text it makes is too large (${error.message}); send fewer blocks, or a shorter old or new`, 'too_large');
   const { seen, rows } = withinTime(MATCH_TIME_MS, work, timeout, tooLarge);
   // A doc that validated and would not after the rewrite is refused; one that did not validate is the sender's to fix.
   const check = rows.length ? validate(doc) : { ok: true };
