@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { withExtends } from './config-extends.js';
+import { withSources } from './config-extends.js';
 import { parseConfig as parseWith } from './config-parse.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { UsageError } from './shared.js';
@@ -51,6 +51,15 @@ function globRegex(glob) {
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
+  return readConfigSources(from)?.config ?? null;
+}
+
+/**
+ * readConfig's { config } with, as `sources`, a Map from each dotted key its portable-doc.json or extends
+ * chain set (lint.severity.heading-jump) to where: the file read, a shared file's real path, or profile:strict
+ * or profile:relaxed. null when there is no file.
+ */
+export function readConfigSources(from = process.cwd()) {
   const file = findConfig(from);
   if (!file) return null;
   const name = shown(path.relative(process.cwd(), file) || file);
@@ -61,8 +70,11 @@ export function readConfig(from = process.cwd()) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
   const real = fs.realpathSync(file);
-  const parsed = parseConfig(withExtends(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real))), name, file);
-  return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
+  const merged = withSources(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real)));
+  const parsed = parseConfig(merged.data, name, file);
+  const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
+  const config = { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
+  return { config, sources };
 }
 
 /** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
