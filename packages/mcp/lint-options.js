@@ -10,7 +10,7 @@ import { termsWrong } from '../cli/lint-terms.js';
 import { offRules } from '../cli/config-parse.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
-import { ALLOW_HOSTS, DICTIONARY, DOMAINS, HEADING_MAX_WORDS, SEVERITY, TAGS } from './lint-config.js';
+import { ALLOW_HOSTS, DICTIONARY, DOMAINS, HEADING_MAX_WORDS, LIMITS, SEVERITY, TAGS } from './lint-config.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -64,7 +64,8 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts };
+  // config's lint.maxColumns, lint.maxCellWords and lint.maxKB, the same.
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, ...args[LIMITS] };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
