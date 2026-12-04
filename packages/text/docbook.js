@@ -310,7 +310,8 @@ const LANG = /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/;
 
 /**
  * The document as a DocBook 5 article: the DocBook namespace, xml:lang from meta.lang, an <info>
- * of the doc's title, then the blocks, each heading opening a <section> with its id as xml:id.
+ * of the doc's title, an <author> for each of meta.author's names, meta.date as <date> and
+ * meta.description as <abstract>, then the blocks, each heading opening a <section> with its id as xml:id.
  */
 export function toDocBook(doc) {
   const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
@@ -331,10 +332,19 @@ export function toDocBook(doc) {
   const text = sections(all, c, sectionId);
   const title = isMap(doc) ? esc(oneLine(nonblank(doc.title))) : '';
   const lang = typeof meta.lang === 'string' && LANG.test(meta.lang.trim()) ? ` xml:lang="${meta.lang.trim()}"` : '';
+  // meta.author: a name, or a list of names or of { name }; meta.date and meta.description as written.
+  const names = (Array.isArray(meta.author) ? meta.author : [meta.author]).map((a) => esc(oneLine(nonblank(isMap(a) ? a.name : a)))).filter(Boolean);
+  const [date, about] = [meta.date, meta.description].map((v) => esc(oneLine(nonblank(v))));
+  const info = [
+    title && `<title>${title}</title>`,
+    ...names.map((n) => `<author><personname>${n}</personname></author>`),
+    date && `<date>${date}</date>`,
+    about && `<abstract><para>${about}</para></abstract>`,
+  ].join('');
   return `${join([
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<article xmlns="http://docbook.org/ns/docbook" xmlns:xlink="http://www.w3.org/1999/xlink" version="5.0"${lang}>`,
-    title && `<info><title>${title}</title></info>`,
+    info && `<info>${info}</info>`,
     text,
     '</article>',
   ])}\n`;

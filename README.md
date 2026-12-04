@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 70 changes · Each import format is one file in a folder, so two importer PRs share no line: the table, MCP lists, playground and README table come from packages/text/formats/ and packages/cli/import-formats/ ([#2090](https://github.com/FRIKKern/portable-doc/pull/2090))
+- **Today** · 74 changes · import reads a Slack channel export's day (import, convert --from slack, MCP import, the playground): each message with its author, UTC time and mrkdwn, a thread's replies quoted under it, --thread keeps one thread, nothing fetched ([#2111](https://github.com/FRIKKern/portable-doc/pull/2111))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
