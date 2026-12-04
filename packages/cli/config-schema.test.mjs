@@ -32,6 +32,7 @@ const every = {
   redact: { allow: ['press@example.com'] },
   versions: { folders: ['v1', 'v2'], latest: 'latest' },
   vars: { product: 'Acme', 'support-mail': 'help@example.com' },
+  root: true,
 };
 const keys = (o) => Object.keys(o).sort();
 
