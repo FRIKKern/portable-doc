@@ -8,7 +8,9 @@
 //   links                     to a page of the export: its doc's relative .json path; with a scheme: kept; else words
 // Work: the index is charged its length and PAGE_WORK a page on one meter (import-work.js); each page PASSES times
 // its length on a meter of its own before it is read, and readHtml reads on it. Only the export folder's own regular
-// files are read (no symlink, no path out of the folder); nothing is fetched.
+// files are read, each through fileInside (import-file.js): index.html and the pages are no symlink, no file reached
+// through a path out of the folder, no hard link, no FIFO; an attachment over MAX_ATTACHMENT is left out, noticed.
+// Nothing is fetched.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +18,9 @@ import { importMeta, meterFor, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
+import { fileInside, leftOf } from './import-file.js';
 import { withIds } from './import-ids.js';
+import { MAX_ATTACHMENT } from './keep-import.js';
 import { decoded } from './link-list.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -41,7 +45,7 @@ export function isConfluenceHtml(folder) {
   let fd;
   try {
     const file = path.join(folder, 'index.html');
-    fd = isFile(file) ? fs.openSync(file, 'r') : undefined;
+    fd = isFile(file) ? fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)) : undefined;
     const head = Buffer.alloc(64 * 1024);
     return fd !== undefined && MARK.test(head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString('utf8'));
   } catch {
@@ -150,17 +154,16 @@ function target(rel, ctx) {
   }
   const norm = path.posix.normalize(rel.replace(/\\/g, '/'));
   if (!norm.startsWith('attachments/')) return '';
-  try {
-    const from = path.join(ctx.folder, norm);
-    if (!isFile(from) || !fs.realpathSync(from).startsWith(ctx.real + path.sep)) return '';
-  } catch {
-    return '';
-  }
   if (!ctx.copied.has(norm)) {
+    // Looked at here, not read (max -1): its bytes are read when the doc is written. '' for one that is not copied.
+    const got = fileInside(ctx.real, norm, -1);
+    const why = got?.left ?? (got && got.size > MAX_ATTACHMENT ? `it is over ${MAX_ATTACHMENT} bytes` : undefined);
+    if (why) ctx.left.push({ code: 'confluence_attachment_left_out', path: norm, fix: why });
     const ext = path.posix.extname(norm).toLowerCase().replace(/[^.\w]/g, '');
-    ctx.copied.set(norm, `${unique(slug(path.posix.basename(norm, path.posix.extname(norm))) || 'file', ctx.taken, ctx.next)}${ext}`);
+    ctx.copied.set(norm, got && !why ? `${unique(slug(path.posix.basename(norm, path.posix.extname(norm))) || 'file', ctx.taken, ctx.next)}${ext}` : '');
   }
-  return `./${ctx.stem}-files/${ctx.copied.get(norm)}`;
+  const name = ctx.copied.get(norm);
+  return name && `./${ctx.stem}-files/${name}`;
 }
 
 /** Each link and image of a page's content made right for its doc (target): kept with a scheme, else rewritten, else its words. */
@@ -189,19 +192,19 @@ function metaOf(s) {
 /** Import the Confluence HTML export `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
 export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) {
   const meter = meterFor(limits);
-  let index;
   let real;
   try {
-    // index.html as every page: the folder's own regular file (import --from skips isConfluenceHtml), sized before it is read.
-    const file = path.join(folder, 'index.html');
-    const stat = fs.lstatSync(file);
-    if (!stat.isFile()) throw new Error('index.html is not a regular file of the export');
-    if (stat.size > meter.limits.budget) throw new Error(`index.html is over the import's work budget of ${meter.limits.budget}`);
-    index = fs.readFileSync(file, 'utf8');
     real = fs.realpathSync(folder);
   } catch (error) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
+  // index.html as every page, whether isConfluenceHtml looked at it or not: the folder's own regular file, sized before
+  // it is read and read from the handle it was looked at on.
+  const got = fileInside(real, 'index.html', meter.limits.budget, { link: false });
+  if (!got) return { error: { kind: 'read', message: 'index.html is not a regular file of the export' } };
+  if (got.left) return { error: { kind: 'read', message: leftOf('index.html', got.left) } };
+  if (!got.data) return { error: { kind: 'read', message: `index.html is over the import's work budget of ${meter.limits.budget}` } };
+  const index = got.data.toString('utf8');
   const notices = [];
   meter.spend(index.length);
   const { root, cut } = treeOf(index, meter);
@@ -214,19 +217,15 @@ export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) 
   const pages = new Map(list.map((page) => [page.href, page.file]));
   const docs = [];
   for (const page of list) {
-    const at = path.join(folder, page.href);
     const pageMeter = meterFor(limits);
+    const file = fileInside(real, page.href, Math.floor(pageMeter.limits.budget / PASSES), { link: false });
     let s;
-    try {
-      const size = isFile(at) ? fs.statSync(at).size : -1;
-      if (size < 0) notices.push({ code: 'confluence_page_missing', path: page.href, fix: 'the page tree names a page the export does not hold' });
-      else if (!pageMeter.spend(size * PASSES)) notices.push(budgetNotice(pageMeter, page.href, 1, 1));
-      else s = fs.readFileSync(at, 'utf8');
-    } catch (error) {
-      notices.push({ code: 'confluence_page_unreadable', path: page.href, fix: readWords(error) });
-    }
+    if (!file) notices.push({ code: 'confluence_page_missing', path: page.href, fix: 'the page tree names a page the export does not hold' });
+    else if (file.left) notices.push({ code: 'confluence_page_unreadable', path: page.href, fix: file.left });
+    else if (!file.data || !pageMeter.spend(file.size * PASSES)) notices.push(budgetNotice(pageMeter, page.href, 1, 1));
+    else s = file.data.toString('utf8');
     if (s === undefined) continue;
-    const ctx = { folder, real, pages, file: page.file, stem: path.basename(page.file, '.json'), copied: new Map(), taken: new Set(), next: new Map() };
+    const ctx = { real, pages, file: page.file, stem: path.basename(page.file, '.json'), copied: new Map(), taken: new Set(), next: new Map(), left: [] };
     const main = divInside(s, /\bid=["']main-content["']/i);
     const read = readHtml(links(macros(main || s), ctx), { wholePage: Boolean(main), limits: pageMeter });
     const meta = metaOf(s);
@@ -236,12 +235,17 @@ export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) 
     try {
       fs.mkdirSync(path.dirname(page.file), { recursive: true });
       fs.writeFileSync(page.file, jsonText(doc));
-      if (ctx.copied.size) fs.mkdirSync(files, { recursive: true });
-      for (const [from, name] of ctx.copied) fs.copyFileSync(path.join(folder, from), path.join(files, name));
+      const copies = [...ctx.copied].filter(([, name]) => name);
+      if (copies.length) fs.mkdirSync(files, { recursive: true });
+      for (const [from, name] of copies) {
+        const got = fileInside(real, from, MAX_ATTACHMENT);
+        if (got?.data) got.copy(path.join(files, name));
+        else ctx.left.push({ code: 'confluence_attachment_left_out', path: from, fix: got?.left ?? 'it changed while the export was imported' });
+      }
     } catch (error) {
       return { error: { kind: 'write', message: `cannot write: ${writeWords(error)}` }, output: shown(page.file) };
     }
-    docs.push({ output: shown(page.file), notices: read.notices.map((n) => ({ ...n, page: page.href })) });
+    docs.push({ output: shown(page.file), notices: [...read.notices, ...ctx.left].map((n) => ({ ...n, page: page.href })) });
   }
   return { docs, notices };
 }
