@@ -247,20 +247,24 @@ theme();
 dark.addEventListener('change', theme);
 `;
 
-// As preview's policy, but for a file: only the theme script runs (by its hash), inline styles apply,
+// As preview's policy, but for a file: only the theme script runs (by its hash), and render --search's when given, inline styles apply,
 // and the page loads nothing but the doc's own media.
-export const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto.createHash('sha256').update(themeScript).digest('base64')}'; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
+const hashOf = (script) => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`;
+const policyOf = (scripts) => `default-src 'none'; script-src ${scripts.map(hashOf).join(' ')}; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
+export const standalonePolicy = policyOf([themeScript]);
 
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
+ * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
+ * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '' }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${standalonePolicy}">
+<meta http-equiv="Content-Security-Policy" content="${script === undefined ? standalonePolicy : policyOf([themeScript, script])}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escHtml(title)}</title>
@@ -271,12 +275,12 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-${print ? `<style>\n${print.style}\n</style>\n` : ''}<script>${themeScript}</script>
+${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
-${print ? `${print.cover}\n` : ''}<main>
+${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
 ${body}</main>
-</body>
+${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 

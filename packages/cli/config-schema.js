@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { ARCHIVE_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
+import { ARCHIVE_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
@@ -121,6 +121,9 @@ export function configSchema() {
         },
         description: 'Doc kinds, such as "rfc", to the sections their docs need: check\'s structure check names each doc missing one, misordering them or under a minWords.',
       },
+      redact: object(REDACT_KEYS, {
+        allow: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Strings portable-doc redact never takes out, such as a published "press@example.com".' },
+      }, 'What portable-doc redact keeps.'),
       archive: object(ARCHIVE_KEYS, {
         keep: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of docs archive never moves, such as "policies/**".' },
       }, 'What portable-doc archive does.'),

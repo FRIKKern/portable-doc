@@ -1,0 +1,11 @@
+{
+  "description": "redact <file or folder> --json: each finding by file, JSON pointer, kind and length, never the text found", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["file", "path", "kind", "length"],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"},
+      "kind": {"enum": ["email", "phone", "secret", "host", "private"]}, "length": {"type": "integer"}
+    }
+  }
+}

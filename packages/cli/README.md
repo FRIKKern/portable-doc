@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -72,6 +72,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -106,7 +107,8 @@ published before `@portable-doc/cli`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file] [--by-tag tag] [--all-tags]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
+| [`merge-file <base> <ours> <theirs> [-o file]`](#merge-file) | merge two edits of one doc by block, as a git merge driver |
+| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -827,15 +829,39 @@ $ cat notes.json | npx portable-doc render --format text
   words in brackets. The print rules are inline CSS, so the page's
   Content-Security-Policy is unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
+- `--standalone --search` adds a search box at the top of the page, for a
+  long manual or runbook: typing ranks the page's sections as `portable-doc
+  search` does and lists up to ten, each with its heading and a snippet; the
+  arrow keys move through them, and Enter or a click scrolls to the section
+  and marks the words for a moment. The doc's search index, built as
+  `portable-doc index` builds it, and the reader are inline, so the page
+  needs no server and no network, and its Content-Security-Policy allows the
+  one more script by its hash. With scripts off, and in print, the box is
+  hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
+  refused (exit 2), naming its size:
+  `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --theme <t>` picks the page's look. Its colours, fonts and
+  spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
+  `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
+  light and a dark set, and code blocks, callouts, tables and a contents list
+  read only those, each text on its background at a contrast of 4.5:1 or
+  more. `auto`, the default, follows the reader's light or dark setting;
+  `light` and `dark` force one; `print` uses the print rules
+  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  stylesheet of your own after the built-in one, so it can set any property;
+  it must be inside the doc's folder or the working folder (else exit 2), and
+  one holding `</style>` is refused (exit 2), since a page cannot hold it.
+  With `--template`, both go into `{{themeCss}}`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
   doc's first 160 characters), `{{date}}` (`meta.date`),
   `{{social}}` (the tags `--standalone` writes; `--social` puts them
-  before `</head>` in a template with no `{{social}}`) and
+  before `</head>` in a template with no `{{social}}`), `{{themeCss}}`
+  (the `--theme` sheet and `--css` file, for a `<style>`) and
   `{{meta.key}}` for each string meta value. Every value but body,
-  contents and social is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  contents, social and themeCss is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
   lists the names there are. It works with `--section` and `-o`, not with
   `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
@@ -964,6 +990,7 @@ $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
+$ npx portable-doc publish content --to obsidian -o vault
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1013,6 +1040,16 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   title in the outline's order; and `index.html` loading Docsify 4.13.1, its
   front matter and alerts plugins, named by `--name` (default the folder's
   name), written only when absent unless `--force`.
+- `--to obsidian` writes an Obsidian vault: each doc as `<path>/<Title>.md`,
+  its title made a safe file name (`<Title 2>.md` on a clash in its folder), by
+  `render --format markdown --flavor obsidian` with YAML front matter (its
+  title, and meta such as `aliases` and `tags`); a link or
+  `[[wikilink]]` to a doc of the folder as `[[Title]]`,
+  `[[Title#Heading]]` or `[[Title|words]]` (`[[folder/Title]]` when two
+  notes share a title); each local image or linked file copied under
+  `attachments/` with its address set to match; and
+  `.obsidian/app.json` with wikilinks on and that attachment folder, written
+  only when absent unless `--force`. `import <vault> -o <folder>` reads it back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -2067,6 +2104,22 @@ adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
 
+## Redact
+
+```console
+$ npx portable-doc redact guide.json -o public/guide.json
+guide.json: /blocks/1/content/0/value: email (17 characters)
+guide.json: /blocks/5: private (212 characters)
+```
+
+Takes out, before a doc goes out, email addresses, phone numbers, keys and tokens
+(by their shapes, and long random hex or base64 in code), addresses only the
+writer's network reaches (as lint's `link-local` reads them) and blocks with role
+`private` or `meta.private: true`. Each finding becomes `[redacted <kind>]` and is
+printed by file, path, kind and length, never the text found. `-o` writes the
+result, `--check` exits 1 when anything would go, for CI, `--keep` leaves kinds,
+and portable-doc.json's `redact.allow` lists strings never redacted.
+
 ## Index
 
 ```console
@@ -2096,7 +2149,8 @@ or `/` for folder-style addresses); with no `-o` the index goes to stdout.
 `--sitemap` also writes `sitemap.xml` beside the index, each page's
 address with the day its doc last changed in git, and `robots.txt` naming
 it (one already there is kept unless `--force`); drafts and docs with
-`meta.noindex` are left out.
+`meta.noindex` are left out. A `sitemap.xml` already there that index did
+not write is kept too, and nothing is written (exit 2), unless `--force`.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.
@@ -4092,6 +4146,42 @@ links are joined as above, and `--toc` puts a contents block after the
 opening paragraph. `--all-tags` writes such a page for every tag, to
 `topics/<tag>.json` (or the `-o` folder); the page or folder written is
 never read as a part. Exit 1 when no doc carries the `--by-tag` tag.
+
+## Merge file
+
+`portable-doc merge-file <base> <ours> <theirs>` is a git merge driver for
+docs. Two branches that edit different blocks of one doc merge cleanly, even
+when their edits sit on nearby JSON lines, and the result is always a valid
+doc. Blocks are matched as `diff` matches them (by id, else by content); a
+block changed on one side takes that change, a block added on one side keeps
+its place, and a block removed on one side and unchanged on the other goes. A
+block both sides changed differently becomes a `Merge conflict` callout (tone
+`warning`) holding ours, then theirs, and the driver exits 1 so git marks the
+file as conflicted: edit the callout down to one version and commit. Title and
+meta merge the same way. When a side is not a doc, the same doc key changed
+on both sides, or the result would not validate, ours is left as it is and the
+driver exits 1, so git shows its own conflict.
+
+Set it up once per clone, then name the files it merges in `.gitattributes`:
+
+```console
+$ npx portable-doc hook install --merge-driver
+installed: merge driver portable-doc in .git/config
+```
+
+`--merge-driver` writes these two lines of git config, which can be set by hand
+instead:
+
+```sh
+git config merge.portable-doc.name "portable-doc merge by block"
+git config merge.portable-doc.driver "npx portable-doc merge-file %O %A %B --marker-size %L"
+```
+
+And `.gitattributes`, committed, sends the docs to it:
+
+```text
+*.json merge=portable-doc
+```
 
 ## Hook
 

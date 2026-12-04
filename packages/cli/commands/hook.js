@@ -12,9 +12,10 @@ import { UsageError, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9.85;
-export const synopsis = '<action> [--append] [--check] [--format] [--pre-push] [--new-only]';
+export const synopsis = '<action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]';
 export const summary = 'add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc';
 export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check] [--format] [--pre-push] [--new-only]
+       portable-doc hook install --merge-driver
 
 Manages a git pre-commit hook that runs "npx portable-doc validate --staged", so a commit with an
 invalid doc in it is refused. The hook goes in the folder git runs hooks from: core.hooksPath when
@@ -35,10 +36,13 @@ it is set, else the repo's own hooks folder. Our lines sit between a begin and a
              "npx portable-doc check --staged --new-since HEAD", the pre-push one "check --new-since"
              instead of --since, so old problems in a doc never block an edit to it. When
              portable-doc.json sets a baseline the hook runs plain check, which uses it, and install says so
+  --merge-driver with install alone, set merge.portable-doc in the repo's git config to run
+             "npx portable-doc merge-file %O %A %B --marker-size %L"; a .gitattributes line
+             "*.json merge=portable-doc" sends docs to it
 Exit: 0 done, or status installed (the pre-commit hook, or the pre-push one with --pre-push); 1
 install met a hook not ours, or status not installed or foreign; 2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
 
-export const flags = { '--append': 'append', '--check': 'check', '--format': 'format', '--pre-push': 'prePush', '--new-only': 'newOnly' };
+export const flags = { '--append': 'append', '--check': 'check', '--format': 'format', '--pre-push': 'prePush', '--new-only': 'newOnly', '--merge-driver': 'mergeDriver' };
 const ACTIONS = ['install', 'uninstall', 'status'];
 
 export const BEGIN = '# >>> portable-doc validate --staged >>>';
@@ -83,6 +87,8 @@ done
 ${PUSH_END}
 `;
 const SHEBANG = '#!/bin/sh\n';
+/** The git config --merge-driver sets: a merge driver named portable-doc that merges a doc by block. */
+export const MERGE_DRIVER = { 'merge.portable-doc.name': 'portable-doc merge by block', 'merge.portable-doc.driver': 'npx portable-doc merge-file %O %A %B --marker-size %L' };
 
 const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const out = (r) => (r.status === 0 ? r.stdout.replace(/\n$/, '') : undefined);
@@ -153,6 +159,7 @@ export async function run(args, io) {
   if (opts.format && action !== 'install') throw new UsageError('--format goes with install only');
   if (opts.newOnly && action !== 'install') throw new UsageError('--new-only goes with install only; status names a new-only hook');
   if (opts.prePush && (opts.check || opts.format)) throw new UsageError('--check and --format set the pre-commit hook; the pre-push one always runs check');
+  if (opts.mergeDriver && (action !== 'install' || opts.append || opts.check || opts.format || opts.prePush || opts.newOnly)) throw new UsageError('--merge-driver goes with install alone');
   const kind = opts.prePush ? 'pre-push' : 'pre-commit';
   const file = hookFile(process.cwd(), kind);
   if (file === undefined) {
@@ -160,6 +167,16 @@ export async function run(args, io) {
     return 2;
   }
   const named = (f) => shown(path.relative(process.cwd(), f) || f);
+  if (opts.mergeDriver) {
+    const config = named(path.resolve(out(git(['rev-parse', '--git-path', 'config'], process.cwd()))));
+    for (const [key, value] of Object.entries(MERGE_DRIVER)) {
+      const set = git(['config', key, value], process.cwd());
+      if (set.status !== 0) return io.stderr(`portable-doc hook: ${config}: ${shown(set.stderr.trim() || 'git config failed')}\n`), 2;
+    }
+    io.stdout(`installed: merge driver portable-doc in ${config}\n`);
+    io.stderr('portable-doc hook: add "*.json merge=portable-doc" to .gitattributes to merge docs with it\n');
+    return 0;
+  }
   const name = named(file);
   const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : undefined);
   let text;

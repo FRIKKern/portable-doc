@@ -33,11 +33,11 @@ const SAMPLES = {
   anchors: ['C'], apply: ['C', '--ops', 'D'], archive: ['C', '--unchanged-for', '1d'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], changelog: ['C', '--since', 'HEAD'], check: ['C'], cite: ['C'], codes: [], completion: ['bash'], config: ['OUT/'],
   convert: ['C', 'OUT/out.md'], diff: ['C', 'D'], digest: ['C', '--since', '2026-11-01', '--base-url', 'https://example.com'], doctor: ['C'], excerpt: ['C'], explain: ['C'], feed: ['C', '--base-url', 'https://example.com'],
   formats: [], find: ['tide', 'C'], format: ['C'], get: ['C', '/blocks/0'], graph: ['C'], history: ['C'], ids: ['C'], images: ['C'], import: ['C'],
-  index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'],
+  index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'], 'merge-file': ['C', 'C', 'D', '-o', 'OUT/merged.json'],
   'move-section': ['C', 'Tide', 'D'], new: ['OUT/new.json'], outline: ['C'], post: ['C', '--to', 'slack'], publish: ['C', '--to', 'mkdocs', '-o', 'OUT/site'],
   relink: ['./a.json', './b.json', 'C'], rename: ['C', 'OUT/renamed.json'], render: ['C', '--format', 'markdown'], replace: ['Tide', 'Ebb', 'C'], report: ['C'],
   schema: [], search: ['tide', 'C'], section: ['C', 'Tide'], set: ['C', '/blocks/1', 'text=Ebb'], split: ['C', '-o', 'OUT/parts'], stats: ['C'],
-  strings: ['export', 'C', '--to', 'nb'], table: ['C', 'p', 'transpose'], tags: ['C'], related: ['C'], tasks: ['C'], terms: ['--suggest', 'C'], toc: ['C'], tree: ['C'], types: [], upgrade: ['C'], validate: ['C'], words: ['C'],
+  strings: ['export', 'C', '--to', 'nb'], table: ['C', 'p', 'transpose'], tags: ['C'], related: ['C'], redact: ['C'], tasks: ['C'], terms: ['--suggest', 'C'], toc: ['C'], tree: ['C'], types: [], upgrade: ['C'], validate: ['C'], words: ['C'],
 };
 const HELP_ONLY = ['hook', 'lsp', 'preview', 'watch'];
 

@@ -12,7 +12,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { ARCHIVE_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config-parse.js';
+export { ARCHIVE_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -127,10 +127,10 @@ function givenFile(flag, value, why = ' cannot be read') {
 }
 
 /** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
-const outside = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+export const outside = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 
 /** The folder at or above `dir` holding .git, the repo's root; `dir` itself outside git. */
-function repoRoot(dir) {
+export function repoRoot(dir) {
   let root = dir;
   while (!fs.existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
   return fs.existsSync(path.join(root, '.git')) ? root : dir;

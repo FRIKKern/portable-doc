@@ -9,7 +9,7 @@
   {"name":"codes","order":2.1,"synopsis":"[code]","summary":"list the reason codes validate gives, or explain one with an example and the fix"},
   {"name":"render","order":3,"synopsis":"[file]","summary":"print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file"},
   {"name":"book","order":3.2,"synopsis":"<file or folder> -o <out.epub>","summary":"make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings"},
-  {"name":"publish","order":3.25,"synopsis":"<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>","summary":"write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline"},
+  {"name":"publish","order":3.25,"synopsis":"<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>","summary":"write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline"},
   {"name":"post","order":3.3,"synopsis":"<file> --to <slack or discord>","summary":"print a doc as Slack or Discord messages, or post them to a channel webhook"},
   {"name":"diff","order":4,"synopsis":"<a> <b>","summary":"compare two docs block by block"},
   {"name":"history","order":4.1,"synopsis":"<file>","summary":"list the git commits that changed a doc, with words and blocks added and removed"},
@@ -27,6 +27,7 @@
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
   {"name":"related","order":7.612,"synopsis":"<folder or file...> [--top <n>] [--doc <file>] [--write] [--json]","summary":"name the docs most like each doc by shared words, tags and links, or write a Related section"},
+  {"name":"redact","order":7.614,"synopsis":"<file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]","summary":"take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out"},
   {"name":"index","order":7.615,"synopsis":"<file or folder...>","summary":"write the search index of a folder as one JSON file a static site loads, ranked as search ranks"},
   {"name":"tasks","order":7.62,"synopsis":"<file or folder...>","summary":"list the open checklist items across docs, with file, the heading above and block path"},
   {"name":"words","order":7.65,"synopsis":"[file...]","summary":"list every distinct word in docs with its count and first place, for spell checks"},
@@ -61,6 +62,7 @@
   {"name":"split","order":9.7,"synopsis":"[file] -o <folder> [--level n]","summary":"write one doc per top-level heading into a folder"},
   {"name":"move-section","order":9.75,"synopsis":"<from.json> <section> <to.json>","summary":"move one heading's section into another doc and rewrite every #link to it"},
   {"name":"merge","order":9.8,"synopsis":"<file> <file>... [-o file] [--by-tag tag] [--all-tags]","summary":"join docs into one, renaming block ids that would clash"},
-  {"name":"hook","order":9.85,"synopsis":"<action> [--append] [--check] [--format] [--pre-push] [--new-only]","summary":"add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc"},
+  {"name":"merge-file","order":9.81,"synopsis":"<base> <ours> <theirs> [-o file]","summary":"merge two edits of one doc by block, as a git merge driver"},
+  {"name":"hook","order":9.85,"synopsis":"<action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]","summary":"add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc"},
   {"name":"completion","order":9.9,"synopsis":"<shell>","summary":"print a shell completion script for bash, zsh, fish or PowerShell"}
 ]
