@@ -890,6 +890,15 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --progress` (or `meta.progress: true` in the doc) adds a thin
+  reading progress bar fixed at the top of the page, a `progressbar` with
+  `aria-valuenow`, and an "N min left" note beside the contents list, or at
+  the top when there is none. The minutes are each section's reading time as
+  `stats --sections` gives it, inline as a small JSON list of heading
+  anchors and minutes; the script holds no doc text and uses no cookies,
+  storage or network. The bar eases only without `prefers-reduced-motion`;
+  with scripts off, and in print, neither shows. Headings get ids:
+  `npx portable-doc render notes.json --format html --standalone --progress -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
