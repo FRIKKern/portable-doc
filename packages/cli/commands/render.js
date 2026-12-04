@@ -21,6 +21,7 @@ import { loadDoc } from '../load-doc.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
 import { citeError, citeFor } from '../render-cite.js';
+import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -43,7 +44,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -73,6 +74,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         or Markdown that pastes into Notion as callouts, toggles and maths (notion)
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
+  --read-back           read the output back as import reads that format and list each block that
+                        came back another type, lost words or was not found (path: type -> type)
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
                         --heading-ids writes it), and the blocks after it up to the next as high
   --wikilinks <folder>  with --format html or markdown: each [[Target]] naming a doc in the folder
@@ -100,9 +103,10 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
 references doc, an unreadable --template or a {{name}} in it the doc has no value for, or an output
-that cannot be written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
+that cannot be written, 3 rendered with --round-trip but some blocks not kept, or with --read-back
+but some blocks changed (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -125,6 +129,7 @@ export async function run(args, io) {
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
   const width = number('--width', opts.width, { min: 20, max: 1000 });
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
+  if (opts.readBack && readerOf(format) === undefined) throw new UsageError(`--read-back is for a format import reads back, ${readBackList()}; ${format} has no reader`);
   if (opts.wikilinks !== undefined && ((format !== 'html' && format !== 'markdown') || opts.roundTrip)) throw new UsageError('--wikilinks is for --format html or markdown, without --round-trip');
   if (opts.wikilinks !== undefined && !isFolder(opts.wikilinks)) throw new UsageError(`--wikilinks takes a folder of docs, not "${shown(opts.wikilinks)}"`);
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
@@ -237,7 +242,13 @@ export async function run(args, io) {
   else out = format === 'markdown' ? toMarkdown(doc, resolve ? { ...options, resolveWikilink: resolve } : options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   if (lost) io.onLosses?.(lost.map((l) => ({ path: l.path, reason: REASONS[l.reason] ?? l.reason })));
-  const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
+  // --read-back lists each block a trip through the format changed, after the output is made; the exit says so too.
+  const changed = opts.readBack ? readBack(doc, format, out) : [];
+  const done = () => {
+    if (lost !== null) io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`);
+    if (changed.length) io.stderr(changed.map((c) => `${input.name}: ${changeLine(c)}\n`).join(''));
+    return lost?.length || changed.length ? 3 : 0;
+  };
   if (output === undefined) return io.stdout(out), done();
   try {
     fs.writeFileSync(output, out);
@@ -631,6 +642,13 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   The doc's title and meta, when strings (meta also lists of strings, true,
   false or numbers), open the Markdown as front matter (\`---\` lines), so \`import\` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (\`/title\`, \`/meta/<key>\`).
+- \`--read-back\` shows what a trip through the format costs, for each format
+  \`import\` reads back (\`--format rst\`, \`asciidoc\`, \`org\`, \`latex\` and the
+  rest; another is a usage error naming them). The output is written as
+  always, then read back in memory as \`import\` reads that format, its blocks
+  matched as \`diff\` matches them, and each top-level block that came back
+  another type, lost words or was not found is listed on stderr as
+  \`/blocks/2: tabs -> paragraph, 0 words lost\`; the exit is then 3.
 - \`--section install\` (or \`#install\`) renders only the top-level heading
   whose \`id\`, slug of its text or anchor (as \`--heading-ids\` writes it,
   \`setup-2\` for a second Setup) is \`install\`, and the blocks
