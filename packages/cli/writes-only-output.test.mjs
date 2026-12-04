@@ -30,6 +30,7 @@ const ROWS = [
   ['convert', ['convert', 'page.md', 'out/page.md'], ['out/']],
   ['diff', ['diff', 'guide.json', 'notes.json', '--html', '-o', 'out/diff.html'], ['out/']],
   ['digest', ['digest', '.', '--since', '2026-01-01', '--base-url', 'https://example.org/', '-o', 'out/digest.eml'], ['out/']],
+  ['doctor', ['doctor', '.', '--fix'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['excerpt', ['excerpt', 'guide.json', 'notes.json', '--index', 'out/index.json'], ['out/']],
   ['feed', ['feed', '.', '--base-url', 'https://example.org/', '-o', 'out/feed.xml'], ['out/']],
   ['format', ['format', 'guide.json', '--write'], ['guide.json']],
@@ -68,7 +69,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'doctor', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+const READ_ONLY = ['blame', 'cite', 'codes', 'completion', 'config', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
