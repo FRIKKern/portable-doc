@@ -2383,6 +2383,14 @@ outright), and a doc that would not validate after the change is left as it is
 are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
 that is not a doc or one that cannot be written.
 
+`--index` writes a page per topic: `tags/<tag>.json` under the first folder
+given (or `--out <folder>`), each a list of links to the docs carrying the tag
+with their `meta.summary` or first words, by title, and `tags/index.json`
+linking every tag page with its count of docs. The pages carry
+`meta.generated: true`, are rewritten on each run and are never read back as
+docs; with `lint.tags` set, a tag outside it gets no page and a note.
+`publish --tag-pages` adds the same pages to a site, in its own form.
+
 ## Strings
 
 ```console

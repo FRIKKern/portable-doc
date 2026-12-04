@@ -16,6 +16,7 @@ import { untilStopped } from '../convert-watch.js';
 import { loadDoc } from '../load-doc.js';
 import { addresses } from '../link-list.js';
 import { titleOf } from '../outline-folder.js';
+import { tagPages } from '../tag-pages.js';
 import { shown } from '../words.js';
 import { images } from './images.js';
 import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
@@ -76,6 +77,8 @@ obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a cl
                             hugo) or the site folder (docsify); a doc with meta.draft or meta.noindex true is left out
   --base-url <url>          with --sitemap: the http or https address the pages live under
   --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
+  --tag-pages               also publish tags/<tag> for each tag, linking the docs that carry it, and tags/index, as
+                            tags --index writes them (not with --watch); a doc there with meta.generated true is replaced
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
                             also write the newest version's pages under its latest name (default latest/), and open
                             each older version's page with a callout linking to the same page in the newest version
@@ -89,7 +92,7 @@ when two notes share a title). At most 10,000 docs; nothing outside the folder i
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -524,6 +527,21 @@ function watchSite(site, docs, pages, list, io, hooks) {
   return untilStopped({ command: 'publish', root: site.folder, recursive: true, pick, inputs: list, target: pageOf, reconvert: republish, gone: republish, prune: site.opts.prune, io, ...hooks });
 }
 
+/** --tag-pages: `docs` with tags --index's pages as docs of the folder at tags/; true when a doc of its own is in the way. */
+function withTagPages(docs, folder, given, io) {
+  const { pages, skipped } = tagPages(docs, path.join(folder, 'tags'), readConfig(folder)?.lint?.tags);
+  for (const tag of skipped) io.stderr(`portable-doc publish: ${shown(tag)} is not in lint.tags; no page published for it\n`);
+  for (const p of pages) {
+    const at = docs.findIndex((d) => d.file === p.file);
+    const id = posix(path.relative(folder, p.file)).replace(/\.json$/i, '');
+    const d = { file: p.file, name: path.join(given, `${id}.json`), doc: p.doc, id };
+    if (at === -1) docs.push(d);
+    else if (isMap(docs[at].doc) && isMap(docs[at].doc.meta) && docs[at].doc.meta.generated === true) docs[at] = d;
+    else return io.stderr(`${shown(docs[at].name)}: a doc of the folder is where --tag-pages puts a tag page; nothing written\n`), true;
+  }
+  return false;
+}
+
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
@@ -532,6 +550,7 @@ export async function run(args, io, hooks = {}) {
   if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
+  if (opts.watch && opts.tagPages) throw new UsageError('--tag-pages lists every doc, so it does not go with --watch');
   if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
@@ -567,6 +586,7 @@ export async function run(args, io, hooks = {}) {
     else docs.push(got.d);
   }
   if (invalid) return io.stderr('portable-doc publish: nothing written, a doc is invalid\n'), 1;
+  if (opts.tagPages && withTagPages(docs, folder, files[0], io)) return 1;
   if (latest && docs.some((d) => d.id.startsWith(`${latest.latest}/`))) throw new UsageError(`--latest writes ${shown(latest.latest)}, a folder that holds docs already`);
   if (latest) addNotices(docs, latest);
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
