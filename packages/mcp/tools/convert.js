@@ -10,7 +10,8 @@ import { FORMATS as FROM, handler as importDoc, schema as importSchema } from '.
 import { handler as renderDoc, schema as renderSchema } from './render.js';
 
 const FROM_NAMES = Object.keys(FROM);
-const { doc: _, format: renderFormat, ...RENDER_OPTIONS } = renderSchema.inputSchema.properties;
+// read_back stays render's own: convert gives what render gives for the format, not { output, changed }.
+const { doc: _, format: renderFormat, read_back: _readBack, ...RENDER_OPTIONS } = renderSchema.inputSchema.properties;
 const TO_NAMES = renderFormat.enum;
 
 export const order = 258;
