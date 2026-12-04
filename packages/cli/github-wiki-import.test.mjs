@@ -100,3 +100,22 @@ test('a page of 100,000 wiki links and 50,000 open brackets is cut by the meter 
   assert.ok(cut.notices.some((n) => n.code === 'import_work_spent' && /links past/.test(n.fix)));
   assert.ok(cut.doc.blocks[0].content.some((n) => n.type === 'wikilink'), 'links past the budget kept as written');
 });
+
+test('--from github-wiki leaves out a page hard-linked to a file outside the folder, and refuses such a sidebar, each by name', { skip: process.platform === 'win32' }, () => {
+  const secret = path.join(tmp, 'secret.md');
+  fs.writeFileSync(secret, 'SECRET\n');
+  const hard = path.join(tmp, 'hard');
+  fs.mkdirSync(hard);
+  fs.writeFileSync(path.join(hard, 'Home.md'), 'Home words.\n');
+  fs.linkSync(secret, path.join(hard, 'Leak.md'));
+  const out = path.join(tmp, 'hard-out');
+  const r = run(['import', hard, '-o', out, '--from', 'github-wiki', '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).notices.filter((n) => n.code === 'wiki_page_unreadable'), [{ code: 'wiki_page_unreadable', path: 'Leak.md', fix: 'Leak.md is a hard link, which can be a file from outside the export, so it is not read' }]);
+  assert.deepEqual(fs.readdirSync(out).sort(), ['Home.json', 'index.json']);
+  assert.doesNotMatch(fs.readFileSync(path.join(out, 'index.json'), 'utf8'), /SECRET/);
+  fs.linkSync(secret, path.join(hard, '_Sidebar.md'));
+  const side = run(['import', hard, '-o', path.join(tmp, 'hard-out-2'), '--from', 'github-wiki']);
+  assert.equal(side.status, 2);
+  assert.match(side.stderr, /_Sidebar\.md is a hard link, which can be a file from outside the export, so it is not read/);
+});

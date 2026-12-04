@@ -9,15 +9,16 @@ import { CONFIG_FILE, excluder, findConfig, readConfig } from '../config.js';
 import { UsageError, htmlMissing, parseArgs, parseDoc, stylesheet } from '../shared.js';
 import { shown } from '../words.js';
 import { arg, fail, fileChecks, pass } from '../doctor-files.js';
+import { FIX_STEPS, fixSetup } from '../doctor-fix.js';
 import { hookFile, isOurs } from './hook.js';
 
 export const order = 1.2;
-export const synopsis = '[folder] [--docs <folder>] [--json]';
+export const synopsis = '[folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]';
 export const summary = "check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs";
-export const usage = `Usage: portable-doc doctor [folder] [--docs <folder>] [--json]
+export const usage = `Usage: portable-doc doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]
 
 Checks the folder's setup (default the working one) and prints one line per check: ok, or the
-problem and the command that fixes it. It writes nothing.
+problem and the command that fixes it. Without --fix it writes nothing.
   node     the Node running it is at or above the version portable-doc's engines field asks
   config   portable-doc.json is found and its reader takes it
   hook     the git pre-commit hook is installed and runs portable-doc, as "hook status" reports
@@ -33,10 +34,23 @@ Then one check for each of these portable-doc.json names, read as the command th
   index         the search index is current with the docs folder's docs, or it is stale
   lsp           the lsp settings are known and in range
   --docs <folder>   the docs folder, inside the folder (default docs)
-  --json            print { checks: [{ name, ok, detail, fix }] }, fix null when ok
-Exit: 0 every check passed, 1 some check failed, 2 usage error.`;
+  --fix             repair what the checks find, by the code of the command that owns it, one
+                    line a step: wrote, skipped (and why) or refused. config: init's default
+                    portable-doc.json when there is none; an unknown key or rule in one is kept,
+                    shown with the closest known name. hook: what "hook install --check" writes.
+                    editor: init's json.schemas entry and schema file. doc: init's starter doc
+                    in a missing or empty docs folder. baseline: "check --write-baseline" to the
+                    configured file. templates, journal: the configured folder, made
+  --dry-run         with --fix, print the steps without writing anything
+  --only <step>     with --fix, run only this step: ${FIX_STEPS.join(', ')}
+  --yes             with --fix, add our lines to a pre-commit hook not ours and write over a
+                    baseline file that is not one; without it both are refused
+  --json            print { checks: [{ name, ok, detail, fix }] }, fix null when ok; with --fix
+                    also steps: [{ step, file, done, why }], the checks then as they are after
+Exit: 0 every check passed (with --fix: no step was refused), 1 some check failed (with --fix: a
+step was refused), 2 usage error or a file that cannot be written.`;
 
-export const flags = { '--docs': 'docs=', '--json': 'json' };
+export const flags = { '--docs': 'docs=', '--fix': 'fix', '--dry-run': 'dryRun', '--only': 'only=', '--yes': 'yes', '--json': 'json' };
 
 const MAX_FILES = 10_000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -150,6 +164,9 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('doctor takes one folder');
   if (files[0] === '-') throw new UsageError('doctor checks a folder; it does not read stdin');
+  const loose = [['dryRun', '--dry-run'], ['only', '--only'], ['yes', '--yes']].find(([k]) => opts[k] !== undefined && !opts.fix);
+  if (loose) throw new UsageError(`${loose[1]} goes with --fix`);
+  if (opts.only !== undefined && !FIX_STEPS.includes(opts.only)) throw new UsageError(`--only names a step: ${FIX_STEPS.join(', ')}`);
   const dir = path.resolve(files[0] ?? '.');
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError(`${shown(files[0])} is not a folder`);
   const docs = path.relative(dir, path.resolve(dir, opts.docs ?? 'docs')).split(path.sep).join('/');
@@ -157,7 +174,7 @@ export async function run(args, io) {
   const rel = path.relative(process.cwd(), dir);
   const init = `npx portable-doc init${rel ? ` ${arg(rel)}` : ''}${docs === 'docs' ? '' : ` --docs ${arg(docs)}`}`;
   const cd = rel ? `cd ${arg(rel)} && ` : '';
-  const checks = [
+  const find = () => [
     ['node', () => nodeCheck()],
     ['config', () => configCheck(dir, init)],
     ['hook', () => hookCheck(dir, cd)],
@@ -172,6 +189,8 @@ export async function run(args, io) {
       return { name, ...fail(`cannot be checked: ${shown(error?.message ?? String(error))}`, 'fix what the message names and run doctor again') };
     }
   });
+  if (opts.fix) return fixSetup({ dir, docs, find, dryRun: opts.dryRun, only: opts.only, yes: opts.yes, json: opts.json }, io);
+  const checks = find();
   if (opts.json) io.stdout(`${JSON.stringify({ checks }, null, 2)}\n`);
   else for (const c of checks) io.stdout(c.ok ? `${c.name}: ok, ${c.detail}\n` : `${c.name}: ${c.detail}; fix: ${c.fix}\n`);
   return checks.every((c) => c.ok) ? 0 : 1;
@@ -190,7 +209,7 @@ docs: ok, 12 docs in docs, none fails validate
 \`\`\`
 
 Checks a repo's setup in one run, one line per check: \`ok\`, or the problem
-and the command that fixes it; it writes nothing. The checks are listed in
+and the command that fixes it; without \`--fix\` it writes nothing. The checks are listed in
 \`portable-doc doctor --help\`. A bad \`portable-doc.json\` is shown with the
 config reader's own message (see [A config file](#a-config-file)); the hook is
 judged as \`hook status\` judges it (see [Hook](#hook)). Most fixes are
@@ -198,4 +217,18 @@ judged as \`hook status\` judges it (see [Hook](#hook)). Most fixes are
 The docs count looks at no more than 10,000 files, so a huge repo stays fast.
 \`--docs <folder>\` names the docs folder (default \`docs\`); \`--json\` prints
 \`{ checks: [{ name, ok, detail, fix }] }\`. Exit 0 when every check passes, 1
-when any fails.`;
+when any fails.
+
+\`--fix\` repairs what the checks find, each by the code of the command that
+owns it, and prints one line a step: \`wrote\`, \`skipped\` (and why) or
+\`refused\`. A missing \`portable-doc.json\` gets init's default one, a missing
+hook what \`hook install --check\` writes, a missing editor setting init's
+\`json.schemas\` entry and schema file, an empty docs folder init's starter
+doc, a missing baseline \`check --write-baseline\` to the configured file, and
+a missing templates or journal folder is made. An unknown key in
+\`portable-doc.json\` is never removed: the step is refused, naming the closest
+known key. A pre-commit hook not ours, or a baseline file that is not one, is
+refused without \`--yes\`. \`--dry-run\` prints the steps and writes nothing;
+\`--only <step>\` runs one of them. With \`--json\` the output also holds
+\`steps: [{ step, file, done, why }]\`, and the checks are as they are after
+the repairs. Exit 1 when a step was refused.`;

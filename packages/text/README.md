@@ -288,6 +288,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `ssml` | SSML for text-to-speech services such as Azure, Google and Polly | `.ssml` | `writers/ssml.js` | no | yes |
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
+| `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -1771,6 +1772,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
+| `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
@@ -1790,6 +1792,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `zettel` | Zettelkasten folder | a folder | `../cli/import-formats/zettel.js` | no |
 | `medium` | Medium export folder | a folder | `../cli/import-formats/medium.js` | no |
 | `notion` | Notion export folder | a folder | `../cli/import-formats/notion.js` | no |
+| `confluence-html` | Confluence space HTML export folder | a folder | `../cli/import-formats/confluence-html.js` | no |
 <!-- import-formats:end -->
 
 ## Import notices

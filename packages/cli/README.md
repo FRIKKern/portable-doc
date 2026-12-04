@@ -46,7 +46,7 @@ published before `@portable-doc/cli`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
-| [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
+| [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
@@ -71,6 +71,7 @@ published before `@portable-doc/cli`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -263,7 +264,7 @@ docs: ok, 12 docs in docs, none fails validate
 ```
 
 Checks a repo's setup in one run, one line per check: `ok`, or the problem
-and the command that fixes it; it writes nothing. The checks are listed in
+and the command that fixes it; without `--fix` it writes nothing. The checks are listed in
 `portable-doc doctor --help`. A bad `portable-doc.json` is shown with the
 config reader's own message (see [A config file](#a-config-file)); the hook is
 judged as `hook status` judges it (see [Hook](#hook)). Most fixes are
@@ -272,6 +273,20 @@ The docs count looks at no more than 10,000 files, so a huge repo stays fast.
 `--docs <folder>` names the docs folder (default `docs`); `--json` prints
 `{ checks: [{ name, ok, detail, fix }] }`. Exit 0 when every check passes, 1
 when any fails.
+
+`--fix` repairs what the checks find, each by the code of the command that
+owns it, and prints one line a step: `wrote`, `skipped` (and why) or
+`refused`. A missing `portable-doc.json` gets init's default one, a missing
+hook what `hook install --check` writes, a missing editor setting init's
+`json.schemas` entry and schema file, an empty docs folder init's starter
+doc, a missing baseline `check --write-baseline` to the configured file, and
+a missing templates or journal folder is made. An unknown key in
+`portable-doc.json` is never removed: the step is refused, naming the closest
+known key. A pre-commit hook not ours, or a baseline file that is not one, is
+refused without `--yes`. `--dry-run` prints the steps and writes nothing;
+`--only <step>` runs one of them. With `--json` the output also holds
+`steps: [{ step, file, done, why }]`, and the checks are as they are after
+the repairs. Exit 1 when a step was refused.
 
 ## New
 
@@ -776,6 +791,15 @@ $ cat notes.json | npx portable-doc render --format text
   text, named on stderr. A section's notes blocks are its speaker notes. The
   file holds no clock, so the same doc writes the same bytes. `-o` is needed,
   and `--section` works as for html.
+- `--format gemtext` prints the doc as Gemini gemtext (`.gmi`) for Gemini
+  capsules: `#`, `##` and `###` headings (deeper levels as `###`), a paragraph
+  one line, each link a `=> address words` line after its paragraph, an image
+  `=> src alt`, list items as `*` lines (nested ones flattened, numbered ones
+  keeping their number), `>` quotes, code, diagrams and tables in
+  preformatted blocks, a callout a `>` line of its label then its body, and
+  the footnotes as a list at the end. A line of text that would read as
+  gemtext line syntax gets a zero-width space first; only safe addresses are
+  written. `-o` and `--section` work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -1001,6 +1025,12 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   nothing writes nothing. A doc saved invalid keeps its last page. A deleted
   doc's page is left and named; `--prune` removes it. The site folder is
   never watched, even inside the docs folder. Ctrl-C stops it with exit 0.
+- `--sitemap --base-url <url>` also writes `sitemap.xml`, each page's
+  address under the URL (`--ext` as `index` takes it) with the day its doc
+  last changed in git, and `robots.txt` naming it (one already there is
+  kept unless `--force`), where the site serves its top: `docs/` for
+  MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
+  Drafts and docs with `meta.noindex` are left out.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
@@ -2012,6 +2042,30 @@ a doc was added, removed or edited since, every doc is read as without it, and
 holds a word, 1 when none does, 2 for an unreadable file, bad JSON, a file that
 is not a doc or an index that cannot be rewritten.
 
+## Related
+
+```console
+$ npx portable-doc related docs
+docs/guide.json
+  0.42  docs/notes.json
+docs/notes.json
+  0.42  docs/guide.json
+```
+
+For each doc, the docs most like it, so a reader who finishes a page finds what
+else covers the same ground. Every pair is scored in one pass over the words
+`search` indexes (folded, a heading word counted three times, common words left
+out, each word weighted down by how many docs hold it): the cosine of the two
+docs' word weights, plus 0.1 for each tag both use and 0.2 when either links to
+the other. No network, no model. `--top 5` lists five for each (1 to 10,
+default 3), `--doc docs/guide.json` only that doc's, and `--json` prints
+`[{ doc, related: [{ doc, score }] }]`. `--write` ends each doc with a
+Related section, a heading with id `related` and a list (id `related-list`)
+linking each match by its title; a later run replaces that section rather than
+adding another, and does not count it as words or links. Exit 0 listed or
+written, 1 when a doc would not validate with its section and is left as it is,
+2 for a usage error or a doc that cannot be read or written.
+
 ## Index
 
 ```console
@@ -2038,6 +2092,10 @@ searchFile(index, 'install windows', { limit: 5 }); // [{ file, url, heading, an
 `--base-url` gives each doc a page address, its path under the folder with
 `.json`, `.md` or `.markdown` replaced by `--ext` (`.html` by default,
 or `/` for folder-style addresses); with no `-o` the index goes to stdout.
+`--sitemap` also writes `sitemap.xml` beside the index, each page's
+address with the day its doc last changed in git, and `robots.txt` naming
+it (one already there is kept unless `--force`); drafts and docs with
+`meta.noindex` are left out.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.

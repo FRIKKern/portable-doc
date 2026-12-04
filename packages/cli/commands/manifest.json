@@ -1,7 +1,7 @@
 [
   {"name":"validate","order":1,"synopsis":"[file...] [--staged]","summary":"check docs against the PortableDoc schema"},
   {"name":"init","order":1.1,"synopsis":"[folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]","summary":"set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc"},
-  {"name":"doctor","order":1.2,"synopsis":"[folder] [--docs <folder>] [--json]","summary":"check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs"},
+  {"name":"doctor","order":1.2,"synopsis":"[folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]","summary":"check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs"},
   {"name":"new","order":1.2,"synopsis":"[file] [--title T] [--template NAME] [--list] [--force]","summary":"write a starter doc that validates, to try the other commands on"},
   {"name":"config","order":1.3,"synopsis":"[folder or doc] [--json] [--key <dotted.key>] [--check]","summary":"print every setting in effect for a folder, with the file, extends, profile or default it came from"},
   {"name":"format","order":1.5,"synopsis":"[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]","summary":"lay a doc's JSON out one way, or list the files that are not"},
@@ -26,6 +26,7 @@
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
+  {"name":"related","order":7.612,"synopsis":"<folder or file...> [--top <n>] [--doc <file>] [--write] [--json]","summary":"name the docs most like each doc by shared words, tags and links, or write a Related section"},
   {"name":"index","order":7.615,"synopsis":"<file or folder...>","summary":"write the search index of a folder as one JSON file a static site loads, ranked as search ranks"},
   {"name":"tasks","order":7.62,"synopsis":"<file or folder...>","summary":"list the open checklist items across docs, with file, the heading above and block path"},
   {"name":"words","order":7.65,"synopsis":"[file...]","summary":"list every distinct word in docs with its count and first place, for spell checks"},
