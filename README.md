@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 157 changes · portable-doc accessibility scores each doc from 0 to 100 for screen reader and keyboard readers, with its findings by kind and the three fixes that help most; report gains an Accessibility column and the MCP accessibility tool gives the same JSON ([#2313](https://github.com/FRIKKern/portable-doc/pull/2313))
+- **Today** · 160 changes · lint --fix names the language of a code block that has none when its code clearly reads as JSON, YAML, shell, HTML, CSS, SQL, Python or JavaScript ([#2315](https://github.com/FRIKKern/portable-doc/pull/2315))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
