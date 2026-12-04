@@ -43,6 +43,7 @@ import { citedOf, readReferences, referencesSource, splitCite, storedCite, store
 import { CitePane } from './cite-pane.jsx';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
+import { pastedTable } from './paste-table.js';
 import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 import { draftAge, pageStorage } from './draft.js';
@@ -839,8 +840,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       return addImage(area, image);
     }
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
-    const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
-    if (!pasted) return;
+    const text = plain ? '' : (event.clipboardData?.getData('text/plain') ?? '');
+    // A spreadsheet range goes in as one table block; one cell pastes as text.
+    const pasted = pastedTable(html, text, area.value, area.selectionStart) ?? pastedHtml(html, area.value, area.selectionStart, undefined, text);
+    if (!pasted || pasted.plain) return;
     event.preventDefault();
     if (pasted.newDoc) return fromHtml(html);
     if (pasted.error) return setStatus(`Cannot paste: ${pasted.error}.`);
@@ -1314,7 +1317,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in, and a range from a spreadsheet adds a table; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
           <ImportNotices notes={importNotes} onJump={jump} />
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
