@@ -25,7 +25,8 @@ async function stillWorks(client) {
 
 function refused(result, tool) {
   assert.equal(result.isError, true, result.content[0].text.slice(0, 200));
-  assert.match(result.structuredContent.error, new RegExp(`^the ${tool} reply would be \\d+ bytes, over the \\d+ one reply may carry`));
+  assert.equal(result.structuredContent.error.code, 'too_large');
+  assert.match(result.structuredContent.error.message, new RegExp(`^the ${tool} reply would be \\d+ bytes, over the \\d+ one reply may carry`));
 }
 
 describe('large answers over stdio with the SDK client', () => {

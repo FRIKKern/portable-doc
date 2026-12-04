@@ -15,7 +15,7 @@ export const isSet = (side) => Array.isArray(side) && isMap(side[0]) && Object.h
 
 // The list as a Map of name → doc as sent; InvalidParams for a bad entry, a name given twice or too many docs.
 function named(list, size, side) {
-  if (list.length > MAX_SET_DOCS) throw bad(`${side} lists ${list.length} docs; give 1 to ${MAX_SET_DOCS}`);
+  if (list.length > MAX_SET_DOCS) throw bad(`${side} lists ${list.length} docs; give 1 to ${MAX_SET_DOCS}`, 'too_many');
   const docs = new Map();
   list.forEach((entry, i) => {
     if (!isMap(entry) || typeof entry.name !== 'string' || entry.name === '') throw bad(`${side}[${i}] must be { name, doc } with a name that is not empty`);
