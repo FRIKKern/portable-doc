@@ -80,3 +80,8 @@ my\-tool \- x
 `);
   assert.equal(toMan([{ type: 'paragraph', text: 'one word' }]), '.TH "UNTITLED" "1" "" ""\n.PP\none word\n');
 });
+
+test('toMan writes a mark inside another in both fonts, then goes back to the outer one', () => {
+  const nested = [{ type: 'paragraph', content: [{ type: 'strong', children: [t('bold '), { type: 'em', children: [t('both')] }, t(' tail '), { type: 'strong', children: [t('still')] }] }, t(' and '), t('x', ['strong', 'em'])] }];
+  assert.ok(toMan(nested).endsWith('.PP\n\\f[B]bold \\f[BI]both\\f[B] tail still\\f[R] and \\f[BI]x\\f[R]\n'), toMan(nested));
+});

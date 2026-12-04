@@ -22,7 +22,10 @@ const para = (s) => (text(s) === '' ? '' : `.PP\n${text(s)}`);
 const paras = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
 // A macro's argument, quoted.
 const arg = (s) => `"${s.replace(/"/g, '\\[dq]')}"`;
-const font = (f, s) => (s.trim() === '' ? s : `\\f[${f}]${s}\\f[R]`);
+// A font laid over the one around it: B inside I is BI, roff's bold italic.
+const over = (cur, f) => ['B', 'I'].filter((x) => cur.includes(x) || f.includes(x)).join('');
+// Words in font f, then back to the font around them (`cur`, roman when none). A font already on is not written again.
+const font = (f, s, cur = '') => (s.trim() === '' || over(cur, f) === cur ? s : `\\f[${over(cur, f)}]${s}\\f[${cur || 'R'}]`);
 
 /* ── inline: the plain-text writer's leaves (inline.js flatten), each in roff ── */
 
@@ -32,7 +35,7 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 // A link is its words, then its address in angle brackets; an anchor in the doc is its words alone.
 const href = (url, label) => (url === null || url.startsWith('#') ? label : label.trim() === '' ? `<${esc(url)}>` : `${label} <${esc(url)}>`);
 
-function leaf(n, linked) {
+function leaf(n, linked, cur) {
   let t = leafValue(n);
   let f = '';
   let url;
@@ -52,23 +55,23 @@ function leaf(n, linked) {
       default: break;
     }
   }
-  const out = f ? font(f, esc(t)) : esc(t);
+  const out = f ? font(f, esc(t), cur) : esc(t);
   return url === undefined ? out : href(url, out);
 }
 
-/** Inline content as roff, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
+/** Inline content as roff, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH; `cur` is the font around it. */
+function inline(nodes, depth = 0, linked = false, cur = '') {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked, cur)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
+  const kids = (inLink = linked, f = '') => inline(asList(n.children), depth + 1, inLink, over(cur, f));
   switch (str(n.type)) {
-    case 'text': return leaf(n, linked);
-    case 'strong': case 'bold': return font('B', kids());
-    case 'em': case 'italic': case 'underline': return font('I', kids());
-    case 'code': return font('B', esc(codeValue(n)));
+    case 'text': return leaf(n, linked, cur);
+    case 'strong': case 'bold': return font('B', kids(linked, 'B'), cur);
+    case 'em': case 'italic': case 'underline': return font('I', kids(linked, 'I'), cur);
+    case 'code': return font('B', esc(codeValue(n)), cur);
     case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
     case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
@@ -78,7 +81,7 @@ function inline(nodes, depth = 0, linked = false) {
     default: {
       // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
       const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+      return run ? inline(run, depth + 1, linked, cur) : esc(objectText(n));
     }
   }
 }
