@@ -188,16 +188,21 @@ function metaOf(s) {
 
 /** Import the Confluence HTML export `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
 export function importConfluenceHtml(folder, out, { ids = false, limits } = {}) {
+  const meter = meterFor(limits);
   let index;
   let real;
   try {
-    index = fs.readFileSync(path.join(folder, 'index.html'), 'utf8');
+    // index.html as every page: the folder's own regular file (import --from skips isConfluenceHtml), sized before it is read.
+    const file = path.join(folder, 'index.html');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile()) throw new Error('index.html is not a regular file of the export');
+    if (stat.size > meter.limits.budget) throw new Error(`index.html is over the import's work budget of ${meter.limits.budget}`);
+    index = fs.readFileSync(file, 'utf8');
     real = fs.realpathSync(folder);
   } catch (error) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
   const notices = [];
-  const meter = meterFor(limits);
   meter.spend(index.length);
   const { root, cut } = treeOf(index, meter);
   if (cut !== undefined) {
