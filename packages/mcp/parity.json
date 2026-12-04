@@ -17,6 +17,7 @@
     "gap": "no tool argument yet"
   },
   "commands": {
+    "accessibility": { "tool": "accessibility", "flags": { "--min": { "none": "format" }, "--json": { "none": "format" } } },
     "anchors": { "tool": "anchors", "flags": {
       "--since": "before", "--json": { "none": "format" }, "--check": { "none": "format" }, "--redirects": { "none": "file" }, "--redirects-format": { "none": "file" }, "--merge": { "none": "file" },
       "--unused": { "none": "file" }, "--ignore-toc": { "none": "gap" }, "--min-level": { "none": "gap" },
