@@ -84,6 +84,8 @@ const RUNS = {
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  // With a portable-doc.json beside the samples, so the rows are real ones.
+  vars: { args: (d) => (fs.writeFileSync(path.join(d, 'portable-doc.json'), '{ "vars": { "place": "Harbour" } }\n'), ['vars', d, '--json']) },
   versions: { args: (d) => {
     for (const v of ['v1', 'v2']) fs.mkdirSync(path.join(d, v)), fs.copyFileSync(path.join(d, 'a.json'), path.join(d, v, 'a.json'));
     fs.copyFileSync(path.join(d, 'b.json'), path.join(d, 'v1', 'b.json'));

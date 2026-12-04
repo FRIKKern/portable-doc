@@ -239,6 +239,10 @@ function rulesOf(checks) {
     out.push({ check: 'image-size', rule: 'image-ratio', short: 'An image\'s declared width and height have another shape than its file', help: 'Run portable-doc images --fix, or set the height to keep the file\'s ratio.' });
     out.push({ check: 'image-size', rule: 'image-upscaled', short: 'An image is declared more than twice as wide as its file', help: 'Use a larger file, or declare a smaller width.' });
   }
+  if (checks.includes('vars')) {
+    out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
+    out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

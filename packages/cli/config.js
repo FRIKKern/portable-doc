@@ -58,6 +58,9 @@ export function readConfig(from = process.cwd(), choice = {}) {
   return readConfigSources(from, choice)?.config ?? null;
 }
 
+/** The vars of the portable-doc.json found from `file`'s folder (stdin, "-": the working folder), or null; output commands fill a doc's {{name}}s with them (vars.js). */
+export const varsFor = (file) => readConfig(file === '-' ? process.cwd() : path.dirname(path.resolve(file)))?.vars ?? null;
+
 /** The flags every command reading portable-doc.json takes, parsed one way: configOf reads what they ask for. */
 export const CONFIG_FLAGS = { '--no-config': 'noConfig', '--config': 'configFile=', '--config-profile': 'configProfile=' };
 
