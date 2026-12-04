@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 29 changes · MCP config gives an agent the effective settings of a portable-doc.json it holds, extends and profile applied, each value with its source ([#1991](https://github.com/FRIKKern/portable-doc/pull/1991))
+- **Today** · 31 changes · import reads a BBCode forum post (.bbcode, .bb): [h1] and bold [size] lines as headings, marks, links, nested lists, [quote="name"] with its cite, [code=lang], [table], [img] and [spoiler] ([#1994](https://github.com/FRIKKern/portable-doc/pull/1994))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change

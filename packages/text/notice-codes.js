@@ -7,7 +7,7 @@
 // notice-codes.test.mjs fails on a code not here and on a stale README.
 // The Markdown readers (mdx, quarto, opml, outliner) may also emit any `markdown` code.
 
-const ALL = ['markdown', 'mdx', 'quarto', 'html', 'org', 'latex', 'confluence', 'asciidoc', 'rst', 'wikitext', 'outliner', 'opml', 'docbook', 'text', 'rtf'];
+const ALL = ['markdown', 'mdx', 'quarto', 'html', 'org', 'latex', 'confluence', 'asciidoc', 'rst', 'wikitext', 'outliner', 'opml', 'docbook', 'text', 'rtf', 'bbcode'];
 const row = (code, importers, meaning) => Object.freeze({ code, importers: Object.freeze(importers), meaning });
 
 /** The table: { code, importers, meaning } per code, by kind, in the order the README lists them. */
@@ -17,7 +17,7 @@ export const NOTICE_CODES = Object.freeze([
   row('import_fell_back', ['markdown'], 'the whole text is kept as one code block'),
   row('nesting_kept_as_text', ['markdown', 'html', 'confluence', 'latex'], 'blocks nested past the limits keep their words in the block above'),
   row('nesting_flattened', ['docbook', 'opml'], 'elements or outlines nested past the limit are read one level up; every word is kept'),
-  row('markup_kept_as_text', ['latex', 'confluence', 'docbook'], 'a command, environment, macro or element with no doc form keeps its words'),
+  row('markup_kept_as_text', ['latex', 'confluence', 'docbook', 'bbcode'], 'a command, environment, macro or element with no doc form keeps its words'),
   row('include_not_followed', ['markdown', 'latex', 'org'], 'an include is kept as written; the file it names is never read'),
   row('list_item_split', ['markdown'], "a list item's text is split into a new item"),
   row('old_name_dropped', ['markdown'], 'a field under an old name is dropped for its current name'),

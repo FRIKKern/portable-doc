@@ -522,7 +522,7 @@ export function fromAsciiDoc(adoc, limits) {
     }
     if (isItem(line)) {
       titled();
-      return list(i, to, out, pend);
+      return list(i, to, out, pend, d);
     }
     if (/^[ \t]/.test(line) || style === 'literal' || style === 'source' || lang) {
       let k = i;
@@ -585,8 +585,8 @@ export function fromAsciiDoc(adoc, limits) {
     return { type: 'table', ...(hasHead ? { head: rows.shift() } : {}), rows };
   }
 
-  /** The list that starts at lines[i] pushed to `out`; the index after it. */
-  function list(i, to, out, pend) {
+  /** The list that starts at lines[i] pushed to `out`; the index after it. A `+` line joins the block after it to the item above. */
+  function list(i, to, out, pend, d) {
     const items = [];
     const markers = [];
     let k = i;
@@ -600,8 +600,12 @@ export function fromAsciiDoc(adoc, limits) {
           markers.push(marker);
           lvl = markers.length - 1;
         } else markers.length = lvl + 1;
-        items.push({ lvl, ordered: marker[0] === '.', words: [m[2]], number: /^\d/.test(m[1]) ? Number(m[1].slice(0, -1)) : undefined, children: [] });
+        items.push({ lvl, ordered: marker[0] === '.', words: [m[2]], number: /^\d/.test(m[1]) ? Number(m[1].slice(0, -1)) : undefined, blocks: [], children: [] });
         k++;
+        continue;
+      }
+      if (l.trim() === '+' && k + 1 < to && !blank(lines[k + 1]) && !isItem(lines[k + 1])) {
+        k = step(k + 1, to, items.at(-1).blocks, d + 1, { style: '', id: '', options: new Set(), pos: [], named: {} });
         continue;
       }
       if (blank(l) || comment(l)) {
@@ -630,7 +634,7 @@ export function fromAsciiDoc(adoc, limits) {
         }
         group.push(items[at++]);
       }
-      const shaped = group.map((it) => (it.children.length ? { content: inline(it.words.join(' ')), children: it.children } : inline(it.words.join(' '))));
+      const shaped = group.map((it) => (it.blocks.length + it.children.length ? { content: inline(it.words.join(' ')), children: [...it.blocks, ...it.children] } : inline(it.words.join(' '))));
       const start = lvl === 0 ? Number(pend.named.start ?? first.number ?? 1) : first.number ?? 1;
       return { type: 'list', ordered: first.ordered, ...(first.ordered && Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: shaped };
     };
