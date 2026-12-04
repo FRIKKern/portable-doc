@@ -69,6 +69,17 @@ test('a configured baseline that is missing is written by check --write-baseline
   assert.ok(fs.statSync(at('templates')).isDirectory());
 });
 
+test('a baseline, templates or journal path outside the repo is refused, and nothing is written there', () => {
+  for (const [key, name] of [['baseline', 'escape-baseline.json'], ['templates', 'escape-templates'], ['journal', 'escape-journal']]) {
+    const { cli, at } = repo();
+    fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ [key]: `../${name}` }));
+    const r = cli('doctor', '--fix', '--yes');
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, new RegExp(`^${key}: refused \\.\\./${name.replace('.', '\\.')} \\(is outside the repo; nothing is written there: edit "${key}" in portable-doc\\.json\\)$`, "m"));
+    assert.ok(!fs.existsSync(path.join(tmp, name)), name);
+  }
+});
+
 test('--dry-run prints the steps and writes nothing', () => {
   const { dir, cli } = repo();
   const before = fs.readdirSync(dir).sort();

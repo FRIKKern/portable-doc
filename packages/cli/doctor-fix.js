@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readBaseline } from './check-baseline.js';
-import { CONFIG_FILE, findConfig, readConfig } from './config.js';
+import { CONFIG_FILE, findConfig, outside, readConfig, repoRoot } from './config.js';
 import { jsonText, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { run as check } from './commands/check.js';
@@ -20,6 +20,18 @@ export const FIX_STEPS = ['config', 'hook', 'editor', 'doc', 'baseline', 'templa
 
 const named = (file) => (file ? shown(path.relative(process.cwd(), file) || file) : null);
 const failing = (checks, name) => checks.find((c) => c.name === name && !c.ok);
+
+/** `file` with its nearest existing folder's links followed, so a link inside the repo to a folder outside it counts as outside. */
+function realOf(file) {
+  let at = file;
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  return path.join(fs.realpathSync(at), path.relative(at, file));
+}
+
+/** Why a path portable-doc.json names under `key` is not written: it is outside the repo the config is in. */
+function escapes(config, key, file) {
+  return outside(path.relative(repoRoot(config.dir), realOf(file))) ? `is outside the repo; nothing is written there: edit "${key}" in ${CONFIG_FILE}` : null;
+}
 
 /** The steps for what `find()` reports now: [step, file, why refused or null, write() giving { done, why }]. */
 function plan(dir, docs, find, yes, io) {
@@ -58,10 +70,10 @@ function plan(dir, docs, find, yes, io) {
   if (config?.baseline && failing(checks, 'baseline')) {
     const file = path.join(config.dir, config.baseline);
     const foreign = fs.existsSync(file) && !yes ? 'is there and is not a baseline; --yes writes one over it' : null;
-    steps.push(['baseline', file, foreign, () => writeBaseline(dir, docs, config, file, io)]);
+    steps.push(['baseline', file, escapes(config, 'baseline', file) ?? foreign, () => writeBaseline(dir, docs, config, file, io)]);
   }
-  if (config?.templates && failing(checks, 'templates') && !fs.existsSync(config.templates)) steps.push(['templates', config.templates, null, () => made(config.templates)]);
-  if (config?.journal && !fs.existsSync(config.journal)) steps.push(['journal', config.journal, null, () => made(config.journal)]);
+  if (config?.templates && failing(checks, 'templates') && !fs.existsSync(config.templates)) steps.push(['templates', config.templates, escapes(config, 'templates', config.templates), () => made(config.templates)]);
+  if (config?.journal && !fs.existsSync(config.journal)) steps.push(['journal', config.journal, escapes(config, 'journal', config.journal), () => made(config.journal)]);
   return steps;
 }
 
