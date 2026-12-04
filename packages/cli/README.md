@@ -4119,6 +4119,18 @@ words, sections and problems by check for screen readers. In JSON the data
 gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
 with `--markdown`; outside a git repository it exits 2.
 
+A release review asks what changed since the last release: `--save <file>`
+also writes the report's data as JSON (each doc's problems, words and links,
+the dead links and the totals) with `kind: "portable-doc report"`, and a
+later `--compare <file>` adds a Changes section to the page and to
+`--markdown`: the docs added and removed, the problems new and fixed
+(matched by doc, check, rule and message, so a problem that only moved is
+neither), the dead links gained and fixed, and the words then and now of
+each doc that changed, largest change first. In JSON the data gains
+`changes: { docs, problems, deadLinks, words }`. A saved file from a newer
+version is read leniently, its unknown fields left; any other file is a
+usage error, exit 2. It cannot go with `--new-since`.
+
 ## Watch
 
 ```console
