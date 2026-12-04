@@ -3,6 +3,7 @@
 // row edits, each shown as its box shows it and written back against the settings' profile, where the
 // CLI's strict reader then checks it. Plain functions: the tests run them without a browser.
 import { HEADING_CASES } from '../../packages/cli/lint-case.js';
+import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
@@ -20,6 +21,7 @@ export const RULE_OPTIONS = {
   'link-domain': [{ key: 'domains', kind: 'list' }],
   'heading-long': [{ key: 'headingMaxWords', kind: 'number' }],
   'link-local': [{ key: 'allowHosts', kind: 'list' }],
+  'date-format': [{ key: 'dateFormat', kind: 'choice', choices: Object.keys(DATE_FORMATS) }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

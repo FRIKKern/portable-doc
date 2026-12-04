@@ -36,6 +36,7 @@ export const LINT_OPTIONS = {
   'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
   'heading-long': [{ key: 'headingMaxWords', type: 'whole number from 3 to 50', default: '12', meaning: 'The most words a heading may hold.', example: 8 }],
   'link-local': [{ key: 'allowHosts', type: 'list of hosts, *. for a host and its subdomains', default: 'none', meaning: 'The team\'s own hosts a link may go to even though they are local or private.', example: ['build.internal'] }],
+  'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -51,7 +52,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'date-format', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -155,6 +156,12 @@ export const LINT_EXAMPLES = {
   'link-local': {
     fails: [para('Follow the ', link('http://localhost:3000/setup', 'setup guide'), '.')],
     fixed: [para('Follow the ', link(tides, 'setup guide'), '.')],
+  },
+  'date-format': {
+    options: { dateFormat: 'iso' },
+    config: { lint: { dateFormat: 'iso' } },
+    fails: [para('High water on 25/12/2026 is at six.')],
+    fixed: [para('High water on 2026-12-25 is at six.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
