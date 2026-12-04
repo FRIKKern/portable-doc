@@ -17,6 +17,10 @@ jobs:
           t=$(to security find-internet-password -s github.com -w 2>/dev/null); echo "security find-internet-password github.com: rc=$? len=${#t}"
           n=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 to git credential fill 2>/dev/null | grep -c '^password='); echo "git credential fill: password lines=$n"
           n=$(printf 'protocol=https\nhost=github.com\n\n' | GIT_CONFIG_NOSYSTEM= GIT_TERMINAL_PROMPT=0 to git credential fill 2>/dev/null | grep -c '^password='); echo "git credential fill with system config put back: password lines=$n"
+          t=$(to security find-generic-password -s gh:github.com -w /Users/frikk/Library/Keychains/login.keychain-db 2>&1 >/dev/null); echo "security find-generic-password naming the login keychain: rc=$? says: $(echo "$t" | head -1)"
+          t=$(to security show-keychain-info /Users/frikk/Library/Keychains/login.keychain-db 2>&1); echo "login keychain info: $t"
+          for k in /Users/frikk/.ssh/*; do [ -r "$k" ] && echo "readable ssh file: $(basename $k)"; done
+          ssh-add -l >/dev/null 2>&1; echo "ssh-agent keys reachable: rc=$? (0 = yes, 1 = agent with no keys, 2 = no agent)"
           security list-keychains 2>&1 | sed 's/^/keychain list: /'
           for p in /Users/frikk/.ssh/id_ed25519 /Users/frikk/.ssh /Users/frikk/.config/gh/hosts.yml /Users/frikk/.claude /Users/frikk/Library/Keychains/login.keychain-db /Users/frikk/actions-runners/studio-bb-1/.credentials /Users/frikk/actions-runners/hooks/job-started.sh; do
             if [ -r "$p" ]; then r=readable; else r=not-readable; fi; if [ -w "$p" ]; then w=writable; else w=not-writable; fi; echo "$r $w $p"
