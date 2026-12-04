@@ -127,6 +127,24 @@ Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint
 
 Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render` and `diff` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
+Each of those errors names why, by a code from one table (`ERROR_CODES` in `tool-kit.js`), so an agent branches on the code, not the words: an `InvalidParams` error a tool raises carries it as `data.code` (`bad_argument` unless another fits), and a tool error result built in `tool-kit.js`, such as a reply too large to send, is `{ error: { code, message } }`. A tool's own refusals (an `apply_ops` op, a `render` of a broken doc) keep their own shapes, below.
+
+<!-- error-codes:start -->
+<!-- Built from ERROR_CODES in tool-kit.js by `node packages/mcp/readme.mjs`. -->
+
+| `code` | When |
+|---|---|
+| `not_a_doc` | a doc argument is not an object with a blocks array, or a blocks array |
+| `too_large` | an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values or the nesting depth |
+| `too_many` | a list holds more entries than the tool takes |
+| `time_limit` | matching took longer than its time limit and was stopped |
+| `work_limit` | the work meter stopped the call; today an import that runs out cuts its text instead and says so in notices |
+| `unknown_format` | a format the tool does not read or write |
+| `unknown_name` | a tool, block type or other name the call gives is not there |
+| `bad_argument` | any other argument the tool cannot take |
+
+<!-- error-codes:end -->
+
 An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refused:
 
 | `code` | When |

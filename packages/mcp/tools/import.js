@@ -65,11 +65,11 @@ function nameOf(args) {
 }
 
 export function handler(args) {
-  if (typeof args.format !== 'string' || !Object.hasOwn(FORMATS, args.format)) throw bad(`format must be one of ${NAMES}; got ${JSON.stringify(String(args.format).slice(0, 40))}`);
+  if (typeof args.format !== 'string' || !Object.hasOwn(FORMATS, args.format)) throw bad(`format must be one of ${NAMES}; got ${JSON.stringify(String(args.format).slice(0, 40))}`, 'unknown_format');
   const t = args.text;
   if (typeof t !== 'string' && !(args.format === 'notebook' && isMap(t))) throw bad(args.format === 'notebook' ? 'text must be the notebook JSON as an object, or its text' : 'text must be a string');
   const text = typeof t === 'string' ? t : JSON.stringify(t);
-  if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) throw bad(`text is over ${MAX_MESSAGE_BYTES} bytes`);
+  if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) throw bad(`text is over ${MAX_MESSAGE_BYTES} bytes`, 'too_large');
   if (Object.hasOwn(args, 'ids') && typeof args.ids !== 'boolean') throw bad('ids must be true or false');
   const name = nameOf(args);
   const base = baseOf(args);
