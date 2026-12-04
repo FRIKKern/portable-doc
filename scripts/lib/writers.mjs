@@ -32,8 +32,8 @@ const OTHER = await Promise.all(fs.readdirSync(HERE).filter((f) => f.endsWith('.
 export const WRITERS = registryTable([...WRITER_FILES, ...writerFiles(OTHER)]);
 
 /**
- * What each writer declares for the writers-keep test `topic` in its file (its registry entry's
- * `keeps[topic]`): `{ [writer name]: that declaration }`, for the writers of `writers` that have one.
+ * What each writer declares for the writers-keep test `topic` in its file (the `keeps` its writer file
+ * exports, for it: `keeps[topic]`): `{ [writer name]: that declaration }`, for the writers of `writers` that have one.
  * A writers-keep test reads its per-writer tables from here, so a writer added by its file brings them.
  */
 export const keepsOf = (topic, writers = WRITERS) => Object.fromEntries(writers.filter((w) => w.keeps?.[topic] !== undefined).map((w) => [w.name, w.keeps[topic]]));
@@ -57,6 +57,13 @@ export function readOf(topic, writers = WRITERS) {
   const unread = declared(topic, 'unread', writers);
   for (const [name, why] of Object.entries(unread)) if (typeof why !== 'string' || why.trim().split(/\s+/).length < 3) throw new Error(`${name}: keeps['${topic}'].unread says why in at least three words`);
   return writers.filter((w) => !Object.hasOwn(unread, w.name));
+}
+
+/** `v` when it is a function, else the function `keys` names by it; a name `keys` does not have throws, saying where (`what`). */
+export function byName(keys, v, what) {
+  if (typeof v === 'function') return v;
+  if (typeof v === 'string' && Object.hasOwn(keys, v)) return keys[v];
+  throw new Error(`${what}: ${JSON.stringify(v)} names no reader the test holds (${Object.keys(keys).join(', ')})`);
 }
 
 /** Each writer's `keeps[topic].excused` rows (or another `field` of rows), each led by the writer's name: a writers-keep test's EXCUSED. */

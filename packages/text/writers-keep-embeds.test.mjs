@@ -17,10 +17,10 @@ import { isMap, mdUrl, str } from './util.js';
 
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
-// Each writer's own, from its file: keeps['embeds'].excused on its registry entry.
+// Each writer's own, from its file: keeps['embeds'].excused in its file's keeps.
 const EXCUSED = excusedOf('embeds');
 // Writers this test does not read yet, each with why.
-// Each writer's own, from its file: keeps['embeds'].unread on its registry entry.
+// Each writer's own, from its file: keeps['embeds'].unread in its file's keeps.
 const UNREAD = declared('embeds', 'unread');
 const ALL = WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name));
 

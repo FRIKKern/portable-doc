@@ -18,10 +18,10 @@ import { asList, isMap } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a list's shape, each with why: [writer, 'start' | 'nesting' |
 // 'checked', why]. This list only shrinks: each row must excuse a list in this run.
-// Each writer's own, from its file: keeps['lists'].excused on its registry entry.
+// Each writer's own, from its file: keeps['lists'].excused in its file's keeps.
 const EXCUSED = excusedOf('lists');
 // Writers this test does not read yet, each with why.
-// Each writer's own, from its file: keeps['lists'].unread on its registry entry.
+// Each writer's own, from its file: keeps['lists'].unread in its file's keeps.
 const UNREAD = declared('lists', 'unread');
 // Round-trip Markdown reads back each block it writes, which takes seconds on a list over KEEP_BYTES.
 const SLOW = ['round-trip Markdown'];

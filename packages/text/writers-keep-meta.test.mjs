@@ -60,19 +60,19 @@ const EXTRA = [
 ];
 
 // Writers this test does not run, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['meta'].unread on its registry entry.
+// Each writer's own, from its file: keeps['meta'].unread in its file's keeps.
 const UNREAD = declared('meta', 'unread');
 // Fields a format has no place for, each with why: a string for all three.
-// Each writer's own, from its file: keeps['meta'].noPlace on its registry entry.
+// Each writer's own, from its file: keeps['meta'].noPlace in its file's keeps.
 const NO_PLACE = { ...declared('meta', 'noPlace'), 'LaTeX article': { description: 'an article has no field for a summary; an abstract would add words to the body' }, 'email body': 'one column for an email body; the mail tool holds the sender and the date' };
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
-// Each writer's own, from its file: keeps['meta'].excused on its registry entry.
+// Each writer's own, from its file: keeps['meta'].excused in its file's keeps.
 const EXCUSED = { ...declared('meta', 'excused'), 'LaTeX article': { author: '\\author: the writer writes none yet', date: '\\date: the writer writes none yet' }, Word: { author: 'docProps/core.xml: the writer writes none yet', date: 'docProps/core.xml: the writer writes none yet', description: 'docProps/core.xml: the writer writes none yet' }, PowerPoint: { author: 'dc:creator: the writer writes none yet', date: 'dcterms:created: the writer writes none yet', description: 'dc:description: the writer writes none yet' }, EPUB: { description: 'dc:description: the writer writes none yet' } };
 // Places a writer fills with the doc's first words when it has no meta.description: the doc's own words, not invented ones.
-// Each writer's own, from its file: keeps['meta'].firstWords on its registry entry.
+// Each writer's own, from its file: keeps['meta'].firstWords in its file's keeps.
 const FIRST_WORDS = declared('meta', 'firstWords');
 // Formats whose date place holds a day, not a time: they keep meta.date's day.
-// Each writer's own, from its file: keeps['meta'].dayOnly on its registry entry.
+// Each writer's own, from its file: keeps['meta'].dayOnly in its file's keeps.
 const DAY_ONLY = declared('meta', 'dayOnly');
 
 /* ── where each format holds them: { author: [names] | null, date: string | null, description: string | null } ── */

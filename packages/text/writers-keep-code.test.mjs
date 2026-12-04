@@ -20,10 +20,10 @@ import { asList, isMap, str } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a block's code, each with why: [writer, block type, 'source' |
 // 'language', why]. This list only shrinks: each row must excuse a block in this run.
-// Each writer's own, from its file: keeps['code'].excused on its registry entry.
+// Each writer's own, from its file: keeps['code'].excused in its file's keeps.
 const EXCUSED = excusedOf('code');
 // Writers this test does not read yet, each with why.
-// Each writer's own, from its file: keeps['code'].unread on its registry entry.
+// Each writer's own, from its file: keeps['code'].unread in its file's keeps.
 const UNREAD = declared('code', 'unread');
 // The formats that write a code block's language as written; LaTeX's listings and Confluence's
 // code macro name only languages from their own closed lists, and plain text and roff have no place.

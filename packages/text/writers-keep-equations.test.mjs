@@ -19,7 +19,7 @@ import { typstMath } from './typst.js';
 import { codeSpan, isMap, str } from './util.js';
 
 // Writers this test does not read yet, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['equations'].unread on its registry entry.
+// Each writer's own, from its file: keeps['equations'].unread in its file's keeps.
 const UNREAD = declared('equations', 'unread');
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's equations.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];

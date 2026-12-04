@@ -18,7 +18,7 @@ import { asList, isMap, nonblank } from './util.js';
 const STATS = ['stats', 'stat-grid'];
 // What a writer gets wrong of a stats block, each with why: [writer, case, why]. This list only
 // shrinks: each row must excuse a case in this run.
-// Each writer's own, from its file: keeps['stats'].excused on its registry entry.
+// Each writer's own, from its file: keeps['stats'].excused in its file's keeps.
 const EXCUSED = excusedOf('stats');
 
 const item = (label, value, more = {}) => ({ label, value, ...more });

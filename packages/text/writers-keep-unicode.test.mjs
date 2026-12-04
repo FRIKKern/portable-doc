@@ -15,7 +15,7 @@ import { toChatMessages, toMarkdown, toPlainText } from './index.js';
 
 // What a writer may not keep whole, each with why: [writer, doc, why]. This list only shrinks: each
 // row must excuse a case in this run.
-// Each writer's own, from its file: keeps['unicode'].excused on its registry entry.
+// Each writer's own, from its file: keeps['unicode'].excused in its file's keeps.
 const EXCUSED = excusedOf('unicode');
 
 const t = (value) => ({ type: 'text', value });

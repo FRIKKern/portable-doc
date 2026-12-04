@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { chunkText, excusedOf, readOf, rtfText } from '../../scripts/lib/writers.mjs';
+import { byName, chunkText, excusedOf, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
@@ -43,14 +43,11 @@ const OPENDOCUMENT = { name: 'OpenDocument', writes: 'odt', write: (blocks) => (
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
-const CHAT = ['Slack messages', 'Discord messages'];
-// Search chunks write each section's plain text.
-const CHUNKS = 'search chunks';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases; a diff's header lines, by the diff one). A row's fourth item, when there, narrows it to the words it holds true for. Each row must excuse a word in this run, so a stale row turns the test red.
-// Each writer's own, from its file: keeps['words'].listed on its registry entry, as [field, why, only?] ('git header words' is the diff's).
+// Each writer's own, from its file: keeps['words'].listed in its file's keeps, as [field, why, only?] ('git header words' is the diff's).
 const LISTED = [
-  ...excusedOf('words', undefined, 'listed').map(([name, field, why, only]) => [field, [name], why, ...(only === undefined ? [] : [only === 'git header words' ? (w, value) => gitHeaderWords(value).has(w) : only])]),
+  ...excusedOf('words', undefined, 'listed').map(([name, field, why, only]) => [field, [name], why, ...(only === undefined ? [] : [byName({ 'git header words': (w, value) => gitHeaderWords(value).has(w) }, only, `${name} words`)])]),
   ['tone', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
   ['verdict', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
   ['lang', [POWERPOINT.name, OPENDOCUMENT.name, 'Slack Block Kit'], "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],

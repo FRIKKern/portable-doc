@@ -21,10 +21,10 @@ import { asList, isMap } from './util.js';
 
 // What a writer may lose of a block in an item, or its reader here misreads, each with why: [writer,
 // block type ('*': any), 'inside' | 'numbering', why]. This list only shrinks: each row must excuse a case in this run.
-// Each writer's own, from its file: keeps['item-blocks'].excused on its registry entry.
+// Each writer's own, from its file: keeps['item-blocks'].excused in its file's keeps.
 const EXCUSED = excusedOf('item-blocks');
 // Writers this test does not read, each with why.
-// Each writer's own, from its file: keeps['item-blocks'].unread on its registry entry.
+// Each writer's own, from its file: keeps['item-blocks'].unread in its file's keeps.
 const UNREAD = declared('item-blocks', 'unread');
 
 const t = (value) => [{ type: 'text', value }];

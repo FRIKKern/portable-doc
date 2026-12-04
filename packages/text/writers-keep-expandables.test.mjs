@@ -30,12 +30,12 @@ const EXTRA = [
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['expandables'].unread on its registry entry.
+// Each writer's own, from its file: keeps['expandables'].unread in its file's keeps.
 const UNREAD = declared('expandables', 'unread');
 
 // What a writer gets wrong of an expandable, each with why: [writer, 'summary' | 'open' | 'body' |
 // 'order', why]. This list only shrinks: each row must excuse an expandable in this run.
-// Each writer's own, from its file: keeps['expandables'].excused on its registry entry.
+// Each writer's own, from its file: keeps['expandables'].excused in its file's keeps.
 const EXCUSED = [...excusedOf('expandables'), ['GitHub Markdown', 'summary', "callouts: 'github' changes only callouts, so an expandable is readable Markdown's bold line over its body, not the <details><summary> GitHub folds; gitlab-flavor.js's gitlabDetails is the form to reuse"]];
 
 /* ── how each format marks the summary ── */
@@ -43,7 +43,7 @@ const EXCUSED = [...excusedOf('expandables'), ['GitHub Markdown', 'summary', "ca
 // The summary's text in its mark, the first in the output (a capture group), and where the format
 // carries open, the first fold's open flag (a capture group that matches only when open).
 const DETAILS = { mark: /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/, open: /<details( open)?[\s>]/ };
-// Each writer's own, from its file: keeps['expandables'].marks on its registry entry.
+// Each writer's own, from its file: keeps['expandables'].marks in its file's keeps.
 const MARKS = {
   ...declared('expandables', 'marks'),
   email: DETAILS,

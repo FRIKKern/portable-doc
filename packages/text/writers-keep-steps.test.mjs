@@ -17,17 +17,17 @@ import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers this test does not read, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['steps'].unread on its registry entry.
+// Each writer's own, from its file: keeps['steps'].unread in its file's keeps.
 const UNREAD = declared('steps', 'unread');
 
 // Each writer's own form for steps, matched in a steps block's output: null where the format has no
 // list, so the number written as text is its form.
-// Each writer's own, from its file: keeps['steps'].form on its registry entry.
+// Each writer's own, from its file: keeps['steps'].form in its file's keeps.
 const FORM = declared('steps', 'form');
 
 // What a writer gets wrong of a steps block, each with why: [writer, 'form' | 'number' | 'title' |
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
-// Each writer's own, from its file: keeps['steps'].excused on its registry entry.
+// Each writer's own, from its file: keeps['steps'].excused in its file's keeps.
 const EXCUSED = excusedOf('steps');
 
 /* ── reading an output as numbered lines ── */

@@ -100,7 +100,7 @@ const CARRIES = ['round-trip Markdown', 'editor source'];
 // 'merged': its cells read back otherwise than the renderer's; 'spread': it writes otherwise than
 // for the spread table; 'words': it shows a covered cell's words. This list only shrinks: each row
 // must excuse a table in this run.
-// Each writer's own, from its file: keeps['spans'].excused on its registry entry.
+// Each writer's own, from its file: keeps['spans'].excused in its file's keeps.
 const EXCUSED = [...excusedOf('spans'), ['email', 'words', 'toEmailHtml reads no spans: a covered cell is written too'], ['email', 'merged', 'toEmailHtml reads no spans: no colspan or rowspan']];
 
 /** A table's body rows of cells and the index in `rows` where the body starts, as the writers find them. */

@@ -21,10 +21,10 @@ import { asList, isMap, str } from './util.js';
 // 'extra' | 'language' | 'title' | 'footer', why]. 'code': no code form holds the lines. 'extra':
 // the code holds lines the terminal does not. 'language': a console session's code is not marked as
 // one. This list only shrinks: each row must excuse a case in this run.
-// Each writer's own, from its file: keeps['terminal'].excused on its registry entry.
+// Each writer's own, from its file: keeps['terminal'].excused in its file's keeps.
 const EXCUSED = excusedOf('terminal');
 // Writers this test does not read, each with why.
-// Each writer's own, from its file: keeps['terminal'].unread on its registry entry.
+// Each writer's own, from its file: keeps['terminal'].unread in its file's keeps.
 const UNREAD = declared('terminal', 'unread');
 // A console session's languages: a Markdown fence of one shows prompts and output as a session.
 const SESSION = ['console', 'shell-session'];

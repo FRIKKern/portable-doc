@@ -25,7 +25,7 @@ import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers that lose footnotes, each with why. This list only shrinks: each must still lose one in this run.
-// Each writer's own, from its file: keeps['footnotes'].excused on its registry entry.
+// Each writer's own, from its file: keeps['footnotes'].excused in its file's keeps.
 const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out' };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];

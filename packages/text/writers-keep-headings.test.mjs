@@ -15,7 +15,7 @@ import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { asList, isMap } from './util.js';
 
-// Each writer's own, from its file: keeps['headings'].read on its registry entry.
+// Each writer's own, from its file: keeps['headings'].read in its file's keeps.
 const READ = Object.keys(declared('headings', 'read'));
 const ALL = READ.map((name) => WRITERS.find((w) => w.name === name));
 
@@ -23,7 +23,7 @@ const ALL = READ.map((name) => WRITERS.find((w) => w.name === name));
 // heading not read back after the one before it; 'card title', a card's title heading not read
 // back; 'level', one read back with no level; 'parent', one under another heading than in the doc.
 // This list only shrinks: each row must excuse a loss in this run.
-// Each writer's own, from its file: keeps['headings'].excused on its registry entry.
+// Each writer's own, from its file: keeps['headings'].excused in its file's keeps.
 const EXCUSED = excusedOf('headings');
 
 const t = (value) => ({ type: 'text', value });

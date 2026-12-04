@@ -11,24 +11,24 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, declared, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, byName, declared, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Writers this test does not read yet, each with why.
-// Each writer's own, from its file: keeps['link-words'].unread on its registry entry.
+// Each writer's own, from its file: keeps['link-words'].unread in its file's keeps.
 const UNREAD = declared('link-words', 'unread');
 // Formats with no way to attach words to an address: they write the words, then the address. Each with why, and how its words read.
-// Each writer's own, from its file: keeps['link-words'].wordsThenAddress, [why, read], on its registry entry ('opml text' is opmlText).
+// Each writer's own, from its file: keeps['link-words'].wordsThenAddress, [why, read], in its file's keeps ('opml text' is opmlText).
 const WORDS_THEN_ADDRESS = {
-  ...Object.fromEntries(Object.entries(declared('link-words', 'wordsThenAddress')).map(([name, [why, read]]) => [name, [why, read === 'opml text' ? opmlText : read]])),
+  ...Object.fromEntries(Object.entries(declared('link-words', 'wordsThenAddress')).map(([name, [why, read]]) => [name, [why, byName({ 'opml text': opmlText }, read, `${name} link-words`)]])),
   'plain text with link notes': ['plain text has no link form: the words, a note number, and the address in the notes', (o) => o],
 };
 // What a writer may lose of a link, each with why: [writers, kind, why]. A kind is 'title', 'marks',
 // 'mailto', 'tel', 'words in <block type>', or 'words at the depth limit' (goldens/limits/). This list only shrinks: each row must excuse a link of each of its writers.
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const TITLED = ['readable Markdown', 'round-trip Markdown', ...HTML, 'email HTML', 'MJML', 'reveal.js', 'Confluence', 'DocBook', 'Textile'];
-// Each writer's own, from its file: keeps['link-words'].excused on its registry entry, as [kind, why].
+// Each writer's own, from its file: keeps['link-words'].excused in its file's keeps, as [kind, why].
 const EXCUSED = [
   ...excusedOf('link-words').map(([name, ...row]) => [[name], ...row]),
   [['email HTML'], 'title', "no writer writes a link mark's title yet: the renderers read only its href; round-trip Markdown keeps it in its block's JSON"],

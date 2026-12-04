@@ -18,13 +18,13 @@ import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { asList, isMap } from './util.js';
 
 // A writer whose format has no anchor a link can reach, each with why.
-// Each writer's own, from its file: keeps['block-ids'].noAnchors on its registry entry.
+// Each writer's own, from its file: keeps['block-ids'].noAnchors in its file's keeps.
 const NO_ANCHORS = declared('block-ids', 'noAnchors');
 
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'block', a block with an
 // id written with no anchor of that id; 'link', a #link to such a block not written as a link to that
 // id. This list only shrinks: each row must excuse a loss in this run.
-// Each writer's own, from its file: keeps['block-ids'].excused on its registry entry.
+// Each writer's own, from its file: keeps['block-ids'].excused in its file's keeps.
 const EXCUSED = excusedOf('block-ids');
 
 const t = (value) => ({ type: 'text', value });

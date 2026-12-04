@@ -175,7 +175,7 @@ const READ = {
 // What a writer may lose of a mark, each with why: [writers, mark, why, only?]. A row's `only`, when
 // there, narrows it to the runs it holds true for. This list only shrinks: each writer of each row
 // must lose that mark on a run in this run of the test.
-// Each writer's own, from its file: keeps['marks'].excused on its registry entry, as [mark, why, only?].
+// Each writer's own, from its file: keeps['marks'].excused in its file's keeps, as [mark, why, only?].
 const EXCUSED = excusedOf('marks').map(([name, ...row]) => [[name], ...row]);
 
 const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });

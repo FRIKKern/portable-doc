@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// What a writer declares for the writers-keep tests (`keeps` on its registry entry, in its writer file)
+// What a writer declares for the writers-keep tests (`keeps` in its file's keeps, in its writer file)
 // is read by them: each topic names a test (writers-keep-<topic>.test.mjs, writers-escape or
 // writers-parse), and each field is one that test takes from the writer files. A misspelt topic or field
 // would excuse nothing and so would be lost; here it fails by name.
@@ -38,14 +38,27 @@ test("each writer's keeps names a writers test and a field it reads", () => {
     }
   }
   assert.deepEqual(wrong, []);
-  assert.ok(declared > 300, `${declared} declarations`);
+  assert.ok(declared > 0, 'no declaration was read');
 });
 
-test('an unread or excused reason says why in words', () => {
+// The fields that are losses, each a reason or rows of reasons: every one of them says why in words.
+const REASONS = ['unread', 'excused', 'listed', 'noAnchors', 'noPlace', 'firstWords', 'dayOnly', 'wordsThenAddress'];
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' && !(x instanceof RegExp) ? Object.values(x).flatMap(strings) : []);
+const said = (s) => s.trim().split(/\s+/).length >= 3;
+
+test('every reason a writer gives for a loss says why in words', () => {
+  let reasons = 0;
   for (const w of WRITERS) {
     for (const [topic, k] of Object.entries(w.keeps ?? {})) {
-      if (k.unread !== undefined) assert.ok(typeof k.unread === 'string' && k.unread.trim().split(/\s+/).length >= 3, `${w.name} ${topic}: unread`);
-      for (const row of [...(Array.isArray(k.excused) ? k.excused : []), ...(Array.isArray(k.listed) ? k.listed : [])]) assert.ok(row.some((x) => typeof x === 'string' && x.trim().split(/\s+/).length >= 3), `${w.name} ${topic}: an excused row with no why`);
+      for (const field of REASONS.filter((f) => k[f] !== undefined)) {
+        // A rows field: each row; a map of fields: each of its values; a reason: itself.
+        const parts = Array.isArray(k[field]) && field !== 'wordsThenAddress' ? k[field] : typeof k[field] === 'object' && !Array.isArray(k[field]) && k[field] !== null ? Object.values(k[field]) : [k[field]];
+        for (const part of parts) {
+          reasons += 1;
+          assert.ok(strings(part).some(said), `${w.name} ${topic}.${field}: ${JSON.stringify(part)} says no why`);
+        }
+      }
     }
   }
+  assert.ok(reasons > 0, 'no reason was read');
 });

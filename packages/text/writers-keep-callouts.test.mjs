@@ -22,13 +22,13 @@ const EXTRA = [{ name: 'email', writes: 'html', write: (blocks) => ({ output: to
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['callouts'].unread on its registry entry.
+// Each writer's own, from its file: keeps['callouts'].unread in its file's keeps.
 const UNREAD = declared('callouts', 'unread');
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer gets wrong of a callout, each with why: [writer, 'tone' | 'alias' | 'role' |
 // 'title' | 'order', why]. This list only shrinks: each row must excuse a callout in this run.
-// Each writer's own, from its file: keeps['callouts'].excused on its registry entry.
+// Each writer's own, from its file: keeps['callouts'].excused in its file's keeps.
 const EXCUSED = excusedOf('callouts');
 
 /* ── how each format shows the tone ── */
@@ -43,8 +43,8 @@ const HTML_CLASS = {
   kinds: Object.fromEntries(Object.keys(TONE_LABELS).map((tone) => [tone, [tone]])),
   role: (html) => /\srole="[a-z]+"/.test(rootTag(html)),
 };
+// Each writer's own, from its file: keeps['callouts'].shows in its file's keeps.
 /** Each writer's way: LABEL, READ_BACK, or { read(output) → the kind it wrote, kinds: tone → the kinds that say it, role? }. */
-// Each writer's own, from its file: keeps['callouts'].shows on its registry entry.
 const SHOWS = {
   ...byKey(declared('callouts', 'shows'), { 'html class': HTML_CLASS }),
   email: LABEL,

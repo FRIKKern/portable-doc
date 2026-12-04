@@ -48,13 +48,13 @@ const EXTRA = [
 ];
 
 // Writers this test does not run, each with why. This list only shrinks.
-// Each writer's own, from its file: keeps['title'].unread on its registry entry.
+// Each writer's own, from its file: keeps['title'].unread in its file's keeps.
 const UNREAD = declared('title', 'unread');
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
-// Each writer's own, from its file: keeps['title'].excused on its registry entry.
+// Each writer's own, from its file: keeps['title'].excused in its file's keeps.
 const EXCUSED = declared('title', 'excused');
 // The language each writer writes for meta.lang nb, as its format names it; null: the format has no place for it.
-// Each writer's own, from its file: keeps['title'].lang on its registry entry.
+// Each writer's own, from its file: keeps['title'].lang in its file's keeps.
 const LANG = {
   ...declared('title', 'lang'),
   'LaTeX article': 'norsk',

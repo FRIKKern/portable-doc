@@ -105,8 +105,9 @@ flag to `commands/render.js`, and a format with an MCP render option of its own 
 `packages/mcp/tools/render.js`.
 
 What each writers-keep test (and `writers-escape`, `writers-parse`) owes a writer is declared in the
-writer's own file, as `keeps` on its registry entry, by test: `keeps: { code: { unread: 'why' },
-lists: { excused: [['checked', 'why']] }, callouts: { shows: 'label' }, parse: { parse: { as: 'xml' } } }`.
+writer's own file: the file exports `keeps`, by registry writer and then by test: `keeps: { 'RTF': { code: { unread: 'why' },
+lists: { excused: [['checked', 'why']] }, callouts: { shows: 'label' }, parse: { parse: { as: 'xml' } } } }`. It is
+test-side: render, MCP and the playground read only `writer`, and the playground's bundle leaves `keeps` out.
 A test reads its per-writer tables from there (`declared`, `excusedOf` and `readOf` in
 `scripts/lib/writers.mjs`), so a new writer brings its own: a reader where a test has one for its kind,
 else `unread` with why, and `excused` rows for what it loses. Every reason keeps its words; a test fails

@@ -25,7 +25,7 @@ const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragme
  * How each writer's output is parsed, by registry name, and `render <name>` for a render format
  * whose writer the registry does not run. `as: null` says why that format has no parse to fail.
  */
-// Each writer's own, from its file: keeps['parse'].parse on its registry entry.
+// Each writer's own, from its file: keeps['parse'].parse in its file's keeps.
 export const PARSE = {
   ...declared('parse', 'parse'),
   'render email': html,

@@ -18,18 +18,18 @@ import { toMarkdown } from './index.js';
 import { asList, isMap } from './util.js';
 
 // A writer whose format has no anchor a link can reach, each with why.
-// Each writer's own, from its file: keeps['anchors'].noAnchors on its registry entry.
+// Each writer's own, from its file: keeps['anchors'].noAnchors in its file's keeps.
 const NO_ANCHORS = declared('anchors', 'noAnchors');
 // The option that turns a writer's heading anchors on, as render --heading-ids and toMarkdown's headingIds do.
 const ids = { headingIds: true };
-// Each writer's own, from its file: keeps['anchors'].withAnchors on its registry entry.
+// Each writer's own, from its file: keeps['anchors'].withAnchors in its file's keeps.
 const WITH_ANCHORS = declared('anchors', 'withAnchors');
 
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'heading', a heading
 // anchored at its words written with no anchor or another one; 'id', the same for one with its own id; 'stray', an anchor on a heading that anchors.js gives no
 // heading; 'link', a #link to a heading not written as a link to its anchor. This list only shrinks:
 // each row must excuse a loss in this run.
-// Each writer's own, from its file: keeps['anchors'].excused on its registry entry.
+// Each writer's own, from its file: keeps['anchors'].excused in its file's keeps.
 const EXCUSED = excusedOf('anchors');
 // Docs whose anchors.js anchor is not the one the renderer writes, each with why. Only shrinks.
 const DOC_DIFFERS = [

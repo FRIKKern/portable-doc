@@ -17,10 +17,10 @@ import { isMap, mdUrl, safeImageUrl, str } from './util.js';
 const HTML = ['HTML', 'HTML page'];
 // What a writer may lose of an image, each with why: [writer, kind, 'alt' | 'address' | 'size' |
 // 'caption' | 'unsafe', why]. This list only shrinks: each row must excuse an image in this run.
-// Each writer's own, from its file: keeps['images'].excused on its registry entry.
+// Each writer's own, from its file: keeps['images'].excused in its file's keeps.
 const EXCUSED = [...excusedOf('images'), ['email HTML', 'field-image', 'alt', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'field-image', 'address', 'the email writer has no form for a field block yet: the whole block, its label too, is left out'], ['email HTML', 'card media', 'alt', 'the email writer has no form for a card yet: the whole card, its words too, is left out'], ['email HTML', 'card media', 'address', 'the email writer has no form for a card yet: the whole card, its words too, is left out']];
 // Writers this test does not read yet, each with why.
-// Each writer's own, from its file: keeps['images'].unread on its registry entry.
+// Each writer's own, from its file: keeps['images'].unread in its file's keeps.
 const UNREAD = declared('images', 'unread');
 // Shared-case folders whose images this test does not read, each with why.
 const FOLDERS_UNREAD = {

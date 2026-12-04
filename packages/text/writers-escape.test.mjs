@@ -327,7 +327,7 @@ const READERS = {
 };
 
 // Writers this test cannot read back, each with why.
-// Each writer's own, from its file: keeps['escape'].unread on its registry entry.
+// Each writer's own, from its file: keeps['escape'].unread in its file's keeps.
 const UNREAD = declared('escape', 'unread');
 // The email writer is no registry writer (its blocks are the ones a mail app shows), but it writes HTML of a doc's words.
 const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];

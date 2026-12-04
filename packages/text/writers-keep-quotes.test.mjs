@@ -25,7 +25,7 @@ const ALL = [...readOf('quotes'), ...EXTRA];
 
 // What a writer gets wrong of a quote, each with why: [writer, 'mark' | 'words' | 'source', why].
 // This list only shrinks: each row must excuse a quote in this run.
-// Each writer's own, from its file: keeps['quotes'].excused on its registry entry.
+// Each writer's own, from its file: keeps['quotes'].excused in its file's keeps.
 const EXCUSED = excusedOf('quotes');
 
 /* ── how each format reads back ── */

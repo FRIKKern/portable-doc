@@ -21,10 +21,10 @@ const FLAVORS = MARKDOWN_FLAVORS.map((f) => ({ name: `${f.label} Markdown`, writ
 // 'source': no code block holds the source byte for byte. 'form': it does, but not as the format's
 // diagram form or with the language mermaid. Dropping a diagram's words is never excused. This
 // list only shrinks: each row must excuse a case in this run.
-// Each writer's own, from its file: keeps['diagrams'].excused on its registry entry.
+// Each writer's own, from its file: keeps['diagrams'].excused in its file's keeps.
 const EXCUSED = excusedOf('diagrams');
 // Writers this test does not read for code, each with why; every writer is still held to the words.
-// Each writer's own, from its file: keeps['diagrams'].unread on its registry entry.
+// Each writer's own, from its file: keeps['diagrams'].unread in its file's keeps.
 const UNREAD = declared('diagrams', 'unread');
 // The formats with a place for a code block's language: a diagram there must name mermaid.
 const NAMES_LANGUAGE = ['markdown', 'html', 'xml', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst', 'typst', 'mjml', 'revealjs', 'discord'];

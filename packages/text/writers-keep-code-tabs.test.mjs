@@ -26,10 +26,10 @@ const FLAVORS = [
 // 'language' | 'apart' | 'tabs', why]. 'apart': the tabs read back are not one code each, in
 // order (two merged, or one dropped). 'tabs': a format with tabs writes none. This list only
 // shrinks: each row must excuse a case in this run.
-// Each writer's own, from its file: keeps['code-tabs'].excused on its registry entry.
+// Each writer's own, from its file: keeps['code-tabs'].excused in its file's keeps.
 const EXCUSED = excusedOf('code-tabs');
 // Writers this test does not read, each with why.
-// Each writer's own, from its file: keeps['code-tabs'].unread on its registry entry.
+// Each writer's own, from its file: keeps['code-tabs'].unread in its file's keeps.
 const UNREAD = declared('code-tabs', 'unread');
 // The formats that write a tab's language as written (in lower case at most).
 const NAMES_LANGUAGE = ['markdown', 'mdx', 'mkdocs', 'typst', 'html', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst'];

@@ -17,7 +17,7 @@ import { isMap } from './util.js';
 const NAMES = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc'];
 // What a writer may lose of a table's grid, each with why: [writer, 'rows' | 'columns' | 'head' |
 // 'cells', why]. This list only shrinks: each row must excuse a table in this run.
-// Each writer's own, from its file: keeps['tables'].excused on its registry entry.
+// Each writer's own, from its file: keeps['tables'].excused in its file's keeps.
 const EXCUSED = excusedOf('tables');
 // Merged cells, drawn columns (delta, spark) and keyed rows past the cell cap keep the plain-text
 // writer's form in every format but Markdown (tableParts gives null), so they owe no grid here.
