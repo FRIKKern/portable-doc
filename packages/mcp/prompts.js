@@ -108,6 +108,17 @@ const RELEASE_STEPS = (audience) => [
   'Finish with a list for a person: each change you could not classify as new, removed, moved or substantive, with its doc and what the diff shows.',
 ];
 
+// The CI repair loop for a folder of docs: check, explain each new reason code, one apply_ops per doc, check again.
+// It stops after its rounds or when a round fixes nothing, and reports what is left, so an agent never guesses.
+const CHECK_STEPS = (rounds) => [
+  'For each doc named above, read its JSON and call `check` with doc: that JSON. It gives { ok, problems: [{ check, rule, path, message }] }; a doc whose ok is true is done.',
+  'Group the problems by doc, then by check (validate, lint, links, budget).',
+  'For each validate rule (a reason code) you have not seen yet, call `explain` with errors: the rows of that rule (each { code, path }, the code its rule) and doc: the doc. A lint, links or budget row\'s message says what is wrong.',
+  'Fix each doc with one `apply_ops` call with doc: the doc and ops: the smallest ops that fix its problems (ops name blocks by id; give a block one in the doc you hold first). Never rewrite a block no problem names. A refused op changes nothing; read its error and try again. Save the doc it gives under its name.',
+  'Call `check` again with doc: each doc you fixed. That ends the round; start the next at step 2.',
+  `Stop after ${rounds} rounds, or sooner when every doc passes or a round fixed nothing (the same problems came back). Report each problem left with its doc, path, rule and message, and why it remains.`,
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -195,6 +206,15 @@ export const PROMPTS = [
       const old = typeof since === 'string' && since.trim() ? since.trim() : 'the last release';
       return `Write release notes for the docs: what changed since ${old}, for ${audience.trim()}.\n\nUse the portable-doc tools in this order:\n${steps(RELEASE_STEPS(audience.trim()))}`;
     },
+  },
+  {
+    name: 'fix_check',
+    description: 'Fix a docs folder that fails check, in rounds: check, explain each new reason code, apply_ops once per doc with the smallest ops, check again; stop when clean or stuck and report what is left.',
+    arguments: [
+      { name: 'docs', description: 'The names of the docs that fail, such as guide/setup.json, guide/usage.json', required: true },
+      { name: 'max_rounds', description: 'The most rounds of check and fix (default 3)', required: false },
+    ],
+    text: ({ docs, max_rounds: rounds }) => `Fix these PortableDocs so check passes on each:\n\n${docs}\n\nWork in rounds. Use the portable-doc tools in this order:\n${steps(CHECK_STEPS(/^\s*[1-9]\d?\s*$/.test(rounds ?? '') ? Number(rounds) : 3))}`,
   },
 ];
 

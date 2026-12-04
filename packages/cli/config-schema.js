@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, VERSIONS_KEYS } from './config.js';
+import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, VERSIONS_KEYS, IMAGES_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
@@ -135,6 +135,11 @@ export function configSchema() {
         description: 'Names, of letters, digits and dashes, to the text each {{name}} in a doc becomes when it is rendered, published or converted: a product name, version or support address written once. Never filled in code; \\{{name}} is a literal {{name}}.',
       },
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
+      editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
+      images: object(IMAGES_KEYS, {
+        keep: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of files images --unused never lists or deletes, such as ["brand/**"].' },
+        extensions: { type: 'array', items: { type: 'string', pattern: '^\\.?[A-Za-z0-9]+$' }, description: 'File endings images --unused also walks for, beside png, jpg, jpeg, gif, webp, svg, avif, pdf, zip and mp4, such as ["psd"].' },
+      }, 'What images --unused lists.'),
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

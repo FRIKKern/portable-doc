@@ -15,7 +15,9 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'images'];
+// images: keep, globs images --unused never lists; extensions, file endings it walks for beside its own.
+export const IMAGES_KEYS = ['keep', 'extensions'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -44,10 +46,11 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
+const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, images },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -160,5 +163,13 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   const vars = data.vars ?? null;
   const varsBad = vars === null ? null : varsWrong(vars);
   if (varsBad) throw bad(shown(`"vars" ${varsBad.what}`), ['vars', ...varsBad.at]);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars };
+  // editUrl: where a page's Edit this page link goes, {path} the doc's path from the repo's root.
+  const editUrl = data.editUrl ?? null;
+  if (editUrl !== null && !editUrlOk(editUrl)) throw bad('"editUrl" must be an http or https address holding {path}, such as "https://forge.example.com/edit/main/{path}"', ['editUrl']);
+  const images = data.images ?? {};
+  if (!isMap(images)) throw bad('"images" must be an object such as { "keep": ["brand/**"], "extensions": ["psd"] }', ['images']);
+  for (const key of Object.keys(images)) if (!IMAGES_KEYS.includes(key)) throw bad(`unknown key "images.${shown(key)}"; the images keys: ${IMAGES_KEYS.join(', ')}`, ['images', key], closest(key, IMAGES_KEYS));
+  if (images.keep !== undefined && !strings(images.keep)) throw bad('"images.keep" must be a list of globs images --unused never lists, such as ["brand/**"]', ['images', 'keep']);
+  if (images.extensions !== undefined && !(strings(images.extensions) && images.extensions.every((e) => /^\.?[A-Za-z0-9]+$/.test(e)))) throw bad('"images.extensions" must be a list of file endings images --unused also walks for, such as ["psd", "docx"]', ['images', 'extensions']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, images };
 }

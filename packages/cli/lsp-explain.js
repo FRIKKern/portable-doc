@@ -26,7 +26,7 @@ export function docsHref(code) {
   if (code === 'overdue') return `${DOCS_SITE}cli.html#tasks`;
   if (code === 'stale-toc') return `${DOCS_SITE}cli.html#toc`;
   if (code === 'citation-missing') return `${DOCS_SITE}cli.html#lsp`;
-  if (isBudget(code)) return `${DOCS_SITE}cli.html#check`;
+  if (isBudget(code) || code === 'unknown-var' || code === 'unsafe-var') return `${DOCS_SITE}cli.html#check`;
   return `${DOCS_SITE}cli.html#validate`;
 }
 

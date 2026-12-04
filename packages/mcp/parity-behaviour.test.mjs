@@ -101,6 +101,8 @@ const explained = pick(['code', 'path', 'where', 'under', 'fix']);
 // Each paired command: its args after the command, the tool's args, the SHAPE reasons it uses, and how
 // each side's answer comes to the common form (`cli_` gets the parsed --json, or the text with `text`).
 const PAIRS = {
+  accessibility: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((d) => ({ ...d, doc: base(d.doc) })), tool_: (r) => r.accessibility },
   anchors: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'extra: the tool adds kind and path'],
     cli_: (r) => r[0].anchors, tool_: (r) => r.anchors.map((a) => ({ anchor: a.anchor, heading: a.text })) },
   apply: { cli: [GUIDE, '--ops', OPS, '--json'], tool: { doc: guide, ops, diff: true }, shape: ['extra: the tool adds its validate check'],
@@ -141,6 +143,9 @@ const PAIRS = {
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
   redact: { cli: [OFFICE, '--json'], tool: { doc: office }, shape: ['file', 'extra: the tool gives the redacted doc'], cli_: fileless, tool_: (r) => r.findings },
+  // edited.json first, as the tool reads the docs in name order; it shares three texts with the guide.
+  duplicates: { cli: [EDITED, site, '--json', '--min-words', '3'], tool: { docs: [{ name: 'edited.json', doc: edited }, ...docs], min_words: 3 }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((g) => ({ ...g, copies: g.copies.map((c) => ({ ...c, file: base(c.file) })) })), tool_: (r) => r.duplicates },
   related: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
     cli_: (r) => r.map((d) => ({ doc: base(d.doc), related: d.related.map((m) => ({ ...m, doc: base(m.doc) })) })), tool_: (r) => r.related },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
@@ -150,8 +155,8 @@ const PAIRS = {
   render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.changes },
-  report: { cli: [site, '--json', '--no-config'], tool: { docs }, shape: ['name', 'extra: the CLI adds each dead link\'s message, the tool its href'],
-    cli_: (r) => ({ summary: r.summary, docs: r.docs.map(({ file, ...rest }) => ({ name: base(file), ...rest })), dead: r.deadLinks.map((d) => [base(d.file), d.path]), orphans: r.orphans.map(base) }),
+  report: { cli: [site, '--json', '--no-config'], tool: { docs }, shape: ['name', 'extra: the CLI adds each dead link\'s message and each doc\'s accessibility score, the tool its href'],
+    cli_: (r) => ({ summary: r.summary, docs: r.docs.map(({ file, accessibility, ...rest }) => ({ name: base(file), ...rest })), dead: r.deadLinks.map((d) => [base(d.file), d.path]), orphans: r.orphans.map(base) }),
     tool_: (r) => ({ summary: (({ dead_links, ...rest }) => ({ ...rest, deadLinks: dead_links }))(r.summary), docs: r.docs.map(({ links_in, links_out, ...rest }) => ({ ...rest, in: links_in, out: links_out })), dead: r.dead_links.map((d) => [d.name, d.path]), orphans: r.orphans }) },
   search: { cli: ['fuel dock', site, '--json'], tool: { docs, query: 'fuel dock' }, shape: ['name', 'wrapped', 'extra: the CLI adds the blocks each section holds'],
     cli_: (r) => r.map(({ file, blocks, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.results },
