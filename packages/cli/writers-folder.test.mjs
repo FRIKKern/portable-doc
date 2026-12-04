@@ -70,6 +70,13 @@ test('a writer file planted in a folder is in the tables at its order, by its fi
     const own = dir('own');
     fs.writeFileSync(new URL('mu.js', own), "export const toMu = () => 'mu';\nexport const writer = { registry: [{ order: 1, name: 'Mu', package: '@portable-doc/text', export: 'toMu', writes: 'mu', write: (blocks) => ({ output: toMu(blocks) }) }] };\n");
     assert.equal(registryTable(await loadWriters([own]))[0].name, 'Mu');
+    // keeps: an object of tests for each registry writer of the file, by its name; an empty list is no such object.
+    const kept = dir('kept');
+    const entry = "{ order: 1, name: 'Nu', package: '@portable-doc/text', export: 'toNu', writes: 'nu', write: (blocks) => ({ output: 'n' }) }";
+    fs.writeFileSync(new URL('nu.js', kept), `export const writer = { registry: [${entry}] };\nexport const keeps = { Nu: { code: { unread: 'no reader here yet' } } };\n`);
+    assert.deepEqual(registryTable(await loadWriters([kept]))[0].keeps, { code: { unread: 'no reader here yet' } });
+    await bad('xi', `export const writer = { registry: [${entry.replace("'Nu'", "'Xi'")}] };\nexport const keeps = { Xi: [] };\n`, "keeps['Xi'] holds, by writers-keep test");
+    await bad('omicron', `export const writer = { registry: [${entry.replace("'Nu'", "'Omicron'")}] };\nexport const keeps = { Other: {} };\n`, 'keeps names Other, which is no registry writer of this file');
     const one = (name, order) => [`x/${name}.js`, { writer: { order, format: { name, writer: 'x y', about: 'a', key: 'k', mcp: true, options: [], flags: [], write: null }, registry: [{ order, name: 'Same', package: 'p', export: 'e', writes: 'w', write: () => ({}) }] } }];
     assert.throws(() => writerFiles([one('one', 1), one('two', 2)]), /two writer files give the writer Same/);
   } finally {
