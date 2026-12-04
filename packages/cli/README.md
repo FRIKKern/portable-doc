@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -72,6 +72,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
@@ -838,15 +839,28 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --theme <t>` picks the page's look. Its colours, fonts and
+  spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
+  `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
+  light and a dark set, and code blocks, callouts, tables and a contents list
+  read only those, each text on its background at a contrast of 4.5:1 or
+  more. `auto`, the default, follows the reader's light or dark setting;
+  `light` and `dark` force one; `print` uses the print rules
+  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  stylesheet of your own after the built-in one, so it can set any property;
+  it must be inside the doc's folder or the working folder (else exit 2), and
+  one holding `</style>` is refused (exit 2), since a page cannot hold it.
+  With `--template`, both go into `{{themeCss}}`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
   doc's first 160 characters), `{{date}}` (`meta.date`),
   `{{social}}` (the tags `--standalone` writes; `--social` puts them
-  before `</head>` in a template with no `{{social}}`) and
+  before `</head>` in a template with no `{{social}}`), `{{themeCss}}`
+  (the `--theme` sheet and `--css` file, for a `<style>`) and
   `{{meta.key}}` for each string meta value. Every value but body,
-  contents and social is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  contents, social and themeCss is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
   lists the names there are. It works with `--section` and `-o`, not with
   `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
@@ -975,6 +989,7 @@ $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
+$ npx portable-doc publish content --to obsidian -o vault
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1024,6 +1039,16 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   title in the outline's order; and `index.html` loading Docsify 4.13.1, its
   front matter and alerts plugins, named by `--name` (default the folder's
   name), written only when absent unless `--force`.
+- `--to obsidian` writes an Obsidian vault: each doc as `<path>/<Title>.md`,
+  its title made a safe file name (`<Title 2>.md` on a clash in its folder), by
+  `render --format markdown --flavor obsidian` with YAML front matter (its
+  title, and meta such as `aliases` and `tags`); a link or
+  `[[wikilink]]` to a doc of the folder as `[[Title]]`,
+  `[[Title#Heading]]` or `[[Title|words]]` (`[[folder/Title]]` when two
+  notes share a title); each local image or linked file copied under
+  `attachments/` with its address set to match; and
+  `.obsidian/app.json` with wikilinks on and that attachment folder, written
+  only when absent unless `--force`. `import <vault> -o <folder>` reads it back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -2077,6 +2102,22 @@ linking each match by its title; a later run replaces that section rather than
 adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
+
+## Redact
+
+```console
+$ npx portable-doc redact guide.json -o public/guide.json
+guide.json: /blocks/1/content/0/value: email (17 characters)
+guide.json: /blocks/5: private (212 characters)
+```
+
+Takes out, before a doc goes out, email addresses, phone numbers, keys and tokens
+(by their shapes, and long random hex or base64 in code), addresses only the
+writer's network reaches (as lint's `link-local` reads them) and blocks with role
+`private` or `meta.private: true`. Each finding becomes `[redacted <kind>]` and is
+printed by file, path, kind and length, never the text found. `-o` writes the
+result, `--check` exits 1 when anything would go, for CI, `--keep` leaves kinds,
+and portable-doc.json's `redact.allow` lists strings never redacted.
 
 ## Index
 
