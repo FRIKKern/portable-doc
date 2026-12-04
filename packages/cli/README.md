@@ -64,6 +64,7 @@ published before `@portable-doc/cli`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`formats [--json] [--reads] [--writes]`](#formats) | list every format import reads and render writes, with its endings, and whether it round-trips |
+| [`bundle <file> [-o out.pdoc.zip] [--with-linked]`](#bundle) | pack a doc and every local file it uses into one .pdoc.zip that import unpacks |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
@@ -81,6 +82,7 @@ published before `@portable-doc/cli`.
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
@@ -372,6 +374,18 @@ source's title. `--keep-text` keeps paragraphs, and callout and checklist
 words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
+A team's best runbook or RFC becomes its next template with
+`--save-template rfc --from docs/rfc-12.json`: it writes `rfc.json` into the
+templates folder `portable-doc.json` names (a usage error when none is set),
+for `--template rfc`. Each heading keeps its words; every other block keeps its
+type, its words replaced by a hint (`[Write the problem here]` under a
+Problem heading when `meta.lang` is `en`, else nothing) unless
+`--keep-words`; links to other docs stay. Block ids, `meta.date`,
+`meta.author` and checklist ticks go. `--placeholders title,owner` writes
+`{{title}}` and `{{owner}}` where the doc's title and `meta.owner` appear in
+the title, meta and headings, for `--set` to fill. It prints one line of what
+was kept and removed, and refuses a template that exists unless `--force`.
 
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
@@ -1068,6 +1082,11 @@ $ npx portable-doc publish content --to obsidian -o vault
   kept unless `--force`), where the site serves its top: `docs/` for
   MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with `meta.noindex` are left out.
+- `--latest` (MkDocs, Docusaurus, Hugo, Docsify) reads
+  [`versions`](#versions) from `portable-doc.json`: it also writes the
+  newest version's pages under the latest folder (default `latest/`), and
+  opens each older version's page with a warning callout linking to the same
+  page in the newest version, when that has one.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
@@ -1765,6 +1784,24 @@ format's id is the name `convert --from` takes, a written one's the
 `--json` prints `[{ id, name, ends, reads, writes, binary, browser }]`
 for scripts; the MCP `formats` tool gives the same list.
 
+## Bundle
+
+```console
+$ npx portable-doc bundle guide.json -o guide.pdoc.zip
+guide.pdoc.zip: guide.json and no other file
+```
+
+Sending a doc means sending its images and attachments too. `bundle` packs
+the doc at `doc.json` and every local file it references (an image, a file
+link, an embed's file) at its path relative to the doc, into one `.pdoc.zip`
+with a `manifest.json` listing each entry's sha256. `--with-linked` also
+packs the docs it links to inside its folder, and the docs those link to, with
+their files. An address that leaves the doc's folder, is absolute or names a
+missing file is left out with a notice, never read. The zip is the same bytes
+for the same files: fixed times, entries sorted. `import guide.pdoc.zip -o
+guide` unpacks it, checking every entry against its sha256 and refusing any
+named outside the folder.
+
 ## Outline
 
 ```console
@@ -2397,6 +2434,24 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
 
+## Versions
+
+```console
+$ npx portable-doc versions --check
+```
+
+- Checks docs kept per product version: `portable-doc.json`'s
+  `"versions": { "folders": ["v1", "v2"], "latest": "latest" }` lists the
+  version folders oldest first (each must be a folder), and `latest` names the
+  folder `publish --latest` writes the newest version's pages under.
+- Names each link from a doc in one version to a doc in another (a link into
+  the latest folder is fine), and each doc an older version has that the newest
+  lacks, by its path in the version or a newest doc's `meta.aliases`. An
+  older doc with `meta.removed` set to true is counted as removed, not missing.
+- `--json` prints each version's links, missing and removed docs;
+  `--check` exits 1 on a crossing link or a missing page. Nothing is
+  fetched: versions are folders, not git refs.
+
 ## Feed
 
 ```console
@@ -2811,6 +2866,23 @@ fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
 `lint --fix`.
 
+```console
+$ npx portable-doc links --suggest docs
+docs/guide.json: /blocks/3: "Rate limits" -> ./api.json#rate-limits
+```
+
+`--suggest` finds where a doc names another doc in plain words ("see the Rate
+limits section") without linking it, so readers can follow and backlinks see it.
+It indexes each doc's title, `meta.aliases` and level 1 and 2 headings (with
+their anchors), then reads every other doc's text once: whole words, case
+ignored, the longest name first, a name being two words or more or one
+capitalised word of four letters or more. Headings, code and existing links are
+skipped, and so is a name held by more than one doc or one of the doc's own
+headings. Each line is the first mention of an address in a doc; `--json`
+prints `[{ file, path, words, target }]`. `--suggest --apply` links those
+mentions in place, keeping their marks and ids, and writes each doc as
+`format` does.
+
 ## Graph
 
 ```console
@@ -2887,6 +2959,10 @@ reads each local file's real size from its PNG, JPEG, GIF or WebP header and
 shows it next to the block's (`fileWidth` and `fileHeight` with `--json`);
 `--sizes --write` sets `width` and `height` from the file on each image block
 that sets neither, in place, and leaves a block that sets either as it is.
+A size that is set but wrong stretches the picture: `check` names it
+(`image-size`), and `--fix` sets the height of each image or figure whose
+declared ratio is over 2% off its local file's (inside the doc's folder) so
+it keeps its width at the file's ratio, in place.
 
 Docs that hold their pictures inline as `data:` addresses grow to megabytes.
 `--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
@@ -3373,6 +3449,16 @@ the next heading as deep or shallower) and `unknown-kind` (a `meta.kind`
 the config does not define), each message naming the kind and the heading, in
 every output form. Without kinds the check does not run; `--skip structure`
 leaves it out.
+
+A screenshot swapped for a bigger one, or a ratio typed by hand, leaves an
+image whose declared `width` and `height` no longer fit its file, so the page
+stretches or blurs it. `image-size` reads each local image's size inside its
+doc's folder, as `images --sizes` does (never outside it; URLs and `data:`
+are skipped), and reports `image-ratio` when the declared ratio is over 2%
+off the file's and `image-upscaled` when the declared width is over twice
+the file's, each naming both sizes. `images --fix` mends the ratio. It runs
+when a doc sets a local image's width, or when `--only` or `--rule` names
+it; `--skip image-size` leaves it out.
 
 ```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }

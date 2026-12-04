@@ -27,6 +27,7 @@ import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
 import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
+import { newestPages } from './versions.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>';
@@ -77,6 +78,9 @@ obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a cl
   --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
   --tag-pages               also publish tags/<tag> for each tag, linking the docs that carry it, and tags/index, as
                             tags --index writes them (not with --watch); a doc there with meta.generated true is replaced
+  --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
+                            also write the newest version's pages under its latest name (default latest/), and open
+                            each older version's page with a callout linking to the same page in the newest version
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
@@ -87,13 +91,15 @@ when two notes share a title). At most 10,000 docs; nothing outside the folder i
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--tag-pages': 'tagPages' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 // --sitemap: the folder of the site source each site serves as its top.
 const SITEMAP_DIR = { mkdocs: 'docs/', docusaurus: 'static/', hugo: 'static/', docsify: '' };
+// --latest: the folder of the site source each site keeps its pages under.
+const LATEST_DIR = { mkdocs: 'docs/', docusaurus: 'docs/', hugo: 'content/', docsify: '' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
@@ -364,6 +370,43 @@ function siteFiles(site, docs, pages, io) {
   return { planned, yml: antoraYml(old, site.name, site.version) };
 }
 
+/** --latest: the config's version folders as doc ids in `folder`, oldest first, and the latest folder's; a UsageError when one is not in it. */
+function versionsIn(folder) {
+  const config = readConfig(folder);
+  if (!config?.versions) throw new UsageError('--latest needs versions in portable-doc.json, such as { "versions": { "folders": ["v1", "v2"] } }');
+  const ids = config.versions.folders.map((name) => {
+    const rel = path.relative(realOf(folder) ?? folder, path.resolve(config.dir, name));
+    if (!inside(rel)) throw new UsageError(`--latest: the version folder ${shown(name)} is not in ${shown(folder)}`);
+    return posix(rel);
+  });
+  return { ids, latest: path.posix.join(path.posix.dirname(ids.at(-1)), config.versions.latest) };
+}
+
+/** --latest: each older version's doc in `docs` led by a callout linking to its page in the newest version, when that has one. */
+function addNotices(docs, { ids }) {
+  const newest = ids.at(-1);
+  const pages = newestPages(docs.filter((d) => d.id.startsWith(`${newest}/`)).map((d) => ({ ...d, rel: d.id.slice(newest.length + 1) })));
+  docs.forEach((d, i) => {
+    const old = ids.slice(0, -1).find((v) => d.id.startsWith(`${v}/`));
+    const to = old === undefined ? undefined : pages.get(d.id.slice(old.length + 1));
+    if (!to) return;
+    const rel = posix(path.relative(path.dirname(d.file), to.file)).split('/').map(encodeURIComponent).join('/');
+    const t = (value) => ({ type: 'text', value });
+    const notice = { type: 'callout', tone: 'warning', content: [t(`This page is for ${path.posix.basename(old)}. `), { type: 'link', href: rel.startsWith('../') ? rel : `./${rel}`, children: [t(`Read it for ${path.posix.basename(newest)}`)] }, t('.')] };
+    const doc = structuredClone(d.doc);
+    blocksOf(doc).unshift(notice);
+    docs[i] = { ...d, doc };
+  });
+}
+
+/** --latest: each file of the newest version's pages written under the latest folder too, joined to siteFiles' `files`. */
+function withLatest(site, files) {
+  if (typeof files === 'number' || site.latest === null) return files;
+  const from = `${LATEST_DIR[site.to]}${site.latest.ids.at(-1)}/`;
+  for (const [rel, entry] of [...files.planned]) if (rel.startsWith(from)) files.planned.set(`${LATEST_DIR[site.to]}${site.latest.latest}/${rel.slice(from.length)}`, entry);
+  return files;
+}
+
 /** --sitemap: sitemap.xml, and robots.txt when none is there (or --force), joined to siteFiles' `files` (or its exit code). */
 function withSitemap(site, docs, files) {
   if (typeof files === 'number' || site.sitemap === null) return files;
@@ -526,6 +569,8 @@ export async function run(args, io, hooks = {}) {
   if (opts.sitemap && siteRoot === null) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
   const ext = opts.ext ?? '.html';
   if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
+  if (opts.latest && (LATEST_DIR[opts.to] === undefined || opts.watch)) throw new UsageError('--latest is for mkdocs, docusaurus, hugo or docsify, and does not go with --watch');
+  const latest = opts.latest ? versionsIn(folder) : null;
   const version = opts.version ?? '~';
   if (version.trim() === '' || /[\n\r]/.test(version)) throw new UsageError('--version is one line of words');
   const list = jsonFiles(files[0]).filter((f) => !inside(path.relative(out, path.resolve(f))));
@@ -540,6 +585,8 @@ export async function run(args, io, hooks = {}) {
   }
   if (invalid) return io.stderr('portable-doc publish: nothing written, a doc is invalid\n'), 1;
   if (opts.tagPages && withTagPages(docs, folder, files[0], io)) return 1;
+  if (latest && docs.some((d) => d.id.startsWith(`${latest.latest}/`))) throw new UsageError(`--latest writes ${shown(latest.latest)}, a folder that holds docs already`);
+  if (latest) addNotices(docs, latest);
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
   // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
   const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
@@ -548,9 +595,9 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext } };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext }, latest };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
-  const planned = withSitemap(site, docs, siteFiles(site, docs, pages, io));
+  const planned = withLatest(site, withSitemap(site, docs, siteFiles(site, docs, pages, io)));
   if (typeof planned === 'number') return planned;
   const { code } = writeSite(site, planned, io);
   if (code !== 0 || opts.dryRun) return code;
@@ -649,5 +696,10 @@ $ npx portable-doc publish content --to obsidian -o vault
   kept unless \`--force\`), where the site serves its top: \`docs/\` for
   MkDocs, \`static/\` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with \`meta.noindex\` are left out.
+- \`--latest\` (MkDocs, Docusaurus, Hugo, Docsify) reads
+  [\`versions\`](#versions) from \`portable-doc.json\`: it also writes the
+  newest version's pages under the latest folder (default \`latest/\`), and
+  opens each older version's page with a warning callout linking to the same
+  page in the newest version, when that has one.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.`;

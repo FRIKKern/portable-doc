@@ -57,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -189,6 +189,10 @@ export const LINT_EXAMPLES = {
     fails: [para('High water on 25/12/2026 is at six.')],
     fixed: [para('High water on 2026-12-25 is at six.')],
   },
+  'literal-markdown': {
+    fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
+    fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -231,6 +235,10 @@ function rulesOf(checks) {
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
   if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
+  if (checks.includes('image-size')) {
+    out.push({ check: 'image-size', rule: 'image-ratio', short: 'An image\'s declared width and height have another shape than its file', help: 'Run portable-doc images --fix, or set the height to keep the file\'s ratio.' });
+    out.push({ check: 'image-size', rule: 'image-upscaled', short: 'An image is declared more than twice as wide as its file', help: 'Use a larger file, or declare a smaller width.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
