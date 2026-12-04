@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 91 changes · The MCP server completes tool and prompt arguments: completion/complete offers format names, lint rule ids, profile names, view names and block types as they are typed ([#2144](https://github.com/FRIKKern/portable-doc/pull/2144))
+- **Today** · 93 changes · The playground presents the doc as slides: a Present button shows one section per slide full screen, arrow keys move, and the speaker sees the next slide and the section's notes ([#2156](https://github.com/FRIKKern/portable-doc/pull/2156))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
