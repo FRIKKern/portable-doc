@@ -123,6 +123,7 @@ const PAIRS = {
     cli_: ({ docs: files, stamps, ...rest }) => ({ ...rest, docs: files.map(({ file, ...d }) => ({ file: base(file), ...d })) }), tool_: ({ index: { stamps, ...rest } }) => rest },
   find: { cli: ['fuel', GUIDE, '--json'], tool: { doc: guide, text: 'fuel' }, shape: ['file', 'extra: the tool lists the block holding a match too, with a longer snippet, its id and section'],
     cli_: (r) => r.map(pick(['path', 'type'])), tool_: (r) => innermost(r.matches).map(pick(['path', 'type'])) },
+  formats: { cli: ['--json'], tool: {}, shape: ['wrapped'], tool_: (r) => r.formats },
   format: { cli: [GUIDE, '--canonical'], text: true, tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.text },
   get: { cli: [GUIDE, '#fuel'], tool: { doc: guide, key: '#fuel' }, shape: ['extra: the tool adds the block path'], tool_: (r) => r.block },
   graph: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'extra: the CLI adds each node and link text, the tool backlinks'],
