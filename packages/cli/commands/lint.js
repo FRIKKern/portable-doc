@@ -71,6 +71,9 @@ nothing fetched). With lint.dateFormat
 04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
 A paragraph that shows Markdown as typed, **bold**, __bold__, [words](https://...) or lines
 starting # , - , * or 1. (two of them, or one # heading), is literal-markdown (code left alone).
+With lint.maxShare (0.1 to 0.9; 0.34 to start), a paragraph of 12 words or more with more than
+that share in bold, or more than three paragraphs in a row opening in bold ("Note:" labels aside),
+is emphasis-overuse (italic, headings, table cells and callout titles left alone).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -85,7 +88,7 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, alt-long, terms
+             date-format, literal-markdown, emphasis-overuse, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
