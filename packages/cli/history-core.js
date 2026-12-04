@@ -6,7 +6,7 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
-import { asDoc, diffDocs, wordDiff } from './diff-core.js';
+import { asDoc, cellBudget, diffDocs, wordDiff } from './diff-core.js';
 import { matchBlocks } from './diff-match.js';
 import { canon } from './diff-shared.js';
 import { distance } from './shared.js';
@@ -30,9 +30,8 @@ function textOf(block) {
 }
 
 /** Words added and removed from doc a to doc b: matched blocks by a word diff of their plain text, the rest whole. */
-export function wordDelta(a, b) {
+export function wordDelta(a, b, budget = cellBudget()) {
   const words = { added: 0, removed: 0 };
-  const budget = { cells: 40_000_000 };
   const pairs = matchBlocks(a.blocks, b.blocks);
   for (const [i, j] of pairs) {
     for (const { op, text } of wordDiff(textOf(a.blocks[i]), textOf(b.blocks[j]), budget)) {
@@ -46,13 +45,16 @@ export function wordDelta(a, b) {
   return words;
 }
 
-/** { words, blocks, note } of version b against version a (each { blocks, rest } or { note }), a note naming the `unit` (commit, version). */
-export function measurePair(a, b, unit) {
+/**
+ * { words, blocks, note } of version b against version a (each { blocks, rest } or { note }), a note naming the `unit` (commit, version).
+ * `budget` caps the word-diff cells; the MCP tool shares one across all the versions of a call, so past it a block counts whole.
+ */
+export function measurePair(a, b, unit, budget = cellBudget()) {
   const out = { words: null, blocks: null, note: null };
   if (b.note) return { ...out, note: `${b.note} at this ${unit}` };
   if (a.note) return { ...out, note: `${a.note} at the ${unit} before` };
-  const { added, removed, moved, changed } = diffDocs(a, b).summary;
-  return { ...out, words: wordDelta(a, b), blocks: { added, removed, moved, changed } };
+  const { added, removed, moved, changed } = diffDocs(a, b, budget).summary;
+  return { ...out, words: wordDelta(a, b, budget), blocks: { added, removed, moved, changed } };
 }
 
 const headText = (b) => textOf(b).trim();
@@ -94,9 +96,10 @@ const cut = (blocks, from) => blocks.slice(from, locate(blocks, `/blocks/${from}
  * The versions (newest first, each { row, doc }, docs only) that changed the section `key` names in the
  * newest one: { ...row, heading, words } each, the last where the section first appears. With `capped`
  * the oldest version is only the one before, so it gives no row and { capped: true } says so.
- * { rows, capped } or { near } when the newest doc has no such section.
+ * { rows, capped } or { near } when the newest doc has no such section. `budget`, when given, is the
+ * word-diff budget all the rows share; without it each row gets its own.
  */
-export function sectionRows(versions, key, capped = false) {
+export function sectionRows(versions, key, capped = false, budget = undefined) {
   if (versions.length === 0) return { rows: [], capped: false };
   const found = locate(versions[0].doc.blocks, key);
   if (found.from === undefined) return { near: found.near ?? null };
@@ -109,7 +112,7 @@ export function sectionRows(versions, key, capped = false) {
     const was = older.blocks.length ? followHeading(older, b, at) : -1;
     const [sa, sb] = [was === -1 ? [] : cut(older.blocks, was), cut(b.blocks, at)];
     const { row } = versions[k];
-    if (canon(sa) !== canon(sb)) rows.push({ ...row, heading: headText(b.blocks[at]), words: wordDelta({ blocks: sa }, { blocks: sb }) });
+    if (canon(sa) !== canon(sb)) rows.push({ ...row, heading: headText(b.blocks[at]), words: wordDelta({ blocks: sa }, { blocks: sb }, budget) });
     if (was === -1) break;
     at = was;
   }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { main } from '../cli/index.js';
+import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { callTool } from './tools.js';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-history-tool-')));
@@ -107,4 +108,22 @@ test('fewer than 2 or more than 200 versions, a bad entry and a missing section 
   await refused({ versions: [VERSIONS[0], { label: 'v2' }] }, /versions\[1\] needs doc/);
   await refused({ versions: VERSIONS, section: '#nowhere' }, /no section "#nowhere"/);
   assert.equal((await tool({ versions: Array.from({ length: 200 }, (_, i) => ({ label: `v${i}`, doc: VERSIONS[0].doc })) })).length, 200);
+});
+
+test('200 long versions share one word-diff budget and answer in under 2 s', async () => {
+  // 9,000 words; each version rewrites words 4000 and 4999, so each pair word-diffs a 1,000-word run.
+  const words = Array.from({ length: 9000 }, (_, i) => `w${i}`);
+  const versions = Array.from({ length: 200 }, (_, k) => {
+    const text = words.map((w, i) => (i === 4000 || i === 4999 ? `x${k}` : w)).join(' ');
+    return { label: `v${k}`, doc: { blocks: [p('long', text)] } };
+  });
+  const started = process.cpuUsage();
+  const rows = await tool({ versions });
+  const { user, system } = process.cpuUsage(started);
+  withinBudget(2000, user + system, '200 long versions');
+  assert.equal(rows.length, 200);
+  // The oldest pairs are word-diffed; past the shared budget, the changed run counts whole, as diff counts it.
+  assert.deepEqual(rows.at(-2).words, { added: 2, removed: 2 });
+  assert.deepEqual(rows[0].words, { added: 1000, removed: 1000 });
+  assert.deepEqual(rows[0].blocks, { added: 0, removed: 0, moved: 0, changed: 1 });
 });
