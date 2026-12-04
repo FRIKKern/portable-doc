@@ -12,7 +12,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES } from './config-parse.js';
+export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, VERSIONS_KEYS } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -48,7 +48,8 @@ export function globRegex(glob) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. versions is
+ * { folders, latest }, the version folders from the file's folder (each must be one), oldest first, null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  * `choice`, a run's --config and --config-profile: `file` read in place of the nearest file, `profile` (strict, relaxed
  * or a shared file's path) merged under the end of its extends chain; with a profile and no file, the profile alone.
@@ -96,6 +97,15 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   const parsed = parseConfig(merged.data, name, file);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
   const at = (p) => (p === null ? null : path.resolve(file ? path.dirname(file) : dir, p));
+  for (const folder of parsed.versions?.folders ?? []) {
+    let stat = null;
+    try {
+      stat = fs.statSync(at(folder));
+    } catch {
+      /* not there */
+    }
+    if (!stat?.isDirectory()) throw Object.assign(new UsageError(`${name}: versions.folders names ${shown(folder)}, which is not a folder`), { at: ['versions', 'folders'] });
+  }
   const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }) };
   return { config, sources };
 }

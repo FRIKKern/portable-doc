@@ -81,6 +81,7 @@ published before `@portable-doc/cli`.
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
@@ -1068,6 +1069,11 @@ $ npx portable-doc publish content --to obsidian -o vault
   kept unless `--force`), where the site serves its top: `docs/` for
   MkDocs, `static/` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with `meta.noindex` are left out.
+- `--latest` (MkDocs, Docusaurus, Hugo, Docsify) reads
+  [`versions`](#versions) from `portable-doc.json`: it also writes the
+  newest version's pages under the latest folder (default `latest/`), and
+  opens each older version's page with a warning callout linking to the same
+  page in the newest version, when that has one.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
@@ -2388,6 +2394,24 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 `--by-tag` adds `tags`, each tag (sorted) with its docs' paths. Nothing comes
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
+
+## Versions
+
+```console
+$ npx portable-doc versions --check
+```
+
+- Checks docs kept per product version: `portable-doc.json`'s
+  `"versions": { "folders": ["v1", "v2"], "latest": "latest" }` lists the
+  version folders oldest first (each must be a folder), and `latest` names the
+  folder `publish --latest` writes the newest version's pages under.
+- Names each link from a doc in one version to a doc in another (a link into
+  the latest folder is fine), and each doc an older version has that the newest
+  lacks, by its path in the version or a newest doc's `meta.aliases`. An
+  older doc with `meta.removed` set to true is counted as removed, not missing.
+- `--json` prints each version's links, missing and removed docs;
+  `--check` exits 1 on a crossing link or a missing page. Nothing is
+  fetched: versions are folders, not git refs.
 
 ## Feed
 
