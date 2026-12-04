@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc words`: every distinct word in docs' plain text with its count and first places, for spell checks.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { dictionaryOf, outside, readConfig } from '../config.js';
+import { dictionaryWords, oneEditOff, spellingSet, unknownWords } from '../lint-spelling.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, closest, configFrom, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 import { listTypes } from './types.js';
 
 export const order = 7.65;
 export const synopsis = '[file...]';
 export const summary = 'list every distinct word in docs with its count and first place, for spell checks';
-export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--skip-type <types>] [--min N] [--json]
+export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--skip-type <types>] [--unknown] [--write <file>] [--min N] [--json]
 
 Each distinct word of the docs' plain text, most frequent first, then by word: its count, the
 word and the file and block path where it is first seen. A word is a run of letters and digits
@@ -25,12 +29,19 @@ A note is read as import reads it, so block paths in the output are its imported
                    the words not in it, so a project dictionary shows new or misspelled words
   --skip-type T    leave out blocks of these types (comma-separated, such as code,terminal)
                    and every block inside them, so a spell check sees prose only
+  --unknown        list only the words lint's spelling rule finds: in none of portable-doc.json's
+                   lint.dictionaries and lint.words, outside code, links and ids, as written
+                   first; each with its count, first file:path and "likely typo" when a known word
+                   is one edit off and it is seen once or twice
+  --write <file>   with --unknown, add the words listed and not likely typos to this dictionary
+                   file inside the folder read, one per line, sorted, none twice; prints how many
   --min N          hide words seen fewer than N times
-  --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+  --json           print a JSON list of { word, count, places }, places up to 5 { file, path };
+                   with --unknown { word, count, first, typo }
 ${PICK_USAGE}
-Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
+Exit: 0 listed (and written), 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=', '--unknown': 'unknown', '--write': 'write=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
@@ -96,6 +107,59 @@ export function wordList(docs, skip = new Set()) {
   return [...all.values()].sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0));
 }
 
+const byWord = (a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
+/**
+ * The words of `docs` ([{ file, blocks }]) in no word of `dictionary`, as lint's spelling rule finds them:
+ * [{ word, count, first: 'file:path', typo }], most frequent first, then by word. typo: seen once or twice
+ * with a dictionary word one edit off.
+ */
+export function unknownList(docs, dictionary) {
+  const all = new Map();
+  for (const { file, blocks } of docs) {
+    for (const [key, { word, path: at, count }] of unknownWords(blocks, dictionary)) {
+      const row = all.get(key);
+      if (row) row.count += count;
+      else all.set(key, { key, word, count, first: `${file}:${at}` });
+    }
+  }
+  return [...all.values()].sort(byWord).map(({ key, word, count, first }) => ({ word, count, first, typo: count <= 2 && oneEditOff(key, dictionary) }));
+}
+
+/** The spelling rule's dictionary from the portable-doc.json found from `from`: lint.dictionaries' words and lint.words. */
+function spellingDictionary(from) {
+  const config = readConfig(from);
+  if (!config) return new Set();
+  return config.lint.dictionaries ? dictionaryOf(config).dictionary : spellingSet([], config.lint.words ?? []);
+}
+
+const real = (p) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/** --write: adds `words` not in dictionary `file` (inside one of `folders`) to it, sorted, one per line; how many it added. */
+function seed(file, words, folders) {
+  const target = path.join(real(path.dirname(path.resolve(file))), path.basename(file));
+  if (!folders.some((f) => !outside(path.relative(real(path.resolve(f)), target)))) throw new UsageError(`--write ${shown(file)} is not inside the folder read`);
+  let text = '';
+  try {
+    text = readUtf8(target);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new UsageError(`--write ${shown(file)}: ${readWords(error)}`);
+  }
+  const have = new Set(dictionaryWords(text));
+  const add = new Map();
+  for (const w of words) if (!have.has(fold(w))) add.set(fold(w), w);
+  if (!add.size) return 0;
+  const sorted = [...add].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, w]) => w);
+  fs.writeFileSync(target, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${sorted.join('\n')}\n`);
+  return add.size;
+}
+
 /** The folded words of an allowed-words file: one per line, blank lines and # comment lines skipped. */
 function allowed(file) {
   let text;
@@ -137,6 +201,10 @@ export async function run(args, io) {
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
+  if (opts.write !== undefined && !opts.unknown) throw new UsageError('--write needs --unknown: it adds the unknown words to a dictionary file');
+  if (opts.unknown && opts.skipType !== undefined) throw new UsageError('--unknown reads words as the spelling rule does, outside code, so it cannot go with --skip-type');
+  const folders = files.filter((f) => f !== '-' && isFolder(f));
+  if (opts.write !== undefined && !folders.length) throw new UsageError('--write needs a folder to read, and the dictionary file inside it');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -151,6 +219,16 @@ export async function run(args, io) {
     }
     const doc = input.doc;
     docs.push({ file: input.name, blocks: Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [] });
+  }
+  if (opts.unknown) {
+    const rows = unknownList(docs, spellingDictionary(path.resolve(folders[0] ?? configFrom(io)))).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
+    const typo = (r) => (r.typo ? '  likely typo' : '');
+    io.stdout(opts.json ? jsonText(rows) : rows.map((r) => `${r.count}  ${shown(r.word)}  ${shown(r.first)}${typo(r)}\n`).join(''));
+    if (opts.write !== undefined) {
+      const added = seed(opts.write, rows.filter((r) => !r.typo).map((r) => r.word), folders);
+      (opts.json ? io.stderr : io.stdout)(`added ${added} ${added === 1 ? 'word' : 'words'} to ${shown(opts.write)}\n`);
+    }
+    return failed ? 2 : known !== null && rows.length ? 1 : 0;
   }
   const rows = wordList(docs, skip).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
