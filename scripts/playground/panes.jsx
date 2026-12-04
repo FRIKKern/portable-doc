@@ -109,7 +109,7 @@ function CompareBar({ other, setOther, swapped, setSwapped, say }) {
  * What changed between `base`, the JSON the editor was opened with, and the view's doc, block by block;
  * with a second doc in `compare.other`, what differs between the two, as diff --html shows it.
  */
-function Changes({ base, view, compare, say }) {
+export function Changes({ base, view, compare, say }) {
   const shown = useMemo(() => changesOf(base, view.doc), [base, view.doc]);
   const { other, swapped } = compare;
   const against = useMemo(() => (other && view.doc !== undefined ? compareWith(view.doc, other, swapped) : null), [other, swapped, view.doc]);
@@ -138,7 +138,7 @@ function Changes({ base, view, compare, say }) {
 }
 
 /** Every block, nested ones too, as `portable-doc tree` lists them; a click selects one in the JSON through `onJump`. */
-function Blocks({ view, onJump }) {
+export function Blocks({ view, onJump }) {
   const shown = useMemo(() => treeOf(view.doc), [view.doc]);
   const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the blocks in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
   if (shown.rows.length === 0) return <>{stale}<p className="pg-hint" data-state="no-blocks">No blocks in this doc.</p></>;
@@ -453,6 +453,7 @@ export function ShortcutsPanel({ onClose }) {
     <dialog
       ref={box}
       className="pg-shortcuts"
+      aria-modal="true"
       aria-labelledby="pg-shortcuts-title"
       data-state="shortcuts"
       onClose={onClose}

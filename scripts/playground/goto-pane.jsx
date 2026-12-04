@@ -45,7 +45,7 @@ export function GotoPalette({ view, lintOptions, onJump, onClose }) {
     pick(index);
   };
   return (
-    <dialog ref={box} className="pg-shortcuts pg-goto" aria-label="Go to" data-state="goto" onClose={onClose} onKeyDown={onKey}>
+    <dialog ref={box} className="pg-shortcuts pg-goto" aria-modal="true" aria-label="Go to" data-state="goto" onClose={onClose} onKeyDown={onKey}>
       <input
         type="search"
         autoFocus

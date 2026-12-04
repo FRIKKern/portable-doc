@@ -1,0 +1,7 @@
+{
+  "title": "North pier",
+  "blocks": [
+    { "type": "heading", "level": 1, "content": [{ "type": "text", "value": "North pier" }] },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Tie up at the north pier." }] }
+  ]
+}
