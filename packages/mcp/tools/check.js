@@ -7,6 +7,10 @@ import { BUDGET_KEYS, budgetWrong, overBudget } from '../../cli/budget.js';
 import { CHECKS } from '../../cli/commands/check.js';
 import { RULE_NAMES, checksOf, isWanted, unreached, wantedRules } from '../../cli/check-rules.js';
 import { closest } from '../../cli/shared.js';
+import { globRegex, parseConfig } from '../../cli/config.js';
+import { withExtends } from '../../cli/config-extends.js';
+import { kindsWrong, structureProblems } from '../../cli/kinds.js';
+import { shown } from '../../cli/shown.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { configSchema, withConfig } from '../lint-config.js';
 import { profileSchema, withProfile } from '../lint-profile.js';
@@ -20,9 +24,10 @@ export const order = 280;
 export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
 export const flow = 'lint-config.js (config, as portable-doc.json) + check-core.js (validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]]) ─► { ok, counts, problems }';
 export const readme =
-  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `only_checks` (check names, just those run, as `portable-doc check --only`; not with `skip`), optional `rule` (lint rules, validate reason codes, `dead-link` for the links check\'s `missing` rows, or budget rules, as `portable-doc check --rule`: only those are reported, counted and judged for `ok`, and a check reporting none of them does not run; an unknown name is `InvalidParams` naming the closest), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message), optional `profile` (`relaxed` or `strict`, the lint rules, severities and budget `portable-doc init --profile` writes, applied as `config` is and merged under the `config` given, whose own keys and each separate argument win; any other name is `InvalidParams` naming the two), optional `baseline` (the list of `{ file, check, rule, path, fingerprint }` that `portable-doc check --write-baseline` writes, as a value; anything else is `InvalidParams` with the message the CLI baseline reader gives), optional `before` (the doc as it was before an edit, as `portable-doc check --new-since` takes a git ref; not a doc is `InvalidParams`), optional `fail_on` (`error` or `warning`, default `warning`, as `portable-doc check --fail-on`: which rows make `ok` false) | ' +
+  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `only_checks` (check names, just those run, as `portable-doc check --only`; not with `skip`), optional `rule` (lint rules, validate reason codes, `dead-link` for the links check\'s `missing` rows, or budget rules, as `portable-doc check --rule`: only those are reported, counted and judged for `ok`, and a check reporting none of them does not run; an unknown name is `InvalidParams` naming the closest), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message), optional `profile` (`relaxed` or `strict`, the lint rules, severities and budget `portable-doc init --profile` writes, applied as `config` is and merged under the `config` given, whose own keys and each separate argument win; any other name is `InvalidParams` naming the two), optional `baseline` (the list of `{ file, check, rule, path, fingerprint }` that `portable-doc check --write-baseline` writes, as a value; anything else is `InvalidParams` with the message the CLI baseline reader gives), optional `before` (the doc as it was before an edit, as `portable-doc check --new-since` takes a git ref; not a doc is `InvalidParams`), optional `fail_on` (`error` or `warning`, default `warning`, as `portable-doc check --fail-on`: which rows make `ok` false), optional `kinds` (the doc kinds, as portable-doc.json\'s `kinds`: `{ rfc: { match, sections: [{ heading, level, aliases, optional, minWords }] } }`, checked by the CLI reader, a wrong entry `InvalidParams` naming it; else `config`\'s `kinds`), optional `name` (the doc\'s file name, such as `rfcs/0001.json`, matched against each kind\'s `match` globs; `meta.kind` wins) | ' +
   '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message, severity }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key, each with its `severity`: `error` for validate, links and budget rows, and for lint rows what `config`\'s `lint.severity` sets (`warning` for a rule it does not set; `off` leaves the rule out), and `ok` false only for a row of severity `error` with `fail_on` `error`, the warnings still listed; validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
   'with `budget`, a `budget` row per limit the doc or a top-level section goes over (rule `doc-words`, `doc-minutes`, `section-words` or `section-minutes`, the message naming the count and the limit) and a `budget` count; ' +
+  'with `kinds` (or `config`\'s), a `structure` row per required section the doc\'s kind (its `meta.kind`, else the kind whose `match` takes `name`) misses (rule `missing-section`), has out of order (`section-order`) or has under its `minWords` (`short-section`), and per `meta.kind` no kind defines (`unknown-kind`), each message naming the kind and the heading, and a `structure` count, as `portable-doc check` gives them; `only_checks` and `rule` leave it out; ' +
   'with `before` (the doc as it was before an edit), each problem whose fingerprint, its block taken back to where it was by diff\'s block match, is among `before`\'s problems is left out of `problems` and `counts` and counted in `existing`, and `ok` is true when the edit added none, as `portable-doc check --new-since` does against a git ref; ' +
   'with `baseline`, each problem whose fingerprint (as `check --write-baseline` gives it for a file the baseline names) is an entry is left out of `problems` and `counts` and counted in `baselined`, and `ok` is true when only those were found, as `portable-doc check --baseline` does; ' +
   'a doc that does not validate skips lint, links and budget, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
@@ -51,7 +56,8 @@ export const schema = {
     'profile, relaxed or strict, applies the lint rules, severities and budget portable-doc init --profile writes, as if they were config, merged under the config given so its own keys and each separate argument win. ' +
     'baseline takes the list portable-doc check --write-baseline writes ([{ file, check, rule, path, fingerprint }]) as a value: a problem whose fingerprint, taken as if the doc were a file the baseline names, is an entry is left out and counted in baselined, as check --baseline does, so only new problems are reported and ok is true when no new one was found. Pass the entries of this doc\'s file to keep another file\'s entries from hiding a problem here. ' +
     'before takes the doc as it was before an edit: the same checks run on it, and a problem whose fingerprint (as check --new-since takes it, each block taken back to where it was by diff\'s block match, so a moved block keeps its problems) is among before\'s is left out and counted in existing, so only the problems the edit added are reported and ok is true when it added none. ' +
-    'only_checks runs just the checks it names, as portable-doc check --only; not with skip. rule reports, counts and judges ok on just the rules it names (a lint rule, validate reason code, dead-link for links\' missing rows, or a budget rule), as check --rule, and a check reporting none of them does not run.',
+    'only_checks runs just the checks it names, as portable-doc check --only; not with skip. rule reports, counts and judges ok on just the rules it names (a lint rule, validate reason code, dead-link for links\' missing rows, or a budget rule), as check --rule, and a check reporting none of them does not run. ' +
+    'kinds, as portable-doc.json\'s kinds ({ rfc: { match: "rfcs/**", sections: [{ heading: "Problem" }, { heading: "Proposal", minWords: 50 }] } }), or config\'s kinds when kinds is left out, adds the structure check, as portable-doc check runs it: the doc\'s kind is the one its meta.kind names, else the kind whose match globs take name, and a structure row names each required section it lacks (missing-section), has out of order (section-order) or has under minWords (short-section), and a meta.kind no kind defines (unknown-kind). only_checks and rule leave structure out.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -80,6 +86,8 @@ export const schema = {
         items: { type: 'object', description: 'one baseline entry: { file, check, rule, path, fingerprint }, as check --write-baseline writes it' },
         description: 'known problems to leave out, the list portable-doc check --write-baseline writes, as check --baseline reads it',
       },
+      kinds: { type: 'object', description: 'the doc kinds and the sections each needs, as portable-doc.json\'s kinds: { rfc: { match: "rfcs/**", sections: [{ heading: "Problem" }, { heading: "Proposal", minWords: 50 }] } }; adds the structure check' },
+      name: { type: 'string', minLength: 1, description: 'the doc\'s file name, a relative path such as rfcs/0001.json, matched against each kind\'s match globs; the doc\'s meta.kind wins' },
     },
     required: ['doc'],
     additionalProperties: false,
@@ -108,6 +116,24 @@ function skipped(args) {
   return Object.hasOwn(args, 'skip') ? new Set(names(args, 'skip', 'check', CHECKS, CHECKS.join(', '))) : new Set();
 }
 
+/** The kinds the structure check holds the doc to: the kinds argument, else config's kinds, else null; a wrong kinds is InvalidParams naming the entry. */
+function kindsOf(args) {
+  if (Object.hasOwn(args, 'kinds')) {
+    const wrong = kindsWrong(args.kinds);
+    if (wrong) throw bad(`kinds: ${shown(wrong.what)}${wrong.near === undefined ? '' : `. Did you mean ${wrong.near}?`}`);
+    return args.kinds;
+  }
+  // withConfig has read config already, so this reads it again without fail.
+  return Object.hasOwn(args, 'config') ? parseConfig(withExtends(args.config, 'config', 'config'), 'config').kinds : null;
+}
+
+/** The kind whose match globs take `name` (as check takes a file's path from portable-doc.json's folder), or undefined. */
+function kindOfName(kinds, name) {
+  if (name === undefined) return undefined;
+  const at = name.replace(/\\/g, '/').replace(/^\.\//, '');
+  return Object.entries(kinds).find(([, k]) => [k.match ?? []].flat().some((g) => globRegex(g.replace(/^\.\//, '')).test(at)))?.[0];
+}
+
 export function handler(args, size) {
   checkDoc(args.doc, size);
   const fails = failing(args);
@@ -124,6 +150,8 @@ export function handler(args, size) {
   // profile is init --profile's settings merged under config, so config and separate arguments win.
   const given = withConfig(withProfile(args), true);
   const limits = Object.hasOwn(given, 'budget') ? given.budget : undefined;
+  if (Object.hasOwn(args, 'name') && !(typeof args.name === 'string' && args.name !== '')) throw bad('name must be the doc\'s file name, such as rfcs/0001.json');
+  const kinds = kindsOf(args);
   const fix = fixing(given);
   const lintArgs = { ...given };
   delete lintArgs.skip;
@@ -140,7 +168,11 @@ export function handler(args, size) {
   if (away) throw bad(`rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${away.check === 'budget' && limits === undefined ? ': give budget' : ''}`);
   const run = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
   if (Object.hasOwn(args, 'only_checks') && !run.length) throw bad('only_checks budget runs nothing without budget');
-  const checked = checkRows(doc, run, { lint: () => (fixedBy ? fixedBy.problems : lintProblems(lintArgs)), budget: () => overBudget(doc, limits) });
+  // structure runs with kinds, after the rest, as check runs it; only_checks and rule cannot name it, so they leave it out.
+  const shaped = kinds && !Object.hasOwn(args, 'only_checks') && !wanted;
+  const runs = shaped ? [...run, 'structure'] : run;
+  const structure = (d) => structureProblems(d, kinds, kindOfName(kinds, args.name));
+  const checked = checkRows(doc, runs, { lint: () => (fixedBy ? fixedBy.problems : lintProblems(lintArgs)), budget: () => overBudget(doc, limits), structure });
   const { valid, counts } = checked;
   if (wanted) {
     checked.problems = checked.problems.filter(isWanted(wanted));
@@ -152,7 +184,7 @@ export function handler(args, size) {
   if (Object.hasOwn(args, 'before')) {
     checkDoc(args.before, size, 'before');
     const was = args.before;
-    const old = checkRows(was, run, { lint: () => lintProblems({ ...lintArgs, doc: was }), budget: () => overBudget(was, limits) }).problems;
+    const old = checkRows(was, runs, { lint: () => lintProblems({ ...lintArgs, doc: was }), budget: () => overBudget(was, limits), structure }).problems;
     const since = newSince(checked.problems, wanted ? old.filter(isWanted(wanted)) : old, was, doc);
     fresh = since.kept;
     existing = since.existing;
@@ -166,6 +198,7 @@ export function handler(args, size) {
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = `left out by ${Object.hasOwn(args, 'only_checks') ? 'only_checks' : 'skip'}`;
   for (const c of CHECKS) if (ran.includes(c) && !run.includes(c)) why[c] = 'reports none of the rules rule names';
+  if (kinds && !shaped) why.structure = wanted ? 'reports none of the rules rule names' : 'left out by only_checks';
   Object.assign(why, checked.skipped);
   const reply = {
     ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),
