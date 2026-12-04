@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc blame <file>`: for each block of a doc, the last git commit that changed its
-// content, by block rather than by JSON line. The walking is in ../blame-core.js.
+// content, by block rather than by JSON line. git is read in ../blame-core.js, the walk over
+// versions is in ../blame-walk.js, which the MCP blame tool shares.
 
 import path from 'node:path';
-import { toPlainText } from '@portable-doc/text';
-import { anchors, slug } from '../anchors.js';
-import { blameVersions, commits, docAt, git } from '../blame-core.js';
-import { isHeading, levelOf } from '../block-walk.js';
-import { blockType, isMap } from '../diff-shared.js';
-import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
-import { clip, shown } from '../words.js';
+import { commits, docAt, git } from '../blame-core.js';
+import { blameRows } from '../blame-walk.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { shown } from '../words.js';
 
 export const order = 4.2;
 export const synopsis = '<file>';
@@ -28,35 +26,6 @@ Exit: 0 listed, 2 usage error, not in a git repository, no commit holds a doc th
 
 export const flags = { '--deep': 'deep', '--section': 'section=', '--json': 'json' };
 
-// A block the text writer cannot read (not a block at all) has no words.
-function textOf(block) {
-  try {
-    return toPlainText([block]).replace(/\s+/g, ' ').trim();
-  } catch {
-    return '';
-  }
-}
-
-const firstWords = (block) => clip(textOf(block).split(' ').slice(0, 8).join(' '), 60);
-
-/** [from, to) of the top-level blocks in the section `wanted` names, or { missing } naming the closest. */
-function sectionRange(blocks, wanted) {
-  const heads = blocks.map((b, i) => ({ b, i })).filter(({ b }) => isMap(b) && typeof b.type === 'string' && isHeading(b));
-  const named = anchors(heads.map(({ b }) => ({ id: b.id, text: textOf(b) })));
-  const names = heads.map(({ b }, k) => [typeof b.id === 'string' && b.id !== '' ? b.id : null, slug(textOf(b)) || null, named[k]].filter(Boolean));
-  const name = wanted.replace(/^#/, '');
-  const k = names.findIndex((list) => list.includes(wanted) || list.includes(name));
-  if (k === -1) {
-    const all = [...new Set(names.flat())];
-    const near = closest(name, all);
-    const list = all.length ? `; sections: ${all.map((n) => `"${shown(n)}"`).join(', ')}` : '; the doc has no top-level headings';
-    return { missing: `no section "${shown(wanted)}"${near === undefined ? '' : `, did you mean "${shown(near)}"?`}${list}` };
-  }
-  const from = heads[k].i;
-  const next = heads.find(({ b, i }) => i > from && levelOf(b) <= levelOf(heads[k].b));
-  return { from, to: next ? next.i : blocks.length };
-}
-
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('give one file');
@@ -68,21 +37,16 @@ export async function run(args, io) {
     return 2;
   }
   const all = commits(file, dir) ?? [];
-  const blamed = blameVersions(all.map((row) => ({ commit: row, doc: docAt(row, dir) })), { deep: Boolean(opts.deep) });
+  const blamed = blameRows(all.map((row) => ({ commit: row, doc: docAt(row, dir) })), { deep: Boolean(opts.deep), section: opts.section });
   if (!blamed) {
     io.stderr(`${shown(file)}: no commit in this repository holds a doc there\n`);
     return 2;
   }
-  let rows = blamed.rows;
-  if (opts.section !== undefined) {
-    const cut = sectionRange(blamed.blocks, opts.section);
-    if (cut.missing) {
-      io.stderr(`${shown(file)}: ${cut.missing}\n`);
-      return 2;
-    }
-    rows = rows.filter((r) => r.index >= cut.from && r.index < cut.to);
+  if (blamed.missing) {
+    io.stderr(`${shown(file)}: ${blamed.missing}\n`);
+    return 2;
   }
-  const out = rows.map(({ path: at, block, commit: c }) => ({ path: at, type: blockType(block), words: firstWords(block), commit: c.commit, short: c.short, author: c.author, date: c.date, subject: c.subject }));
+  const out = blamed.rows.map(({ path: at, type, words, commit: c }) => ({ path: at, type, words, commit: c.commit, short: c.short, author: c.author, date: c.date, subject: c.subject }));
   if (opts.json) io.stdout(jsonText(out));
   else io.stdout(out.map((r) => `${r.short}  ${shown(r.author)}  ${r.date}  ${r.path}  ${shown(r.type)}  ${shown(r.words)}\n`).join(''));
   return 0;
