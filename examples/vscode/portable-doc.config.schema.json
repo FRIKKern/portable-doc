@@ -113,6 +113,7 @@
               "list-single-item",
               "table-wide",
               "image-heavy",
+              "date-format",
               "alt-long",
               "terms"
             ]
@@ -158,6 +159,17 @@
             "minLength": 1
           },
           "description": "The team's own hosts links may go to though only its network reaches them, such as [\"build.internal\", \"*.corp.example\", \"10.0.0.5\"]: link-local leaves them alone."
+        },
+        "dateFormat": {
+          "enum": [
+            "iso",
+            "long",
+            "us-long",
+            "dmy",
+            "dmy-dot",
+            "mdy"
+          ],
+          "description": "The form date-format holds dates in a doc's words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset."
         },
         "maxColumns": {
           "type": "integer",
@@ -416,6 +428,7 @@
           "list-single-item",
           "table-wide",
           "image-heavy",
+          "date-format",
           "alt-long",
           "terms"
         ]
