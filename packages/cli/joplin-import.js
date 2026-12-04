@@ -35,19 +35,60 @@ const LINK = /:\/([0-9a-f]{32})/g;
 // The item .md files directly in `folder` (a symlink is not one), sorted, each listed on `meter`.
 const itemFiles = (folder, meter) => fs.readdirSync(folder, { withFileTypes: true }).filter((e) => meter.spend(ENTRY_WORK) && e.isFile() && /\.md$/i.test(e.name)).map((e) => e.name).sort();
 const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is over the import's work budget of ${meter.limits.budget}` } });
+// File `rel` under the export `folder`: undefined when there is none, { left: why } when it is not read, else
+// { size, copy(to) }, its bytes held only when size <= max. Only a file whose real path is inside the folder's real
+// path is read, so a link anywhere on the way (resources/ itself, or the file) cannot reach a file outside the
+// export; the real path is then opened without following a link and without waiting (a FIFO would block), checked
+// to be a regular file with one name (a hard link can be a file from outside), and read from that same handle. The
+// path is resolved again after the open and must still name that same file, inside: a folder on the way swapped for
+// a link between the two is then refused. One swapped and swapped back in that moment is not caught; that needs
+// someone writing in the export while it is imported, who could read the file anyway.
+function inside(folder, rel, max) {
+  let root;
+  const real = () => {
+    const at = fs.realpathSync(path.join(folder, rel));
+    const under = path.relative(root, at);
+    return !under || under === '..' || under.startsWith(`..${path.sep}`) || path.isAbsolute(under) ? undefined : at;
+  };
+  let at;
+  try {
+    root = fs.realpathSync(folder);
+    at = real();
+  } catch {
+    return undefined;
+  }
+  if (!at) return { left: 'it leads outside the export, so it is not read' };
+  let fd;
+  try {
+    if (!fs.lstatSync(at).isFile()) return undefined;
+    fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return undefined;
+    const again = real();
+    const now = again && fs.statSync(again);
+    if (!now || now.dev !== stat.dev || now.ino !== stat.ino) return { left: 'it leads outside the export, so it is not read' };
+    if (stat.nlink > 1) return { left: 'it is a hard link, which can be a file from outside the export, so it is not read' };
+    if (stat.size > max) return { size: stat.size };
+    const data = Buffer.alloc(stat.size);
+    let got = 0;
+    for (let n = 1; n && got < stat.size; got += n) n = fs.readSync(fd, data, got, stat.size - got, got);
+    return { size: stat.size, copy: (to) => fs.writeFileSync(to, data.subarray(0, got)) };
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 // The export's files: from `folder`, or from `entries` (a .jex archive's, untar) in memory. Its item names at the top,
-// an item's size and text, and a file under it as { size, copy(to) } when it is a regular file.
+// an item's size and text, and a file under it as inside() tells it (an archive's entry is always inside).
 function source(folder, entries) {
   if (!entries) {
     return {
       names: (meter) => itemFiles(folder, meter),
       size: (name) => fs.statSync(path.join(folder, name)).size,
       text: (name) => fs.readFileSync(path.join(folder, name), 'utf8'),
-      file: (rel) => {
-        const from = path.join(folder, rel);
-        const stat = fs.lstatSync(from, { throwIfNoEntry: false });
-        return stat?.isFile() ? { size: stat.size, copy: (to) => fs.copyFileSync(from, to) } : undefined;
-      },
+      file: (rel, max) => inside(folder, rel, max),
     };
   }
   const held = new Map(entries.map((e) => [e.name, e.data]));
@@ -215,8 +256,8 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
 // Resource `it` copied to <out>/<dir>/<base>-files/: its address from the doc, or undefined with a notice.
 function copy(src, out, dir, base, it, taken, maxAttachment, notices) {
   const ext = /^[a-z0-9]{1,10}$/i.test(it.props.file_extension ?? '') ? `.${it.props.file_extension}` : '';
-  const stat = src.file(`resources/${it.props.id}${ext}`);
-  if (!stat) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: 'the export holds no such file under resources/; export it again' });
+  const stat = src.file(`resources/${it.props.id}${ext}`, maxAttachment);
+  if (!stat || stat.left) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: stat?.left ?? 'the export holds no such file under resources/; export it again' });
   if (stat.size > maxAttachment) return void notices.push({ code: 'joplin_resource_too_large', path: '', file: `resources/${it.props.id}${ext}`, bytes: stat.size, fix: `resources over ${maxAttachment} bytes are left out` });
   const stem = safe(path.basename(it.title, path.extname(it.title)), it.props.id);
   const name = `${unique(stem, taken, new Map())}${ext.toLowerCase()}`;

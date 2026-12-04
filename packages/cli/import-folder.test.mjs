@@ -58,3 +58,19 @@ test('import of a folder writes one doc per note', async () => {
   assert.equal(empty.status, 2);
   assert.match(empty.stderr, /no Markdown \(\.md or \.markdown\) file in /);
 });
+
+test('a .txt note is a DokuWiki page only when data/pages/ lies at or below the folder imported', async () => {
+  const kept = put('home/data/pages/notes/a.md', '# A\n');
+  const todo = put('home/data/pages/notes/todo.txt', 'Todo\n====\n\n- milk\n');
+  const outside = path.join(tmp, 'out', 'outside');
+  const r = await call(['import', path.join(tmp, 'home', 'data', 'pages', 'notes'), '-o', outside]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${kept} -> ${path.join(outside, 'a.json')}\n`);
+  assert.equal(fs.existsSync(path.join(outside, 'todo.json')), false);
+  for (const [root, page] of [['home', ['data', 'pages', 'notes', 'todo.json']], [path.join('home', 'data', 'pages'), ['notes', 'todo.json']]]) {
+    const wiki = path.join(tmp, 'out', 'wiki', root);
+    const w = await call(['import', path.join(tmp, root), '-o', wiki, '--json']);
+    assert.equal(w.status, 0, w.stderr);
+    assert.ok(JSON.parse(w.stdout).files.some((f) => f.file === todo && f.output === path.join(wiki, ...page)), w.stdout);
+  }
+});
