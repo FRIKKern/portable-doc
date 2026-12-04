@@ -715,6 +715,17 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. `-o` is needed (exit 2
   without it), and `--section` works as for html.
+- `--format odt -o notes.odt` writes an OpenDocument Text file for
+  LibreOffice and other ODF readers: the doc's title in the Title style,
+  headings in Heading 1 to 6 at their outline level, bullet, numbered and
+  check lists (nested), tables with a header row, links (http, https and
+  mailto only), footnotes at their [n] markers, bold, italic, struck and code
+  text, quotes and callouts (led by their label in bold) in the Quotations
+  style, code blocks in the Code style, and local or data: png, jpeg and gif
+  images packed in. A web image is never fetched, and an image outside the
+  doc's folder is never read: each is its alt text, named on stderr. Its
+  meta.xml holds the doc's title, author and date and no clock, so the same
+  doc writes the same bytes. `-o` is needed, and `--section` works as for html.
 - `--format ipynb` prints the doc as a Jupyter notebook (nbformat 4.5) that
   opens and runs: each run of prose is a Markdown cell, a heading opening a
   new one; each top-level code block in the notebook's language is a code cell
