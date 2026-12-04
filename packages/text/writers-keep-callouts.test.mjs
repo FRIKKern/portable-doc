@@ -72,6 +72,8 @@ const SHOWS = {
   MJML: LABEL,
   // reveal.js: the MJML writer's box, led by its label in <strong>; one titled Notes is the speaker notes.
   'reveal.js': LABEL,
+  // gemtext has no callout: a > line of its label, then its words and body.
+  gemtext: LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },

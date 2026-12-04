@@ -20,7 +20,7 @@ const HTML_PARA = 'writes an embed as its plain-text words in a paragraph, with 
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
 const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'Slack messages', 'Discord messages'].map((w) => [w, 'link', PLAIN]),
+  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'gemtext', 'Slack messages', 'Discord messages'].map((w) => [w, 'link', PLAIN]),
   ['MJML', 'link', HTML_PARA],
   ['reveal.js', 'link', HTML_PARA],
   ...['HTML', 'HTML page'].flatMap((w) => ['link', 'marker'].map((what) => [w, what, 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'])),
@@ -118,6 +118,7 @@ const LINKS = {
   typst: (out, u) => out.includes(`#link("${u.replace(/[\\"]/g, '\\$&')}")`),
   textile: (out, u) => out.includes(`":${u}`),
   bbcode: (out, u) => out.includes(`[url=${u}]`) || out.includes(`[url]${u}[/url]`),
+  gemtext: (out, u) => out.split('\n').some((l) => l === `=> ${u}` || l.startsWith(`=> ${u} `)),
   slack: (out, u) => [`<${u.replace(/[|<>\s]/g, encodeURIComponent)}>`, `<${u.replace(/[|<>\s]/g, encodeURIComponent)}|`].some((f) => out.includes(f)),
   discord: (out, u) => out.includes(`<${u.replace(/[<>\s]/g, encodeURIComponent)}>`),
   ssml: null,

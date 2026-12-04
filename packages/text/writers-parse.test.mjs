@@ -49,6 +49,7 @@ export const PARSE = {
   MJML: xml,
   // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
   'reveal.js': html,
+  gemtext: none(MARKUP_WHY),
   'Slack messages': none(MARKUP_WHY),
   'Discord messages': none(MARKUP_WHY),
   'search chunks': jsonl,

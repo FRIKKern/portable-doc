@@ -706,6 +706,15 @@ $ cat notes.json | npx portable-doc render --format text
   shows list items one at a time; `--standalone` writes a whole page that loads
   reveal.js 5.1.0 from a CDN, else the `<div class="slides">` for your own page.
   Every piece of text is escaped. `-o` and `--section` work as for html.
+- `--format gemtext` prints the doc as Gemini gemtext (`.gmi`) for Gemini
+  capsules: `#`, `##` and `###` headings (deeper levels as `###`), a paragraph
+  one line, each link a `=> address words` line after its paragraph, an image
+  `=> src alt`, list items as `*` lines (nested ones flattened, numbered ones
+  keeping their number), `>` quotes, code, diagrams and tables in
+  preformatted blocks, a callout a `>` line of its label then its body, and
+  the footnotes as a list at the end. A line of text that would read as
+  gemtext line syntax gets a zero-width space first; only safe addresses are
+  written. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

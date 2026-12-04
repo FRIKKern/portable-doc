@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js, gemtext and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -239,6 +239,29 @@ const textileWords = (textile) =>
  * zero-width space after each escaped [ taken out. A tag the doc's words made would be read away
  * too, and those words not found.
  */
+/**
+ * Gemtext's words: inside a ``` preformatted block each line as written; outside one, each
+ * line's mark read away (# ## ###,
+ * * and > with their space, a => line's address), then the zero-width space before a line of text
+ * that would read as a mark taken out. A mark the doc's words made would be read away too, and
+ * those words not found.
+ */
+function gemtextWords(gmi) {
+  let pre = false;
+  return gmi
+    .split('\n')
+    .map((l) => {
+      if (l.startsWith('```')) {
+        pre = !pre;
+        return '';
+      }
+      if (pre) return l;
+      return l.replace(/^=>[ \t]*\S+[ \t]*/, '').replace(/^(?:#{1,3}|\*|>) /, '');
+    })
+    .join('\n')
+    .replace(/\u200b/g, '');
+}
+
 /** MJML's words: an image's alt, then its text with each tag a space and each reference read, as an HTML writer's. */
 const mjmlWords = (mjml) => decode(mjml.replace(/<[^>]*\balt="([^"]*)"[^>]*>/g, ' $1 ').replace(/<[^>]*>/g, ' '));
 
@@ -320,6 +343,7 @@ const READERS = {
   ssml: ssmlText,
   mjml: mjmlWords,
   revealjs: mjmlWords,
+  gemtext: gemtextWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };

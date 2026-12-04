@@ -84,6 +84,24 @@ function plain(output, tabs) {
   return out;
 }
 
+/** Gemtext: each preformatted block between ``` toggle lines, the lines since the block before as what precedes it; a block holding ``` has each line led by a space, taken off. */
+function gemtextBlocks(output) {
+  const out = [];
+  let before = [];
+  let open = null;
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('```')) (open ? open.lines : before).push(line);
+    else if (!open) open = { lang: line.slice(3).trim().split(/\s/)[0] || null, lines: [] };
+    else {
+      const held = open.lines.some((l) => l.includes('```'));
+      out.push({ before: before.join('\n'), source: (held ? open.lines.map((l) => l.slice(1)) : open.lines).join('\n'), lang: open.lang });
+      before = [];
+      open = null;
+    }
+  }
+  return out;
+}
+
 /** HTML's tabs: each tab button's label and its panel's code and data-lang, in order. */
 function htmlTabs(output) {
   const labels = [...output.matchAll(/<button\b[^>]*role="tab"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => unescape(m[1].replace(/<[^>]*>/g, '')));
@@ -112,6 +130,7 @@ const READERS = {
   jira: pattern(/\{(?:code(?::[\w+#-]+)?|noformat)\}\n(?<body>[\s\S]*?)\n\{(?:code|noformat)\}/g),
   textile: pattern(/<pre><code class="(?<lang>[^"]*)">(?<body>[\s\S]*?)<\/code><\/pre>|^bc\. (?<alt>.*)$/gm),
   bbcode: pattern(/\[code\](?<body>[\s\S]*?)\[\/code\]/g, (s) => s.replace(/\[\u200b(?=\/code)/gi, '[')),
+  gemtext: gemtextBlocks,
   rst: pattern(/^(?<ind>[ \t]*)\.\. code-block:: (?<lang>\S+)\n\n(?<body>(?:\k<ind> {3}.*(?:\n|$)|\n(?=\k<ind> {3}))*)/gm, (s) => trimEnds(s.replace(/^ {3}/gm, ''))),
 };
 
