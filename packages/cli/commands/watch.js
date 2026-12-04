@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, withLint } from '../config.js';
 import { offRules } from '../config-parse.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
@@ -22,7 +22,7 @@ export const order = 8.85;
 export const synopsis = '[folder]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
 export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix] [--json]
-                          [--report <file> [--report-refresh] [--baseline <file> [--show-baselined]]]
+                          [--config <file>] [--config-profile <profile>] [--report <file> [--report-refresh] [--baseline <file> [--show-baselined]]]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
 problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
@@ -30,6 +30,7 @@ within 150 ms counts once) it checks that doc again and prints only what changed
 when they differ from before, file: clean now when they went away, and the new total. A save that
 changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
   --skip, --ignore, --max-words and --no-config work as for check, portable-doc.json included.
+${CONFIG_HELP}
   --fix  first tidy each saved doc in place, as upgrade --write, lint --fix (not with --skip lint,
          --ignore rules left), toc --write (a doc with a toc block) and format --write do, writing it
          back only when its bytes change and naming it (file: fixed lint 1, toc, layout); then check
@@ -47,7 +48,7 @@ changes nothing prints nothing. Dot folders, node_modules and editor temp files 
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--json': 'json' };
+export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', ...CONFIG_FLAGS, '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--json': 'json' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -69,7 +70,7 @@ function isDoc(rel) {
 export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = globalThis, stopped }) {
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
-  const config = opts.noConfig ? null : readConfig();
+  const config = configOf(opts);
   const o = withLint(opts, config);
   const lintOptions = { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary };
   const checks = CHECKS.filter((c) => !skip.has(c));
