@@ -1639,6 +1639,22 @@ edge are charged on the import's meter; where it runs out the rest keeps its wor
 the `budget` notice. Text that is not JSON Canvas is a usage failure. Nothing is fetched.
 `import board.canvas` reads it.
 
+## From WikiCreole
+
+`fromCreole(text)` reads a WikiCreole 1.0 page, the shared markup of several wiki engines, into
+`{ doc, notices }`. `=` to `======` lines are headings, the closing `=` run optional; `**strong**`,
+`//em//`, `__underline__` and `##monospace##` are marks and `^^sup^^` and `,,sub,,` text marks (the `//`
+of `http://` is no mark); `[[target|words]]` and `[[target]]` are links, an address kept when `safeUrl`
+keeps it and a page name a link to `./name.json` beside the doc, and bare `http(s)://` addresses links too;
+`{{src|alt}}` is an image, its src kept when `safeImageUrl` keeps it or it is a path inside the doc's
+folder, never read. `*` and `#` lines are lists nested by their marker run, the last marker saying
+ordered; `|= head |` and `| cell |` rows a table, a first row of `|=` cells its head; `{{{ }}}` is code,
+inline or on lines of its own, read as written; `\\` is a line break, `----` a divider, and `~` keeps the
+markup or address after it as written. A `<<plugin>>` call keeps its words, with one `creole_plugin_kept`
+notice per name. Every line is charged on the import's meter, times its marker run plus one, and every
+inline run once per mark around it, and a table's whole grid before it is built; where it runs out the
+rest is one paragraph, with the `budget` notice. `import page.creole` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

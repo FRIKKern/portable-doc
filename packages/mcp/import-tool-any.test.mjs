@@ -50,6 +50,7 @@ const SAMPLES = {
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
   canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack *water*","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"file","file":"setup.md","x":0,"y":100,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"then"}]}',
+  creole: '== Notes\n\nPack **water** before //noon//.\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
   dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
