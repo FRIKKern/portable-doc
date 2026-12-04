@@ -33,6 +33,7 @@ const every = {
   versions: { folders: ['v1', 'v2'], latest: 'latest' },
   vars: { product: 'Acme', 'support-mail': 'help@example.com' },
   root: true,
+  editUrl: 'https://forge.example.com/edit/main/{path}',
 };
 const keys = (o) => Object.keys(o).sort();
 
