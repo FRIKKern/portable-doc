@@ -49,7 +49,7 @@ published before `@portable-doc/cli`.
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
-| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -501,6 +501,19 @@ content/imported.json: headings would change
   /blocks/4: h4 -> h3
 ```
 
+`--sort-sections <n>` keeps glossaries, references and FAQ pages in
+alphabetical order: within each parent section it puts the top-level sections
+at heading level `n` (1 to 6) in order by their heading's words, compared in
+the doc's `meta.lang` (`en` when it has none), numbers by value and case
+ignored, so `nb` puts æ, ø and å after z. Each section moves with every block
+and subsection under it; blocks before a parent's first such heading stay
+first. Blocks are moved, never changed, so ids and anchors, and links to them,
+keep working. A doc with `meta.sortSections` set to a level is sorted on every
+`format` run without the flag, so `format --check` in CI fails when someone
+adds an entry at the end. `--check` names each doc whose sections would move,
+with each moved heading's old and new path (such as `/blocks/7 -> /blocks/1: apple`),
+and exits 1; `--write` sorts the doc and lists the same lines under its name.
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, and nothing changed
@@ -520,8 +533,8 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
-| 1 | with `--check`, some file is not, or with `--headings` its headings would change |
-| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
+| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move |
+| 2 | a usage error, a `meta.sortSections` that is not 1 to 6, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
 
