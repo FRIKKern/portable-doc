@@ -3306,6 +3306,15 @@ that is there already. It reads at most 10,000 docs, each at most 32 MiB,
 and stops with a message past that; a `.json` file that is not a doc, such
 as `package.json`, is skipped.
 
+A folder moves the same way: `rename guides/ handbook/guides/` moves
+every file in it, images too, to the same place under the new folder (with
+`git mv` for a tracked file), and rewrites, in one pass, each relative
+address into the folder, each one from a moved doc to a file outside it,
+and one between moved docs only when it no longer reads right; wikilinks
+are left. It prints one line per file moved, then per change, and `--json`
+adds `files: [{ from, to }]`. A file already at a new path is refused
+unless `--force`, and so is moving a folder into itself.
+
 ## Replace
 
 ```console
