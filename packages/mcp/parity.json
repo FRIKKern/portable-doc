@@ -83,7 +83,7 @@
     "init": { "tool": "check", "flags": {
       "--profile": "profile", "--docs": { "none": "file" }, "--force": { "none": "file" }, "--no-hook": { "none": "file" }, "--no-editor": { "none": "file" }, "--yes": { "none": "file" }, "--json": { "none": "format" } } },
     "links": { "tool": "links", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
-      "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
+      "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" }, "--format": { "none": "format" },
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
       "--external": { "none": "network" }, "--timeout": { "none": "network" }, "--fix-redirects": { "none": "network" },
       "--by-domain": "by_domain", "--fold-www": "fold_www", "--top": { "none": "gap" }, "--suggest": "suggest", "--apply": { "none": "file" },

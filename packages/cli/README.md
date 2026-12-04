@@ -4014,6 +4014,26 @@ a VS Code task that runs it on the open file with a problem matcher, so each
 problem shows in the Problems panel at its line: copy it into your own
 `.vscode` folder.
 
+```console
+$ npx portable-doc check content/ --format ndjson
+{"type":"problem","file":"content/broken.json","line":4,"col":5,"severity":"error","check":"validate","rule":"unknown_block_type","code":"validate/unknown_block_type","path":"/blocks/1/type","message":"\"nope\" is not a PortableDoc block type"}
+{"type":"summary","docs":2,"problems":1,"errors":1,"warnings":0,"exit":1}
+```
+
+`--format ndjson` prints one JSON object per line as each doc is checked, so
+an editor or CI tool shows the first problem on a folder of thousands of docs
+long before the run ends, instead of waiting for `--json`'s one list. Each
+problem is `{ type: "problem", file, line, col, severity, check, rule, code,
+path, message }`: `--json`'s row, placed as `--format compact` places it,
+with `code` as `check/rule`; a message is JSON-escaped, so a line never holds
+a raw newline. The last line is `{ type: "summary", docs, problems, errors,
+warnings, exit }`, with `baselined` and `fixed` beside a baseline and `old`
+with `--new-since`. `--fail-on`, `--rule`, `--baseline`, `--new-since`
+and `--cache` hold as with `--json`, so the problems are the same set;
+`--write-baseline` cannot go with it. `lint --format ndjson` and `links
+--check --format ndjson` print the same lines (`links` adds `checked` and
+`skipped` to the summary).
+
 ## Report
 
 ```console

@@ -24,6 +24,7 @@ import { appendStepSummary } from '../check-step-summary.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
 import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
+import { ndjsonWriter } from '../ndjson.js';
 import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
@@ -46,7 +47,7 @@ import { isStub } from '../links-create-missing.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --format markdown | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --format markdown | --format ndjson | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
              [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]] [--docs-url <url>] [--blob-url <url>] [--summary | --summary-only]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -83,6 +84,10 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            most errors first; with --new-since or a baseline, the new problems first and those already there in a
            collapsed <details>. Past 50 problems in a doc or 300 in all, the rest are collapsed under a count, and
            a comment past GitHub's 65,536 characters is cut with a last line saying how many were left out
+  --format ndjson    print one JSON object per line as each doc is checked, so a tool shows problems before the
+           run ends: { type: "problem", file, line, col, severity, check, rule, code, path, message } per
+           problem (the rows --json gives, with --baseline, --new-since, --rule and --fail-on held the same),
+           then { type: "summary", docs, problems, errors, warnings, exit }
   --docs-url <url>  with --format markdown, link each check/rule to its page on the docs site at this http or https address
   --blob-url <url>  with --format markdown, link each doc and line to the forge: this http or https address,
            then the file's path and #L<line>
@@ -271,6 +276,38 @@ export function problemsAt(base, docs, checks, options) {
   return then;
 }
 
+/**
+ * --format ndjson's writer: `add` narrows a doc's rows as --json does at the end (--rule, then --new-since's
+ * `before` or the baseline) and writes those left at once, counting what it held back; { error } when the
+ * baseline cannot be read.
+ */
+function streamOf({ io, sources, wanted, fails, baselineFile, before }) {
+  let all = null;
+  if (baselineFile !== undefined) {
+    const read = readBaseline(baselineFile);
+    if (read.error) return { error: read.error };
+    all = read.entries;
+  }
+  // With --rule, an entry for another rule is neither held against this run nor named fixed.
+  const entries = all && wanted ? all.filter((e) => wanted.has(e?.rule)) : all;
+  const known = new Set(entries?.map((e) => e.fingerprint));
+  const s = { out: ndjsonWriter(io, sources), all, entries, now: new Set(), old: 0, hidden: 0, fails: false };
+  s.add = (given) => {
+    const rows = wanted ? given.filter(isWanted(wanted)) : given;
+    const prints = fingerprints(rows, sources);
+    const kept = rows.filter((p, i) => {
+      if (p.check === 'read') return true;
+      s.now.add(prints[i]);
+      if (before?.has(prints[i])) return (s.old++, false);
+      if (known.has(prints[i])) return (s.hidden++, false);
+      return true;
+    });
+    if (kept.some(fails)) s.fails = true;
+    s.out.problems(kept);
+  };
+  return s;
+}
+
 /** The fingerprints of problemsAt's problems, narrowed to --rule's `wanted`. */
 function printsAt(base, docs, checks, options, wanted, sources) {
   const then = problemsAt(base, docs, checks, options);
@@ -302,8 +339,9 @@ export async function run(args, given) {
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
-  const compact = formatOf(opts.format, ['markdown']); // any --format: compact or markdown
+  const compact = formatOf(opts.format, ['markdown', 'ndjson']); // any --format: compact, markdown or ndjson
   const markdown = compact === 'markdown';
+  const ndjson = compact === 'ndjson';
   for (const [key, flag] of [['docsUrl', '--docs-url'], ['blobUrl', '--blob-url']]) if (opts[key] !== undefined && !markdown) throw new UsageError(`${flag} goes with --format markdown`);
   const urls = { docsUrl: opts.docsUrl === undefined ? undefined : baseUrl(opts.docsUrl, '--docs-url'), blobUrl: opts.blobUrl === undefined ? undefined : baseUrl(opts.blobUrl, '--blob-url') };
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
@@ -319,6 +357,7 @@ export async function run(args, given) {
   const wanted = opts.rule !== undefined ? ruled(opts.rule) : null;
   if (wanted && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --rule');
   if (opts.onlyChecks !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --only');
+  if (ndjson && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem in its file, so it cannot go with --format ndjson');
   const config = configOf(opts, configFrom(io));
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
@@ -440,14 +479,19 @@ export async function run(args, given) {
     return each.length === 1 ? each[0] : JSON.stringify(each);
   };
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
-  for (const check of checks) {
-    for (const d of docs) {
-      const fresh = () => RUN[check](d.file, d.doc, d.options);
-      // image-size reads the image files, whose bytes the cache does not key on.
-      const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
-      for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) });
-    }
-  }
+  const rowsOf = (d, check) => {
+    const fresh = () => RUN[check](d.file, d.doc, d.options);
+    // image-size reads the image files, whose bytes the cache does not key on.
+    const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
+    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
+  };
+  // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
+  const stream = ndjson ? streamOf({ io, sources, wanted, fails, baselineFile, before: newSince ? printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources) : null }) : null;
+  if (stream?.error) return io.stderr(`${stream.error}\n`), 2;
+  if (stream) {
+    stream.add(unread);
+    for (const d of docs) stream.add(checks.flatMap((check) => rowsOf(d, check)));
+  } else for (const check of checks) for (const d of docs) for (const p of rowsOf(d, check)) problems.push(p);
   // A var no checked doc uses is a note, not a problem: it fails nothing.
   if (checks.includes('vars')) {
     const where = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : CONFIG_FILE;
@@ -457,6 +501,20 @@ export async function run(args, given) {
   if (unsaved) {
     io.stderr(`${unsaved}\n`);
     return 2;
+  }
+  if (stream) {
+    const names = new Set(docs.map((d) => d.name));
+    const fixed = stream.entries ? stream.entries.filter((e) => names.has(e.file) && checks.includes(e.check) && !stream.now.has(e.fingerprint)) : [];
+    if (opts.pruneBaseline && fixed.length) {
+      try {
+        fs.writeFileSync(baselineFile, jsonText(stream.all.filter((e) => !fixed.includes(e))));
+      } catch (error) {
+        io.stderr(`${shown(baselineFile)}: ${writeWords(error)}\n`);
+        return 2;
+      }
+    }
+    if (profile) io.stderr(profileLines(profile.result()));
+    return stream.out.summary(inputs.length, failed ? 2 : stream.fails ? 1 : 0, { ...(stream.entries ? { baselined: stream.hidden, fixed } : {}), ...(newSince ? { old: stream.old } : {}) });
   }
   if (wanted) problems = problems.filter(isWanted(wanted));
   let old = null; // with --new-since, how many problems the docs already had at the ref
@@ -893,4 +951,24 @@ control characters escaped. No counts follow, and the exit code is the same.
 [examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json) is
 a VS Code task that runs it on the open file with a problem matcher, so each
 problem shows in the Problems panel at its line: copy it into your own
-\`.vscode\` folder.`;
+\`.vscode\` folder.
+
+\`\`\`console
+$ npx portable-doc check content/ --format ndjson
+{"type":"problem","file":"content/broken.json","line":4,"col":5,"severity":"error","check":"validate","rule":"unknown_block_type","code":"validate/unknown_block_type","path":"/blocks/1/type","message":"\\"nope\\" is not a PortableDoc block type"}
+{"type":"summary","docs":2,"problems":1,"errors":1,"warnings":0,"exit":1}
+\`\`\`
+
+\`--format ndjson\` prints one JSON object per line as each doc is checked, so
+an editor or CI tool shows the first problem on a folder of thousands of docs
+long before the run ends, instead of waiting for \`--json\`'s one list. Each
+problem is \`{ type: "problem", file, line, col, severity, check, rule, code,
+path, message }\`: \`--json\`'s row, placed as \`--format compact\` places it,
+with \`code\` as \`check/rule\`; a message is JSON-escaped, so a line never holds
+a raw newline. The last line is \`{ type: "summary", docs, problems, errors,
+warnings, exit }\`, with \`baselined\` and \`fixed\` beside a baseline and \`old\`
+with \`--new-since\`. \`--fail-on\`, \`--rule\`, \`--baseline\`, \`--new-since\`
+and \`--cache\` hold as with \`--json\`, so the problems are the same set;
+\`--write-baseline\` cannot go with it. \`lint --format ndjson\` and \`links
+--check --format ndjson\` print the same lines (\`links\` adds \`checked\` and
+\`skipped\` to the summary).`;
