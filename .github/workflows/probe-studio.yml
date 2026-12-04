@@ -8,6 +8,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
+          set +e
           to() { perl -e 'alarm 20; exec @ARGV' "$@"; }
           echo "whoami=$(whoami) HOME=$HOME GH_CONFIG_DIR=$GH_CONFIG_DIR GIT_CONFIG_NOSYSTEM=$GIT_CONFIG_NOSYSTEM GH_TOKEN_set=${GH_TOKEN:+yes}"
           t=$(to gh auth token 2>/dev/null); echo "gh auth token: rc=$? len=${#t}"
