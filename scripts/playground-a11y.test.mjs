@@ -176,6 +176,7 @@ const PANES = [
   { pane: 'ImagesPane', props: { doc: { blocks: [{ type: 'image', src: 'https://example.com/harbour.png', alt: 'IMG_01.png', width: 640, height: 480 }, { type: 'figure', caption: 'The harbour at noon', child: { type: 'image', src: 'pics/boats.png' } }] }, onSetAlt: nothing, onPick: nothing } },
   { pane: 'BlockForm', props: { doc: DOC, path: '/blocks/4', onSet: nothing, onChange: nothing, onJump: nothing } },
   { pane: 'TableGrid', props: { block: DOC.blocks[4], path: '/blocks/4', onChange: nothing, onJump: nothing }, page: false },
+  { pane: 'ChartGrid', props: { block: { type: 'chart', kind: 'line', caption: 'Tides', axes: { xLabels: ['Mon', 'Tue'] }, series: [{ label: 'Bergen', points: [1.2, 1.4] }, { label: 'Oslo', points: [0.3] }] }, path: '/blocks/5', onChange: nothing } },
 ];
 
 // Read aloud shows its buttons only where the browser can speak.
