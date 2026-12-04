@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 68 changes · index.d.ts parses again: fromDita s declaration is closed before fromCanvas, and fences parses every package types file ([#2103](https://github.com/FRIKKern/portable-doc/pull/2103))
+- **Today** · 69 changes · Main green again: packed-cli.test packs validate from a copy, so its prepack no longer swaps schema.js under tests running beside it (ENOENT on blocks.schema.json) ([#2104](https://github.com/FRIKKern/portable-doc/pull/2104))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
