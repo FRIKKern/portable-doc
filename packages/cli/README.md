@@ -890,6 +890,17 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --table-tools` makes the page's tables easier to scan: on a
+  table with a head row, each header is a button that sorts the rows by its
+  column, again to reverse, with `aria-sort` kept on the header; numbers (also
+  `1,200`, `12 MB`, `1.5 s`) sort as numbers, dates (`2026-01-05`,
+  `5 Jan 2026`) as dates, the rest in the order of `meta.lang`. A table over
+  10 rows also gets a filter box that hides rows without its text and says how
+  many are shown. A table with spanned cells is left as it is. The script is
+  fixed and inline, allowed by its hash; with scripts off the tables are
+  unchanged, and print keeps the order with no controls. `meta.tableTools: true`
+  in a doc does the same for that doc:
+  `npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
