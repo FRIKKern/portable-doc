@@ -5,18 +5,22 @@
 import { CODES } from '@portable-doc/validate';
 import { BUDGET_RULES } from './budget.js';
 import { closest } from './closest.js';
+import { STRUCTURE_RULES } from './kinds.js';
 import { RULES } from './lint-core.js';
 
-/** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too) and budget's limits. */
+/** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too), budget's limits and structure's. */
 export const RULE_CHECK = new Map([
   ...CODES.map((c) => [c, 'validate']),
   ...RULES.map((r) => [r, 'lint']),
   ['missing', 'links'],
   ['dead-link', 'links'],
   ...Object.values(BUDGET_RULES).map((r) => [r, 'budget']),
+  ...STRUCTURE_RULES.map((r) => [r, 'structure']),
 ]);
 /** Every name --rule takes. */
-export const RULE_NAMES = [...RULE_CHECK.keys()];
+export const CLI_RULE_NAMES = [...RULE_CHECK.keys()];
+/** Every name MCP check's rule takes: not structure's, as MCP check has no kinds. */
+export const RULE_NAMES = CLI_RULE_NAMES.filter((r) => RULE_CHECK.get(r) !== 'structure');
 
 /** ". Did you mean x?" for the name in `names` closest to `name`, or nothing. */
 export const near = (name, names) => {

@@ -4,17 +4,19 @@
 
 import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
+import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { LIMITS } from './lint-table-image.js';
+import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'maxColumns', 'maxCellWords', 'maxKB'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -40,7 +42,7 @@ const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -96,6 +98,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.tags !== undefined && !(strings(lint.tags) && lint.tags.length)) throw bad('"lint.tags" must be a list of the allowed tags, such as ["ops", "billing"]', ['lint', 'tags']);
   if (lint.domains !== undefined && !(Array.isArray(lint.domains) && lint.domains.length && lint.domains.every((d) => typeof d === 'string' && DOMAIN.test(d)))) throw bad('"lint.domains" must be a list of the hosts docs may link to, such as ["example.com", "*.example.org"]', ['lint', 'domains']);
   if (lint.allowHosts !== undefined && !(Array.isArray(lint.allowHosts) && lint.allowHosts.length && lint.allowHosts.every((h) => typeof h === 'string' && ALLOW_HOST.test(h)))) throw bad('"lint.allowHosts" must be a list of the team\'s own hosts links may go to, such as ["build.internal", "*.corp.example", "10.0.0.5"]', ['lint', 'allowHosts']);
+  if (lint.dateFormat !== undefined && !Object.hasOwn(DATE_FORMATS, lint.dateFormat)) throw bad(`"lint.dateFormat" must be one of ${Object.keys(DATE_FORMATS).map((f) => `"${f}"`).join(', ')}`, ['lint', 'dateFormat']);
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);
   for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`, ['format', key], closest(key, FORMAT_KEYS));
@@ -129,5 +132,9 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (data.extends !== undefined && !(typeof data.extends === 'string' && data.extends !== '')) throw bad('"extends" must be "strict", "relaxed" or the path, from this file\'s folder, of a shared portable-doc.json', ['extends']);
   const journal = data.journal ?? null;
   if (journal !== null && !(typeof journal === 'string' && journal !== '')) throw bad('"journal" must be the folder, from this file\'s folder, new --daily writes the day\'s note into, such as "journal"', ['journal']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal };
+  // kinds: each doc kind's required sections, which check's structure check holds its docs to (kinds.js).
+  const kinds = data.kinds ?? null;
+  const kindsBad = kinds === null ? null : kindsWrong(kinds);
+  if (kindsBad) throw bad(shown(kindsBad.what), ['kinds', ...kindsBad.at], kindsBad.near);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds };
 }

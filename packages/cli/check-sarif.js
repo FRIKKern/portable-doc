@@ -41,6 +41,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCellWords', type: 'whole number from 10 to 1000', default: '60', meaning: 'The most words a table cell may hold.', example: 40 },
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
+  'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -56,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -182,6 +183,12 @@ export const LINT_EXAMPLES = {
     fails: [{ type: 'image', src: 'harbour.png', alt: 'Fishing boats moored in the harbour at dawn' }],
     fixed: [{ type: 'image', src: 'harbour.webp', alt: 'Fishing boats moored in the harbour at dawn' }],
   },
+  'date-format': {
+    options: { dateFormat: 'iso' },
+    config: { lint: { dateFormat: 'iso' } },
+    fails: [para('High water on 25/12/2026 is at six.')],
+    fixed: [para('High water on 2026-12-25 is at six.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -202,6 +209,14 @@ export const BUDGET_SHORT = {
   'section-minutes': 'A top-level section takes more minutes to read than portable-doc.json budget.sectionMinutes',
 };
 
+/** Each structure rule: what it flags. */
+export const STRUCTURE_SHORT = {
+  'missing-section': 'A doc lacks a section its kind in portable-doc.json requires',
+  'section-order': 'A doc has its kind\'s sections out of order',
+  'short-section': 'A section has fewer words than its kind\'s minWords',
+  'unknown-kind': 'A doc\'s meta.kind names no kind portable-doc.json defines',
+};
+
 /** The fix check --sarif gives each budget rule. */
 export const BUDGET_HELP = 'Cut it, or split it into more docs or sections.';
 
@@ -215,6 +230,7 @@ function rulesOf(checks) {
   if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT_RULES[rule]?.[0] ?? rule, help: LINT_RULES[rule]?.[1] ?? rule });
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
+  if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

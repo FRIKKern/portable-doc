@@ -14,7 +14,7 @@ export const MAX_PROBLEMS = 1000;
 /**
  * The problems in `doc` (a blocks array or { blocks }): { list: [{ rule, path, message }], more },
  * list capped at `cap`, more the count past it. Paths point into the doc as written: /blocks/0,
- * or /0 for a bare array; a meta.tags one stays /meta/tags/n. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase, tags, domains, allowHosts, maxColumns, maxCellWords, maxKB } as
+ * or /0 for a bare array; a meta.tags one stays /meta/tags/n. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase, tags, domains, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB } as
  * portable-doc.json sets them, `skip`, the rules its ignore or only leaves out, `severity`, its lint.severity, given to the rules it names as lint does, and with an Open folder
  * `linkedAnchors`, the links of its docs that reach each #name (folder-links.js linkedHere).
  */
@@ -38,17 +38,17 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags` and the folder's `linkedAnchors` when given, and with `footnotes` each
+ * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang) and the folder's `linkedAnchors` when given, and with `footnotes` each
  * footnote no marker uses removed and the rest renumbered, as --fix-footnotes does. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, footnotes = false, linkedAnchors } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, footnotes = false, linkedAnchors } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, tags, skip);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
   if (!fixes.length) return { doc, fixes: [] };
   const checked = validate(copy);
   if (!checked.ok) {
