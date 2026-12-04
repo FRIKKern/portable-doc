@@ -65,7 +65,7 @@ const SHAPES = {
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
   replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
   split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', 'prices', 'transpose']], tags: [['F']], related: [['F']], redact: [['F']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']],
-  tree: [['F']], upgrade: [['F']], validate: [['F']], versions: [['F']], words: [['F']], watch: [['missing']],
+  tree: [['F']], upgrade: [['F']], validate: [['F']], vars: [['F']], versions: [['F']], words: [['F']], watch: [['missing']],
 };
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.
 const WRITES = {
