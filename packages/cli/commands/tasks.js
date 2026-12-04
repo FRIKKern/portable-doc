@@ -2,18 +2,23 @@
 // `portable-doc tasks`: the checklist items across a folder of docs, open ones by default, with the heading each sits under,
 // the @owner and the due: date each item names.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
+import { calendar, changedAt, checklists, itemKey, uidOf } from '../tasks-ics.js';
 import { shown } from '../words.js';
+import { feedRoot, titleOf } from './feed.js';
 
 export const order = 7.62;
 export const synopsis = '<file or folder...>';
 export const summary = 'list the open checklist items across docs, with file, the heading above and block path';
 export const usage = `Usage: portable-doc tasks <file | folder...> [--all] [--owner <name>] [--overdue] [--by owner] [--today <date>] [--json] [--markdown | --count] [--check]
+       [--ics [-o file.ics] [--base-url <url>]]
 
 Each item of a checklist (a list with task: true), at any depth: in a section, a callout
 body, a tab or a nested list. Prints the open ones grouped by file: the file on its own line,
@@ -36,6 +41,15 @@ that due date, and is overdue while open past it. The item's words stay as writt
               with --json, a list of { file, open, done }
   --check     exit 1 when any listed item is open, as for a release checklist in CI;
               with --overdue, only when one is overdue
+  --ics       print an iCalendar file (RFC 5545) for Outlook, Google or Apple Calendar: one
+              VTODO per open item with a due date (with --all, the open ones without too),
+              its words as SUMMARY, DUE the date, the doc's title and heading as DESCRIPTION,
+              the doc's meta.tags as CATEGORIES, X-OWNER the owner, a UID kept across runs
+              from the doc's path and the item's id or path, DTSTAMP the newest doc's last
+              commit or file time; done items are left out and nothing is sent anywhere
+  -o, --output <f>  with --ics: the file to write the calendar to (stdout when not given)
+  --base-url <url>  with --ics: the http or https address the pages live under; each VTODO
+              gets its doc's page there as URL, .json replaced by .html
 ${PICK_USAGE}
 Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON or a
 file that is not a doc.`;
@@ -51,6 +65,10 @@ export const flags = {
   '--markdown': 'markdown',
   '--count': 'count',
   '--check': 'check',
+  '--ics': 'ics',
+  '--output': 'output=',
+  '-o': 'output=',
+  '--base-url': 'baseUrl=',
 };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -135,6 +153,30 @@ const byOwner = (rows) =>
     .sort(([a, i], [b, j]) => (a.owner === undefined) - (b.owner === undefined) || (a.owner ?? '').toLowerCase().localeCompare((b.owner ?? '').toLowerCase()) || i - j)
     .map(([r]) => r);
 
+/** --ics: the calendar of `found` ([{ row, file, rel, doc, lists }]) to stdout or --output; the exit code. */
+function writeIcs(found, opts, root, io) {
+  const todos = [];
+  let at = 0;
+  for (const { row: r, file, rel, doc, lists } of found) {
+    if (r.checked || (r.due === undefined && !opts.all)) continue;
+    const tags = Array.isArray(doc) || !isMap(doc.meta) || !Array.isArray(doc.meta.tags) ? [] : doc.meta.tags.filter((t) => typeof t === 'string');
+    const url = root === null ? undefined : new URL(rel.split('/').map(encodeURIComponent).join('/').replace(/\.json$/i, '.html'), root).href;
+    const docPath = path.relative('.', file).split(path.sep).join('/');
+    todos.push({ uid: uidOf(docPath, itemKey(lists, r)), text: r.text, due: r.due, title: titleOf(doc, file), under: r.under, url, tags, owner: r.owner, file });
+  }
+  for (const file of new Set(todos.map((t) => t.file))) at = Math.max(at, changedAt(file) ?? 0);
+  const text = calendar(todos, at);
+  if (opts.output === undefined || opts.output === '-') return io.stdout(text), 0;
+  try {
+    fs.mkdirSync(path.dirname(opts.output), { recursive: true });
+    fs.writeFileSync(opts.output, text);
+  } catch (error) {
+    return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
+  }
+  io.stderr(`${shown(opts.output)}: ${todos.length} ${todos.length === 1 ? 'task' : 'tasks'}\n`);
+  return 0;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (!files.length) throw new UsageError('give a file or folder to list the tasks of');
@@ -143,26 +185,40 @@ export async function run(args, io) {
   if (opts.by !== undefined && opts.by !== 'owner') throw new UsageError(`--by takes owner, not ${shown(opts.by)}`);
   if (opts.by && opts.count) throw new UsageError('--by and --count do not go together');
   if (opts.today !== undefined && !isDay(opts.today)) throw new UsageError(`--today takes a date as YYYY-MM-DD, not ${shown(opts.today)}`);
+  if (opts.ics && (opts.json || opts.markdown || opts.count || opts.by)) throw new UsageError(`--ics and --${opts.json ? 'json' : opts.markdown ? 'markdown' : opts.count ? 'count' : 'by'} do not go together`);
+  if (!opts.ics && (opts.output !== undefined || opts.baseUrl !== undefined)) throw new UsageError(`--${opts.output !== undefined ? 'output' : 'base-url'} goes with --ics`);
+  const root = opts.baseUrl === undefined ? null : feedRoot(opts.baseUrl);
+  if (opts.baseUrl !== undefined && !root) throw new UsageError(`--base-url must be an http or https address, not ${shown(opts.baseUrl)}`);
   const owner = opts.owner?.replace(/^@/, '').toLowerCase();
   if (owner !== undefined && !/^[a-z0-9_-]+$/.test(owner)) throw new UsageError(`--owner takes a name of letters, digits, - and _, not ${shown(opts.owner)}`);
   const today = opts.today ?? utcToday();
   const keep = (r) => (owner === undefined || r.owner?.toLowerCase() === owner) && (!opts.overdue || isOverdue(r, today));
   const rows = [];
   const counts = [];
+  const ics = [];
   let failed = false;
-  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
+  for (const [file, rel] of files.flatMap((f) => (isFolder(f) ? jsonFiles(f).map((x) => [x, path.relative(f, x).split(path.sep).join('/')]) : [[f, path.basename(f)]]))) {
+    if (opts.ics && opts.output !== undefined && opts.output !== '-' && sameFile(file, opts.output)) continue;
     const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const found = tasks(Array.isArray(input.doc) ? input.doc : input.doc.blocks, today).filter(keep);
+    const blocks = Array.isArray(input.doc) ? input.doc : input.doc.blocks;
+    const found = tasks(blocks, today).filter(keep);
+    if (opts.ics && found.length) {
+      const lists = checklists(blocks);
+      for (const row of found) ics.push({ row, file, rel, doc: input.doc, lists });
+    }
     if (found.length) counts.push({ file: input.name, open: found.filter((r) => !r.checked).length, done: found.filter((r) => r.checked).length });
     for (const r of found) if (opts.all || !r.checked) rows.push({ file: input.name, ...r });
   }
   const listed = opts.by ? byOwner(rows) : rows;
-  if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
+  if (opts.ics) {
+    const status = writeIcs(ics, opts, root, io);
+    if (status !== 0) return status;
+  } else if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
   else if (opts.json) io.stdout(jsonText(listed));
   else if (opts.markdown) io.stdout(listed.map((r) => markdownLine(r, today)).join(''));
   else {
@@ -223,4 +279,14 @@ item's words stay as written. \`--owner ada\` lists one owner's items,
 sets the day those count from, the current date in UTC by default. \`--json\`
 rows carry \`owner\` and \`due\` when the item names them, and \`--markdown\`
 names them after the file. \`--check --overdue\` exits 1 only while an item is
-overdue.`;
+overdue.
+
+\`--ics\` prints the open items with a due date as an iCalendar file (RFC 5545)
+that Outlook, Google Calendar or Apple Calendar can import, or writes it with
+\`-o tasks.ics\`: one VTODO per item, its words as the summary, \`DUE\` the
+date, the doc's title and heading as the description, its \`meta.tags\` as
+categories and \`X-OWNER\` the owner. \`--all\` adds the open items with no
+due date; done items are always left out. \`--base-url\` gives each item its
+doc's page as \`URL\`. Each UID comes from the doc's path and the item's id or
+path, and \`DTSTAMP\` from the newest doc's last commit or file time, so the
+same docs give the same file; nothing is sent anywhere.`;

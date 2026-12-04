@@ -136,7 +136,8 @@
       "--write": { "none": "file" }, "--dry-run": { "none": "file" }, "--index": { "none": "file" }, "--out": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" },
-      "--owner": { "none": "format" }, "--overdue": { "none": "format" }, "--by": { "none": "format" }, "--today": { "none": "gap" } } },
+      "--owner": { "none": "format" }, "--overdue": { "none": "format" }, "--by": { "none": "format" }, "--today": { "none": "gap" },
+      "--ics": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--base-url": { "none": "format" } } },
     "terms": { "tool": "terms", "flags": { "--suggest": { "none": "format" }, "--write": { "none": "file" }, "--json": { "none": "format" } } },
     "toc": { "tool": "toc", "flags": {
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },

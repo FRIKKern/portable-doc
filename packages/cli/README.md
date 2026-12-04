@@ -2345,6 +2345,16 @@ rows carry `owner` and `due` when the item names them, and `--markdown`
 names them after the file. `--check --overdue` exits 1 only while an item is
 overdue.
 
+`--ics` prints the open items with a due date as an iCalendar file (RFC 5545)
+that Outlook, Google Calendar or Apple Calendar can import, or writes it with
+`-o tasks.ics`: one VTODO per item, its words as the summary, `DUE` the
+date, the doc's title and heading as the description, its `meta.tags` as
+categories and `X-OWNER` the owner. `--all` adds the open items with no
+due date; done items are always left out. `--base-url` gives each item its
+doc's page as `URL`. Each UID comes from the doc's path and the item's id or
+path, and `DTSTAMP` from the newest doc's last commit or file time, so the
+same docs give the same file; nothing is sent anywhere.
+
 ## Words
 
 ```console
