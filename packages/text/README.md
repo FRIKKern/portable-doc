@@ -1363,8 +1363,8 @@ bytes); with any other, `\verb` is a command kept as its words.
 `= Title` is the doc's `title`; each `:name: value` entry goes under `meta` (an author line
 under the title as `author`), and `{name}` is replaced in the text. `==` to `======` are
 headings 2 to 6, and `[[id]]` or `[#id]` before a block (or `[[id]]` opening a heading) its
-`id`. `*`, `.` and `-` lists nest by marker, and `[start=N]` or `1.` sets an ordered list's
-start. `[source,lang]` with `----` is code in that language, `....`
+`id`. `*`, `.` and `-` lists nest by marker, a block after a `+` line is in the item above it,
+and `[start=N]` or `1.` sets an ordered list's start. `[source,lang]` with `----` is code in that language, `....`
 and an indented paragraph code too. `|===` is a table, `[cols]` its column count, its first row
 the head with `options="header"` (or `%header`) or when a blank line follows it. `NOTE:`,
 `TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:` paragraphs and `[NOTE]` `====` blocks are
