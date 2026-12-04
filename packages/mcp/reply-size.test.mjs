@@ -109,6 +109,8 @@ const CASES = [
   ['relink', 'relink', { doc: DOC, from: './', to: './moved/', prefix: true }],
   ['split', 'split', { doc: DOC, index: true }],
   ['search', 'search', { docs: docs('search'), query: 'harbour tide', limit: 50 }],
+  // The 2 MiB doc alone: the index holds every text it is sent, so the 50 docs could pass the 20 MB an index may be.
+  ['index', 'index', { docs: [{ name: 'doc.json', doc: DOC }], base_url: 'https://example.com/' }],
   ['strings', 'strings', { action: 'export', doc: DOC, format: 'xliff', to: 'nb' }],
   ['graph', 'graph', { docs: docs('graph') }],
   ['rename_doc', 'rename_doc', { docs: docs('rename_doc'), from: 'doc-0.json', to: 'renamed.json' }],
