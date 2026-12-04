@@ -34,7 +34,7 @@ const under = (folder, file) => {
 };
 
 /** The tag at `position`: { doc, tag, start, end, starts }, start and end the offsets of the part renamed; else null. */
-function tagAt(text, position) {
+export function tagAt(text, position) {
   const parsed = parseText(text);
   if (!parsed || (!isMap(parsed.doc) && !Array.isArray(parsed.doc))) return null;
   const at = pointerOffsets(parsed.body);

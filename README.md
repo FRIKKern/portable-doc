@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 32 changes · Every writer keeps a code-tabs block's tabs: each label shown before its code, in order, the code byte for byte and its language; reStructuredText now writes a tab's language ([#1986](https://github.com/FRIKKern/portable-doc/pull/1986))
+- **Today** · 35 changes · import reads a Typst paper or report without running it: headings with their labels, marks, links, lists and checklists, term lists and tables, raw blocks, maths, figures, footnotes and its title and author ([#2001](https://github.com/FRIKKern/portable-doc/pull/2001))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
