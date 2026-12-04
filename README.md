@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 57 changes · lint gains alt-repeated (one alt text on images of different sources) and link-self (a link to the doc itself, its first heading or the heading of the section it sits in; toc links left alone) ([#2031](https://github.com/FRIKKern/portable-doc/pull/2031))
+- **Today** · 58 changes · A test holds every writer that can carry an anchor to giving each block id an anchor and pointing each #link to it there ([#2050](https://github.com/FRIKKern/portable-doc/pull/2050))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
