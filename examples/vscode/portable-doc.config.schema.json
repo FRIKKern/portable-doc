@@ -108,6 +108,8 @@
               "alt-repeated",
               "link-self",
               "heading-long",
+              "callout-empty",
+              "list-single-item",
               "alt-long",
               "terms"
             ]
@@ -308,6 +310,8 @@
           "alt-repeated",
           "link-self",
           "heading-long",
+          "callout-empty",
+          "list-single-item",
           "alt-long",
           "terms"
         ]
