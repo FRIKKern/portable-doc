@@ -9,11 +9,11 @@
 //   checked, checkbox
 //   text="a <b>bold</b> word"         entities decoded, inline HTML read as marks (inline-html.js)
 // A small XML reader gives the tree; each step (a tag and the text before it) is charged on the
-// import's meter (import-work.js) by its bytes times its depth, so a deep or huge file is cut where
-// the work passes the budget: the rest of the outline's words are one paragraph, with the meter's
-// notice. Past LIMIT levels an outline's children are its siblings, with one notice. The tree is
-// written as Markdown and read with readMarkdown on the same meter. A file whose root is not <opml>
-// is refused with { failure }. Nothing is fetched and no other file is read.
+// import's meter (import-work.js) by its bytes times its depth, and an <outline> tag OUTLINE_WORK
+// more, so a deep, huge or many-item file is cut where the work passes the budget: the rest of the
+// outline's words are one paragraph, with the meter's notice. Past LIMIT levels an outline's children
+// are its siblings, with one notice. The tree is written as Markdown and read with readMarkdown on the
+// same meter. A file whose root is not <opml> is refused with { failure }. Nothing is fetched and no other file is read.
 
 import { parser } from './from-markdown-inline.js';
 import { readMarkdown } from './heading-attrs.js';
@@ -23,7 +23,15 @@ import { meterFor } from './import-work.js';
 /** The code of the one notice that outlines nested past LIMIT levels were read as siblings. */
 export const OPML_NESTING_FLATTENED = 'nesting_flattened';
 
+/**
+ * The work one <outline> costs over its bytes: it is made a list item, read as Markdown, made a doc
+ * node and checked, about what 1 to 2 kB of text cost. So an outline of more items than the budget
+ * holds (about 7,500) is cut, however short they are.
+ */
+const OUTLINE_WORK = 2048;
+
 const LIMIT = 16;
+const OPEN = /<outline[\s/>]/iy;
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
 const NAME = /<(\/?)([A-Za-z_][\w.:-]*)/y;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
@@ -70,9 +78,11 @@ function parse(s, meter) {
         end = Math.min(j + 1, s.length);
       }
     }
-    // The step's work: its bytes, once for each element it sits in and once at the top.
+    // The step's work: its bytes, once for each element it sits in and once at the top, and an outline's own.
+    OPEN.lastIndex = lt;
+    const item = lt !== -1 && OPEN.test(s) ? OUTLINE_WORK : 0;
     const mark = meter.mark();
-    if (!meter.spend(stack.length * (end - i + 2))) {
+    if (!meter.spend(stack.length * (end - i + 2) + item)) {
       meter.undo(mark);
       const words = [...s.slice(i).matchAll(REST)].map((m) => decode(m[1] ?? m[2]).replace(/<[^<>]*>/g, ' '));
       out.cut = { line: line + newlines(s, i, i + Math.max(0, s.slice(i).search(/\S/))), words: squash(words.join(' ')) };
