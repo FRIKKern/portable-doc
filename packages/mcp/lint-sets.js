@@ -6,6 +6,7 @@
 
 import path from 'node:path';
 import { target } from '../cli/link-list.js';
+import { headings } from '../cli/lint-core.js';
 import { anchorLinks } from '../cli/lint-linked.js';
 import { RULES, fixing, lintFix, lintOptions, lintProblems } from './lint-options.js';
 import { MAX_OUTLINE_DOCS, named } from './outline-sets.js';
@@ -26,14 +27,18 @@ export function summary(rows) {
  * lint on a list of { name, doc }, `args` the tool's other arguments (config already applied):
  * { docs: [{ name, problems }], summary }, the problems lint --json lists for a folder holding those
  * docs under those names; with fix: true each row is lintFix's reply for its doc under its name. linked-heading-id
- * counts the links of every doc sent, a relative one resolved from its doc's name as links --check resolves it from its file.
+ * counts the links of every doc sent, a relative one resolved from its doc's name as links --check resolves it from its file;
+ * link-target-mismatch reads the headings of the doc sent that such a link goes to.
  */
 export function lintSets(docs, size, args) {
   const sorted = named(docs, size);
   lintOptions(args); // a wrong option is InvalidParams before any doc is linted
   const fix = fixing(args);
   const at = (from, href) => path.posix.normalize(path.posix.join(path.posix.dirname(from), target(href)));
-  const linked = anchorLinks(sorted.map(({ name, doc }) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks })), at);
-  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name), name) : { problems: lintProblems({ ...args, doc }, linked.get(name), name) }) }));
+  const blocks = sorted.map(({ name, doc }) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks }));
+  const linked = anchorLinks(blocks, at);
+  const heads = new Map(blocks.map((d) => [d.name, headings(d.blocks)]));
+  const headingsOf = (name) => (href) => heads.get(at(name, href));
+  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name), name, headingsOf(name)) : { problems: lintProblems({ ...args, doc }, linked.get(name), name, headingsOf(name)) }) }));
   return { docs: rows, summary: summary(rows) };
 }

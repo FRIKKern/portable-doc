@@ -117,6 +117,7 @@
               "literal-markdown",
               "emphasis-overuse",
               "id-style",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -517,6 +518,7 @@
           "literal-markdown",
           "emphasis-overuse",
           "id-style",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]

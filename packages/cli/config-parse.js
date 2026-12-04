@@ -7,7 +7,7 @@ import { closest } from './closest.js';
 import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { idStyleWrong } from './lint-id-style.js';
-import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
+import { HEADING_WORDS_RANGE, OFF_BY_DEFAULT, RULES } from './lint-core.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
@@ -24,7 +24,7 @@ export const REDACT_KEYS = ['allow'];
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare', 'idStyle'];
-// lint.severity: a rule to "error", "warning" (every rule's default) or "off".
+// lint.severity: a rule to "error", "warning" (every rule's default but OFF_BY_DEFAULT's) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
 export const TRANSLATION_KEYS = ['layout'];
@@ -38,9 +38,13 @@ export const DEBOUNCE_MAX = 10000;
 
 /** `rows` ({ rule, ... }) with a lint rule's severity from lint.severity (`severity`, none: as they are) as `severity`, on the rules it lists. */
 export const withSeverity = (rows, severity) => (severity ? rows.map((p) => (severity[p.rule] ? { ...p, severity: severity[p.rule] } : p)) : rows);
-/** Into `skip`, a Set of lint rules left out, the rules lint.severity (`severity`) turns off; `skip` back. */
-export function offRules(skip, severity) {
+/**
+ * Into `skip`, a Set of lint rules left out, the rules lint.severity (`severity`) turns off, and, unless `listed`
+ * (skip came from an only list, which names the rules it runs), the OFF_BY_DEFAULT rules severity does not turn on; `skip` back.
+ */
+export function offRules(skip, severity, listed = false) {
   for (const [rule, level] of Object.entries(severity ?? {})) if (level === 'off') skip.add(rule);
+  if (!listed) for (const rule of OFF_BY_DEFAULT) if (severity?.[rule] !== 'warning' && severity?.[rule] !== 'error') skip.add(rule);
   return skip;
 }
 

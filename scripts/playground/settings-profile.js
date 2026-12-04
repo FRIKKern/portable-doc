@@ -2,7 +2,7 @@
 // portable-doc.json's extends), each lint rule's severity against it, and the settings text written as
 // { "extends": "<profile>", ... only what differs }. Plain functions: the tests run them without a browser.
 import { PROFILES } from '../../packages/cli/config-extends.js';
-import { RULES } from '../../packages/cli/lint-core.js';
+import { OFF_BY_DEFAULT, RULES } from '../../packages/cli/lint-core.js';
 import { lintOptionsOf } from './settings.js';
 
 /** The profiles the picker offers, besides none. */
@@ -61,12 +61,12 @@ export function ruleRows(config, profile) {
   return RULES.map((rule) => ({ rule, severity: mine(rule), profile: theirs(rule), changed: mine(rule) !== theirs(rule) }));
 }
 
-/** Valid settings `text` with `rule` at `level` (lint.severity, and out of lint.ignore unless off), written against its profile. */
+/** Valid settings `text` with `rule` at `level` (lint.severity, and out of lint.ignore unless off), written against its profile; a rule off by default keeps its warning. */
 export function withRuleLevel(text, rule, level) {
   const data = dataOf(text);
   const profile = profileOf(text);
   const lint = { ...(data.lint ?? {}), severity: { ...(data.lint?.severity ?? {}), [rule]: level } };
-  if (level === 'warning' && !(profile && PROFILES[profile].config.lint?.severity?.[rule])) delete lint.severity[rule];
+  if (level === 'warning' && !OFF_BY_DEFAULT.has(rule) && !(profile && PROFILES[profile].config.lint?.severity?.[rule])) delete lint.severity[rule];
   if (lint.ignore && level !== 'off') lint.ignore = lint.ignore.filter((name) => name !== rule);
   return settingsText({ ...data, lint }, profile);
 }
