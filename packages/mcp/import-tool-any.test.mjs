@@ -48,6 +48,7 @@ const SAMPLES = {
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
+  slack: JSON.stringify([{ type: 'message', user: 'U1', ts: '1712345678.000100', text: 'Pack *water* before <https://example.com|noon>.', user_profile: { real_name: 'Ana' } }]),
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
 };
 

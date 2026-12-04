@@ -341,6 +341,7 @@ export { fromPlainText } from './text-import.js';
 export { fromRtf } from './rtf-import.js';
 export { fromJira } from './jira-import.js';
 export { fromGemtext } from './gemtext-import.js';
+export { fromSlackExport } from './slack-import.js';
 export { fromBibtex } from './bibtex-import.js';
 export { fromBBCode } from './bbcode-import.js';
 export { fromTypst } from './typst-import.js';
