@@ -30,7 +30,8 @@ toPlainText(doc); // 'Release notes\n\nRead the docs (https://example.com)\n'
 Both take the blocks array itself or `{ blocks: [...] }`. The option
 `embeds` maps an `embed` block's `target` to the document shown in its place.
 An embed inside its own document, or past the first 100 in one render, shows
-its target instead.
+its target instead: a web address (a video, a map, a form) as a link to it, any
+other target (a doc's name, javascript:, data:, file:) as its words.
 
 `toMarkdown` has two modes:
 
