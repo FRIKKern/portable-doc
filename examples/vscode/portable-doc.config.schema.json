@@ -103,6 +103,8 @@
               "footnote-missing",
               "tag-unknown",
               "link-domain",
+              "code-language",
+              "heading-punctuation",
               "alt-long",
               "terms"
             ]
@@ -292,6 +294,8 @@
           "footnote-missing",
           "tag-unknown",
           "link-domain",
+          "code-language",
+          "heading-punctuation",
           "alt-long",
           "terms"
         ]
