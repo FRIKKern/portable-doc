@@ -1,0 +1,14 @@
+{
+  "description": "translations <folder> --json: per language its done, missing, incomplete and stale counts, then each problem",
+  "type": "object", "additionalProperties": false, "required": ["languages", "problems"],
+  "properties": {
+    "languages": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["lang", "done", "missing", "incomplete", "stale"], "properties": {"lang": {"type": "string"}, "done": {"type": "integer"}, "missing": {"type": "integer"}, "incomplete": {"type": "integer"}, "stale": {"type": "integer"}}}
+    },
+    "problems": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["kind", "lang", "source", "translation"], "properties": {"kind": {"enum": ["missing", "incomplete", "stale"]}, "lang": {"type": "string"}, "source": {"type": "string"}, "translation": {"type": "string"}, "lacks": {"type": "array", "items": {"type": "string"}}, "extra": {"type": "array", "items": {"type": "string"}}, "commit": {"type": "string"}}}
+    }
+  }
+}

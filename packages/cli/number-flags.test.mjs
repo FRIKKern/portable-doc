@@ -40,6 +40,7 @@ const ROWS = [
   ['links', '--top', [file, '--by-domain'], {}],
   ['lint', '--max-words', [file, '--no-config'], { min: 20 }],
   ['lint', '--max-sentence-words', [file, '--no-config'], { min: 10 }],
+  ['lint', '--max', [dir, '--suggest-config', '--no-config'], { min: 0, max: 1000 }],
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
   ['merge', '--depth', [file, file, '--toc'], { max: 6 }],
   ['merge-file', '--marker-size', [file, file, file, '-o', path.join(dir, 'merged.json')], { max: 100 }],
