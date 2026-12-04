@@ -1768,6 +1768,8 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
 | `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
+| `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
+| `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
