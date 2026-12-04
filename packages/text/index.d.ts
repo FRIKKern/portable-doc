@@ -818,6 +818,17 @@ export function fromBibtex(text: string, limits?: Partial<ImportLimits> | WorkMe
 };
 
 /**
+ * A Typst document as a doc, read and never run: = headings with their <label> ids, marks, links, lists and
+ * ☐ ☒ checklists, term lists and #table as tables, raw blocks as code, maths as its Typst source, figures,
+ * footnotes, and #set document's title and author. Other code keeps the words of its content with a notice per
+ * kind; #include and #import read no file. All the work is charged to the import's work meter. Never fetches.
+ */
+export function fromTypst(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; meta?: { author?: string | string[]; lang?: string }; blocks: Block[] };
+  notices: ({ code: 'typst_code_not_run' | 'typst_math_kept' | 'typst_image_dropped'; path: string; line: number; kind?: string; src?: string; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
