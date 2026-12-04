@@ -14,6 +14,8 @@ export { canon } from './diff-shared.js';
 /** LCS cells for one word diff, and for all of one doc diff; past either, a text shows as all removed then all added. */
 const MAX_CELLS = 4_000_000;
 const MAX_TOTAL_CELLS = 40_000_000;
+/** A fresh word-diff budget of MAX_TOTAL_CELLS, for callers that share one across many diffs. */
+export const cellBudget = () => ({ cells: MAX_TOTAL_CELLS });
 
 /** { blocks, rest } of a blocks array or a { blocks: [...] } doc, or null when it is neither. */
 export function asDoc(value) {
@@ -37,17 +39,21 @@ export function withoutIds(doc) {
 // ---- words ----
 
 const tokens = (s) => s.match(/\s+|[^\s]+/g) ?? [];
+const space = (c) => /\s/.test(c);
+/** Whether a token ends at index k of s, as tokens splits it. */
+const cut = (s, k) => k === 0 || k === s.length || space(s[k - 1]) !== space(s[k]);
 
 /** A word diff of two strings: [{ op: '=' | '-' | '+', text }], runs merged, removals before additions. */
 export function wordDiff(a, b, budget = { cells: MAX_TOTAL_CELLS }) {
-  const all = [tokens(a), tokens(b)];
-  // The common head and tail need no table.
+  // The common head and tail need no table, nor tokens: the longest equal text that ends a token in both.
   let head = 0;
-  while (head < all[0].length && head < all[1].length && all[0][head] === all[1][head]) head++;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  while (head > 0 && !(cut(a, head) && cut(b, head))) head--;
   let tail = 0;
-  while (tail < all[0].length - head && tail < all[1].length - head && all[0].at(-1 - tail) === all[1].at(-1 - tail)) tail++;
-  const x = all[0].slice(head, all[0].length - tail);
-  const y = all[1].slice(head, all[1].length - tail);
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  while (tail > 0 && !(cut(a, a.length - tail) && cut(b, b.length - tail))) tail--;
+  const x = tokens(a.slice(head, a.length - tail));
+  const y = tokens(b.slice(head, b.length - tail));
   const cells = x.length * y.length;
   let ops;
   if (cells > MAX_CELLS || cells > budget.cells) ops = [...x.map((t) => ['-', t]), ...y.map((t) => ['+', t])];
@@ -64,7 +70,8 @@ export function wordDiff(a, b, budget = { cells: MAX_TOTAL_CELLS }) {
       else ops.push(['+', y[j++]]);
     }
   }
-  ops = [...all[0].slice(0, head).map((t) => ['=', t]), ...ops, ...all[0].slice(all[0].length - tail).map((t) => ['=', t])];
+  // The common head and tail as one run each, so a long text with one change makes no op per word.
+  ops = [...(head ? [['=', a.slice(0, head)]] : []), ...ops, ...(tail ? [['=', a.slice(a.length - tail)]] : [])];
   // Merge runs; between two unchanged runs, the removed text comes before the added.
   const out = [];
   let del = '';
@@ -133,10 +140,10 @@ const pairDiff = (a, b, budget) => (canon(a) === canon(b) ? [] : fieldDiff(a, b,
  * Every difference between two docs, in a stable order: the doc's own keys
  * first, then blocks by position (a removed block by its old one).
  * Change: { kind: 'doc' | 'added' | 'removed' | 'moved' | 'changed', type, id, from, to, fields }.
+ * `budget` caps the word-diff cells; pass one to share it across several diffs.
  */
-export function diffDocs(a, b) {
+export function diffDocs(a, b, budget = cellBudget()) {
   const changes = [];
-  const budget = { cells: MAX_TOTAL_CELLS };
   const docFields = pairDiff(a.rest, b.rest, budget);
   if (docFields.length) changes.push({ kind: 'doc', type: null, id: null, from: null, to: null, fields: docFields });
   const pairs = matchBlocks(a.blocks, b.blocks);

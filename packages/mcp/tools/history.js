@@ -2,6 +2,7 @@
 // The history MCP tool. tools.js lists this file as the tool history, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
+import { cellBudget } from '../../cli/diff-core.js';
 import { measurePair, sectionRows, versionOf } from '../../cli/history-core.js';
 import { clip } from '../section.js';
 import { LOCAL, bad, isMap, result } from '../tool-kit.js';
@@ -59,11 +60,13 @@ export function handler(args) {
   });
   if (section !== undefined && (typeof section !== 'string' || section === '')) throw bad('section must be a heading\'s #anchor or id');
   const read = versions.map(({ label, doc }) => ({ row: { label }, doc: versionOf(doc) }));
+  // One word-diff budget for the whole call, so 200 long versions cost what one diff can.
+  const budget = cellBudget();
   if (section === undefined) {
-    const rows = read.map((v, i) => ({ label: v.row.label, ...measurePair(i ? read[i - 1].doc : EMPTY, v.doc, 'version') }));
+    const rows = read.map((v, i) => ({ label: v.row.label, ...measurePair(i ? read[i - 1].doc : EMPTY, v.doc, 'version', budget) }));
     return result({ rows: rows.reverse() }, false, 'history');
   }
-  const found = sectionRows(read.filter((v) => !v.doc.note).reverse(), section);
+  const found = sectionRows(read.filter((v) => !v.doc.note).reverse(), section, false, budget);
   if (found.rows === undefined) throw bad(`no section ${quoted(section)} in the newest version that is a doc${found.near ? `; did you mean ${quoted(found.near)}?` : ''}`);
   return result({ rows: found.rows }, false, 'history');
 }
