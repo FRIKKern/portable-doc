@@ -346,12 +346,13 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, thread (a Slack ts), `images`, the file name start for a notebook's images, and `row`, the
+ * `opts`: ids, wholePage, allCells, outliner, thread (a Slack ts), `images`, the file name start for a notebook's images, `beside`
+ * (whether a file of a plain name sits beside it: a man page's SEE ALSO), and `row`, the
  * table row to read it by whatever its name (import --from); `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread, row: given } = {}, rows = TEXT_READS) {
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread, beside, row: given } = {}, rows = TEXT_READS) {
   const row = given ?? formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread });
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread, beside });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
@@ -625,7 +626,9 @@ async function runParsed(files, opts, io) {
   if (input.failure) return fail(input.name, input.failure);
   const row = fromRow ?? formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN;
   picked(row.id);
-  const imported = importText(files[0], input.text, { ...opts, row, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
+  // Only a plain name is looked for, in the input's own folder; nothing there is read.
+  const beside = files[0] === undefined || files[0] === '-' ? undefined : (name) => /^\w[\w.+-]*$/.test(name) && fs.existsSync(path.join(path.dirname(files[0]), name));
+  const imported = importText(files[0], input.text, { ...opts, row, beside, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;
   const pictures = outImages(doc, notices, output, opts);
