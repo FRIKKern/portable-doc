@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc anchors`: the #anchors a doc answers to (heading anchors and block ids), and with
 // --since <ref> the ones a git commit's version had that the working tree has lost, and with --unused the ones no doc links to.
+// --rename rewords one heading and moves every link to its anchor across the folder, with the lsp's edits (heading-relink.js).
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,8 +11,12 @@ import { anchors as headingAnchors } from '../anchors.js';
 import { unusedAnchors } from '../anchors-unused.js';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { indentUnit, laidWith } from '../format-indent.js';
+import { headingLinkEdits, pageKeys, relinkHeading } from '../heading-relink.js';
+import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, distance, isNote, isRenderable, jsonText, number, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
+import { lineStarts, offsetAt, parseText } from '../lsp-text.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -46,9 +51,16 @@ Each doc's heading anchors (as render --heading-ids writes them) and block ids, 
              Each doc at most 32 MiB
   --ignore-toc   with --unused, a toc block's items are not counted as links
   --min-level N  with --unused, leave out headings above level N (1 to 6; 2 skips h1s)
+  --rename <file>#<anchor>  give that heading the words --to names (its first run's marks kept) and
+             move every link to its old anchor in the docs given (else the file's folder) to its
+             new one: #anchor in the doc, ./doc.json#anchor in others, [[Doc#Heading]] and toc
+             items, with the edits the lsp's Update links makes; each doc changed is written in place
+  --to <text>  with --rename, the heading's new words
+  --keep-id  with --rename, give the heading its old anchor as its id, so no link changes
+  --dry-run  with --rename, name each doc and link it would change and write nothing
 Exit: 0 listed or nothing removed, 1 an anchor was removed under --check, 2 usage error, unreadable file, bad JSON, not a doc, not in a git repository or no such commit.`;
 
-export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--redirects': 'redirects=', '--redirects-format': 'redirectsFormat=', '--merge': 'merge', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=' };
+export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--redirects': 'redirects=', '--redirects-format': 'redirectsFormat=', '--merge': 'merge', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=', '--rename': 'rename=', '--to': 'to=', '--keep-id': 'keepId', '--dry-run': 'dryRun' };
 
 export const MAX_DOCS = 10000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -182,6 +194,8 @@ export const isDocPath = (p) => /\.(?:json|md|markdown)$/i.test(p) && path.posix
 
 export async function run(args, io) {
   const { files: inputs, opts } = parseArgs(flags, args);
+  if (opts.rename !== undefined) return renameHeading(inputs, opts, io);
+  if (opts.to !== undefined || opts.keepId || opts.dryRun) throw new UsageError(`${opts.to !== undefined ? '--to' : opts.keepId ? '--keep-id' : '--dry-run'} goes with --rename <file>#<anchor>`);
   if (!inputs.length) throw new UsageError('give a file or folder');
   if (inputs.includes('-')) throw new UsageError('anchors reads files, not stdin');
   if (opts.check && opts.since === undefined) throw new UsageError('--check goes with --since <ref>');
@@ -266,6 +280,104 @@ export async function run(args, io) {
   return opts.check && listed.length ? 1 : 0;
 }
 
+/** `text` with LSP text edits applied, the last first. */
+function applyEdits(text, edits) {
+  const starts = lineStarts(text);
+  const spans = edits.map((e) => [offsetAt(text, starts, e.range.start), offsetAt(text, starts, e.range.end), e.newText]).sort((a, b) => b[0] - a[0]);
+  return spans.reduce((out, [from, to, value]) => out.slice(0, from) + value + out.slice(to), text);
+}
+
+/** Each link an edit moves, as `  old -> new` lines. */
+const editLines = (text, edits) => {
+  const starts = lineStarts(text);
+  return edits.map((e) => `  ${shown(JSON.parse(text.slice(offsetAt(text, starts, e.range.start), offsetAt(text, starts, e.range.end))))} -> ${shown(JSON.parse(e.newText))}\n`).join('');
+};
+
+/** A heading block given `words`: its first inline run keeps its marks and takes the words, the rest go. */
+function reword(block, words) {
+  if (Array.isArray(block.content) && block.content.length) {
+    const first = isMap(block.content[0]) && block.content[0].type === 'text' ? block.content[0] : { type: 'text' };
+    block.content = [{ ...first, value: words }];
+  } else if (Array.isArray(block.content)) block.content = [{ type: 'text', value: words }];
+  if (typeof block.text === 'string' || !Array.isArray(block.content)) block.text = words;
+}
+
+/** anchors --rename: reword one heading and move each link to its old anchor in the docs given to its new one. */
+async function renameHeading(inputs, opts, io) {
+  const other = ['since', 'unused', 'json', 'check', 'redirects'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  if (other) throw new UsageError(`--rename rewords a heading: leave out --${other.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+  const cut = opts.rename.lastIndexOf('#');
+  if (cut <= 0 || cut === opts.rename.length - 1) throw new UsageError(`--rename takes <file>#<anchor>, not ${shown(opts.rename)}`);
+  if (opts.to === undefined || opts.to.trim() === '') throw new UsageError('--rename needs --to "<new heading text>"');
+  if (inputs.includes('-')) throw new UsageError('anchors reads files, not stdin');
+  const target = path.resolve(opts.rename.slice(0, cut));
+  const old = opts.rename.slice(cut + 1);
+  const name = shown(opts.rename.slice(0, cut));
+  if (tooBig(target)) return io.stderr(`${name}: over 32 MiB, not read\n`), 2;
+  let text;
+  try {
+    text = readUtf8(target);
+  } catch (error) {
+    return io.stderr(`${name}: ${readWords(error)}\n`), 2;
+  }
+  const parsed = parseText(text);
+  if (!parsed || !isRenderable(parsed.doc)) return io.stderr(`${name}: not a doc\n`), 2;
+  if (lossyAt(parsed.body)) return io.stderr(`${name}: left as it is, as a rewrite would change a value in it\n`), 2;
+  const heads = outline(blocksOf(parsed.doc));
+  const names = headingAnchors(heads);
+  const at = names.indexOf(old);
+  if (at < 0) {
+    const near = closest(old, names) ?? names.reduce((best, n) => (best === undefined || distance(old, n) < distance(old, best) ? n : best), undefined);
+    throw new UsageError(`${name} has no heading #${shown(old)}${near === undefined ? '' : `; the closest is #${shown(near)}`}`);
+  }
+  const after = structuredClone(parsed.doc);
+  let block;
+  eachBlock(blocksOf(after), (b, p) => {
+    if (!block && p === heads[at].path) block = b;
+  });
+  if (opts.keepId && heads[at].id === null) block.id = old;
+  reword(block, opts.to);
+  const to = headingAnchors(outline(blocksOf(after)))[at];
+  const keys = pageKeys(target, parsed.doc.title);
+  const moving = (n) => `${opts.dryRun ? 'would move' : 'moved'} ${n} link${n === 1 ? '' : 's'}`;
+  io.stdout(`${name}: #${shown(old)} "${shown(heads[at].text)}" ${opts.dryRun ? 'would be' : 'is now'} "${shown(opts.to)}"${to === old ? '' : `, anchor #${shown(to)}`}\n`);
+  const writes = [];
+  if (to !== old) {
+    const own = headingLinkEdits(text, null, target, old, to, keys);
+    if (own.count) io.stdout(`${name}: ${moving(own.count)}\n${editLines(text, own.edits)}`);
+    relinkHeading(after, null, target, old, to, keys);
+    const given = (inputs.length ? inputs : [path.dirname(target)]).flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
+    const files = [...new Set(given.filter((f) => /\.json$/i.test(f) && isDocPath(f.split(path.sep).join('/')) && path.resolve(f) !== target))];
+    if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs, more than ${MAX_DOCS} at once: give fewer files or folders`);
+    for (const file of files) {
+      let body;
+      try {
+        body = tooBig(file) ? null : readUtf8(file);
+      } catch (error) {
+        io.stderr(`${shown(file)}: ${readWords(error)}\n`);
+        continue;
+      }
+      const found = body === null ? null : headingLinkEdits(body, path.dirname(path.resolve(file)), target, old, to, keys);
+      if (!found?.count) continue;
+      io.stdout(`${shown(file)}: ${moving(found.count)}\n${editLines(body, found.edits)}`);
+      writes.push([file, applyEdits(body, found.edits)]);
+    }
+  }
+  const laid = laidWith(after, indentUnit(undefined));
+  writes.unshift([target, (text === parsed.body ? '' : '\uFEFF') + (/^[^\n]*\r\n/.test(parsed.body) ? laid.replace(/\n/g, '\r\n') : laid)]);
+  if (opts.dryRun) return 0;
+  let code = 0;
+  for (const [file, out] of writes) {
+    try {
+      fs.writeFileSync(file, out);
+    } catch (error) {
+      io.stderr(`${shown(file)}: cannot write: ${writeWords(error)}\n`);
+      code = 2;
+    }
+  }
+  return code;
+}
+
 /** Write the --redirects file, merged with the one there under --merge; false (named on stderr) when it cannot be. */
 function writeRedirects(opts, added, io) {
   let earlier = [];
@@ -336,4 +448,14 @@ headings first. A \`#name\` link counts within its doc, \`guide.json#install\` a
 and a toc block counts for the items it shows (\`--ignore-toc\` leaves those out).
 \`--min-level 2\` skips h1s; \`--json\` prints \`{ file, unused: [{ anchor, text,
 level }] }\` for each doc with any, \`text\` and \`level\` null for a block id.
-A doc over 32 MiB is named on stderr and not read, and the run exits 2.`;
+A doc over 32 MiB is named on stderr and not read, and the run exits 2.
+
+\`--rename guide.json#setup --to "Getting set up"\` rewords a heading from the
+command line, its first run's marks kept, and moves every link to its old anchor
+in the docs given (else the doc's folder) to its new one: \`#setup\` in the doc,
+\`./guide.json#setup\` in others, \`[[Guide#Setup]]\` and toc items, with the
+same edits the editor's Update links makes. Each changed doc is written in
+place, and each link moved is named. \`--keep-id\` gives the heading its old
+anchor as its id instead, so no link changes; \`--dry-run\` names each doc and
+link and writes nothing. An anchor the doc has no heading for is a usage error
+naming the closest.`;
