@@ -114,6 +114,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text footnoteBlock', "finds a doc's footnote block and its place for lint; writes no text"],
   ['@portable-doc/text footnoteMarkers', "lists the [n] footnote markers in a doc's text for lint; writes no text"],
   ['@portable-doc/text fromAsciiDoc', 'reads an AsciiDoc file into blocks and notices'],
+  ['@portable-doc/text fromBBCode', 'reads a BBCode forum post into a doc and notices'],
   ['@portable-doc/text fromBibtex', 'reads a BibTeX file into a References doc and notices'],
   ['@portable-doc/text fromConfluence', 'reads Confluence storage format into blocks and notices'],
   ['@portable-doc/text fromDocBook', 'reads a DocBook file into a doc and notices'],
