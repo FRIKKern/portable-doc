@@ -29,17 +29,18 @@ export function unitOffsets(body, start) {
 /**
  * A doc's footnotes: { starts, markers, notes }, each marker { n, start, end } (offsets in `text`, the
  * brackets included) and notes[n - 1] { text, start, end } for note n; null for bad JSON, a doc over the
- * size limit or one with no footnote block.
+ * size limit or one with no footnote block. `read` is the text already read ({ body, shift, doc }, with its
+ * pointer offsets `at` and line `starts` when known), so a caller that reads the doc anyway parses it once.
  */
-export function footnoteSites(text) {
+export function footnoteSites(text, read) {
   if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return null;
-  const parsed = parseText(text);
+  const parsed = read ?? parseText(text);
   if (!parsed) return null;
   const { body, shift, doc } = parsed;
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : undefined;
   const found = footnoteBlock(blocks);
   if (!found) return null;
-  const at = pointerOffsets(body);
+  const at = parsed.at ?? pointerOffsets(body);
   const notes = found.block.notes.map((note, i) => {
     const start = at.get(docPointer(doc, `/blocks/${found.index}/notes/${i}`));
     const words = isMap(note) && typeof note.text === 'string' ? note.text.trim().replace(/\s+/g, ' ') : '';
@@ -59,7 +60,7 @@ export function footnoteSites(text) {
     node.from = index + `[${n}]`.length;
     markers.push({ n, start: node.units[index] + shift, end: node.units[node.from] + shift });
   }
-  return { starts: lineStarts(text), markers, notes };
+  return { starts: parsed.starts ?? lineStarts(text), markers, notes };
 }
 
 /** The footnote inlay hints of a doc's text whose markers end inside `range`: note n's first 60 characters, or "no note". */
