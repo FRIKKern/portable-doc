@@ -1,4 +1,7 @@
-# Runs the suite (npm run check) on every push to main and on every pull request.
+# Runs the suite (npm run check) on every push to main and on every pull request, split into parallel jobs:
+# fast runs npm run check:fast, and test runs the root tests in four shards (scripts/test-files.mjs --shard).
+# The job named check is the one branch protection and the merge queue require; it is green only when every
+# other job succeeded, so a failed, cancelled or skipped shard turns it red.
 # Read-only: it installs, builds and tests in the runner, and never writes, pushes or publishes.
 # The housekeeping job commits with [skip ci] and GITHUB_TOKEN, so its refresh commits start no run here.
 name: check
@@ -13,7 +16,7 @@ concurrency:
   # On main the running check is never cancelled, so main always gets a verdict (GitHub keeps the newest push waiting behind it); only PR runs cancel older ones.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  check:
+  fast:
     runs-on: ubuntu-latest
     steps:
       # Full history: check-docs compares the README timeline block with origin/main at the merge base.
@@ -24,4 +27,34 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run check
+      - run: npm run check:fast
+  test:
+    name: test ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # Full history, as in fast: some root tests read git.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run react:build
+      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/4
+  check:
+    # always(): it runs when a job above fails or is cancelled, and then fails itself, so the required check is
+    # never skipped (a skipped required check would count as passing). It checks out and runs nothing from the repo.
+    if: always()
+    needs: [fast, test]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null
