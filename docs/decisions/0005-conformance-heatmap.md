@@ -16,7 +16,7 @@ Each Barkpark renderer writes `conformance/<renderer>.json`: one row per block g
 
 - `conformance/` is a third synced directory beside `spec/` and `goldens/`: copied by `sync-from-barkpark.mjs`, hashed in `SOURCE.json`, carried by the one `sync/barkpark` PR.
 - `npm run check` fails when a report's `pack_stamp` is not the sha256 of `goldens/stamp.json`, when a report lacks a row for a block golden or has one too many, when a status is unknown, when there are no reports (Z8), and on a hand edit. The sync refuses a Barkpark pack that fails the same checks.
-- `scripts/generate-heatmap.mjs` draws `docs/images/conformance.svg` from the committed reports and refuses reports that fail the check. Housekeeping redraws it on every push to `main`, beside the roadmap.
+- `scripts/generate-heatmap.mjs` draws `docs/images/conformance.svg` from the committed reports and refuses reports that fail the check. Housekeeping redraws it on `main` every hour, beside the roadmap.
 - `npm run check` does not compare the committed picture with a fresh draw. A sync PR changes the reports but not the picture, and must still pass; the picture catches up when housekeeping runs after the merge. The two never write the same file.
 
 ## Considered
