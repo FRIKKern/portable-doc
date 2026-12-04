@@ -30,6 +30,7 @@ const SLOW = {
   'scripts/non-finite-grid.test.mjs': 75,
   'packages/text/writers-keep-words.test.mjs': 38,
   'scripts/generate-docs-site.test.mjs': 36,
+  'packages/text/writers-parse.test.mjs': 35,
   'packages/cli/writers-deterministic.test.mjs': 34,
   'packages/mcp/server.test.mjs': 27,
   'packages/text/writers-keep-callouts.test.mjs': 19,
