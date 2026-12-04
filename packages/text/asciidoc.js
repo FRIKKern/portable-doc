@@ -392,8 +392,8 @@ const HANDLERS = {
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
   terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b, c) => math(b.tex, b.display === true, c),
-  // A collapsible block, its summary the title.
-  expandable: (b, c) => delimited('=', blocks(asList(fieldOf(b, 'blocks')), c), [blockTitle(nonblank(b.summary)), '[%collapsible]']),
+  // A collapsible block, its summary the title, %open when it opens shown.
+  expandable: (b, c) => delimited('=', blocks(asList(fieldOf(b, 'blocks')), c), [blockTitle(nonblank(b.summary)), `[%collapsible${b.open === true ? '%open' : ''}]`]),
   // Each tab its label in bold over its blocks: at the top a heading in a tab stays a section.
   tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), c.nested ? blocks(asList(t.blocks), c) : joined(asList(t.blocks), { ...c, depth: c.depth + 1 })]))),
   image: (b) => image(b),
