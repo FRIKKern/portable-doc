@@ -13,6 +13,7 @@ import { codeLanguageProblems, headingPunctuationProblems } from './lint-code-he
 import { dateProblems } from './lint-dates.js';
 import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
+import { idStyleProblems } from './lint-id-style.js';
 import { links } from './link-list.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { listConsistencyProblems } from './lint-list-consistency.js';
@@ -26,7 +27,7 @@ import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'emphasis-overuse', 'list-consistency', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'emphasis-overuse', 'id-style', 'list-consistency', 'alt-long', 'terms'];
 
 /** The rules lint leaves out until lint.severity sets them to warning or error, or --only names them (config-parse.js offRules). */
 export const OFF_BY_DEFAULT = new Set(['list-consistency']);
@@ -153,10 +154,11 @@ export function footnoteProblems(blocks, paths, show = String) {
  * (table-wide); `maxKB` the most an image may weigh, `imageBytes(src)` its size in bytes or null when not weighed, a data:
  * image's decoded size when unset (image-heavy); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
  * date in another named, month names in `meta`.lang (date-format, off when unset); `maxShare` the most of a paragraph's
- * words that may be bold (emphasis-overuse, off when unset). `mark(rule)`, when
+ * words that may be bold (emphasis-overuse, off when unset); `idStyle` the form block ids take, kebab, snake or an anchored
+ * regular expression, each other id named (id-style, off when unset). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, maxShare, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, maxShare, idStyle, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -295,6 +297,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('literal-markdown');
   for (const p of emphasisProblems(byPath, maxShare, show)) out.push(p);
   mark('emphasis-overuse');
+  for (const p of idStyleProblems(blocks, idStyle, show)) out.push(p);
+  mark('id-style');
   for (const p of listConsistencyProblems(blocks, terms)) out.push(p);
   mark('list-consistency');
   for (const [path, b] of byPath) {

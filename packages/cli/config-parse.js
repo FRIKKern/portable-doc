@@ -6,6 +6,7 @@ import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
 import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
+import { idStyleWrong } from './lint-id-style.js';
 import { HEADING_WORDS_RANGE, OFF_BY_DEFAULT, RULES } from './lint-core.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
@@ -22,7 +23,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare', 'idStyle'];
 // lint.severity: a rule to "error", "warning" (every rule's default but OFF_BY_DEFAULT's) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -90,6 +91,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   }
   const [lowShare, highShare] = SHARE_RANGE;
   if (lint.maxShare !== undefined && !(typeof lint.maxShare === 'number' && lint.maxShare >= lowShare && lint.maxShare <= highShare)) throw bad(`"lint.maxShare" must be a number from ${lowShare} to ${highShare}`, ['lint', 'maxShare']);
+  const idStyleBad = lint.idStyle === undefined ? null : idStyleWrong(lint.idStyle);
+  if (idStyleBad) throw bad(`"lint.idStyle" ${shown(idStyleBad)}`, ['lint', 'idStyle']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
