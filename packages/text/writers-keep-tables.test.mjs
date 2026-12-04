@@ -10,14 +10,15 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, excusedOf } from '../../scripts/lib/writers.mjs';
 import { cellContent, tableParts } from './confluence.js';
 import { isMap } from './util.js';
 
 const NAMES = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc'];
 // What a writer may lose of a table's grid, each with why: [writer, 'rows' | 'columns' | 'head' |
 // 'cells', why]. This list only shrinks: each row must excuse a table in this run.
-const EXCUSED = [['plain text', 'rows', 'a row whose cells hold only spaces is a blank line, and plain text drops blank lines at a block\'s ends']];
+// Each writer's own, from its file: keeps['tables'].excused in its file's keeps.
+const EXCUSED = excusedOf('tables');
 // Merged cells, drawn columns (delta, spark) and keyed rows past the cell cap keep the plain-text
 // writer's form in every format but Markdown (tableParts gives null), so they owe no grid here.
 const PLAIN_FORM = 'merged cells, a drawn column or keyed rows past the cell cap';

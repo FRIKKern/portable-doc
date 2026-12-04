@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WRITERS, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { unzip } from '../cli/zip.js';
 import { toLatex } from './index.js';
@@ -48,50 +48,15 @@ const EXTRA = [
 ];
 
 // Writers this test does not run, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with a title: Barkpark writes it",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with a title: Barkpark writes it",
-  'Slack messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
-  'Discord messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
-  'search chunks': "an index's chunks are a doc's sections, each with its heading path; a chunk has no field for the doc's title or language",
-};
+// Each writer's own, from its file: keeps['title'].unread in its file's keeps.
+const UNREAD = declared('title', 'unread');
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
-const BODY = 'a body to place in a page of your own, which holds the title';
-const EXCUSED = {
-  'readable Markdown': { title: `${BODY}; --front-matter writes it as the title key` },
-  'plain text': { title: BODY },
-  LaTeX: { title: `${BODY}; the article writes \\title` },
-  Confluence: { title: "the page's own title field holds it, outside the storage format" },
-  HTML: { title: `${BODY}; renderPage writes <title>`, lang: '<PortableDoc> and renderPage write lang on their root; the fragment has none' },
-  'HTML with field and embed blocks': { title: `${BODY}; render --standalone writes <title>`, lang: 'render --standalone writes lang on <html>; the fragment has none' },
-};
+// Each writer's own, from its file: keeps['title'].excused in its file's keeps.
+const EXCUSED = declared('title', 'excused');
 // The language each writer writes for meta.lang nb, as its format names it; null: the format has no place for it.
+// Each writer's own, from its file: keeps['title'].lang in its file's keeps.
 const LANG = {
-  'readable Markdown': null,
-  'plain text': null,
-  LaTeX: null,
-  Confluence: null,
-  'man page': null,
-  wikitext: null,
-  reStructuredText: null,
-  Org: 'nb',
-  AsciiDoc: 'nb',
-  DocBook: 'nb',
-  OPML: null,
-  Jira: null,
-  Typst: 'nb',
-  DITA: 'nb',
-  Textile: null,
-  BBCode: null,
-  // RTF names a language by a Windows number (\langN), not a BCP 47 tag: the writer writes none.
-  RTF: null,
-  SSML: 'nb',
-  MJML: 'nb',
-  'reveal.js': null,
-  'round-trip Markdown': 'nb',
-  HTML: 'nb',
-  'HTML page': 'nb',
-  'HTML with field and embed blocks': 'nb',
+  ...declared('title', 'lang'),
   'LaTeX article': 'norsk',
   Word: 'nb',
   EPUB: 'nb',

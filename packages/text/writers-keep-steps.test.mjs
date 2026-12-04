@@ -11,58 +11,24 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers this test does not read, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its steps are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its steps are pinned there first",
-};
+// Each writer's own, from its file: keeps['steps'].unread in its file's keeps.
+const UNREAD = declared('steps', 'unread');
 
 // Each writer's own form for steps, matched in a steps block's output: null where the format has no
 // list, so the number written as text is its form.
-const FORM = {
-  'readable Markdown': /^ *\d+\. /m,
-  'round-trip Markdown': /^ *\d+\. /m,
-  'plain text': null,
-  'Slack messages': null,
-  'Discord messages': null,
-  'search chunks': null,
-  SSML: null,
-  OPML: null,
-  LaTeX: /\\begin\{enumerate\}/,
-  Confluence: /<ol>/,
-  'man page': /^\.IP "\d+\."/m,
-  wikitext: /^#+ /m,
-  reStructuredText: /^ *(?:#|\d+)\. /m,
-  Org: /^ *\d+\. /m,
-  AsciiDoc: /^\.+ /m,
-  DocBook: /<procedure>/,
-  Jira: /^#+ /m,
-  Typst: /^ *\+ /m,
-  // A generic DITA topic has no <steps> (a task topic's): its steps are an <ol outputclass="steps">.
-  DITA: /<ol outputclass="steps">/,
-  Textile: /^#+ /m,
-  BBCode: /\[list=1\]/,
-  // RTF: paragraphs led by a \pntext number.
-  RTF: /\{\\pntext 1\.\\tab\}/,
-  MJML: /<ol\b/,
-  'reveal.js': /<ol\b/,
-  HTML: /<ol class="bp-steps">/,
-  'HTML page': /<ol class="bp-steps">/,
-  'HTML with field and embed blocks': /<ol class="bp-steps">/,
-};
+// Each writer's own, from its file: keeps['steps'].form in its file's keeps.
+const FORM = declared('steps', 'form');
 
 // What a writer gets wrong of a steps block, each with why: [writer, 'form' | 'number' | 'title' |
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
-const AS_TEXT = "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list";
-const EXCUSED = [
-  ...['Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'Jira', 'Typst', 'Textile', 'BBCode', 'MJML', 'reveal.js'].map((w) => [w, 'form', AS_TEXT]),
-  ['OPML', 'apart', "an outline's text is one line: steps are an outline of plain text's words, joined, so a title runs into its body"],
-];
+// Each writer's own, from its file: keeps['steps'].excused in its file's keeps.
+const EXCUSED = excusedOf('steps');
 
 /* ── reading an output as numbered lines ── */
 

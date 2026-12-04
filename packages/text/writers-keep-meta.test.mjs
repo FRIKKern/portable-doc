@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, rtfText } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { toPptx } from '../cli/pptx.js';
 import { unzip } from '../cli/zip.js';
@@ -60,55 +60,20 @@ const EXTRA = [
 ];
 
 // Writers this test does not run, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with meta: Barkpark writes it",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with meta: Barkpark writes it",
-  'Slack messages': "chat messages post a doc's blocks in a channel, which has no field for a doc's meta",
-  'Discord messages': "chat messages post a doc's blocks in a channel, which has no field for a doc's meta",
-  'search chunks': "an index's chunks are a doc's sections, each with its heading path; a chunk has no field for the doc's meta",
-};
+// Each writer's own, from its file: keeps['meta'].unread in its file's keeps.
+const UNREAD = declared('meta', 'unread');
 // Fields a format has no place for, each with why: a string for all three.
-const BODY = 'a body to place in a page of your own, which holds the meta';
-const NO_PLACE = {
-  'readable Markdown': `${BODY}; --front-matter writes it`,
-  'plain text': 'plain text has no header',
-  LaTeX: `${BODY}; the article writes \\author and \\date`,
-  Confluence: "the page's own fields hold it, outside the storage format",
-  'man page': { author: '.TH holds a name, section, date and version; an AUTHORS section would add words to the body', description: "NAME's description is the doc's first paragraph" },
-  wikitext: "a wiki page's history holds who wrote it and when; wikitext has no header",
-  OPML: { description: "OPML 2.0's <head> has no field for a summary" },
-  Jira: 'an issue or comment body; Jira holds who wrote it and when',
-  Textile: 'Textile has no header',
-  BBCode: 'a forum post; the forum holds who wrote it and when',
-  SSML: 'speech has no header; a <meta> in SSML names a resource, not the text',
-  MJML: { author: 'an email names its sender in the mail tool, not in MJML', date: 'an email is dated by the mail tool that sends it' },
-  'reveal.js': "slides inside a page a team serves; that page's <head> holds the meta",
-  HTML: `${BODY}; renderPage writes the <head>`,
-  'HTML with field and embed blocks': `${BODY}; render --standalone writes the <head>`,
-  'LaTeX article': { description: 'an article has no field for a summary; an abstract would add words to the body' },
-  'email body': 'one column for an email body; the mail tool holds the sender and the date',
-};
+// Each writer's own, from its file: keeps['meta'].noPlace in its file's keeps.
+const NO_PLACE = { ...declared('meta', 'noPlace'), 'LaTeX article': { description: 'an article has no field for a summary; an abstract would add words to the body' }, 'email body': 'one column for an email body; the mail tool holds the sender and the date' };
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
-const NOT_YET = 'the writer writes none yet';
-const EXCUSED = {
-  'LaTeX article': { author: `\\author: ${NOT_YET}`, date: `\\date: ${NOT_YET}` },
-  reStructuredText: { author: `:Authors: docinfo: ${NOT_YET}`, date: `:Date: docinfo: ${NOT_YET}`, description: `.. meta:: :description: ${NOT_YET}` },
-  Org: { description: `#+DESCRIPTION: ${NOT_YET}` },
-  AsciiDoc: { description: `:description: ${NOT_YET}` },
-  OPML: { author: `<ownerName>: ${NOT_YET}` },
-  Typst: { date: `#set document(date: datetime(...)): ${NOT_YET}`, description: `#set document(description:): ${NOT_YET}` },
-  DITA: { author: `<prolog><author>: ${NOT_YET}`, date: `<prolog><critdates><created>: ${NOT_YET}`, description: "<shortdesc> holds the doc's first words, not meta.description" },
-  RTF: { description: `{\\doccomm}: ${NOT_YET}` },
-  MJML: { description: "<mj-preview> holds the doc's first words, not meta.description" },
-  'HTML page': { author: `<meta name="author">: ${NOT_YET}`, date: `<meta name="date">: ${NOT_YET}`, description: `<meta name="description">: ${NOT_YET}` },
-  Word: { author: `docProps/core.xml: ${NOT_YET}`, date: `docProps/core.xml: ${NOT_YET}`, description: `docProps/core.xml: ${NOT_YET}` },
-  PowerPoint: { author: `dc:creator: ${NOT_YET}`, date: `dcterms:created: ${NOT_YET}`, description: `dc:description: ${NOT_YET}` },
-  EPUB: { description: `dc:description: ${NOT_YET}` },
-};
+// Each writer's own, from its file: keeps['meta'].excused in its file's keeps.
+const EXCUSED = { ...declared('meta', 'excused'), 'LaTeX article': { author: '\\author: the writer writes none yet', date: '\\date: the writer writes none yet' }, Word: { author: 'docProps/core.xml: the writer writes none yet', date: 'docProps/core.xml: the writer writes none yet', description: 'docProps/core.xml: the writer writes none yet' }, PowerPoint: { author: 'dc:creator: the writer writes none yet', date: 'dcterms:created: the writer writes none yet', description: 'dc:description: the writer writes none yet' }, EPUB: { description: 'dc:description: the writer writes none yet' } };
 // Places a writer fills with the doc's first words when it has no meta.description: the doc's own words, not invented ones.
-const FIRST_WORDS = { DITA: '<shortdesc>, the summary a DITA map shows under a link', MJML: "<mj-preview>, the line an inbox shows under an email's subject" };
+// Each writer's own, from its file: keeps['meta'].firstWords in its file's keeps.
+const FIRST_WORDS = declared('meta', 'firstWords');
 // Formats whose date place holds a day, not a time: they keep meta.date's day.
-const DAY_ONLY = { RTF: "{\\creatim} holds a year, month and day; the writer writes no hour", Typst: "Typst's datetime() for a document's date is a day" };
+// Each writer's own, from its file: keeps['meta'].dayOnly in its file's keeps.
+const DAY_ONLY = declared('meta', 'dayOnly');
 
 /* ── where each format holds them: { author: [names] | null, date: string | null, description: string | null } ── */
 

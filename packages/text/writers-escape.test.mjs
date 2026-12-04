@@ -8,7 +8,7 @@
 // @portable-doc/react's built dist: the root test run builds it first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WRITERS, chunkText, docbookText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, docbookText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { fromAsciiDoc, fromHtml, fromMarkdown, fromRtf, toEmailHtml, toMarkdown } from './index.js';
 import { inlineText } from './inline.js';
 
@@ -327,10 +327,8 @@ const READERS = {
 };
 
 // Writers this test cannot read back, each with why.
-const UNREAD = {
-  'Slack messages': 'mrkdwn has no escape for * _ ~ or `, so its words cannot be read back as written',
-  'Discord messages': 'no Discord Markdown reader here: packages/text/chat.test.mjs pins its escapes',
-};
+// Each writer's own, from its file: keeps['escape'].unread in its file's keeps.
+const UNREAD = declared('escape', 'unread');
 // The email writer is no registry writer (its blocks are the ones a mail app shows), but it writes HTML of a doc's words.
 const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 
