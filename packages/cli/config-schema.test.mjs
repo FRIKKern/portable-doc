@@ -97,7 +97,8 @@ test('the LSP puts a bad rule at its list item and a wrong value at its key', ()
   assert.match(limit.message, /unknown key "budget\.paths\.guides\/\.docWrds".*\(did you mean docWords\?\)$/);
 });
 
-test('a valid config publishes none, and one of 1 MiB or more is not read', () => {
-  assert.deepEqual(opened(`${JSON.stringify(every, null, 2)}\n`), []);
+test('a valid config publishes no error, and one of 1 MiB or more is not read', () => {
+  // every extends strict, so the keys it sets to strict's own values get Hints (lsp-config-hover.test.mjs).
+  assert.deepEqual(opened(`${JSON.stringify(every, null, 2)}\n`).filter((d) => d.severity !== 4), []);
   assert.deepEqual(opened(JSON.stringify({ lnt: {}, exclude: ['x'.repeat(1024 * 1024)] })), []);
 });
