@@ -50,6 +50,7 @@ const SAMPLES = {
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
   dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
+  man: '.TH NOTES 1 2026-12-04\n.SH NAME\nnotes \\- pack \\fBwater\\fR before noon\n',
 };
 
 const call = (args) => callTool({}, 'import', args);
@@ -67,7 +68,7 @@ async function cli(format) {
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z0-9]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }

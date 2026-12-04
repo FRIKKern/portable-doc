@@ -190,6 +190,9 @@ quotes, \`\`\` blocks as code, and => links on the paragraph above when it holds
 address an image; nothing is fetched.
 A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sections as headings, steps as a numbered
 list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
+A roff man page (.1 to .8, .man; opening with .TH or .Dd) imports without running a request: .TH as title and date,
+.SH and .SS as headings, .TP and .IP items as an option table or a list, .EX and .nf as code, .TS tables, fonts as
+marks, .UR links, and SEE ALSO's name(N) as a link to name.N when that file is beside it; .so, .sy and the like noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
@@ -311,16 +314,19 @@ export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((ro
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
 const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
+// Whether a file of a plain name (no folder, not a dot file) sits in `file`'s folder: a stat, never a read. Undefined for stdin.
+const besideOf = (file) => (file === undefined || file === '-' ? undefined : (name) => /^[\w+-][\w.+-]*$/.test(name) && fs.existsSync(path.join(path.dirname(file), name)));
 
 /**
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
+ * `opts`: ids, wholePage, allCells, outliner, `images`, the file name start for a notebook's images, and `beside(name)`, whether
+ * a file of that plain name sits beside `file` (a man page's SEE ALSO links); `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = TEXT_READS) {
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, beside } = {}, rows = TEXT_READS) {
   const row = formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images });
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, beside });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
@@ -560,7 +566,7 @@ async function runParsed(files, opts, io) {
   };
   if (input.failure) return fail(input.name, input.failure);
   picked((formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN).id);
-  const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
+  const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)), beside: besideOf(files[0]) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;
   const pictures = outImages(doc, notices, output, opts);
