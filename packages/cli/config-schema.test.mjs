@@ -27,6 +27,7 @@ const every = {
   index: 'search.json',
   references: 'references.json',
   journal: 'journal',
+  translations: { layout: 'folders' },
   extends: 'strict',
   kinds: { rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem', level: 2, aliases: ['Background'], optional: false, minWords: 1 }] } },
   redact: { allow: ['press@example.com'] },
