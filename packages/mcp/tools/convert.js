@@ -17,14 +17,14 @@ export const order = 258;
 export const help = 'turn text in any format import reads into any format render writes, in one call; fetches nothing';
 export const flow = 'the import tool\'s handler ─► the doc ─► the render tool\'s handler, never a fetch ─► { <the format\'s key>, notices, images? }';
 export const readme =
-  `| \`convert\` | \`text\` (as \`import\` takes it), \`from\` (one of ${FROM_NAMES.join(', ')}), \`to\` (one of ${TO_NAMES.join(', ')}), optional \`ids\`, and the options \`render\` takes for that format (\`mode\`, \`standalone\`, \`width\`, \`links\`, \`heading_offset\`, \`section\`, \`omit_types\`, \`callouts\`, \`body\`, \`name\`, \`man_section\`) | ` +
-  "what `render` gives for that format, such as `{ latex }`, or `{ docx, bytes }` with the file as base64, plus `notices`: import's notices, then render's; `images`, the images import would write beside the doc, when there are any and the format is not `docx`; the same as `portable-doc convert` writes for the same file; nothing is fetched, html included; another `from` or `to` is `InvalidParams` naming the formats |";
+  `| \`convert\` | \`text\` (as \`import\` takes it), \`from\` (one of ${FROM_NAMES.join(', ')}), \`to\` (one of ${TO_NAMES.join(', ')}), optional \`ids\`, and the options \`render\` takes for that format (\`mode\`, \`standalone\`, \`width\`, \`links\`, \`heading_offset\`, \`section\`, \`omit_types\`, \`callouts\`, \`body\`, \`name\`, \`man_section\`, \`read_back\`) | ` +
+  "what `render` gives for that format, such as `{ latex }`, or `{ docx, bytes }` with the file as base64, or `{ output, changed }` with `read_back: true`, plus `notices`: import's notices, then render's; `images`, the images import would write beside the doc, when there are any and the format is not `docx`; the same as `portable-doc convert` writes for the same file; nothing is fetched, html included; another `from` or `to` is `InvalidParams` naming the formats |";
 
 export const schema = {
   annotations: LOCAL,
   description:
     `Convert text from one format to another in one call, as portable-doc convert does: the text is imported as the import tool imports it, then rendered as the render tool renders it, so the reply is what render gives for that format (such as { latex }, or { docx, bytes } with the Word file as base64) plus notices: the import's notices, then render's. from is what the text is (${FROM_NAMES.join(', ')}); to is the format to write (${TO_NAMES.join(', ')}). ` +
-    "The options render takes pass through and hold to the same formats (mode for markdown, width for text, body for latex, name and man_section for man, …); render's errors name to as format. images, when import writes any (a notebook's plots, a data: image) and to is not docx, are { name, mime, data } as the import tool gives them; save each beside the output. " +
+    "The options render takes pass through and hold to the same formats (mode for markdown, width for text, body for latex, name and man_section for man, read_back for a format import reads back, …); render's errors name to as format. images, when import writes any (a notebook's plots, a data: image) and to is not docx, are { name, mime, data } as the import tool gives them; save each beside the output. " +
     'This tool never fetches anything: no address in the text is requested, and html is rendered locally even where render would ask a Barkpark reader.',
   inputSchema: {
     type: 'object',
