@@ -11,6 +11,7 @@ import { markdownReport } from './check-markdown.js';
 import { compactLines, failureRow, formatOf } from './compact.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { explainAll } from './explain-text.js';
+import { picked } from './pick.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -44,7 +45,9 @@ export function filesUnder(folder, endings, what, skip = () => false) {
   };
   walk(folder);
   if (!found.length) throw new UsageError(`no ${what} file in ${shown(folder)}`);
-  return found.sort();
+  const left = picked(folder, found);
+  if (!left.length) throw new UsageError(`no ${what} file in ${shown(folder)} is left by --include and --exclude`);
+  return left.sort();
 }
 
 /**

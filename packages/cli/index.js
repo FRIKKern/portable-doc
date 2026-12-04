@@ -80,7 +80,11 @@ export async function main(argv, io) {
     // -h=1 and --help=1 are help given a value, not an unknown option.
     const help = options.find((arg) => /^(-h|--help)=/.test(arg));
     if (help) throw new UsageError(`${help.slice(0, help.indexOf('='))} takes no value`);
-    return await command.run(args, io);
+    // --include and --exclude narrow every folder walk of the run (pick.js), and may repeat, so they come off here.
+    if (!Object.hasOwn(command.flags ?? {}, '--include')) return await command.run(args, io);
+    const { picking, takePicks } = await import('./pick.js');
+    const { args: rest, include, exclude } = takePicks(args);
+    return await picking({ include, exclude }, (line) => io.stderr(`portable-doc ${name}: ${line}\n`), () => command.run(rest, io));
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr(`portable-doc ${name}: ${error.message}\n\n${command.usage}\n`);

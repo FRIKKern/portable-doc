@@ -4,6 +4,7 @@
 import { budgetUse, peakOf } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { readConfig } from '../config.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
@@ -36,6 +37,7 @@ A note is read as import reads it, so block paths in the output are its imported
                budget in portable-doc.json, as check counts it, highest first: words, minutes and
                each section's; text or --json { near, docs: [{ file, percent, budget }] } only
   --no-config  leave portable-doc.json out: no budget percents
+${PICK_USAGE}
   --top N      only the N docs with the most words, most first (ties by file name):
                file, words, minutes and blocks, then the total line of every doc
   --since ref  each doc's words, headings, links and images at that git commit and now, with the
@@ -68,7 +70,7 @@ shows the percent of its limits it uses (budget words 95%, minutes 41%), --json 
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
+export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 export function total(list) {
