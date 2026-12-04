@@ -5,7 +5,8 @@
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
 // team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
-// mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a heading
+// mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a paragraph
+// of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them.
 
@@ -14,6 +15,7 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
+import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { links } from './link-list.js';
@@ -125,6 +127,9 @@ function pinLinked(blocks, counts) {
  * `dates` { format, lang }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that form.
  */
 export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, dates = {}) {
+  // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
+  // finds nothing; its paths are the doc's as given, the paths after it the doc's with its blocks in.
+  const literal = skip.has('literal-markdown') ? [] : fixLiteralMarkdown(blocks);
   // First, so its path is the doc's as given: the footnote block stays where it is.
   const fixes = footnotes && !skip.has('footnote-unused') ? fixFootnotes(blocks) : [];
   // First too, so each id is the anchor the links reach in the doc as given.
@@ -171,6 +176,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   }
   for (const fix of words) fixes.push(fix);
   for (const fix of lists) fixes.push(fix);
+  for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   return { blocks, fixes };
 }
