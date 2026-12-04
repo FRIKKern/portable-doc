@@ -105,7 +105,8 @@ published before `@portable-doc/cli`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file] [--by-tag tag] [--all-tags]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
+| [`merge-file <base> <ours> <theirs> [-o file]`](#merge-file) | merge two edits of one doc by block, as a git merge driver |
+| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -826,6 +827,17 @@ $ cat notes.json | npx portable-doc render --format text
   words in brackets. The print rules are inline CSS, so the page's
   Content-Security-Policy is unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
+- `--standalone --search` adds a search box at the top of the page, for a
+  long manual or runbook: typing ranks the page's sections as `portable-doc
+  search` does and lists up to ten, each with its heading and a snippet; the
+  arrow keys move through them, and Enter or a click scrolls to the section
+  and marks the words for a moment. The doc's search index, built as
+  `portable-doc index` builds it, and the reader are inline, so the page
+  needs no server and no network, and its Content-Security-Policy allows the
+  one more script by its hash. With scripts off, and in print, the box is
+  hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
+  refused (exit 2), naming its size:
+  `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -2108,7 +2120,8 @@ or `/` for folder-style addresses); with no `-o` the index goes to stdout.
 `--sitemap` also writes `sitemap.xml` beside the index, each page's
 address with the day its doc last changed in git, and `robots.txt` naming
 it (one already there is kept unless `--force`); drafts and docs with
-`meta.noindex` are left out.
+`meta.noindex` are left out. A `sitemap.xml` already there that index did
+not write is kept too, and nothing is written (exit 2), unless `--force`.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.
@@ -4077,6 +4090,42 @@ links are joined as above, and `--toc` puts a contents block after the
 opening paragraph. `--all-tags` writes such a page for every tag, to
 `topics/<tag>.json` (or the `-o` folder); the page or folder written is
 never read as a part. Exit 1 when no doc carries the `--by-tag` tag.
+
+## Merge file
+
+`portable-doc merge-file <base> <ours> <theirs>` is a git merge driver for
+docs. Two branches that edit different blocks of one doc merge cleanly, even
+when their edits sit on nearby JSON lines, and the result is always a valid
+doc. Blocks are matched as `diff` matches them (by id, else by content); a
+block changed on one side takes that change, a block added on one side keeps
+its place, and a block removed on one side and unchanged on the other goes. A
+block both sides changed differently becomes a `Merge conflict` callout (tone
+`warning`) holding ours, then theirs, and the driver exits 1 so git marks the
+file as conflicted: edit the callout down to one version and commit. Title and
+meta merge the same way. When a side is not a doc, the same doc key changed
+on both sides, or the result would not validate, ours is left as it is and the
+driver exits 1, so git shows its own conflict.
+
+Set it up once per clone, then name the files it merges in `.gitattributes`:
+
+```console
+$ npx portable-doc hook install --merge-driver
+installed: merge driver portable-doc in .git/config
+```
+
+`--merge-driver` writes these two lines of git config, which can be set by hand
+instead:
+
+```sh
+git config merge.portable-doc.name "portable-doc merge by block"
+git config merge.portable-doc.driver "npx portable-doc merge-file %O %A %B --marker-size %L"
+```
+
+And `.gitattributes`, committed, sends the docs to it:
+
+```text
+*.json merge=portable-doc
+```
 
 ## Hook
 
