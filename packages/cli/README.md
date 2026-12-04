@@ -890,6 +890,18 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone --progress` adds a reading-progress bar, a thin line fixed
+  at the top of the page (`role="progressbar"` with `aria-valuenow`) that
+  fills as the reader scrolls, and an "N min left" note at the top right,
+  recounted as the reader passes each section from each top-level section's
+  minutes as `stats --sections` counts them. The page holds only those
+  sections' heading ids and minutes as a small JSON list; the script stores
+  nothing and sends nothing (no cookies, no storage, no network), and its
+  Content-Security-Policy allows it by its hash. The bar moves without
+  easing under `prefers-reduced-motion`; with scripts off, and in print,
+  neither shows. Headings get ids, as with `--heading-ids`. `meta.progress`
+  set to `true` in a doc turns it on for that doc:
+  `npx portable-doc render notes.json --format html --standalone --progress -o notes.html`.
 - `--standalone --table-tools` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
@@ -2410,6 +2422,15 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
 
+`--top` lists instead the 30 words the docs use most (`--top 10` for ten, up
+to 500), with each one's count and share of all words, so writers spot
+overused jargon and a team sees its real vocabulary. Code, link addresses and
+ids are not read, words fold as search folds them (case and accents), a word
+ending in s counts with the word without it when the docs use both, and the
+common words search skips are left out. `--bigrams` counts two words side by
+side instead, such as `rate limit`; `--per-doc` gives each doc its own top
+ten; `--json` prints `{ word, count, share }` rows.
+
 ## Terms
 
 ```console
@@ -3059,6 +3080,20 @@ prints `[{ file, path, words, target }]`. `--suggest --apply` links those
 mentions in place, keeping their marks and ids, and writes each doc as
 `format` does.
 
+```console
+$ npx portable-doc links --create-missing docs
+created docs/rate-limits.json
+created docs/guides/setup.json
+created 2 stub docs
+```
+
+`--create-missing` lets a team link first and write later, as a wiki does: a stub
+doc (title, `meta.stub: true`, a paragraph linking the docs that point at it) for each
+`[[Rate Limits]]` naming no doc, as `rate-limits.json` beside the linking doc, and each
+missing `./guides/setup.json`, once each, only inside the folder and never over a file.
+`--template runbook` adds that template's blocks; `--dry-run` writes nothing. `check`
+ends with a `stubs` note naming them and `report` lists them, so stubs do not hide.
+
 ## Graph
 
 ```console
@@ -3295,6 +3330,17 @@ that links it, and each `[[wikilink]]` that names it by file name. A
 wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
+
+Reorganising a tree moves whole folders. Given a folder and its new path
+(`rename guides handbook/guides`), `rename` moves each doc under the
+folder, and each file under it that a doc links, such as an image, to the
+same place under the new path, with `git mv` where git tracks the file. In
+one pass it rewrites each address into the folder from outside, each address
+from a moved doc to a file outside, and an address between moved docs only
+if their places changed. Wikilinks stay, as no file name changes. It prints
+a line per moved file before the rewritten addresses; `--json` adds
+`files: [{ from, to }]`. A new path inside the folder is refused, and so is
+a file already at a new path, unless `--force`.
 
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
