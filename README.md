@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 65 changes · Every writer is held to each link's words, marks, title and mailto: or tel: form on its address, and email HTML keeps the words of a link at the depth limit ([#2061](https://github.com/FRIKKern/portable-doc/pull/2061))
+- **Today** · 66 changes · lsp answers Find all references on a heading, a block id or a doc's title with every link to it across the folder ([#2081](https://github.com/FRIKKern/portable-doc/pull/2081))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
