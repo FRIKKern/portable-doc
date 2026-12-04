@@ -94,13 +94,18 @@ test('index --sitemap keeps a sitemap.xml it did not write byte for byte and exi
   const args = ['index', 'src', '-o', 'out/search.json', '--base-url', 'https://x.test/', '--sitemap'];
   const r = await run(args, dir);
   assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /out\/sitemap\.xml: is there and not a sitemap index --sitemap wrote; kept as it is and no sitemap written \(--force writes over it\)/);
+  assert.match(r.stderr, /out\/sitemap\.xml: is there and not a sitemap index --sitemap wrote; kept as it is and nothing written \(--force writes over it\)/);
   assert.equal(read(dir, 'out/sitemap.xml'), hand);
   assert.ok(!fs.existsSync(path.join(dir, 'out/robots.txt')));
+  assert.ok(!fs.existsSync(path.join(dir, 'out/search.json')), 'the index is not written either');
   const forced = await run([...args, '--force'], dir);
   assert.equal(forced.status, 0, forced.stderr);
   const ourText = read(dir, 'out/sitemap.xml');
   assert.match(ourText, /<loc>https:\/\/x\.test\/index\.html<\/loc>/);
+  assert.equal((await run(args, dir)).status, 0);
+  assert.equal(read(dir, 'out/sitemap.xml'), ourText);
+  // Ours checked out with CRLF line ends (git autocrlf) and a byte order mark is still ours.
+  fs.writeFileSync(path.join(dir, 'out/sitemap.xml'), `\uFEFF${ourText.replace(/\n/g, '\r\n')}`);
   assert.equal((await run(args, dir)).status, 0);
   assert.equal(read(dir, 'out/sitemap.xml'), ourText);
 });

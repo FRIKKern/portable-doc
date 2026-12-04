@@ -95,7 +95,8 @@ const LINE = /^(?: {2}<\/?(?:url|sitemap)>| {4}<(loc|lastmod|priority)>[^<]*<\/\
 
 /** Whether `text` is a sitemap file sitemapFiles writes: our head, a urlset or sitemapindex of the sitemaps.org namespace, and only the lines it writes. */
 export function isOurSitemap(text) {
-  const lines = text.split('\n');
+  // A checkout may have turned our \n into \r\n (git autocrlf) or an editor added a byte order mark: still ours.
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   const top = /^<(urlset|sitemapindex) xmlns="([^"]*)">$/.exec(lines[1] ?? '');
   return `${lines[0]}\n` === HEAD && top !== null && top[2] === NS && lines.at(-1) === '' && lines.at(-2) === `</${top[1]}>` && lines.slice(2, -2).every((l) => LINE.test(l));
 }
@@ -110,16 +111,24 @@ function ours(file) {
 }
 
 /**
+ * Why index --sitemap writes nothing into `dir` for `pages` (one stderr line), or null: a sitemap file it would
+ * write is there and is not one it wrote, and not `force`. index asks before it writes the index itself.
+ */
+export function sitemapRefusal(dir, pages, root, force) {
+  const kept = force ? [] : [...sitemapFiles(pages, root).keys()].filter((name) => !ours(path.join(dir, name)));
+  if (!kept.length) return null;
+  const one = kept.length === 1;
+  return `${kept.map((name) => shown(path.join(dir, name))).join(', ')}: ${one ? 'is' : 'are'} there and not a sitemap index --sitemap wrote; kept as ${one ? 'it is' : 'they are'} and nothing written (--force writes over ${one ? 'it' : 'them'})\n`;
+}
+
+/**
  * index --sitemap: the sitemap files of `pages` into `dir`, and robots.txt when none is there (or `force`). A sitemap
  * file there that is not one it wrote is kept and nothing is written (exit 2), unless `force`. Returns an exit code.
  */
 export function writeSitemap(dir, pages, root, force, io) {
+  const refused = sitemapRefusal(dir, pages, root, force);
+  if (refused) return io.stderr(refused), 2;
   const files = sitemapFiles(pages, root);
-  const kept = force ? [] : [...files.keys()].filter((name) => !ours(path.join(dir, name)));
-  if (kept.length) {
-    const names = kept.map((name) => shown(path.join(dir, name))).join(', ');
-    return io.stderr(`${names}: ${kept.length === 1 ? 'is' : 'are'} there and not a sitemap index --sitemap wrote; kept as ${kept.length === 1 ? 'it is' : 'they are'} and no sitemap written (--force writes over ${kept.length === 1 ? 'it' : 'them'})\n`), 2;
-  }
   if (force || !fs.existsSync(path.join(dir, 'robots.txt'))) files.set('robots.txt', robotsTxt(root));
   for (const [name, text] of files) {
     try {

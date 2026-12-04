@@ -39,12 +39,14 @@ const CONFIG_PATHS = new Set(['baseline', 'templates', 'journal']);
 
 /**
  * Why `step` does not write `file`: on real paths, it is not inside the repo `dir` is in (config.js's extends guard,
- * outside()), so `..`, an absolute path, or a link inside the repo to a folder outside it or to nothing is refused.
+ * outside()), so `..`, an absolute path, or a link inside the repo to a folder outside it or to nothing is refused;
+ * nor is anything in the repo's .git folder (its hooks and config) written.
  */
 function escapes(dir, step, file) {
   const real = realOf(file);
-  if (real !== null && !outside(path.relative(repoRoot(realOf(dir) ?? path.resolve(dir)), real))) return null;
-  return `is outside the repo; nothing is written there${CONFIG_PATHS.has(step) ? `: edit "${step}" in ${CONFIG_FILE}` : ''}`;
+  const rel = real === null ? null : path.relative(repoRoot(realOf(dir) ?? path.resolve(dir)), real);
+  const where = rel === null || outside(rel) ? 'is outside the repo' : rel === '.git' || rel.startsWith(`.git${path.sep}`) ? "is in the repo's .git folder" : null;
+  return where && `${where}; nothing is written there${CONFIG_PATHS.has(step) ? `: edit "${step}" in ${CONFIG_FILE}` : ''}`;
 }
 
 /** The steps for what `find()` reports now: [step, file, why refused or null, write() giving { done, why }]. */

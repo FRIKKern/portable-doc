@@ -9,7 +9,7 @@ import { MAX_DOCS, indexBuilder, tooBig } from '../index-file.js';
 import { loadDoc } from '../load-doc.js';
 import { INDEX_FORMAT, INDEX_VERSION } from '../search-reader.js';
 import { UsageError, parseArgs, sameFile, writeWords } from '../shared.js';
-import { sitemapPages, writeSitemap } from '../sitemap.js';
+import { sitemapPages, sitemapRefusal, writeSitemap } from '../sitemap.js';
 import { shown } from '../words.js';
 import { EXT, feedRoot } from './feed.js';
 
@@ -105,6 +105,9 @@ export async function run(args, io) {
   const big = tooBig(bytes);
   if (big) return io.stderr(`${big}; index a smaller folder\n`), 2;
   if (output === null) return io.stdout(text), 0;
+  // A sitemap.xml there that index did not write stops the run before the index is written, so nothing changes.
+  const refused = opts.sitemap ? sitemapRefusal(path.dirname(output), sitemapPages(pages, root, ext), root, opts.force) : null;
+  if (refused) return io.stderr(refused), 2;
   try {
     fs.writeFileSync(output, text);
   } catch (error) {
@@ -144,7 +147,7 @@ or \`/\` for folder-style addresses); with no \`-o\` the index goes to stdout.
 address with the day its doc last changed in git, and \`robots.txt\` naming
 it (one already there is kept unless \`--force\`); drafts and docs with
 \`meta.noindex\` are left out. A \`sitemap.xml\` already there that index did
-not write is kept too, and the sitemap is not written (exit 2), unless \`--force\`.
+not write is kept too, and nothing is written (exit 2), unless \`--force\`.
 At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
 when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
 not a doc or an index too big to write.`;

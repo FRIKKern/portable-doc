@@ -99,6 +99,17 @@ test('a baseline, templates or journal path outside the repo, by .., an absolute
   }
 });
 
+test("a baseline or journal path in the repo's .git folder is refused even with --yes", () => {
+  for (const [key, value] of [['baseline', '.git/hooks/pre-commit'], ['journal', '.git/hooks/pre-push']]) {
+    const { cli, at } = repo();
+    fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ [key]: value }));
+    const r = cli('doctor', '--fix', '--yes', '--only', key);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, new RegExp(`^${key}: refused .+ \\(is in the repo's \\.git folder; nothing is written there: edit "${key}" in portable-doc\\.json\\)$`, 'm'));
+    assert.ok(!fs.existsSync(at(value)), value);
+  }
+});
+
 test('a file at the baseline path that is not a baseline is refused without --yes and kept byte for byte', () => {
   const { cli, at } = repo();
   fs.writeFileSync(at('portable-doc.json'), JSON.stringify({ baseline: 'notes.json' }));
