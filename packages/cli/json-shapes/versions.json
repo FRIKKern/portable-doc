@@ -1,0 +1,24 @@
+{
+  "description": "versions [folder] --json: per version folder of portable-doc.json's versions, its doc count, links into another version, docs the newest lacks and docs marked removed",
+  "type": "object", "additionalProperties": false, "required": ["latest", "problems", "versions"],
+  "properties": {
+    "latest": {"type": ["string", "null"]},
+    "problems": {"type": "integer"},
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["version", "docs", "links", "missing", "removed"],
+        "properties": {
+          "version": {"type": "string"},
+          "docs": {"type": "integer"},
+          "links": {
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": false, "required": ["doc", "href", "path", "to"], "properties": {"doc": {"type": "string"}, "href": {"type": "string"}, "path": {"type": "string"}, "to": {"type": "string"}}}
+          },
+          "missing": {"type": "array", "items": {"type": "string"}},
+          "removed": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}
