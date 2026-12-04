@@ -25,7 +25,7 @@ npm run fences
 npm run check
 ```
 
-GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into parallel jobs: `npm run check:fast` and the root tests in four shards. The job named `check` is green only when every one of them is. A red run on `main` is fixed before anything else lands.
+GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)), split into two parallel jobs: one runs `npm run check:fast` and half the root tests, the other the rest. The job named `check` is green only when both are. A red run on `main` is fixed before anything else lands.
 
 ## Run it
 

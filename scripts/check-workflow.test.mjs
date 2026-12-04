@@ -39,34 +39,35 @@ const STEPS = [
 
 test('npm run check is check:fast and then the root tests, the two parts the workflow runs', () => {
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
-  assert.equal(jobs().fast, ['    runs-on: ubuntu-latest', ...STEPS, '      - run: npm run check:fast'].join('\n'));
 });
 
-test('the test job runs shards 1 to 4 of 4, and one red shard does not cancel the others', () => {
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one test file per core, and one red shard does not cancel the other', () => {
   assert.equal(
     jobs().test,
     [
-      '    name: test ${{ matrix.shard }}/4',
+      '    name: test ${{ matrix.shard }}/2',
       '    runs-on: ubuntu-latest',
       '    strategy:',
       '      fail-fast: false',
       '      matrix:',
-      '        shard: [1, 2, 3, 4]',
+      '        include:',
+      "          - { shard: 1, first: 'check:fast' }",
+      "          - { shard: 2, first: 'react:build' }",
       ...STEPS,
-      '      - run: npm run react:build',
-      '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/4',
+      '      - run: npm run ${{ matrix.first }}',
+      '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2 --test-concurrency=$(nproc)',
     ].join('\n'),
   );
 });
 
 test('the job named check needs every other job, always runs, runs no repo code, and is green only when all of them succeeded', () => {
   const all = jobs();
-  assert.deepEqual(Object.keys(all), ['fast', 'test', 'check']);
+  assert.deepEqual(Object.keys(all), ['test', 'check']);
   assert.equal(
     all.check,
     [
       '    if: always()',
-      '    needs: [fast, test]',
+      '    needs: [test]',
       '    runs-on: ubuntu-latest',
       '    steps:',
       '      - env:',
@@ -78,6 +79,16 @@ test('the job named check needs every other job, always runs, runs no repo code,
     ].join('\n'),
   );
   assert.doesNotMatch(text, /continue-on-error/);
+});
+
+test('a --test-concurrency that is not one positive number is refused, before anything runs', () => {
+  for (const arg of ['--test-concurrency=0', '--test-concurrency=x', '--test-concurrency', '--test-concurrency=4 --test-concurrency=2']) {
+    const r = list(...arg.split(' '));
+    assert.equal(r.status, 1, arg);
+    assert.equal(r.stderr, `test-files: ${arg} is not --test-concurrency=N with N >= 1\n`, arg);
+  }
+  const ok = list('--test-concurrency=4');
+  assert.equal(ok.status, 0, ok.stderr);
 });
 
 test('the shards together list every test file exactly once', () => {

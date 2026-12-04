@@ -1,7 +1,8 @@
-# Runs the suite (npm run check) on every push to main and on every pull request, split into parallel jobs:
-# fast runs npm run check:fast, and test runs the root tests in four shards (scripts/test-files.mjs --shard).
-# The job named check is the one branch protection and the merge queue require; it is green only when every
-# other job succeeded, so a failed, cancelled or skipped shard turns it red.
+# Runs the suite (npm run check) on every push to main and on every pull request, as two parallel jobs: test 1/2
+# runs npm run check:fast and half the root tests, test 2/2 the other half (scripts/test-files.mjs --shard).
+# Two shards, not more: the account shares about 20 concurrent jobs across every repo, so each extra job's setup
+# costs the whole fleet runner time. The job named check is the one branch protection and the merge queue
+# require; it is green only when every other job succeeded, so a failed, cancelled or skipped shard turns it red.
 # Read-only: it installs, builds and tests in the runner, and never writes, pushes or publishes.
 # The housekeeping job commits with [skip ci] and GITHUB_TOKEN, so its refresh commits start no run here.
 name: check
@@ -16,27 +17,20 @@ concurrency:
   # On main the running check is never cancelled, so main always gets a verdict (GitHub keeps the newest push waiting behind it); only PR runs cancel older ones.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  fast:
-    runs-on: ubuntu-latest
-    steps:
-      # Full history: check-docs compares the README timeline block with origin/main at the merge base.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with: { node-version: 22 }
-      - run: npm ci
-      - run: npm run check:fast
   test:
-    name: test ${{ matrix.shard }}/4
+    name: test ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # Shard 1 also runs npm run check:fast (links, docs, pack, React build, typecheck, vitest; about 20 s);
+        # shard 2 only builds React, which the root tests need.
+        include:
+          - { shard: 1, first: 'check:fast' }
+          - { shard: 2, first: 'react:build' }
     steps:
-      # Full history, as in fast: some root tests read git.
+      # Full history: check-docs compares the README timeline block with origin/main at the merge base, and some
+      # root tests read git.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -44,13 +38,14 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
-      - run: npm run react:build
-      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/4
+      - run: npm run ${{ matrix.first }}
+      # One test file per core (node --test's default leaves one core idle).
+      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2 --test-concurrency=$(nproc)
   check:
     # always(): it runs when a job above fails or is cancelled, and then fails itself, so the required check is
     # never skipped (a skipped required check would count as passing). It checks out and runs nothing from the repo.
     if: always()
-    needs: [fast, test]
+    needs: [test]
     runs-on: ubuntu-latest
     steps:
       - env:
