@@ -12,6 +12,7 @@ import { isHeading, levelOf, outline } from './outline.js';
 import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
+import { languagesOf } from '../page-languages.js';
 import { footerFor } from '../page-footer.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
@@ -56,7 +57,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
-                        offline in any browser, light or dark; with revealjs: a page loading reveal.js
+                        offline in any browser, light or dark; with revealjs: a page loading reveal.js;
+                        a doc with translations (guide.nb.json beside it, or en/ beside nb/, paired as
+                        translations pairs them) gets hreflang links and a language menu
   --print               with --standalone: also print-ready: a cover (title, author, date), a page
                         break before each h1 and h2, page numbers and link addresses after links
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
@@ -267,12 +270,14 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
+      // A doc with translations beside it gets hreflang links and a language menu, the menu first at the top.
+      const languages = languagesOf(files[0] ?? '-', opts.baseUrl);
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
-      const extras = [search, progress, resume].filter(Boolean);
+      const extras = [languages, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE].filter(Boolean).join('\n');
+      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -639,6 +644,14 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+- A doc with translations, \`guide.json\` beside \`guide.nb.json\` or
+  \`en/guide.json\` beside \`nb/guide.json\`, paired as
+  [\`translations\`](#translations) pairs them (source \`en\`), gets
+  \`<link rel="alternate" hreflang>\` for each language version and
+  \`x-default\` for the source in its \`<head>\`, and a language menu at the
+  top naming each language in its own words, the current one marked. Pages
+  are addressed as publish addresses them, \`.json\` as \`.html\` under
+  \`--base-url\`, else relative; a missing translation is left out.
 - \`--standalone --print\` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, \`meta.author\` and \`meta.date\`. Each h1 and h2 starts a

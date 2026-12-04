@@ -41,7 +41,7 @@ unreadable file, bad JSON or not a doc.`;
 export const flags = { '--source': 'source=', '--json': 'json', '--check': 'check' };
 
 // A language tag as BCP 47 writes the common ones: en, nb, pt-BR, zh-Hant-TW.
-const TAG = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
+export const TAG = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 const SUFFIX = /^(.+)\.([a-z]{2,3}(?:-[a-z0-9]{2,8})*)\.json$/i;
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -53,7 +53,7 @@ export function layoutOf(names, source) {
 }
 
 /** { sources: Map(key → name), langs: Map(lang → Map(key → name)) }: each source doc and each translation of it, by a key both share. */
-function pairUp(names, source, layout) {
+export function pairUp(names, source, layout) {
   const sources = new Map();
   const langs = new Map();
   const add = (lang, key, name) => (langs.get(lang) ?? langs.set(lang, new Map()).get(lang)).set(key, name);

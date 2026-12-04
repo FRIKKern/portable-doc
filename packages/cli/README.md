@@ -871,6 +871,14 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+- A doc with translations, `guide.json` beside `guide.nb.json` or
+  `en/guide.json` beside `nb/guide.json`, paired as
+  [`translations`](#translations) pairs them (source `en`), gets
+  `<link rel="alternate" hreflang>` for each language version and
+  `x-default` for the source in its `<head>`, and a language menu at the
+  top naming each language in its own words, the current one marked. Pages
+  are addressed as publish addresses them, `.json` as `.html` under
+  `--base-url`, else relative; a missing translation is left out.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
