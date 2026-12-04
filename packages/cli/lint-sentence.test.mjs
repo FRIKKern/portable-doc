@@ -30,6 +30,7 @@ async function call(args, input = '') {
 const words = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const text = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
 const para = (...content) => ({ type: 'paragraph', content });
+// The 40-word heading is heading-long's (lint-heading-long.test.mjs), so the calls that want a clean doc ignore it.
 const long = { blocks: [{ type: 'heading', level: 1, content: [text(words(40))] }, para(text(`${words(40)}.`))] };
 const doubled = { blocks: [para(text('Read the '), text('the', [{ type: 'bold' }]), text(' tide table first.'))] };
 
@@ -40,7 +41,7 @@ test('a 40-word sentence is flagged by default, not with --max-sentence-words 50
   assert.deepEqual(got.map((p) => p.path), ['/blocks/1']);
   assert.equal(got[0].message, 'the sentence "word0 word1 word2 word3 word4 word5…" has 40 words, more than 35; split it');
 
-  const roomy = await call(['lint', '--max-sentence-words', '50'], JSON.stringify(long));
+  const roomy = await call(['lint', '--max-sentence-words', '50', '--ignore', 'heading-long'], JSON.stringify(long));
   assert.equal(roomy.status, 0, roomy.stdout + roomy.stderr);
   const bad = await call(['lint', '--max-sentence-words', '5'], JSON.stringify(long));
   assert.equal(bad.status, 2);
@@ -52,7 +53,7 @@ test('sentences in code and tables are left out, and a config sets the limit', a
   assert.deepEqual(lint(blocks).filter((p) => p.rule === 'long-sentence'), []);
   fs.writeFileSync(path.join(tmp, 'portable-doc.json'), JSON.stringify({ lint: { maxSentenceWords: 45 } }));
   try {
-    assert.equal((await call(['lint'], JSON.stringify(long))).status, 0);
+    assert.equal((await call(['lint', '--ignore', 'heading-long'], JSON.stringify(long))).status, 0);
   } finally {
     fs.rmSync(path.join(tmp, 'portable-doc.json'));
   }
@@ -76,11 +77,11 @@ test('repeated-word leaves numbers, meant pairs, words in code and the end of on
 
 test('MCP lint lists both rules, max_sentence_words sets the limit and fix: true takes the word out', async () => {
   const doc = { blocks: [...long.blocks, ...doubled.blocks] };
-  const got = (await callTool({}, 'lint', { doc })).structuredContent.problems;
+  const got = (await callTool({}, 'lint', { doc, ignore: ['heading-long'] })).structuredContent.problems;
   assert.deepEqual(got.map((p) => [p.rule, p.path]), [['long-sentence', '/blocks/1'], ['repeated-word', '/blocks/2']]);
-  const roomy = (await callTool({}, 'lint', { doc, max_sentence_words: 50 })).structuredContent.problems;
+  const roomy = (await callTool({}, 'lint', { doc, max_sentence_words: 50, ignore: ['heading-long'] })).structuredContent.problems;
   assert.deepEqual(roomy.map((p) => p.rule), ['repeated-word']);
-  const fixed = (await callTool({}, 'lint', { doc, fix: true, ignore: ['long-sentence'] })).structuredContent;
+  const fixed = (await callTool({}, 'lint', { doc, fix: true, ignore: ['long-sentence', 'heading-long'] })).structuredContent;
   assert.deepEqual(fixed.fixed, [{ rule: 'repeated-word', path: '/blocks/2', before: 'the the', after: 'the' }]);
   assert.deepEqual(fixed.problems, []);
 });
