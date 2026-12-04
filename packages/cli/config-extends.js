@@ -65,8 +65,10 @@ export const withExtends = (data, file, name, load = null) => withSources(data, 
 /**
  * withExtends' merge as { data, sources }: sources maps each dotted key of `data` holding a value (a list or
  * a value, not an object) to the `file` of the config that set it, `profile:strict` or `profile:relaxed` for a profile.
+ * `base`, a run's --config-profile as { file, name, data }, goes under the end of the chain, as an extends there
+ * would; left out when the chain already holds it.
  */
-export function withSources(data, file, name, load = null) {
+export function withSources(data, file, name, load = null, base = null) {
   const sources = new Map();
   const mark = (value, from, at = '') => {
     for (const [key, v] of Object.entries(value)) {
@@ -75,19 +77,24 @@ export function withSources(data, file, name, load = null) {
     }
   };
   if (!isMap(data)) return { data, sources };
-  if (data.extends === undefined) return mark(data, file), { data, sources };
+  if (data.extends === undefined && !base) return mark(data, file), { data, sources };
   const chain = [{ file, name, data }];
   let merged = without(data);
   mark(merged, file);
-  for (let at = data; at.extends !== undefined; ) {
-    const value = at.extends;
-    const here = chain.at(-1);
-    if (typeof value !== 'string' || value === '') throw new UsageError(`${here.name}: "extends" must be ${Object.keys(PROFILES).map((p) => `"${p}"`).join(', ')} or the path, from this file's folder, of a shared portable-doc.json`);
-    if (chain.length > EXTENDS_MAX) throw new UsageError(`${name}: extends reaches more than ${EXTENDS_MAX} configs: ${chain.map((c) => c.name).join(' -> ')} -> ${shown(value)}`);
+  for (let at = data, last = base; ; ) {
     let next;
-    if (Object.hasOwn(PROFILES, value)) next = { file: `profile:${value}`, name: value, data: PROFILES[value].config };
-    else if (load) next = load(value, here.file);
-    else throw new UsageError(`${here.name}: "extends" ${shown(value)} is not ${Object.keys(PROFILES).join(' or ')}, and a file cannot be read here`);
+    if (at.extends === undefined) {
+      if (!last || chain.some((c) => c.file === last.file)) break;
+      (next = last), (last = null);
+    } else {
+      const value = at.extends;
+      const here = chain.at(-1);
+      if (typeof value !== 'string' || value === '') throw new UsageError(`${here.name}: "extends" must be ${Object.keys(PROFILES).map((p) => `"${p}"`).join(', ')} or the path, from this file's folder, of a shared portable-doc.json`);
+      if (chain.length > EXTENDS_MAX) throw new UsageError(`${name}: extends reaches more than ${EXTENDS_MAX} configs: ${chain.map((c) => c.name).join(' -> ')} -> ${shown(value)}`);
+      if (Object.hasOwn(PROFILES, value)) next = { file: `profile:${value}`, name: value, data: PROFILES[value].config };
+      else if (load) next = load(value, here.file);
+      else throw new UsageError(`${here.name}: "extends" ${shown(value)} is not ${Object.keys(PROFILES).join(' or ')}, and a file cannot be read here`);
+    }
     if (!isMap(next.data)) throw new UsageError(`${next.name}: must be an object such as { "lint": { "ignore": [] } }`);
     if (chain.some((c) => c.file === next.file)) throw new UsageError(`${name}: extends makes a cycle: ${[...chain, next].map((c) => c.name).join(' -> ')}`);
     chain.push(next);
