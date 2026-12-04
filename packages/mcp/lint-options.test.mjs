@@ -17,9 +17,9 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all twenty-four rules, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config and profile', () => {
+test('the lint description names all twenty-six rules, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config and profile', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 24);
+  assert.equal(RULES.length, 26);
   for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'docs', 'ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'heading_case', 'fix', 'fix_footnotes', 'config', 'profile']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
@@ -68,7 +68,7 @@ test('a link that says click here, a table with no head row and alt text over 15
 });
 
 test('terms flags a word the team replaces, fix: true puts its word in with the marks kept, and a bad list is InvalidParams', async () => {
-  const mail = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'e-mail', marks: [{ type: 'bold' }] }] }, { type: 'code', value: 'e-mail' }] };
+  const mail = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'e-mail', marks: [{ type: 'bold' }] }] }, { type: 'code', lang: 'text', value: 'e-mail' }] };
   const terms = { 'e-mail': 'email' };
   const got = (await callTool({}, 'lint', { doc: mail, terms })).structuredContent.problems;
   assert.deepEqual(got.map((p) => [p.rule, p.path]), [['terms', '/blocks/0']]);
