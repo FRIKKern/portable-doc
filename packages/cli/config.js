@@ -12,7 +12,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, VERSIONS_KEYS } from './config-parse.js';
+export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -194,7 +194,7 @@ function sharedConfig(root, dir) {
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, translations }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {

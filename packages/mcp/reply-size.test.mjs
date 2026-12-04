@@ -152,6 +152,8 @@ const CASES = [
   ['config', 'config', { config: { extends: 'strict', lint: { maxWords: 120 } } }],
   // No arguments: one row per format of the two tables, a few kilobytes.
   ['formats', 'formats', {}],
+  // The 2 MiB doc and an empty translation of it: every heading is a section the translation lacks.
+  ['translations', 'translations', { docs: [{ name: 'doc.json', doc: DOC }, { name: 'doc.nb.json', doc: { blocks: [] } }] }],
   ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
 ];
 

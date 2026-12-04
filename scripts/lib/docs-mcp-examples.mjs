@@ -66,6 +66,7 @@ export const EXAMPLES = {
   concat: { docs: [TIDES, MOORINGS] },
   config: { config: { extends: './team.json', lint: { maxWords: 120 } }, files: { 'team.json': { extends: 'strict', exclude: ['drafts/**'] } } },
   formats: {},
+  translations: { docs: [{ name: 'tides.json', doc: TIDES }, { name: 'moorings.json', doc: MOORINGS }, { name: 'tides.nb.json', doc: { ...TIDES, blocks: TIDES.blocks.slice(0, 1) } }] },
   convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
   excerpt: { doc: TIDES, words: 8 },
