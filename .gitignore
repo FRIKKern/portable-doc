@@ -9,3 +9,4 @@ examples/search-index/search-index.json
 examples/feed/feed.xml
 examples/notes-vault/docs/
 examples/notes-vault/vault.epub
+packages/cli/man/
