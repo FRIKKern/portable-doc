@@ -12,6 +12,7 @@ import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
+import { DASHES, QUOTES } from './lint-typography.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
@@ -23,7 +24,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare', 'idStyle'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -113,6 +114,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.tags !== undefined && !(strings(lint.tags) && lint.tags.length)) throw bad('"lint.tags" must be a list of the allowed tags, such as ["ops", "billing"]', ['lint', 'tags']);
   if (lint.domains !== undefined && !(Array.isArray(lint.domains) && lint.domains.length && lint.domains.every((d) => typeof d === 'string' && DOMAIN.test(d)))) throw bad('"lint.domains" must be a list of the hosts docs may link to, such as ["example.com", "*.example.org"]', ['lint', 'domains']);
   if (lint.allowHosts !== undefined && !(Array.isArray(lint.allowHosts) && lint.allowHosts.length && lint.allowHosts.every((h) => typeof h === 'string' && ALLOW_HOST.test(h)))) throw bad('"lint.allowHosts" must be a list of the team\'s own hosts links may go to, such as ["build.internal", "*.corp.example", "10.0.0.5"]', ['lint', 'allowHosts']);
+  if (lint.quotes !== undefined && !QUOTES.includes(lint.quotes)) throw bad('"lint.quotes" must be "any", "curly" or "straight"', ['lint', 'quotes']);
+  if (lint.dash !== undefined && !Object.hasOwn(DASHES, lint.dash)) throw bad('"lint.dash" must be "en" or "em"', ['lint', 'dash']);
   if (lint.dateFormat !== undefined && !Object.hasOwn(DATE_FORMATS, lint.dateFormat)) throw bad(`"lint.dateFormat" must be one of ${Object.keys(DATE_FORMATS).map((f) => `"${f}"`).join(', ')}`, ['lint', 'dateFormat']);
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);

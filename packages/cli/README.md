@@ -4738,7 +4738,9 @@ set `table-wide`'s and `image-heavy`'s limits. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
-`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `lint.quotes`, `"any"`,
+`"curly"` or `"straight"`, turns on `typography`, with `lint.dash` (`"en"` or `"em"`) the dash
+`--fix` writes for `--` between words. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. For one run, such as a CI job for one
