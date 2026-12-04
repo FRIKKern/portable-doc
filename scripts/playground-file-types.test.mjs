@@ -1,13 +1,13 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira, gemtext and DITA too, from import's table);
+// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text, RTF, Jira, gemtext, DITA and an OpenAPI description too, from import's table);
 // an .epub, a .docx or a feed names the command instead;
 // Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpenApi, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -20,6 +20,7 @@ const HTML = '<!doctype html><html><head><title>Sales</title></head><body><h1>Sa
 const CONFLUENCE = '<h1>Sales</h1><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Look here.</p></ac:rich-text-body></ac:structured-macro>';
 const DOCBOOK = '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Sales</title><section><title>Q1</title><para>Some <emphasis>words</emphasis>.</para></section></article>';
 const OPML = '<?xml version="1.0"?>\n<opml version="2.0"><head><title>Sales</title></head><body><outline text="Q1"><outline text="Some words"/></outline></body></opml>\n';
+const OPENAPI = JSON.stringify({ openapi: '3.0.3', info: { title: 'Sales', version: '1.0' }, paths: { '/sales': { get: { summary: 'List sales', responses: { 200: { $ref: 'shared.json#/Sales' } } } } } });
 const NOTEBOOK = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', metadata: {}, source: '# Sales\n\nSome *words*.' }] });
 
 // Each file, what the status says it was made from, and the { doc, notices } the command line makes of it.
@@ -56,6 +57,7 @@ const FILES = [
   { name: 'index.gemini', from: 'the Gemini gemtext page', text: '## Sales\n* one\n> two\n', cli: (t) => convertOrg(t, false, fromGemtext) },
   { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
   { name: 'page.dita', from: 'the DITA topic', text: '<topic id="s"><title>Sales</title><body><p>Some <i>words</i>.</p></body></topic>', cli: (t) => convertOrg(t, false, fromDita) },
+  { name: 'api.json', from: 'the OpenAPI 3 description', text: OPENAPI, cli: (t) => convertOrg(t, false, fromOpenApi), first: 'openapi_ref_external' },
 ];
 
 // The status the file way gives, as the Markdown way words it.

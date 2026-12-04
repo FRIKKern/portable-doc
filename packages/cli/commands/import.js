@@ -190,6 +190,9 @@ quotes, \`\`\` blocks as code, and => links on the paragraph above when it holds
 address an image; nothing is fetched.
 A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sections as headings, steps as a numbered
 list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
+An OpenAPI 3 description (.json whose root has openapi: 3.x; convert --from openapi) imports as a reference doc: one
+heading per tag, under it one per operation with its Parameters, Request body and Responses tables and its examples
+as code; a $ref is followed only inside the file, and one to another file or an address is noticed, never read.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a

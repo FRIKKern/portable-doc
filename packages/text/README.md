@@ -1608,6 +1608,22 @@ folder, never read. A `conref` is never resolved, one notice; any other element 
 entity but the five XML ones is expanded. A table is charged its whole grid on the import's meter before
 it is built. What `toDita` writes reads back with its words. `import topic.dita` reads it.
 
+## From OpenAPI
+
+`fromOpenApi(json)` reads an OpenAPI 3 description, as JSON, into a reference `{ doc, notices }`.
+`info.title` is the doc's `title`; a `Version` line and `info.description` (read as Markdown) come
+first, then `servers`, their addresses as code text, never links. Each tag is a heading in the order
+`tags` lists them, its description Markdown; operations with no tag come last. Each operation is a
+heading under its first tag, its `summary` (else `METHOD /path`), its `operationId` the id, then its
+description, a `METHOD /path` code line, a Parameters table (name, in, required, type, description),
+a Request body section naming each media type with the schema's properties as a table, a Responses
+table (status, description, media type), and each example as a `json` code block. A `$ref` is resolved
+only inside the same file (`#/components/...`), at most 8 hops, and a cycle is shown as its name; a
+`$ref` to another file or an address is kept as its text with an `openapi_ref_external` notice, never
+read or fetched. The parse, each `$ref`, cell, example and Markdown description is charged on the
+import's meter; past the budget the operations not yet read are named in one paragraph, with the
+`budget` notice. JSON that is not OpenAPI 3 gives `{ failure }`. `import api.json` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

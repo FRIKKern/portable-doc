@@ -6,7 +6,7 @@
 // Plain functions, so the tests run them without a browser.
 import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
-import { INPUT_FORMATS, formatOf } from '../../packages/cli/import-formats.js';
+import { INPUT_FORMATS, formatOf, isOpenApi } from '../../packages/cli/import-formats.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -25,9 +25,12 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
 // The name without its last ending, as the command line titles a CSV doc.
 const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
 
+// JSON goes in as it is; its read takes only an OpenAPI 3 description (else undefined), by its row.
+const JSON_TYPE = { ends: ['json'], from: 'JSON', read: (text, name) => (isOpenApi(text) ? readRow(text, name, INPUT_FORMATS.filter((row) => row.id === 'openapi')) : undefined) };
+
 // The endings the playground words its own way.
 const OWN = [
-  { ends: ['json'], from: 'JSON' },
+  JSON_TYPE,
   { ends: ['md', 'markdown'], from: 'the Markdown', read: (text) => docFromMarkdown(text) },
   { ends: ['mdx'], from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
   {
@@ -50,8 +53,8 @@ const OWN = [
 ];
 
 const CLI_ONLY = 'only the command line reads it';
-// What the status says a doc was made from for a row: the words of the entry for its own ending, else its name.
-const said = (row) => OWN.find((type) => type.ends.includes(row.ends[0]))?.from ?? `the ${row.name}`;
+// What the status says a doc was made from for a row: the words of the entry for its own ending (not JSON's, the doc itself), else its name.
+const said = (row) => OWN.find((type) => type !== JSON_TYPE && type.ends.includes(row.ends[0]))?.from ?? `the ${row.name}`;
 
 /** A file by its row of `rows` (formatOf: its ending, and for .xml its root), as an entry's read gives it, with `from`; no row: Markdown. */
 function readRow(text, name, rows) {
@@ -66,9 +69,9 @@ function readRow(text, name, rows) {
  * The table for `rows` of import's table: OWN, then each other ending of theirs, read by readRow when a
  * browser-safe row has it, else `cli`. Each entry's `ends` (lowercase, no dot), `from` (what the status
  * says the doc was made from) and `read(text, name)`, which gives { text, blocks, notices } or { error }
- * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON has
- * no `read`: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
- * offered by Open file.
+ * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON's
+ * `read` gives undefined but for an OpenAPI description: it goes in as it is. An entry with `cli` has no
+ * browser importer (its reason why) and is not offered by Open file.
  */
 export function fileTypes(rows = INPUT_FORMATS) {
   const files = rows.filter((row) => !row.folder);

@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDita, fromDocBook, fromDokuWiki, fromGemtext, fromJira, fromLatex, fromOpenApi, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -15,6 +15,20 @@ const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
 // A file name without its folder and last ending, as a CSV doc's title.
 /** A .txt file under a data/pages/ folder is a DokuWiki page: its id, the path below that folder (ns/page.txt as ns:page); else undefined. */
 export const dokuPage = (name) => /(?:^|[/\\])data[/\\]pages[/\\](.+)\.txt$/i.exec(String(name ?? ''))?.[1].split(/[/\\]/).join(':');
+/**
+ * An OpenAPI 3 description: JSON whose root object has an openapi key starting 3. A nested openapi key,
+ * or any other JSON (a doc, an export another importer reads), is not one.
+ */
+export function isOpenApi(text) {
+  const s = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
+  if (!/^\s*\{/.test(s) || !/"openapi"\s*:\s*"3\./.test(s)) return false;
+  try {
+    const root = JSON.parse(s);
+    return typeof root?.openapi === 'string' && root.openapi.startsWith('3.');
+  } catch {
+    return false;
+  }
+}
 const stem = (name) => String(name ?? '').replace(/^.*[/\\]/, '').replace(/(.)\.[^.]*$/, '$1');
 
 /**
@@ -73,6 +87,9 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'gemtext', name: 'Gemini gemtext page', ends: ['gmi', 'gemini'], text: true, browser: true, read: (text, { limits } = {}) => fromGemtext(text, limits) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
   { id: 'dita', name: 'DITA topic', ends: ['dita'], text: true, browser: true, read: (text, { limits } = {}) => fromDita(text, limits) },
+  // Only a .json file whose root is OpenAPI 3; any other .json is a doc or another importer's. Not `text`:
+  // diff and a folder convert would take every doc's .json.
+  { id: 'openapi', name: 'OpenAPI 3 description', ends: ['json'], root: (text) => isOpenApi(text), browser: true, read: (text, { limits } = {}) => fromOpenApi(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
   { id: 'odt', name: 'OpenDocument text', ends: ['odt'], module: 'odt-import.js', is: 'isOdt', run: 'runOdt' },

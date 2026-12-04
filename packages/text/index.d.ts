@@ -891,6 +891,22 @@ export function fromDita(text: string, limits?: Partial<ImportLimits> | WorkMete
 };
 
 /**
+ * An OpenAPI 3 description (JSON) as a reference doc: info.title the title, info.version and info.description
+ * (Markdown) first, servers as code text (never links); one h2 per tag in `tags` order, untagged operations
+ * last; each operation a heading (summary, else METHOD /path; operationId its id), its description, a
+ * METHOD /path code line, Parameters, Request body (each media type, the schema's properties) and Responses
+ * tables, and each example a json code block. A $ref is resolved only in the same file (#/…), at most 8
+ * hops, a cycle shown as its name; a $ref to another file or an address is kept as its text with a notice,
+ * never read or fetched. The parse, each $ref, cell, example and description draw on the import's one meter.
+ * Not JSON, or no openapi key starting 3., gives { doc: null, failure }. Never throws.
+ */
+export function fromOpenApi(json: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; blocks: Block[] } | null;
+  notices: ({ code: 'openapi_ref_external'; path: string; ref: string; fix: string } | ImportNotice)[];
+  failure?: { kind: 'openapi'; message: string };
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
