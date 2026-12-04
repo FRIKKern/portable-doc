@@ -20,6 +20,8 @@ export const RULE_OPTIONS = {
   'link-domain': [{ key: 'domains', kind: 'list' }],
   'heading-long': [{ key: 'headingMaxWords', kind: 'number' }],
   'link-local': [{ key: 'allowHosts', kind: 'list' }],
+  'table-wide': [{ key: 'maxColumns', kind: 'number' }, { key: 'maxCellWords', kind: 'number' }],
+  'image-heavy': [{ key: 'maxKB', kind: 'number' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

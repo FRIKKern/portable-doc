@@ -3083,6 +3083,17 @@ card or an action, is named with its host and the closest allowed one.
 Relative links, `#anchors` and `mailto:` are never flagged, nothing is
 fetched, and `--fix` leaves it to you.
 
+`table-wide` names a table of more than `lint.maxColumns` columns (default 7,
+from 3 to 30) and a table with a cell of more than `lint.maxCellWords` words
+(default 60): in email, chat and on a phone they scroll sideways or read as a
+wall of text, so split the table or make it a list. `image-heavy` names an
+image whose `src` is a local file inside the doc's folder, resolved as `images`
+resolves it, that weighs more than `lint.maxKB` kilobytes (default 500, from 50
+to 20,000). A path out of the folder is never read, web and `data:` images are
+not weighed and nothing is fetched; MCP lint and the playground, which have no
+files, weigh `data:` images by their decoded size instead. `check --cache`
+lints a doc with a local image again each run, as its file may have changed.
+
 `linked-heading-id` names a heading with no `id` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
 edits them. Links are found and resolved as `links --check` does: a `#install`
@@ -4077,7 +4088,8 @@ root (outside git, up to the file system's root). `lint` and `check` take its
 lint choices; its `exclude` holds for every command that walks a folder.
 `lint.ignore` and `lint.only` take rule names, as `--ignore` and `--only` do,
 one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
-`--max-sentence-words`. `lint.terms` is the team's
+`--max-sentence-words`; `lint.maxColumns`, `lint.maxCellWords` and `lint.maxKB`
+set `table-wide`'s and `image-heavy`'s limits. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
