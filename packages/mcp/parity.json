@@ -154,6 +154,6 @@
     "validate": { "tool": "validate", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--format": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" }, "--max-errors": { "none": "format" },
       "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" }, "--stdin-filename": { "none": "file" } } },
-    "words": { "tool": "words", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" }, "--not-in": "known", "--skip-type": "skip_types", "--min": "min", "--json": { "none": "format" } } }
+    "words": { "tool": "words", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" }, "--not-in": "known", "--skip-type": "skip_types", "--min": "min", "--json": { "none": "format" }, "--top": { "none": "gap" }, "--bigrams": { "none": "gap" }, "--per-doc": { "none": "gap" } } }
   }
 }

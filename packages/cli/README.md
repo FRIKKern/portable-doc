@@ -2422,6 +2422,15 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
 
+`--top` lists instead the 30 words the docs use most (`--top 10` for ten, up
+to 500), with each one's count and share of all words, so writers spot
+overused jargon and a team sees its real vocabulary. Code, link addresses and
+ids are not read, words fold as search folds them (case and accents), a word
+ending in s counts with the word without it when the docs use both, and the
+common words search skips are left out. `--bigrams` counts two words side by
+side instead, such as `rate limit`; `--per-doc` gives each doc its own top
+ten; `--json` prints `{ word, count, share }` rows.
+
 ## Terms
 
 ```console
