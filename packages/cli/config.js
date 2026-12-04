@@ -42,6 +42,23 @@ export function globRegex(glob) {
   return new RegExp(`^${re}$`);
 }
 
+/** The kinds of portable-doc.json (`config`) (check's structure, stats --by kind): { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
+export function kindsOf(config) {
+  if (!config?.kinds) return null;
+  const globs = Object.entries(config.kinds).map(([name, k]) => [name, [k.match ?? []].flat().map((g) => globRegex(g.replace(/^\.\//, '')))]);
+  const of = (file) => {
+    if (file === undefined || file === '-') return undefined;
+    // As limitsFor reads it: the folder resolved, else (one it cannot resolve) the path as given.
+    let at = path.resolve(file);
+    try {
+      at = path.join(fs.realpathSync(path.dirname(at)), path.basename(at));
+    } catch {}
+    const rel = path.relative(config.dir, at).split(path.sep).join('/');
+    return globs.find(([, res]) => res.some((re) => re.test(rel)))?.[0];
+  };
+  return { kinds: config.kinds, of };
+}
+
 /**
  * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase?, dictionaries?, words?, severity?, tags?, domains?, headingMaxWords?, allowHosts?, dateFormat?, maxColumns?, maxCellWords?, maxKB? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave?, overdue?, debounceMs?, maxProblems? }, baseline }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
