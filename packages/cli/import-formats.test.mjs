@@ -2,7 +2,7 @@
 // Import's one table of input formats (import-formats.js): every importer on main has a row, each of
 // the four surfaces that read the table (import, convert, MCP import and the playground) takes every
 // row it should, a .xml file goes to a feed, Confluence or DocBook by its root, and a row added to the
-// table shows up in all four with no other edit.
+// table (a format file) shows up in all four with no other edit.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -11,6 +11,7 @@ import { fileTypeOf, fileTypes } from '../../scripts/playground/file-types.js';
 import { FORMATS, formatsOf } from '../mcp/tools/import.js';
 import { fromFormats, usage as convertUsage } from './commands/convert.js';
 import { importText } from './commands/import.js';
+import { formatFiles } from './import-format-files.js';
 import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 
 const here = (file) => new URL(file, import.meta.url);
@@ -24,7 +25,8 @@ const XML = {
 };
 
 test('every importer @portable-doc/text exports is read by a row of the table', () => {
-  const source = fs.readFileSync(here('./import-formats.js'), 'utf8').replace(/^import [^\n]*\n/gm, '');
+  // The rows are the format files (import-format-files.js), and the Markdown and HTML rows read through import-kit.js.
+  const source = [...formatFiles(), here('./import-kit.js')].map((file) => fs.readFileSync(file, 'utf8')).join('\n').replace(/^import [^\n]*\n/gm, '');
   // fromMarkdown and fromHtml are the blocks-only forms of readMarkdown and readHtml, which the table reads by.
   const same = { fromMarkdown: 'readMarkdown', fromHtml: 'readHtml' };
   const importers = Object.keys(text).filter((name) => /^(?:from|read)[A-Z]/.test(name) && typeof text[name] === 'function');

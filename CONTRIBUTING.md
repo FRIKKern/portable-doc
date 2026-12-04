@@ -46,6 +46,27 @@ npm run docs:site    # build dist/docs-site (or --out <dir>); open playground.ht
 
 The editor is in `packages/editor/`, copied by the sync ([0012](docs/decisions/0012-editor-copy-by-sync.md)); the workbench and the host pages arrive with R2 and R5.
 
+## Adding an import format
+
+```
+packages/text/formats/<id>.js        a format @portable-doc/text reads (no Node)
+packages/cli/import-formats/<id>.js  a format the command line reads (a zip, a folder, Node)
+        │  export const format = { order, id, name, ends, read | module/is/run, … }
+        ▼
+import · convert --from · MCP import · playground · docs site · README tables
+```
+
+A new format is its reader's module, its tests and **one format file**; nothing else. The file exports
+only `format`: `order` (its place in the table: among formats sharing an ending, the first whose `root`
+rule takes the text wins), `id` (the file's name), `name`, `ends`, and `read` (or `module`, `is` and
+`run` for one Node reads), plus `help` (its paragraph in `import --help`) and `sample` (a short text of
+it, which the MCP and playground tests import). Never edit a generated list by hand: not the table in
+`packages/cli/import-formats.js`, not `@portable-doc/text`'s root exports, `index.d.ts` or the
+NOT_A_WRITER pin (a format's reader is reached through its file), not `import --help`, and not the format
+lists in the MCP and text READMEs (the housekeeping job writes those on main; their tests let them lag by
+whole formats). `packages/cli/import-formats-folder.test.mjs` fails on a format listed by hand, and
+`import-formats-order.test.mjs` on a change to how an older format's ending is told apart.
+
 ## Decisions
 
 A decision gets its own page in `docs/decisions/NNNN-title.md`. Pages are superseded by a new page, never edited.

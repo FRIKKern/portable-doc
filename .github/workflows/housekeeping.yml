@@ -1,9 +1,11 @@
-# Keeps README's timeline, the roadmap picture, the conformance heatmap and the MCP README's tool table current.
+# Keeps README's timeline, the roadmap picture, the conformance heatmap, the MCP README's tool table and the
+# text README's import formats table current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md
 #
 # Two jobs, so no code from this repo runs in this workflow while a token can push to main:
 # - generate (contents: read, no secrets) installs the workspace and runs every generator. The MCP one imports
-#   every packages/mcp/tools/*.js and what those import, so builder code runs here, and only here. A generator
+#   every packages/mcp/tools/*.js and what those import, and the formats one every import format file, so builder
+#   code runs here, and only here. A generator
 #   that fails fails the run, and nothing is committed. It uploads only the generated files.
 # - push (contents: write) runs no code from the repo: no node, no npm. It downloads those files, refuses the
 #   artifact unless it holds exactly the files in FILES and nothing else, copies them onto main and pushes.
@@ -38,7 +40,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22 }
-      # The MCP tool table is built by importing packages/mcp/tools/*.js, which needs the workspace packages.
+      # The MCP tool table and the import formats table are built by importing builder code, which needs the workspace packages.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       # The token here can only read; the board scripts use it so GitHub's API does not rate-limit them.
       - name: Regenerate
@@ -50,6 +52,7 @@ jobs:
           node scripts/generate-heatmap.mjs
           node scripts/check-docs.mjs --timeline-from-job
           node packages/mcp/readme.mjs
+          node packages/cli/import-formats-readme.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: housekeeping
@@ -58,6 +61,7 @@ jobs:
             docs/images/roadmap.svg
             docs/images/conformance.svg
             packages/mcp/README.md
+            packages/text/README.md
           if-no-files-found: error
           retention-days: 1
 
@@ -82,8 +86,8 @@ jobs:
           FROM: ${{ needs.generate.outputs.sha }}
         run: |
           set -euo pipefail
-          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md'
-          DIRS='docs docs/images packages packages/mcp'
+          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md packages/text/README.md'
+          DIRS='docs docs/images packages packages/mcp packages/text'
           [[ "$FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::generate gave no commit sha"; exit 1; }
           # Exactly these files, each a regular file, under exactly these folders: nothing more, nothing else.
           got=$(cd "$GEN" && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)

@@ -1656,6 +1656,66 @@ writes reads back to the same block types. `fromConfluence(xml, limits)` takes t
 the other importers take: past the work budget the rest of the page is one paragraph of its
 words, with one `import_work_spent` notice.
 
+## Import formats
+
+Each format `portable-doc import` reads is one file: `formats/<id>.js` here when this
+package reads it, else `../cli/import-formats/<id>.js`. The file exports `format`: its
+`order`, `id`, `name`, endings and how it reads a file. `import`, `convert --from`, the
+MCP `import` tool and the playground take their formats from those files, so a format is
+added by adding its file and nothing else. `@portable-doc/text/formats/<id>` is a format
+of this package as a module: `format.read(text, { name, limits })` reads a file's text as
+`portable-doc import` does (typed by `formats.d.ts`). The table is written from the files.
+
+<!-- import-formats:start -->
+<!-- Built from packages/text/formats/*.js and packages/cli/import-formats/*.js by `node packages/cli/import-formats-readme.mjs`; the housekeeping job keeps it current on main. -->
+
+| Id | Format | Endings | Its file | Playground opens it |
+|---|---|---|---|---|
+| `markdown` | Markdown (GFM) | `.md`, `.markdown` | `../cli/import-formats/markdown.js` | yes |
+| `html` | HTML page | `.html`, `.htm` | `../cli/import-formats/html.js` | yes |
+| `notebook` | Jupyter notebook | `.ipynb` | `../cli/import-formats/notebook.js` | yes |
+| `asciidoc` | AsciiDoc | `.adoc`, `.asciidoc` | `formats/asciidoc.js` | yes |
+| `rst` | reStructuredText | `.rst` | `formats/rst.js` | yes |
+| `mdx` | MDX | `.mdx` | `../cli/import-formats/mdx.js` | yes |
+| `csv` | CSV table | `.csv` | `../cli/import-formats/csv.js` | yes |
+| `tsv` | TSV table | `.tsv` | `../cli/import-formats/tsv.js` | yes |
+| `org` | Emacs Org | `.org` | `formats/org.js` | yes |
+| `latex` | LaTeX article | `.tex` | `formats/latex.js` | yes |
+| `feed` | RSS or Atom feed | `.rss`, `.atom`, `.xml` | `../cli/import-formats/feed.js` | no |
+| `confluence` | Confluence storage format | `.confluence`, `.xml` | `formats/confluence.js` | yes |
+| `wikitext` | MediaWiki page | `.wiki`, `.mediawiki` | `formats/wikitext.js` | yes |
+| `opml` | OPML outline | `.opml` | `formats/opml.js` | yes |
+| `quarto` | Quarto document | `.qmd` | `formats/quarto.js` | yes |
+| `docbook` | DocBook 5 | `.dbk`, `.xml` | `formats/docbook.js` | yes |
+| `text` | Plain text note | `.txt` | `../cli/import-formats/text.js` | yes |
+| `zim` | Zim wiki page | `.txt` | `formats/zim.js` | yes |
+| `rtf` | RTF document | `.rtf` | `formats/rtf.js` | yes |
+| `bibtex` | BibTeX references | `.bib` | `formats/bibtex.js` | yes |
+| `bbcode` | BBCode forum post | `.bbcode`, `.bb` | `formats/bbcode.js` | yes |
+| `jira` | Jira wiki markup | `.jira` | `formats/jira.js` | yes |
+| `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
+| `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
+| `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
+| `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
+| `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
+| `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
+| `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
+| `xlsx` | Excel workbook | `.xlsx` | `../cli/import-formats/xlsx.js` | no |
+| `pptx` | PowerPoint deck | `.pptx` | `../cli/import-formats/pptx.js` | no |
+| `mhtml` | MHTML web archive | `.mhtml`, `.mht` | `../cli/import-formats/mhtml.js` | no |
+| `enex` | Evernote export | `.enex` | `../cli/import-formats/enex.js` | no |
+| `bear` | Bear backup | `.bear2bk` | `../cli/import-formats/bear.js` | no |
+| `textbundle` | TextBundle or TextPack | `.textbundle`, `.textpack` | `../cli/import-formats/textbundle.js` | no |
+| `scrivener` | Scrivener project (.scriv) | a folder | `../cli/import-formats/scrivener.js` | no |
+| `sidebar-site` | Docsify or VuePress site | a folder | `../cli/import-formats/sidebar-site.js` | no |
+| `github-wiki` | GitHub or GitLab wiki clone | a folder | `../cli/import-formats/github-wiki.js` | no |
+| `joplin` | Joplin export folder | a folder | `../cli/import-formats/joplin.js` | no |
+| `keep` | Google Keep export folder | a folder | `../cli/import-formats/keep.js` | no |
+| `zettel` | Zettelkasten folder | a folder | `../cli/import-formats/zettel.js` | no |
+| `medium` | Medium export folder | a folder | `../cli/import-formats/medium.js` | no |
+| `notion` | Notion export folder | a folder | `../cli/import-formats/notion.js` | no |
+<!-- import-formats:end -->
+
 ## Import notices
 
 Every importer here emits notice codes only from one table, `NOTICE_CODES` in
