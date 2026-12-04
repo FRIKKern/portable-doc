@@ -843,6 +843,19 @@ export function fromTypst(text: string, limits?: Partial<ImportLimits> | WorkMet
 };
 
 /**
+ * A WikiCreole 1.0 page, the shared markup of several wiki engines, as a doc: = to ====== headings, **strong**
+ * //em// __underline__ ##code## marks, ^^sup^^ and ,,sub,, text marks, [[target|words]] links (a page name as
+ * ./name.json), bare http(s) addresses as links, {{src|alt}} images (never read), * and # lists nested by their
+ * marker run, |= head | cell | tables, {{{ }}} code inline and as a block, \\ breaks, ---- dividers and ~
+ * escapes. <<plugin>> calls keep their words, one notice per name. Every line, inline run and table cell is
+ * charged to the import's work meter. Never throws.
+ */
+export function fromCreole(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { blocks: Block[] };
+  notices: ({ code: 'creole_plugin_kept'; name: string; path: string; line: number; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
