@@ -157,6 +157,27 @@ for (const name of Object.keys(RUNS).sort()) {
   });
 }
 
+// --format ndjson: check, lint and links --check print the lines json-shapes/ndjson/problems.json names.
+const NDJSON = {
+  check: (d) => ['check', d, '--format', 'ndjson', '--no-config'],
+  // The samples lint clean, so a third doc repeats a word.
+  lint: (d) => (fs.writeFileSync(path.join(d, 'c.json'), '{ "blocks": [{ "type": "paragraph", "text": "Moor the the boat." }] }\n'), ['lint', d, '--format', 'ndjson', '--no-config']),
+  links: (d) => (fs.writeFileSync(path.join(d, 'c.json'), '{ "blocks": [{ "type": "paragraph", "content": [{ "type": "link", "href": "./gone.json", "children": [] }] }] }\n'), ['links', d, '--check', '--format', 'ndjson']),
+};
+for (const [name, args] of Object.entries(NDJSON)) {
+  test(`${name} --format ndjson matches json-shapes/ndjson/problems.json`, async () => {
+    const r = { stdout: '', stderr: '' };
+    const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false };
+    const status = await main(args(samples()), io);
+    assert.notEqual(status, 2, `${name}: ${r.stderr}`);
+    const lines = r.stdout.trimEnd().split('\n').map((l) => JSON.parse(l));
+    assert.ok(lines.length > 1, `${name}: a problem line and the summary\n${r.stdout}`);
+    assert.deepEqual(lines.map((l) => l.type), [...lines.slice(0, -1).map(() => 'problem'), 'summary']);
+    assert.equal(lines.at(-1).exit, status);
+    assert.deepEqual(mismatches(JSON.parse(fs.readFileSync(new URL('ndjson/problems.json', shapes), 'utf8')), lines).map((m) => `${name}: ${m}`), []);
+  });
+}
+
 test('a renamed field fails, naming the command and the field', async () => {
   const { docs, total } = JSON.parse((await run('stats')).stdout);
   assert.deepEqual(mismatches(shapeOf('stats'), { docs, totals: total }).map((m) => `stats: ${m}`), ['stats: /total: missing', 'stats: /totals: not in the shape']);

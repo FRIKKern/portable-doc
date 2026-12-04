@@ -14,6 +14,8 @@ import { csvByAddress, csvRows } from '../links-csv.js';
 import { byDomain, domainLine } from '../links-domains.js';
 import { fixRun } from '../links-fix.js';
 import { suggestRun } from '../links-suggest.js';
+import { failureRow } from '../compact.js';
+import { ndjsonWriter } from '../ndjson.js';
 import { UsageError, closest, jsonText, load, number, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
@@ -21,7 +23,7 @@ import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]] [--suggest [--apply]]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--format ndjson] [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]] [--suggest [--apply]]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -42,6 +44,9 @@ A note is read as import reads it, so block paths in the output are its imported
            else it is missing, with the nearest title.
            Relative addresses are not for stdin. With --json: { missing: [{ file, href, path, near }], checked,
            skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
+  --format ndjson  with --check, print one JSON object per line as each doc is looked at, as check --format ndjson:
+           { type: "problem", file, line, col, severity, check, rule, code, path, message } per missing (or, with
+           --external, dead) address, then { type: "summary", docs, problems, errors, warnings, exit, checked, skipped }
   --root <folder>  with --check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
            site serves it, instead of skipping it; //host addresses stay skipped.
   --external  with --check, ask each distinct http(s) address once (HEAD, GET when HEAD is refused, 8 at a time,
@@ -86,7 +91,7 @@ ${PICK_USAGE}
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', '--suggest': 'suggest', '--apply': 'apply' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--format': 'format=', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', '--suggest': 'suggest', '--apply': 'apply' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -186,16 +191,19 @@ export function folderPages(file, cache) {
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io, json, root, external, domains) {
+async function check(inputs, io, json, root, external, domains, ndjson = false) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
   const [cache, rows, errors, web, loaded, folders] = [new Map(), [], [], [], [], new Map()];
   for (const file of inputs) loaded.push({ file, input: await load(file, io, { markdown: true }) });
+  // --format ndjson: each doc's missing links as problem lines as soon as it is looked at, placed in its file.
+  const stream = ndjson ? ndjsonWriter(io, new Map(loaded.map((l) => [l.input.name, l.file === '-' ? null : l.file]))) : null;
   const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
   let wiki = 0;
   for (const { file, input } of loaded) {
     if (input.failure) {
       failed = true;
-      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      if (stream) stream.problems([failureRow(input.name, input.failure)]);
+      else io.stderr(`${input.name}: ${input.failure.message}\n`);
       errors.push({ file: input.name, message: input.failure.message });
       continue;
     }
@@ -207,12 +215,17 @@ async function check(inputs, io, json, root, external, domains) {
     skipped += result.skipped;
     if (external) for (const l of links(blocksOf(input.doc)).filter((l) => isWeb(l.href))) web.push({ file: input.name, href: l.href, path: l.path });
     missing += result.missing.length;
-    if (json) for (const row of missingRows(input.name, result.missing)) rows.push(row);
+    if (stream) stream.problems(result.missing.map((l) => ({ file: input.name, check: 'links', rule: 'missing', path: l.path, message: `${shown(l.href)} is not there${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}` })));
+    else if (json) for (const row of missingRows(input.name, result.missing)) rows.push(row);
     else for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
   }
   const s = (n, word, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
   const out = external ? await externalLinks(web, { ...(io.fetch ? { fetch: io.fetch } : {}), ...(io.addressRefusal ? { refusal: io.addressRefusal } : {}), timeout: external.timeout }) : undefined;
   if (out) skipped -= web.length;
+  if (stream) {
+    if (out) stream.problems(out.dead.map((r) => ({ file: r.file, check: 'links', rule: 'dead', path: r.path, message: `${shown(r.href)} is dead (${r.status})` })));
+    return stream.summary(inputs.length, failed ? 2 : missing || out?.dead.length ? 1 : 0, { checked, skipped });
+  }
   const sites = domains && byDomain(web, { ...domains, dead: out.dead.map((r) => r.href) });
   if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked, ...(sites ? { domains: sites } : {}) } : checkJson(rows, checked, skipped, errors)));
   else {
@@ -258,6 +271,12 @@ export async function run(args, io) {
   if ((opts.foldWww || opts.top !== undefined) && !opts.byDomain) throw new UsageError(`${opts.foldWww ? '--fold-www' : '--top'} works only with --by-domain`);
   const domains = opts.byDomain ? { foldWww: Boolean(opts.foldWww), top: number('--top', opts.top) } : undefined;
   if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
+  if (opts.format !== undefined) {
+    if (opts.format !== 'ndjson') throw new UsageError(`--format takes ndjson, not ${shown(opts.format)}`);
+    if (!opts.check) throw new UsageError('--format ndjson works only with --check');
+    const other = ['json', 'fix', 'fixRedirects', 'byDomain'].find((k) => opts[k]);
+    if (other) throw new UsageError(`--format and --${other.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} cannot be used together`);
+  }
   if (opts.external && !opts.check) throw new UsageError('--external works only with --check');
   if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
   if (opts.fixRedirects && !opts.external) throw new UsageError('--fix-redirects works only with --check --external');
@@ -279,7 +298,7 @@ export async function run(args, io) {
   if (opts.suggest) return suggestRun(inputs, io, { json: opts.json, apply: opts.apply });
   if (opts.fixRedirects) return redirectRun(inputs, io, { dryRun: opts.dryRun, timeout });
   if (opts.fix) return fixRun(inputs, io, { json: opts.json, root: opts.root, dryRun: opts.dryRun });
-  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, domains);
+  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, domains, opts.format === 'ndjson');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
