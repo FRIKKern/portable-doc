@@ -74,8 +74,8 @@ const DUE = /(?:^|\s)due:(\d{4}-\d{2}-\d{2}|today|tomorrow)(?=\s|$)/i;
 const LEADING = /^@([A-Za-z0-9_-]+)(?=\s|$)/;
 const TRAILING = /(?:^|\s)@([A-Za-z0-9_-]+)$/;
 
-/** True for a real calendar day written as YYYY-MM-DD. */
-export const isDay = (s) => DAY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/** True for a real calendar day written as YYYY-MM-DD (2026-13-40 is not one, and does not throw). */
+export const isDay = (s) => DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 /** Today in UTC, as YYYY-MM-DD. */
 export const utcToday = () => new Date().toISOString().slice(0, 10);
 const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);

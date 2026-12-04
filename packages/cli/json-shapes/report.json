@@ -24,7 +24,8 @@
         "properties": {
           "file": {"type": "string"}, "title": {"type": "string"}, "words": {"type": "number"},
           "minutes": {"type": "number"}, "problems": {"type": "array"}, "in": {"type": "number"},
-          "out": {"type": "number"}, "baselined": {"type": "number"}
+          "out": {"type": "number"}, "baselined": {"type": "number"},
+          "accessibility": {"type": ["number", "null"]}
         }
       }
     },

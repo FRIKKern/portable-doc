@@ -19,6 +19,7 @@ import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeW
 import { newLine, reportMarkdown } from '../report-markdown.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf, problemsAt } from './check.js';
+import { accessibilityOf } from './accessibility.js';
 import { edges } from './graph.js';
 import { isStub } from '../links-create-missing.js';
 
@@ -31,8 +32,8 @@ export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [-
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
 the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
-orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
-sorted by a click on a column head, each row opening on its problems with their block paths, and the
+orphans, dead links), a table of the docs (file, title, words, minutes, problems, accessibility, links
+in and out) sorted by a click on a column head, each row opening on its problems with their block paths, and the
 lists of dead links and orphans, and of stubs (docs links --create-missing wrote, meta.stub true; JSON: stubs)
 when there are any. With a budget in portable-doc.json, each doc's row opens on the
 percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
@@ -110,12 +111,12 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
     const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
     const { words, minutes } = stats(d.doc);
     const title = isMap(d.doc) && typeof d.doc.title === 'string' ? d.doc.title.trim() : '';
-    const row = { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
+    const row = { file: d.name, title, words, minutes, problems, accessibility: accessibilityOf(d.doc).score, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
     const use = config?.budget ? budgetUse(d.doc, limitsFor(config.budget, config.dir, d.file)) : null;
     return use ? { ...row, budget: use } : row;
   });
   const old = baseline ? holdBack(rows, docs, baseline.entries, baseline.folder) : null;
-  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
+  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], accessibility: null, in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   if (unread.length) problems.read = unread.length;
@@ -154,8 +155,8 @@ export function newSinceData(data, docs, changed, base, ref, lintOptions) {
 }
 
 // The table's columns: [key, head, numeric]. Text sorts A to Z, numbers largest first.
-const COLUMNS = [['file', 'File'], ['title', 'Title'], ['words', 'Words', true], ['minutes', 'Minutes', true], ['problems', 'Problems', true], ['in', 'In', true], ['out', 'Out', true]];
-const cell = (row, key) => (key === 'problems' ? row.problems.length : row[key]);
+const COLUMNS = [['file', 'File'], ['title', 'Title'], ['words', 'Words', true], ['minutes', 'Minutes', true], ['problems', 'Problems', true], ['accessibility', 'Accessibility', true], ['in', 'In', true], ['out', 'Out', true]];
+const cell = (row, key) => (key === 'problems' ? row.problems.length : row[key] ?? '');
 
 // Each row's place when sorted by each column, set on the row as --by-<key> for CSS order: no script needed.
 function ranks(rows) {
@@ -171,7 +172,7 @@ function ranks(rows) {
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const grid = 'display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 2fr) repeat(5, minmax(4rem, 1fr)); gap: 0 .75rem; padding: .25rem .5rem;';
+const grid = 'display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 2fr) repeat(6, minmax(4rem, 1fr)); gap: 0 .75rem; padding: .25rem .5rem;';
 const CSS = `body > main { max-width: 72rem; }
 .sort { position: absolute; opacity: 0; pointer-events: none; }
 .rows { display: flex; flex-direction: column; border: 1px solid GrayText; }
@@ -300,8 +301,8 @@ keep as its artifact. It runs \`check\`'s validate, lint and links over the
 same docs \`check\` picks, counts each doc as \`stats\` does and links the docs
 as \`graph\` does. The page holds a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes,
-problems, links in and out) that sorts by a click on a column head, each row
-opening on its problems with their block paths, and the lists of dead links
+problems, the score \`accessibility\` gives, links in and out) that sorts
+by a click on a column head, each row opening on its problems with their block paths, and the lists of dead links
 and orphans. With a \`budget\` in \`portable-doc.json\`, each row opens on
 the percent of its size budget the doc uses, as \`stats\` shows it, and in
 JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
