@@ -1,0 +1,11 @@
+{
+  "description": "fields <file> --json: each field block with its id, type, label and value", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["id", "type", "label", "value", "required", "path"],
+    "properties": {
+      "id": {"type": "string"}, "type": {"type": "string"}, "label": {"type": "string"},
+      "value": {}, "required": {"type": "boolean"}, "path": {"type": "string"}
+    }
+  }
+}

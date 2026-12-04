@@ -127,6 +127,8 @@ const CASES = [
   ['feed', 'feed', { docs: docs('feed'), base_url: 'https://example.com/', content: true }],
   ['digest', 'digest', { docs: docs('digest'), since: '1970-01-01', base_url: 'https://example.com/', by_tag: true }],
   ['tasks', 'tasks', { doc: DOC, all: true }],
+  ['fields', 'fields', { doc: DOC }],
+  ['fields filled', 'fields', { doc: DOC, answers: {} }],
   ['tree', 'tree', { doc: DOC }],
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.

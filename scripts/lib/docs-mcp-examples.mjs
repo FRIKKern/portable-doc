@@ -70,6 +70,7 @@ export const EXAMPLES = {
   excerpt: { doc: TIDES, words: 8 },
   explain: { errors: [{ code: 'unknown_block_type', path: '/blocks/0' }], doc: { blocks: [{ type: 'paragraf', text: 'Tides turn twice a day.' }] } },
   digest: { docs: DOCS, since: '2026-10-01', base_url: 'https://example.com/harbour', title: 'Harbour news' },
+  fields: { doc: { title: 'Berth booking', blocks: [{ id: 'boat', type: 'field-string', label: 'Boat', value: 'Heron' }, { id: 'nights', type: 'field-number', label: 'Nights', required: true }, { id: 'berth', type: 'field-select', label: 'Berth', options: [{ value: 'north' }, { value: 'south' }] }] }, answers: { nights: 3, berth: 'north' } },
   feed: { docs: DOCS, base_url: 'https://example.com/harbour', title: 'Harbour news' },
   find: { doc: TIDES, text: 'berth' },
   format: { doc: MOORINGS },

@@ -46,6 +46,7 @@ const FILES = {
   'broken.json': { blocks: [{ type: 'nope' }] },
   'prices.json': { title: 'Prices', blocks: [para('p', 'What the shop sells.'), { id: 'prices', type: 'table', cols: [{}, { type: 'num' }], head: [[{ type: 'text', value: 'Item' }], [{ type: 'text', value: 'Price' }]], rows: [[[{ type: 'text', value: 'Rope' }], [{ type: 'text', value: '12' }]], [[{ type: 'text', value: 'Anchor' }], [{ type: 'text', value: '140' }]]] }] },
   'block.json': para('new', 'A new block.'),
+  'intake.json': { title: 'Berth intake', blocks: [{ id: 'owner', type: 'field-string', label: 'Owner', value: 'Ann Example' }, { id: 'boats', type: 'field-number', label: 'Boats' }] },
   'ops.json': [{ op: 'set-text', id: 'p1', text: 'Moor at the fuel dock.' }],
   'bad.json': [{ op: 'set-text', id: 'intro-paragrap', text: 'No such block.' }],
   'templates/meeting.json': PLAIN('Meeting', 'Agenda.'),

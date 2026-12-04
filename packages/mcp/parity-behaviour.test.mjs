@@ -183,6 +183,7 @@ const INTENDED = {
   history: 'history reads the commits of a file in a git repository and the tool the versions it is sent; history-tool.test.mjs compares the tool\'s rows with history --json over commits of the same versions',
   blame: 'blame reads a file\'s git history and the tool the versions sent to it; blame-tool.test.mjs commits the same versions to a repo and compares blame --json with the tool\'s labels',
   config: 'config reads portable-doc.json and the files it extends from a folder and the tool the objects sent to it; config-tool.test.mjs writes the same objects to a folder and compares config --json with the tool\'s settings',
+  fields: 'the samples here hold no field blocks, so both answers would be empty; fields-tool.test.mjs compares the tool\'s fields and schema with fields --json and --schema, and its filled doc with fields --set, on a doc of field blocks',
   book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
 };
 

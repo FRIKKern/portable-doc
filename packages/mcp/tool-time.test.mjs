@@ -159,6 +159,7 @@ const ROWS = {
   excerpt: (at) => ({ docs: at.list('docs'), words: 500, by_tag: true }),
   feed: (at) => ({ docs: at.list('docs'), base_url: BASE_URL, content: true }),
   tasks: (at) => ({ docs: at.list('docs'), all: true }),
+  fields: (at) => ({ doc: at.doc, answers: {} }),
   digest: (at) => ({ docs: at.list('docs'), since: '1970-01-01', base_url: BASE_URL, by_tag: true }),
   tree: (at) => ({ doc: at.doc }),
   replace: (at) => ({ doc: at.doc, old: 'harbour', new: 'haven' }),

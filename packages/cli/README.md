@@ -84,6 +84,7 @@ published before `@portable-doc/cli`.
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
+| [`fields <file> [--schema]`](#fields) | list a doc's field blocks with their values, give their JSON Schema, or fill them from a JSON file of answers |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`table <file> <id-or-path> <action>`](#table) | sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
@@ -2439,6 +2440,35 @@ Markdown becomes its body. The rest of the doc is left as it was. New blocks
 get fresh ids, never one the doc has, each named on stderr with the import's
 notices. A result that does not validate is refused, exit 1, and nothing is
 written. The new doc goes to stdout, to `-o`, or back to the file with
+`--write`.
+
+## Fields
+
+```console
+$ npx portable-doc fields intake.json
+owner    field-string    Owner    Ann Example
+boats    field-number    Boats    (none)
+insured  field-boolean   Insured  false
+status   field-select    Status   draft
+arrives  field-datetime  Arrives  (none)
+```
+
+Field blocks make a doc a form, a release checklist or an intake page someone
+fills; `fields` gets the answers out and puts them in. It lists each field
+block, nested ones too: its id (else a slug of its label, else its type, with
+`-2`, `-3` for repeats), type, label and value; `--json` prints them as a list
+of `{ id, type, label, value, required, path }`. `--schema` prints a JSON
+Schema (draft 2020-12) of the answers, one property per field typed from its
+block type: a string, a number (with the block's `min` and `max`), a boolean,
+an enum of a select's options, a `date-time` format, a `#rrggbb` pattern for a
+color, the slug pattern for a slug; its label is the title, and a block with
+`required: true` is required.
+
+`--set answers.json` fills the fields from a JSON object keyed by field id,
+each answer checked against that schema: a wrong type, an unknown key, a select
+value not among its options, a locked field or a required field left empty is a
+problem naming the field, and nothing is written (exit 1). The filled doc must
+still validate. As with `set`, it prints the doc, or writes it with `-o` or
 `--write`.
 
 ## Set

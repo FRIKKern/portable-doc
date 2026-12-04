@@ -57,6 +57,7 @@ const RUNS = {
   doctor: { args: (d) => ['doctor', d, '--json'] },
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },
+  fields: { args: (d) => ['fields', `${d}/a.json`, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },
   formats: { args: () => ['formats', '--json'] },
   graph: { args: (d) => ['graph', d, '--json'] },

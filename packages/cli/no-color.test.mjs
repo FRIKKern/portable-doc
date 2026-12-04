@@ -36,7 +36,7 @@ const SAMPLES = {
   index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'],
   'move-section': ['C', 'Tide', 'D'], new: ['OUT/new.json'], outline: ['C'], post: ['C', '--to', 'slack'], publish: ['C', '--to', 'mkdocs', '-o', 'OUT/site'],
   relink: ['./a.json', './b.json', 'C'], rename: ['C', 'OUT/renamed.json'], render: ['C', '--format', 'markdown'], replace: ['Tide', 'Ebb', 'C'], report: ['C'],
-  schema: [], search: ['tide', 'C'], section: ['C', 'Tide'], set: ['C', '/blocks/1', 'text=Ebb'], split: ['C', '-o', 'OUT/parts'], stats: ['C'],
+  schema: [], search: ['tide', 'C'], section: ['C', 'Tide'], set: ['C', '/blocks/1', 'text=Ebb'], fields: ['C'], split: ['C', '-o', 'OUT/parts'], stats: ['C'],
   strings: ['export', 'C', '--to', 'nb'], table: ['C', 'p', 'transpose'], tags: ['C'], related: ['C'], tasks: ['C'], terms: ['--suggest', 'C'], toc: ['C'], tree: ['C'], types: [], upgrade: ['C'], validate: ['C'], words: ['C'],
 };
 const HELP_ONLY = ['hook', 'lsp', 'preview', 'watch'];
