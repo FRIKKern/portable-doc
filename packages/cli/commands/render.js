@@ -26,6 +26,7 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
+import { metaProgress, progressParts } from '../render-progress.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -49,7 +50,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -59,6 +60,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
   --search              with --standalone: a search box that ranks the page's sections as search does,
                         its index and script inline; hidden with scripts off and in print
+  --progress            with --standalone: a reading-progress bar at the top and an "N min left" note
+                        from each section's minutes; stores and sends nothing (meta.progress true too)
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -123,7 +126,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -137,6 +140,7 @@ export async function run(args, io) {
   if (opts.print && !opts.standalone) throw new UsageError('--print is for --standalone');
   if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
+  if (opts.progress && (!opts.standalone || format !== 'html')) throw new UsageError('--progress is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -243,7 +247,8 @@ export async function run(args, io) {
     // The index is built first, so one too big for the page is refused before the render.
     const search = opts.search ? searchParts(doc) : null;
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null, wikilink: resolve && htmlWikilink(resolve) });
+    const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
@@ -253,8 +258,11 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
-      const parts = search === null ? {} : { top: search.top, end: search.end, script: search.script };
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: search === null ? head : [head, search.style].filter(Boolean).join('\n'), print, ...parts, theme, team, footer: footer.html });
+      // Search and progress share the page's one extra script slot, joined, so the policy allows both by one hash.
+      const extras = [search, progress].filter(Boolean);
+      const joined = (key) => extras.map((x) => x[key]).join('\n');
+      const parts = extras.length ? { top: joined('top'), end: joined('end'), script: joined('script') } : {};
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: [head, ...extras.map((x) => x.style)].filter(Boolean).join('\n'), print, ...parts, theme, team, footer: footer.html });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -640,6 +648,18 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   hidden. Headings get ids, as with \`--heading-ids\`. An index over 2 MB is
   refused (exit 2), naming its size:
   \`npx portable-doc render notes.json --format html --standalone --search -o notes.html\`.
+- \`--standalone --progress\` adds a reading-progress bar, a thin line fixed
+  at the top of the page (\`role="progressbar"\` with \`aria-valuenow\`) that
+  fills as the reader scrolls, and an "N min left" note at the top right,
+  recounted as the reader passes each section from each top-level section's
+  minutes as \`stats --sections\` counts them. The page holds only those
+  sections' heading ids and minutes as a small JSON list; the script stores
+  nothing and sends nothing (no cookies, no storage, no network), and its
+  Content-Security-Policy allows it by its hash. The bar moves without
+  easing under \`prefers-reduced-motion\`; with scripts off, and in print,
+  neither shows. Headings get ids, as with \`--heading-ids\`. \`meta.progress\`
+  set to \`true\` in a doc turns it on for that doc:
+  \`npx portable-doc render notes.json --format html --standalone --progress -o notes.html\`.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
