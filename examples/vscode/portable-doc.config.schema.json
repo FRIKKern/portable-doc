@@ -108,6 +108,7 @@
               "alt-repeated",
               "link-self",
               "heading-long",
+              "link-local",
               "alt-long",
               "terms"
             ]
@@ -144,6 +145,15 @@
           "minimum": 3,
           "description": "The most words a heading may have before heading-long warns; 12 by default.",
           "maximum": 50
+        },
+        "allowHosts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The team's own hosts links may go to though only its network reaches them, such as [\"build.internal\", \"*.corp.example\", \"10.0.0.5\"]: link-local leaves them alone."
         }
       },
       "additionalProperties": false,
@@ -308,6 +318,7 @@
           "alt-repeated",
           "link-self",
           "heading-long",
+          "link-local",
           "alt-long",
           "terms"
         ]
