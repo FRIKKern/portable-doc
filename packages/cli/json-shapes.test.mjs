@@ -68,6 +68,7 @@ const RUNS = {
   lint: { args: (d) => ['lint', d, '--json', '--no-config'] },
   'move-section': { args: (d) => ['move-section', `${d}/b.json`, '#tides', `${d}/c.json`, '--root', d, '--json'] },
   outline: { args: (d) => ['outline', d, '--json'] },
+  redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
