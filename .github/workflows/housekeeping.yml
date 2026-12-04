@@ -9,13 +9,15 @@
 #   that fails fails the run, and nothing is committed. It uploads only the generated files.
 # - push (contents: write) runs no code from the repo: no node, no npm. It downloads those files, refuses the
 #   artifact unless it holds exactly the files in FILES and nothing else, copies them onto main and pushes.
+#
+# Hourly at :23 and on demand, never on push. Run on every push, its refresh commit left every open pull request
+# behind main again (77 pushes to main in 10 hours). The blocks a pull request leaves to this job may lag main by up to
+# an hour, and their tests let them. The sync dispatches this workflow after it merges.
 # scripts/housekeeping-workflow.test.mjs holds this shape in place.
 name: housekeeping
 on:
-  push:
-    branches: [main]
   schedule:
-    - cron: '17 4 * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -105,7 +107,7 @@ jobs:
           done
           head=$(git rev-parse HEAD)
           if [ "$head" != "$FROM" ]; then
-            echo "::notice::main moved from $FROM to $head while generating; the run for the newer commit refreshes it"
+            echo "::notice::main moved from $FROM to $head while generating; the next run refreshes it"
             exit 0
           fi
           for f in $FILES; do cp -- "$GEN/$f" "$f"; done
@@ -117,7 +119,7 @@ jobs:
           git push origin HEAD:main && exit 0
           git fetch -q --depth=1 origin main
           if [ "$(git rev-parse FETCH_HEAD)" != "$head" ]; then
-            echo "::notice::push rejected because main moved; the run for the newer commit refreshes it"
+            echo "::notice::push rejected because main moved; the next run refreshes it"
             exit 0
           fi
           echo "::error::push to main failed and main has not moved"
