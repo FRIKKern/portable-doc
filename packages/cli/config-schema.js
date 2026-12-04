@@ -79,6 +79,7 @@ export function configSchema() {
           maxCellWords: range(10, 1000, 'The most words a table cell may hold before table-wide warns (default 60).'),
           maxKB: range(50, 20000, 'The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc\'s folder, or a data: image in MCP and the playground.'),
           maxShare: { type: 'number', minimum: SHARE_RANGE[0], maximum: SHARE_RANGE[1], description: 'The most of a paragraph\'s words (from 12 words) that may be bold before emphasis-overuse warns, such as 0.34; it also names more than three paragraphs in a row opening in bold. Off when unset.' },
+          sectionEmpty: { type: 'boolean', description: 'true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as "## Troubleshooting" then "## FAQ"; the strict profile sets it. Off when unset.' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
