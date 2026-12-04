@@ -26,6 +26,8 @@ export const LINT_RULES = {
   'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
   'tag-unknown': ['A tag is not in the team\'s allowed tags (portable-doc.json lint.tags)', 'Rename it to the allowed tag named, or add it to lint.tags; lint --fix renames it when exactly one allowed tag is within two edits.'],
   'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
+  'code-language': ['A code block or code tab names no language, so it is shown unhighlighted and copy buttons cannot tell shell from JSON', 'Name its language, such as bash or json, or text for plain text.'],
+  'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
