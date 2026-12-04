@@ -890,6 +890,18 @@ $ cat notes.json | npx portable-doc render --format text
   hidden. Headings get ids, as with `--heading-ids`. An index over 2 MB is
   refused (exit 2), naming its size:
   `npx portable-doc render notes.json --format html --standalone --search -o notes.html`.
+- `--standalone` pages let readers enlarge a wide image: an image whose
+  width is known (`portable-doc images --sizes --write` fills it in) and
+  wider than the text column becomes a button named "Enlarge: " and its alt
+  text. A click, Enter or Space opens it at its natural size in a dialog,
+  scrolling when larger than the screen, with its figure's caption and a
+  Close button; Escape closes it too, and focus goes back to the image. The
+  page behind is inert while it is open. `--image-zoom` does this for every
+  image; `"imageZoom": false` in the doc's `meta` turns the default off. One
+  fixed inline script does it, allowed by its hash, using the image's own
+  address; with scripts off the images are plain, and print shows them as
+  they are:
+  `npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html`.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
