@@ -90,14 +90,14 @@ export function sitePages(directory) {
     .sort();
 }
 
-/** The index of `pages` (default: sitePages(directory)). */
-export function buildSearchIndex(directory, pages = sitePages(directory)) {
-  return { schema: 1, entries: pages.flatMap((file) => pageSections(fs.readFileSync(path.join(directory, file), 'utf8')).map((section) => ({ page: file, ...section }))) };
+/** The index of `pages` (default: sitePages(directory)); a page in `topOnly` gives its top section alone. */
+export function buildSearchIndex(directory, pages = sitePages(directory), { topOnly = [] } = {}) {
+  return { schema: 1, entries: pages.flatMap((file) => pageSections(fs.readFileSync(path.join(directory, file), 'utf8')).slice(0, topOnly.includes(file) ? 1 : undefined).map((section) => ({ page: file, ...section }))) };
 }
 
 /** Writes search.json into `directory` from `pages` (default: every page already there) and returns its entry count. */
-export function writeSearchIndex(directory, pages = sitePages(directory)) {
-  const index = buildSearchIndex(directory, pages);
+export function writeSearchIndex(directory, pages = sitePages(directory), options = {}) {
+  const index = buildSearchIndex(directory, pages, options);
   fs.writeFileSync(path.join(directory, 'search.json'), `${JSON.stringify(index)}\n`);
   return index.entries.length;
 }
