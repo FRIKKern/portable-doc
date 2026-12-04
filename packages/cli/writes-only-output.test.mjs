@@ -29,6 +29,7 @@ const ROWS = [
   ['check', ['check', 'messy.json', '--cache', '--cache-file', 'out/cache.json'], ['out/']],
   ['convert', ['convert', 'page.md', 'out/page.md'], ['out/']],
   ['diff', ['diff', 'guide.json', 'notes.json', '--html', '-o', 'out/diff.html'], ['out/']],
+  ['diff', ['diff', '--as-block', 'swap.md', 'mail.md', '--into', 'guide.json', '--after', 'step'], ['guide.json']],
   ['digest', ['digest', '.', '--since', '2026-01-01', '--base-url', 'https://example.org/', '-o', 'out/digest.eml'], ['out/']],
   ['doctor', ['doctor', '.', '--fix'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['excerpt', ['excerpt', 'guide.json', 'notes.json', '--index', 'out/index.json'], ['out/']],
