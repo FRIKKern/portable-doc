@@ -561,7 +561,8 @@ async function runParsed(files, opts, io) {
       return notes.importNotesJsonExport(files[0], output, opts, io);
     }
   }
-  if (/\.zip$/i.test(sniffed) && !isFolder(files[0])) {
+  // A .pdoc.zip is a bundle (its row, import-formats/bundle.js), whatever files it holds.
+  if (/\.zip$/i.test(sniffed) && !/\.pdoc\.zip$/i.test(sniffed) && !isFolder(files[0])) {
     // Asked before BookStack, whose check takes any zip naming data.json, metadata.json too.
     const outline = await import('../outline-wiki-import.js');
     if (outline.isOutline(files[0])) {
