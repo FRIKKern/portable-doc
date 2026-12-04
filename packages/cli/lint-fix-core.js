@@ -4,7 +4,8 @@
 // that jumps a level becomes the level after the one before it, and the headings under it
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
-// team's case (lint.headingCase) is recased, its marks kept; a heading with no id that links reach gets
+// team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
+// mark, its marks kept; a heading with no id that links reach gets
 // the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them.
 
@@ -13,6 +14,7 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixCases } from './lint-case.js';
+import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { links } from './link-list.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
@@ -125,7 +127,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   // First too, so each id is the anchor the links reach in the doc as given.
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given.
-  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case'));
+  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation');
   const before = wording ? anchors(outline(blocks)) : [];
   // Again until a round fixes nothing, so a second fix finds nothing: a recased heading can make a
   // term ("node setup" -> "Node Setup"), a term a doubled word, and "the the the" loses one word a round.
@@ -135,6 +137,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
       ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
       ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
       ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
+      ...(skip.has('heading-punctuation') ? [] : fixHeadingPunctuation(blocks)),
     ];
     if (!found.length) break;
     for (const fix of found) words.push(fix);
