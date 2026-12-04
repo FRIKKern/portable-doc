@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { redactDoc } from './commands/redact.js';
+import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
+import { RedactRefused, redactDoc } from './commands/redact.js';
 import { main } from './index.js';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
@@ -103,6 +104,55 @@ test('a doc nested past the depth limit is refused, not passed or written with i
   const out = path.join(tmp, 'deep-out.json');
   assert.equal((await call([file, '-o', out])).status, 2);
   assert.ok(!fs.existsSync(out), 'nothing is written');
+});
+
+// A doc whose root object holds `wrap` around the email `levels` times, nested in `shape` (object, array or marks).
+function nested(shape, levels) {
+  let v = shape === 'array' ? [`write to ${EMAIL}`] : { note: `write to ${EMAIL}` };
+  for (let i = 0; i < levels; i++) v = shape === 'array' ? [v] : shape === 'marks' ? { type: 'note', marks: [v] } : { inner: v };
+  return { blocks: [{ type: 'paragraph', text: 'Hello.', meta: v }] };
+}
+
+test('redactDoc fails closed past MAX_VALUE_DEPTH in every container, and walks a doc at exactly the limit', () => {
+  for (const shape of ['object', 'array', 'marks']) {
+    let levels = 0;
+    while (walkDepth(nested(shape, levels + 1)) <= MAX_VALUE_DEPTH) levels++;
+    const at = redactDoc(nested(shape, levels));
+    assert.ok(!JSON.stringify(at.doc).includes(EMAIL), `${shape}: the email at the limit is redacted`);
+    assert.equal(at.findings.length, 1, shape);
+    assert.throws(() => redactDoc(nested(shape, levels + 1)), RedactRefused, shape);
+  }
+  let deep = { type: 'paragraph', role: 'private', text: 'gate code' };
+  for (let i = 0; i < 1001; i++) deep = [deep];
+  assert.throws(() => redactDoc({ blocks: [deep] }), RedactRefused, 'a private block past the limit');
+  const cycle = { blocks: [] };
+  cycle.blocks.push(cycle);
+  assert.throws(() => redactDoc(cycle), RedactRefused, 'a cycle');
+  assert.throws(() => redactDoc({ blocks: [{ type: 'paragraph', meta: new Map([['to', EMAIL]]) }] }), RedactRefused, 'a Map');
+});
+
+test('keys, mark attributes, a link outside an array, a private block held by a key and long tokens are all redacted', () => {
+  const GHP = `ghp_${'a1B2'.repeat(80)}`;
+  const JWT = `eyJ${'a'.repeat(2000)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+  const doc = {
+    blocks: [
+      { type: 'paragraph', meta: { [EMAIL]: 'owner', [`${EMAIL} `]: 'other' } },
+      { type: 'paragraph', content: [t('notes', [{ type: 'comment', attrs: { by: EMAIL } }, { type: 'link', href: 'https://example.com/', title: PHONE }])] },
+      { type: 'paragraph', content: { type: 'link', href: 'http://build.internal/', children: [t('board')] } },
+      { type: 'figure', caption: { type: 'paragraph', role: 'private', text: 'gate code' } },
+      { type: 'paragraph', text: `token ${GHP} and ${JWT}.` },
+    ],
+  };
+  const out = JSON.stringify(redactDoc(doc).doc);
+  for (const secret of [EMAIL, PHONE, 'build.internal', 'gate code', 'a1B2', 'aaaaaaaa', 'eyJ']) assert.ok(!out.includes(secret), `${secret.slice(0, 20)} is kept`);
+});
+
+test('the MCP depth limit and redact agree: the CLI refuses what checkDoc refuses', async () => {
+  const file = path.join(tmp, 'deep-array.json');
+  fs.writeFileSync(file, JSON.stringify(nested('array', 1001)));
+  assert.equal((await call([file, '--check'])).status, 2);
+  assert.equal((await call([file, '-o', path.join(tmp, 'deep-array-out.json')])).status, 2);
+  assert.ok(!fs.existsSync(path.join(tmp, 'deep-array-out.json')));
 });
 
 test('a 4 MB run is scanned in linear time', () => {

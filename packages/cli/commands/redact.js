@@ -35,7 +35,8 @@ what was found. Strings in portable-doc.json's redact.allow, and hosts in lint.a
   --keep <kinds>  leave these kinds, comma-separated: ${KINDS.join(', ')}
   --json          print a JSON list of { file, path, kind, length }
 Exit: 0 listed or written, 1 found with --check, 2 usage error, unreadable file, bad JSON, not a doc,
-or a doc that cannot be written.`;
+a doc nested deeper than MAX_VALUE_DEPTH (1,000) levels, which is refused and not written, or a doc
+that cannot be written.`;
 
 export const flags = { '-o': 'out=', '--check': 'check', '--keep': 'keep=', '--json': 'json' };
 
@@ -46,7 +47,7 @@ const ADDRESS = new Set(['href', 'src', 'poster', 'url']);
 const SECRET = new RegExp(`(?<![\\w-])(?:${[
   '(?:AKIA|ASIA)[A-Z0-9]{16}', 'gh[pousr]_[A-Za-z0-9]{36,255}', 'github_pat_\\w{22,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}',
   '[rs]k_(?:live|test)_[A-Za-z0-9]{16,255}', 'sk-[\\w-]{20,255}', 'AIza[\\w-]{35}', 'glpat-[\\w-]{20,255}', 'npm_[A-Za-z0-9]{36}',
-  'eyJ[\\w-]{8,1024}\\.eyJ[\\w-]{8,1024}\\.[\\w-]{8,1024}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----',
+  'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{8,}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----',
 ].join('|')})`, 'g');
 const PHONE = /(?<![\w+])(?:\+\d[\d ().-]{6,22}\d|\(\d{2,4}\) ?\d{3,4}[-. ]\d{4})(?!\d)/g;
 const URL_IN_TEXT = /(?<![\w.+-])(?:https?|ftp):\/\/[^\s<>"'`]{1,2048}/gi;
@@ -56,6 +57,7 @@ const DOMAIN_PART = /[A-Za-z0-9.-]/;
 const NOT_A_TLD = /^(?:png|jpe?g|gif|svg|webp|avif)$/i;
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const isCode = (v) => v.type === 'code' || (Array.isArray(v.marks) && v.marks.some((m) => m === 'code' || (isMap(m) && m.type === 'code')));
+const TOKEN_TAIL = /[\w-]/;
 const isPrivate = (v) => isMap(v) && typeof v.type === 'string' && (v.role === 'private' || (isMap(v.meta) && v.meta.private === true));
 
 /** Bits per character of `s`: how random it looks. */
@@ -80,13 +82,27 @@ function internal(href, allowHosts) {
   return host !== '' && localHost(host) && !isAllowedHost(host.replace(/^\[(.*)\]$/, '$1'), allowHosts) ? host : null;
 }
 
+/** Thrown by redactDoc for a value it cannot read to the end, so nothing of it is passed on unredacted. */
+export class RedactRefused extends Error {
+  constructor(message, code) {
+    super(message);
+    this.code = code;
+  }
+}
+
 /**
  * `input` (not changed) with what must not be published taken out: { doc, findings: [{ path, kind, length }] }, in document
  * order, path the JSON pointer of the string (or the private block) in `input`, length its characters; never the text found.
  * `keep` the kinds left alone, `allow` the strings never redacted, `allowHosts` lint.allowHosts.
+ * Fails closed: throws RedactRefused for a value nested deeper than MAX_VALUE_DEPTH (by walkDepth, as validate and
+ * the MCP argument check count it; a cycle counts as too deep) or holding an object that is not a plain JSON one.
  */
 export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}) {
+  if (walkDepth(input) > MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
   const doc = structuredClone(input);
+  const deeper = (depth) => {
+    if (depth >= MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
+  };
   const skip = new Set(keep);
   const allowed = new Set(allow);
   const hosts = allowHosts.map((h) => h.replace(/^\[(.*)\]$/, '$1').replace(/\.+$/, ''));
@@ -95,13 +111,17 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
   const hidden = new Set();
   const anchors = new Set();
   const ids = (v, depth) => {
-    if (depth >= MAX_VALUE_DEPTH || typeof v !== 'object' || v === null) return;
+    if (typeof v !== 'object' || v === null) return;
+    deeper(depth);
     if (isMap(v) && typeof v.id === 'string') anchors.add(v.id);
     for (const x of Object.values(v)) ids(x, depth + 1);
   };
   const mark = (v, depth) => {
-    if (depth >= MAX_VALUE_DEPTH || typeof v !== 'object' || v === null) return;
-    if (Array.isArray(v)) {
+    if (typeof v !== 'object' || v === null) return;
+    deeper(depth);
+    if (!Array.isArray(v)) {
+      for (const x of Object.values(v)) if (isPrivate(x)) hidden.add(x);
+    } else {
       for (let i = 0; i < v.length; i++) {
         if (!isPrivate(v[i])) continue;
         hidden.add(v[i]);
@@ -139,8 +159,11 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       if (m[0].startsWith('-----BEGIN') && lastEnd >= end) {
         const close = text.indexOf('-----', text.indexOf('-----END', end) + 8);
         end = close === -1 ? text.length : close + 5;
-        SECRET.lastIndex = end;
+      } else {
+        // A token longer than its pattern's bound is taken to its end, not cut with its tail left in.
+        while (end < text.length && TOKEN_TAIL.test(text[end])) end++;
       }
+      SECRET.lastIndex = end;
       add(m.index, end, 'secret');
     });
     each(URL_IN_TEXT, (m) => {
@@ -181,7 +204,8 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
   };
   const unwrap = new WeakSet();
   const walk = (v, ptr, code, depth) => {
-    if (depth >= MAX_VALUE_DEPTH) return v;
+    deeper(depth);
+    if (!Array.isArray(v) && ![Object.prototype, null].includes(Object.getPrototypeOf(v))) throw new RedactRefused(`${ptr || '/'}: not a JSON object or array`, 'bad_argument');
     if (Array.isArray(v)) {
       const out = [];
       v.forEach((x, i) => {
@@ -194,15 +218,34 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       return out;
     }
     const inCode = code || isCode(v);
-    for (const [k, x] of Object.entries(v)) {
+    for (let [k, x] of Object.entries(v)) {
       const at = `${ptr}/${step(k)}`;
+      // A key is words too: one that holds a finding is renamed, never kept.
+      const named = words(k, at, false);
+      if (named !== k) {
+        delete v[k];
+        k = named;
+        for (let n = 2; Object.hasOwn(v, k); n++) k = `${named} ${n}`;
+        v[k] = x;
+      }
+      if (hidden.has(x)) {
+        delete v[k];
+        findings.push({ path: at, kind: 'private', length: JSON.stringify(x).length });
+        continue;
+      }
       if (PLAIN.has(k)) continue;
       if (k === 'marks' && Array.isArray(x)) {
-        v.marks = x.filter((m, j) => !(isMap(m) && m.type === 'link' && typeof (m.attrs?.href ?? m.href) === 'string' && gone(m.attrs?.href ?? m.href, `${at}/${j}/href`)));
+        const marks = [];
+        x.forEach((m, j) => {
+          const mat = `${at}/${j}`;
+          if (isMap(m) && m.type === 'link' && typeof (m.attrs?.href ?? m.href) === 'string' && gone(m.attrs?.href ?? m.href, `${mat}/href`)) return;
+          marks.push(typeof m === 'string' ? words(m, mat, false) : typeof m === 'object' && m !== null ? walk(m, mat, inCode, depth + 1) : m);
+        });
+        v.marks = marks;
       } else if (typeof x === 'string' && ADDRESS.has(k)) {
         const kind = gone(x, at);
         if (kind && k === 'href' && v.type === 'link') unwrap.add(v);
-        else if (kind) v[k] = `[redacted ${kind}]`;
+        if (kind) v[k] = `[redacted ${kind}]`;
       } else if (typeof x === 'string') v[k] = words(x, at, inCode);
       else if (typeof x === 'object' && x !== null) v[k] = walk(x, at, inCode, depth + 1);
     }
@@ -238,13 +281,17 @@ export async function run(args, io) {
       code = 2;
       continue;
     }
-    // redactDoc reads no deeper than MAX_VALUE_DEPTH, so a deeper doc is refused, not passed or written with its deep text kept.
-    if (walkDepth(loaded.doc) > MAX_VALUE_DEPTH) {
-      io.stderr(`${loaded.name}: nested deeper than ${MAX_VALUE_DEPTH} levels\n`);
+    // redactDoc fails closed: a doc it cannot read to the end is refused, never passed or written with text unread.
+    let redacted;
+    try {
+      redacted = redactDoc(loaded.doc, options);
+    } catch (error) {
+      if (!(error instanceof RedactRefused)) throw error;
+      io.stderr(`${loaded.name}: ${error.message}\n`);
       code = 2;
       continue;
     }
-    const { doc, findings } = redactDoc(loaded.doc, options);
+    const { doc, findings } = redacted;
     for (const f of findings) rows.push({ file: loaded.name, ...f });
     if (opts.out === undefined) continue;
     const out = folder ? path.join(opts.out, path.relative(input, file)) : opts.out;
