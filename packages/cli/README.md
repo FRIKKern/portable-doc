@@ -3991,6 +3991,14 @@ nothing is fetched. Every command that reads the file, `lint`, `check`,
 `watch` and `lsp` among them, gets the merged settings; MCP's `config`
 argument and the playground's Settings take the profile names.
 
+For one run, without editing the file, `check`, `lint`, `watch` and `report`
+take `--config <file>`, another `portable-doc.json` read in place of the one
+found (its extends followed, its paths from its own folder), and
+`--config-profile strict`, `relaxed` or a shared file's path, merged under the
+config in effect as an extends at the top of its chain would be, so the file's
+own keys win. Either with `--no-config`, an unknown profile or a file that
+cannot be read exits 2. `check --profile` is still the timing report.
+
 ## In a pre-commit hook or CI
 
 ```sh

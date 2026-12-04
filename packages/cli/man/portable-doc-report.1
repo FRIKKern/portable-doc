@@ -40,6 +40,10 @@ Content\-Security\-Policy, so it opens offline. At most 10,000 docs.
 .IP "\[bu]" 4
 \f[B]\-\-no\-config\f[R] leave portable\-doc.json out, its baseline too
 .IP "\[bu]" 4
+\f[B]\-\-config <file>\f[R] for this run, read this portable\-doc.json instead of the one found above the docs, its extends followed and its paths read from its own folder
+.IP "\[bu]" 4
+\f[B]\-\-config\-profile <profile>\f[R] for this run, merge strict, relaxed or a shared portable\-doc.json under the config in effect, as an extends at the top of its chain would be: the file's own keys win
+.IP "\[bu]" 4
 \f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
 .SH "EXIT STATUS"
 .PP

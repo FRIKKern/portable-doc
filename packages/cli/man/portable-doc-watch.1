@@ -22,6 +22,10 @@ Runs until Ctrl\-C. Not for stdin.
 .IP "\[bu]" 4
 \f[B]\-\-skip, \-\-ignore, \-\-max\-words and \-\-no\-config work as for check, portable\-doc.json included.\f[R]
 .IP "\[bu]" 4
+\f[B]\-\-config <file>\f[R] for this run, read this portable\-doc.json instead of the one found above the docs, its extends followed and its paths read from its own folder
+.IP "\[bu]" 4
+\f[B]\-\-config\-profile <profile>\f[R] for this run, merge strict, relaxed or a shared portable\-doc.json under the config in effect, as an extends at the top of its chain would be: the file's own keys win
+.IP "\[bu]" 4
 \f[B]\-\-fix\f[R] first tidy each saved doc in place, as upgrade \-\-write, lint \-\-fix (not with \-\-skip lint, \-\-ignore rules left), toc \-\-write (a doc with a toc block) and format \-\-write do, writing it back only when its bytes change and naming it (file: fixed lint 1, toc, layout); then check it. Its own write is not checked again. Docs are tidied only when saved.
 .IP "\[bu]" 4
 \f[B]\-\-report <file>\f[R] also write report's HTML page of the folder after the first check, and again after a save only when the report's data changed; never a doc, and its own write is not checked. At most 10,000 docs, as report.

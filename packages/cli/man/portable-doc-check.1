@@ -78,6 +78,10 @@ for a rule portable\-doc.json's lint.severity sets); then one line per check wit
 .IP "\[bu]" 4
 \f[B]\-\-no\-config\f[R] leave portable\-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
 .IP "\[bu]" 4
+\f[B]\-\-config <file>\f[R] for this run, read this portable\-doc.json instead of the one found above the docs, its extends followed and its paths read from its own folder
+.IP "\[bu]" 4
+\f[B]\-\-config\-profile <profile>\f[R] for this run, merge strict, relaxed or a shared portable\-doc.json under the config in effect, as an extends at the top of its chain would be: the file's own keys win
+.IP "\[bu]" 4
 \f[B]\-\-stdin\-filename <path>\f[R] read the doc from stdin and name it by path, with the portable\-doc.json found from its folder and relative links resolved from there; the file there is never read or written. Cannot go with \-\-fix, \-\-staged, \-\-since, \-\-cache, \-\-sarif, \-\-junit or \-\-gitlab
 .IP "\[bu]" 4
 \f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0

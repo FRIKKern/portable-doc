@@ -24,10 +24,10 @@ const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
 /** The cache file: --cache-file's, else .portable-doc-cache.json beside portable-doc.json, else in the current folder. */
 export const cachePath = (opts, config) => opts.cacheFile ?? (config ? path.join(config.dir, CACHE_FILE) : CACHE_FILE);
 
-/** A hash of all but a doc's bytes that sets its problems: portable-doc.json as written, the lint options and the CLI version. */
+/** A hash of all but a doc's bytes that sets its problems: portable-doc.json as written, --config-profile, the lint options and the CLI version. */
 export function settingsOf(config, options) {
-  const text = config ? fs.readFileSync(config.file, 'utf8') : null;
-  return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.citeKeys ? [...options.citeKeys].sort() : null]));
+  const text = config?.file ? fs.readFileSync(config.file, 'utf8') : null;
+  return hash(JSON.stringify([VERSION, text, ...(config?.profile ? [config.profile] : []), [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.citeKeys ? [...options.citeKeys].sort() : null]));
 }
 
 /** The cache in `file` as { links, docs }; none yet, or one with other settings, is empty, and one it cannot use says so in one line. */
