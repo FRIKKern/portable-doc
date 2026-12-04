@@ -56,7 +56,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const hash = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** Whether a changed path under the watched folder, relative to it, is a doc to recheck. */
-function isDoc(rel) {
+export function isDoc(rel) {
   const parts = rel.split(/[\\/]/);
   const base = parts.at(-1);
   if (!base.endsWith('.json') || base === CONFIG_FILE) return false;

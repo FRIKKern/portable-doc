@@ -46,6 +46,7 @@ function samples({ git = false } = {}) {
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
@@ -70,6 +71,8 @@ const RUNS = {
   outline: { args: (d) => ['outline', d, '--json'] },
   redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
+  // A copy of b.json beside it, so the shape checks a real group.
+  duplicates: { args: (d) => (fs.copyFileSync(`${d}/b.json`, `${d}/c.json`), ['duplicates', d, '--json', '--min-words', '3']) },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },

@@ -152,6 +152,9 @@ With portable-doc.json's "references" doc, a [@key] citation completes after [@ 
 each with its entry's first words, filtered as typed; hover on a key shows its entry's full line; and a
 key with no entry gets a Warning, code citation-missing, with a quick fix to the closest key. The doc
 is read under 32 MiB, again only when it changes on disk; keys are read as check's links check reads them.
+With portable-doc.json's "vars", each {{name}} it defines gets an inlay hint of its value ("= 2.3"),
+typing {{ completes the var names with their values, and check's vars problems (an unknown name, with the
+closest var) are Warnings; {{name}} in code gets nothing, as check reads vars. A changed config shows at once.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
   --baseline <file>  hold every doc's problems against this baseline instead of portable-doc.json's
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
@@ -352,5 +355,9 @@ citation offers each key of that doc with its entry's first words (\`Lamport, L.
 line; and a key with no entry gets a Warning, code \`citation-missing\`, with a
 quick fix to the closest key (\`lamprt1994\` to \`lamport1994\`). Keys are read as
 \`check\`'s links check reads them; the doc is read only under 32 MiB, and again
-only when it changes on disk. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+only when it changes on disk. With \`"vars"\` in \`portable-doc.json\`, each
+\`{{name}}\` it defines gets an inlay hint of its value (\`= 2.3\`), typing
+\`{{\` completes the var names with their values, and \`check\`'s vars problems
+(\`unknown-var\`, naming the closest var) are Warnings; a \`{{name}}\` in code
+gets nothing, as \`check\` reads vars. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;

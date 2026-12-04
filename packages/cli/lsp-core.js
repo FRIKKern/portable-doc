@@ -15,6 +15,7 @@
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
 // [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js),
+// {{name}} vars hinted with their value, completed and warned on against portable-doc.json's vars (lsp-vars.js),
 // a doc rendered for the editor's preview pane, with a notification as it changes (lsp-preview.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
@@ -62,6 +63,7 @@ import { onSaveAsked, onSaveFor, willSaveEdits } from './lsp-on-save.js';
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
 import { prepareTagRename, renameTag } from './lsp-rename-tag.js';
 import { tagIndex } from './lsp-tags.js';
+import { varCompletion, varDiagnostics, varHints } from './lsp-vars.js';
 import { prepareTitleRename, renameTitle } from './lsp-rename-title.js';
 import { selectionRanges } from './lsp-select.js';
 import { documentHighlights } from './lsp-highlight.js';
@@ -184,8 +186,8 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
-/** Every check a doc gets, open or on disk: diagnostics, then its dead links and citations of no reference, each linked to its docs page. */
-export const docDiagnostics = (text, file, held = null, today = utcToday(), problems = undefined) => described([...diagnostics(text, file, held, today, problems), ...linkDiagnostics(text, file), ...citationDiagnostics(text, file)]);
+/** Every check a doc gets, open or on disk: diagnostics, then its dead links, citations of no reference and check's vars problems (lsp-vars.js), each linked to its docs page. */
+export const docDiagnostics = (text, file, held = null, today = utcToday(), problems = undefined) => described([...diagnostics(text, file, held, today, problems), ...linkDiagnostics(text, file), ...citationDiagnostics(text, file), ...varDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -284,6 +286,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
     pending.set(uri, timer);
   };
   let lensRefresh = false;
+  let hintRefresh = false;
   let lensAsks = 0;
   let tocAsks = 0;
   let fixAsks = 0;
@@ -321,6 +324,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         headings.start(roots);
         backlinks.start(roots);
         lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
+        hintRefresh = p.capabilities?.workspace?.inlayHint?.refreshSupport === true;
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
@@ -343,6 +347,8 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
           for (const uri of docs.keys()) check(uri);
           followSaving();
         }
+        // A changed portable-doc.json may move a {{var}}'s value: a client that can refresh inlay hints is asked to.
+        if (hintRefresh && configChanged(p)) send(frame({ jsonrpc: '2.0', id: `portable-doc-hints-${++lensAsks}`, method: 'workspace/inlayHint/refresh' }));
         addresses.forget();
         tags.forget();
         forgetWikiPages();
@@ -402,7 +408,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
         if (text !== undefined && isConfig(fileOf(p.textDocument.uri))) return reply(m.id, configCompletion(text, p.position));
-        return reply(m.id, text === undefined ? null : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? tags.complete(text, p.position, p.textDocument.uri) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : (varCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? tags.complete(text, p.position, p.textDocument.uri) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);
@@ -466,7 +472,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/inlayHint': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...inlayHints(text, p.range), ...footnoteHints(text, p.range)]);
+        return reply(m.id, text === undefined ? [] : [...inlayHints(text, p.range), ...footnoteHints(text, p.range), ...varHints(text, p.range, fileOf(p.textDocument.uri))]);
       }
       case 'textDocument/semanticTokens/full': {
         const text = docs.get(p.textDocument?.uri);
