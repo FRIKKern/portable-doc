@@ -24,11 +24,10 @@ export function secondDoc(text, name = '') {
   if (type?.cli) return { error: useCli(name, type.cli) };
   if (overCap(text)) return { error: `${what} is too big to compare (over ${MB} MB)` };
   let json = text;
-  if (type ? type.read : !/^﻿?\s*[[{]/.test(text)) {
-    const made = type ? type.read(text, name) : docFromMarkdown(text);
-    if (made.error) return { error: `${what}: ${made.error}` };
-    json = made.text;
-  }
+  // A .json file's read gives undefined unless it is an OpenAPI description: other JSON is taken as it is.
+  const made = type ? type.read?.(text, name) : /^﻿?\s*[[{]/.test(text) ? undefined : docFromMarkdown(text);
+  if (made?.error) return { error: `${what}: ${made.error}` };
+  if (made) json = made.text;
   const parsed = parseJson(json);
   if (!parsed.ok) return { error: `${what} is not JSON: ${parsed.error.message}` };
   if (!asDoc(parsed.value)) return { error: `${what} is not a doc: it has no blocks` };

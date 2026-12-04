@@ -50,6 +50,7 @@ const SAMPLES = {
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
   canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack *water*","x":0,"y":0,"width":200,"height":60},{"id":"b","type":"file","file":"setup.md","x":0,"y":100,"width":200,"height":60}],"edges":[{"id":"e","fromNode":"a","toNode":"b","label":"then"}]}',
+  openapi: JSON.stringify({ openapi: '3.0.3', info: { title: 'Notes', version: '1.0' }, paths: { '/notes': { get: { summary: 'List notes', responses: { 200: { description: 'The notes' } } } } } }),
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
   dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
@@ -61,15 +62,17 @@ async function cli(format) {
   const dir = fs.mkdtempSync(path.join(tmp, `${format}-`));
   const file = path.join(dir, `doc.${FORMATS[format].ext}`);
   fs.writeFileSync(file, SAMPLES[format]);
+  // A format read from a .json file (OpenAPI) writes its doc beside it under another name.
+  const out = FORMATS[format].ext === 'json' ? 'out.json' : 'doc.json';
   let stdout = '';
   const io = { stdout: (t) => void (stdout += t), stderr: () => {}, readStdin: async () => '', stdinIsTTY: false };
-  assert.equal(await main(['import', file, '-o', path.join(dir, 'doc.json'), '--json'], io), 0, format);
+  assert.equal(await main(['import', file, '-o', path.join(dir, out), '--json'], io), 0, format);
   const { notices } = JSON.parse(stdout);
-  const doc = JSON.parse(fs.readFileSync(path.join(dir, 'doc.json'), 'utf8'));
+  const doc = JSON.parse(fs.readFileSync(path.join(dir, out), 'utf8'));
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^(?:doc\.(?:json|[a-z]+)|out\.json)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }
