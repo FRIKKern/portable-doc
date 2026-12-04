@@ -38,7 +38,7 @@ export function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase?, dictionaries?, words?, severity?, tags?, domains? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave?, overdue?, debounceMs?, maxProblems? }, baseline }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase?, dictionaries?, words?, severity?, tags?, domains?, dateFormat? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave?, overdue?, debounceMs?, maxProblems? }, baseline }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
  * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
@@ -195,7 +195,7 @@ export function parseConfig(data, name = 'config', file = null) {
  * `opts` with the config's lint choices filled in where no flag gave one: --ignore or --only
  * on the command line replaces both of the file's rule lists, --max-words its maxWords and
  * --max-sentence-words its maxSentenceWords. Its terms
- * and headingCase are taken as they are, as no flag gives them, and so are severity (lint.severity), tags (lint.tags) and domains (lint.domains).
+ * and headingCase are taken as they are, as no flag gives them, and so are severity (lint.severity), tags (lint.tags), domains (lint.domains) and dateFormat (lint.dateFormat).
  */
 export function withLint(opts, config) {
   if (!config) return opts;
@@ -212,6 +212,7 @@ export function withLint(opts, config) {
   if (config.lint.severity) out.severity = config.lint.severity;
   if (config.lint.tags) out.tags = config.lint.tags;
   if (config.lint.domains) out.domains = config.lint.domains;
+  if (config.lint.dateFormat) out.dateFormat = config.lint.dateFormat;
   return out;
 }
 

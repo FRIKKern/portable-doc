@@ -34,6 +34,7 @@ export const LINT_OPTIONS = {
   ],
   'tag-unknown': [{ key: 'tags', type: 'list of tags', default: 'unset: the rule is off', meaning: 'The tags a doc may use.', example: ['ops', 'billing'] }],
   'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
+  'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -49,7 +50,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'date-format', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -145,6 +146,12 @@ export const LINT_EXAMPLES = {
   'link-self': {
     fails: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#tides', 'the tide tables'), '.')],
     fixed: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link(tides, 'the tide tables'), '.')],
+  },
+  'date-format': {
+    options: { dateFormat: 'iso' },
+    config: { lint: { dateFormat: 'iso' } },
+    fails: [para('High water on 25/12/2026 is at six.')],
+    fixed: [para('High water on 2026-12-25 is at six.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

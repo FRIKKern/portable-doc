@@ -52,7 +52,9 @@ a code block or code tab with no language (code-language; text names plain text)
 heading ending in . : ; or , (heading-punctuation; not an ellipsis, etc., e.g., i.e. or Inc.),
 one alt text on images of different sources (alt-repeated) and a link to the doc itself, its
 first heading or the heading of the section it sits in (link-self; toc links left alone; the
-doc's file, or the --stdin-filename one, names its own ./doc.json links).
+doc's file, or the --stdin-filename one, names its own ./doc.json links). With lint.dateFormat
+(iso, long, us-long, dmy, dmy-dot or mdy), a date in the doc's words in another form (date-format;
+04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -65,7 +67,7 @@ A note is read as import reads it, so block paths in the output are its imported
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
-             heading-punctuation, alt-repeated, link-self, alt-long, terms
+             heading-punctuation, alt-repeated, link-self, date-format, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -74,6 +76,7 @@ A note is read as import reads it, so block paths in the output are its imported
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
+             write a date that reads one way only in lint.dateFormat's form,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
@@ -98,7 +101,7 @@ would change (left as it is), or an output that cannot be written.`;
 
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
-/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains. */
+/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.dateFormat` as lint.dateFormat. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
@@ -167,7 +170,7 @@ export async function run(args, given) {
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -179,7 +182,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, fileName: file === '-' ? io.stdinFilename : file }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);

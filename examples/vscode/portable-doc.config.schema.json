@@ -107,6 +107,7 @@
               "heading-punctuation",
               "alt-repeated",
               "link-self",
+              "date-format",
               "alt-long",
               "terms"
             ]
@@ -137,6 +138,17 @@
             "minLength": 1
           },
           "description": "The hosts docs may link to, such as [\"example.com\", \"*.example.org\"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them."
+        },
+        "dateFormat": {
+          "enum": [
+            "iso",
+            "long",
+            "us-long",
+            "dmy",
+            "dmy-dot",
+            "mdy"
+          ],
+          "description": "The form date-format holds dates in a doc's words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset."
         }
       },
       "additionalProperties": false,
@@ -300,6 +312,7 @@
           "heading-punctuation",
           "alt-repeated",
           "link-self",
+          "date-format",
           "alt-long",
           "terms"
         ]

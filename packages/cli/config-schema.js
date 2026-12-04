@@ -5,6 +5,7 @@
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
+import { DATE_FORMATS } from './lint-dates.js';
 import { RULES } from './lint-core.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
@@ -64,6 +65,7 @@ export function configSchema() {
             items: { type: 'string', minLength: 1 },
             description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
           },
+          dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

@@ -60,6 +60,8 @@ export function codeActions(text, params, options) {
     return edit(startOf(pointer), endOf(pointer), '');
   };
   const actions = [];
+  // date-format's fix writes a long form's month in the doc's language.
+  const dates = { format: options.dateFormat, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined };
   if (wanted('quickfix')) {
     const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
     // One parse and one fix pass per rule, not per problem, with lint --fix's functions and every other rule
@@ -69,7 +71,7 @@ export function codeActions(text, params, options) {
       if (!passes.has(rule)) {
         const copy = JSON.parse(body);
         const skip = new Set(RULES.filter((r) => r !== rule));
-        const fixes = [...fixTags(copy, options.tags, skip), ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase).fixes];
+        const fixes = [...fixTags(copy, options.tags, skip), ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes];
         passes.set(rule, { copy, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
       }
       return passes.get(rule);
@@ -104,7 +106,7 @@ export function codeActions(text, params, options) {
   }
   if (wanted('source.fixAll')) {
     const copy = JSON.parse(body);
-    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase).fixes];
+    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase, false, undefined, dates).fixes];
     if (fixes.length) actions.push({ title: `Fix all ${fixes.length} lint ${fixes.length === 1 ? 'problem' : 'problems'} lint --fix can`, kind: 'source.fixAll', edit: edit(shift, text.length, jsonText(copy)) });
   }
   return actions;

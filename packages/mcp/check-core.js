@@ -20,9 +20,9 @@ export function validateRows(doc) {
   return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
 }
 
-/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, fileName } = {}) =>
-  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, fileName }).filter((p) => !skip.has(p.rule)), severity);
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, date form and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, dateFormat, fileName } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, dateFormat, fileName }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {
