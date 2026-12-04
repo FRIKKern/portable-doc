@@ -173,7 +173,7 @@ export const RUN = {
 const declaresLocalSize = (doc) => sizedImages(blocksOf(doc)).some((r) => isRelative(r.src));
 
 /** The kinds of portable-doc.json (`config`) for RUN.structure: { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
-function kindsOf(config) {
+export function kindsOf(config) {
   if (!config?.kinds) return null;
   const globs = Object.entries(config.kinds).map(([name, k]) => [name, [k.match ?? []].flat().map((g) => globRegex(g.replace(/^\.\//, '')))]);
   const of = (file) => {

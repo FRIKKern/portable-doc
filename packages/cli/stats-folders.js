@@ -47,9 +47,9 @@ export const folderLines = (rows, total) =>
 const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const tableRow = (cells) => `| ${cells.join(' | ')} |\n`;
 
-/** The same as a Markdown table, a bold Total row last. */
-export const folderTable = (rows, total) =>
-  tableRow(['Folder', 'Docs', 'Words', 'Headings', 'Links', 'Images', 'Minutes']) +
+/** The same as a Markdown table, a bold Total row last; `head` names the first column (stats --by tag: Tag). */
+export const folderTable = (rows, total, head = 'Folder') =>
+  tableRow([head, 'Docs', 'Words', 'Headings', 'Links', 'Images', 'Minutes']) +
   tableRow(['---', ...COLUMNS.map(() => '---:')]) +
   rows.map((r) => tableRow([cell(shown(r.folder)), ...COLUMNS.map((k) => r[k])])).join('') +
   tableRow(['**Total**', ...COLUMNS.map((k) => total[k])]);
