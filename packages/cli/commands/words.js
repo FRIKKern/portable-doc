@@ -8,12 +8,14 @@ import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
+import { CODE_TYPES, WORD, addCounts, countTop, proseText, topLine, topRows } from '../words-top.js';
 import { listTypes } from './types.js';
 
 export const order = 7.65;
 export const synopsis = '[file...]';
 export const summary = 'list every distinct word in docs with its count and first place, for spell checks';
 export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--skip-type <types>] [--min N] [--json]
+  [--top [N] [--bigrams] [--per-doc]]
 
 Each distinct word of the docs' plain text, most frequent first, then by word: its count, the
 word and the file and block path where it is first seen. A word is a run of letters and digits
@@ -27,14 +29,21 @@ A note is read as import reads it, so block paths in the output are its imported
                    and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+  --top [N]        list instead the N words used most, 1 to 500 (default 30): count, word and
+                   share of all words, by count then word. Code, link addresses and ids are not
+                   read; words fold as search folds them (case, accents), a word ending in s counts
+                   with the word without it when both are used, and search's common words are left
+                   out. With --json, a list of { word, count, share }
+  --bigrams        with --top, count two words side by side on one line instead
+  --per-doc        with --top, each doc's own list (default 10 each), under its file name; with
+                   --json, a list of { file, words }
 ${PICK_USAGE}
 Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=', '--top': 'top=', '--bigrams': 'bigrams', '--per-doc': 'perDoc' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
-const WORD = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu;
 
 /** A word's key: Unicode case folding (upper then lower, so ß and SS, ς and σ meet), one apostrophe. */
 export const fold = (w) => w.normalize('NFC').replace(/’/g, "'").toUpperCase().toLowerCase();
@@ -131,8 +140,23 @@ function skipTypes(value) {
 
 const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r.places[0].path)}\n`;
 
+/** --top's rows for `docs` ([{ file, blocks }]): one list, or with `perDoc` [{ file, words }]. */
+function topOf(docs, skip, { top, min, bigrams, perDoc }) {
+  const all = new Set(CODE_TYPES);
+  for (const type of skip) all.add(type);
+  const each = docs.map((d) => ({ file: d.file, counted: countTop(proseText(d.blocks, all), { bigrams }) }));
+  if (perDoc) return each.map((d) => ({ file: d.file, words: topRows(d.counted, { top, min }) }));
+  return topRows(each.reduce((sum, d) => addCounts(sum, d.counted), { counts: new Map(), total: 0 }), { top, min });
+}
+
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  // A bare --top (last, or before a word that is not a number) takes the default.
+  const given = args.map((a, i) => (a === '--top' && !/^[0-9]+$/.test(args[i + 1] ?? '') ? '--top=default' : a));
+  const { files, opts } = parseArgs(flags, given);
+  const topMode = opts.top !== undefined;
+  if (!topMode && (opts.bigrams || opts.perDoc)) throw new UsageError('--bigrams and --per-doc work only with --top');
+  if (topMode && opts.notIn !== undefined) throw new UsageError('--not-in does not go with --top');
+  const top = opts.top === 'default' || !topMode ? (opts.perDoc ? 10 : 30) : number('--top', opts.top, { max: 500 });
   const min = number('--min', opts.min, { fallback: 1 });
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
@@ -151,6 +175,12 @@ export async function run(args, io) {
     }
     const doc = input.doc;
     docs.push({ file: input.name, blocks: Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [] });
+  }
+  if (topMode) {
+    const rows = topOf(docs, skip, { top, min, bigrams: Boolean(opts.bigrams), perDoc: Boolean(opts.perDoc) });
+    const text = opts.perDoc ? rows.map((d) => `${shown(d.file)}\n${d.words.map((r) => `  ${topLine(r)}`).join('')}`).join('') : rows.map(topLine).join('');
+    io.stdout(opts.json ? jsonText(rows) : text);
+    return failed ? 2 : 0;
   }
   const rows = wordList(docs, skip).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
@@ -180,4 +210,13 @@ samples stay out of the list; an alias stands for its type, and an unknown
 type exits 2 and names the closest one. \`--min 3\` hides words seen fewer than three times.
 \`--json\` prints a list of \`{ word, count, places }\`, with up to five
 \`{ file, path }\` places per word. Exit 0 when listed, 1 when \`--not-in\`
-lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.`;
+lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+\`--top\` lists instead the 30 words the docs use most (\`--top 10\` for ten, up
+to 500), with each one's count and share of all words, so writers spot
+overused jargon and a team sees its real vocabulary. Code, link addresses and
+ids are not read, words fold as search folds them (case and accents), a word
+ending in s counts with the word without it when the docs use both, and the
+common words search skips are left out. \`--bigrams\` counts two words side by
+side instead, such as \`rate limit\`; \`--per-doc\` gives each doc its own top
+ten; \`--json\` prints \`{ word, count, share }\` rows.`;

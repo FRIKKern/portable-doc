@@ -1,8 +1,9 @@
 {
-  "description": "rename <from> [<to>] [--title <title>] --json: the move, the new title and each link it rewrote", "type": "object",
+  "description": "rename <from> [<to>] [--title <title>] --json: the move, each file a folder move took, the new title and each link it rewrote", "type": "object",
   "additionalProperties": false, "required": ["changed"],
   "properties": {
     "moved": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+    "files": {"type": "array", "items": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}},
     "retitled": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
     "changed": {
       "type": "array",

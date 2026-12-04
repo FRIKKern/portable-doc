@@ -2174,6 +2174,19 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--trend week` (or `month`) says whether the docs are growing, shrinking
+or rotting: at the end of each week (UTC, from Monday) or month it reads the
+last commit before that end from git, git run without a shell, and counts the
+docs under the files and folders given there as `stats` counts them: one
+row per period, from the first commit's to the newest's, with its docs, words
+and top-level sections. `--since 2026-01-31` leaves out the periods before
+the date, and only the newest 104 periods are kept. `--problems` adds each
+period's `check` problems by check (validate, lint and links, lint with
+`portable-doc.json`'s choices; links are checked against the folder now).
+Each version is read once, up to 32 MiB, as `history` reads it.
+`--json` prints `[{ period, docs, words, sections, problems }]`,
+`problems` null without `--problems`. Outside a git repository it exits 2.
+`report --trend` draws the same series on the report page.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -2436,6 +2449,15 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+`--top` lists instead the 30 words the docs use most (`--top 10` for ten, up
+to 500), with each one's count and share of all words, so writers spot
+overused jargon and a team sees its real vocabulary. Code, link addresses and
+ids are not read, words fold as search folds them (case and accents), a word
+ending in s counts with the word without it when the docs use both, and the
+common words search skips are left out. `--bigrams` counts two words side by
+side instead, such as `rate limit`; `--per-doc` gives each doc its own top
+ten; `--json` prints `{ word, count, share }` rows.
 
 ## Terms
 
@@ -3337,6 +3359,17 @@ wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
 
+Reorganising a tree moves whole folders. Given a folder and its new path
+(`rename guides handbook/guides`), `rename` moves each doc under the
+folder, and each file under it that a doc links, such as an image, to the
+same place under the new path, with `git mv` where git tracks the file. In
+one pass it rewrites each address into the folder from outside, each address
+from a moved doc to a file outside, and an address between moved docs only
+if their places changed. Wikilinks stay, as no file name changes. It prints
+a line per moved file before the rewritten addresses; `--json` adds
+`files: [{ from, to }]`. A new path inside the folder is refused, and so is
+a file already at a new path, unless `--force`.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
@@ -4001,6 +4034,14 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+`--trend week` (or `month`) adds a Growth section: the docs' words and
+count per period, read from git as `stats --trend` reads them, drawn as
+an inline SVG line chart (words solid on the left axis, docs dashed on the
+right) with no chart library, and beside it a table of each period's docs,
+words, sections and problems by check for screen readers. In JSON the data
+gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
+with `--markdown`; outside a git repository it exits 2.
 
 ## Watch
 
