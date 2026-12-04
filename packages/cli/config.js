@@ -127,10 +127,10 @@ function givenFile(flag, value, why = ' cannot be read') {
 }
 
 /** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
-const outside = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+export const outside = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 
 /** The folder at or above `dir` holding .git, the repo's root; `dir` itself outside git. */
-function repoRoot(dir) {
+export function repoRoot(dir) {
   let root = dir;
   while (!fs.existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
   return fs.existsSync(path.join(root, '.git')) ? root : dir;
