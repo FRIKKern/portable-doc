@@ -86,3 +86,26 @@ test('a hostile export (50,000 pages, a tree 10,000 deep, a 4 MB page) ends with
   for (const code of ['import_work_spent index.html', 'import_work_spent big.html', 'confluence_tree_flattened index.html']) assert.ok(codes.has(code), code);
   assert.equal(json(tmp, 'hostile-out', 'a', 'index.json').title, 'A');
 });
+
+test("index.html is read only as the export's own regular file, within the work budget", () => {
+  const linked = path.join(tmp, 'linked');
+  fs.mkdirSync(linked, { recursive: true });
+  for (const f of ['Home_1.html', 'Child-One_2.html', 'Child-Two_3.html']) fs.copyFileSync(path.join(exp, f), path.join(linked, f));
+  fs.symlinkSync(path.join(exp, 'index.html'), path.join(linked, 'index.html'));
+  assert.equal(isConfluenceHtml(linked), false);
+  const out = path.join(tmp, 'linked-out');
+  assert.deepEqual(importConfluenceHtml(linked, out), { error: { kind: 'read', message: 'index.html is not a regular file of the export' } });
+  assert.equal(fs.existsSync(out), false, 'no doc is written');
+  const size = fs.statSync(path.join(exp, 'index.html')).size;
+  const read = fs.readFileSync;
+  let reads = 0;
+  fs.readFileSync = (...args) => (String(args[0]).endsWith('index.html') && reads++, read(...args));
+  try {
+    const got = importConfluenceHtml(exp, path.join(tmp, 'small-out'), { limits: { budget: size - 1 } });
+    assert.deepEqual(got.error, { kind: 'read', message: `index.html is over the import's work budget of ${size - 1}` });
+  } finally {
+    fs.readFileSync = read;
+  }
+  assert.equal(reads, 0, 'index.html is not read');
+  assert.equal(fs.existsSync(path.join(tmp, 'small-out')), false);
+});
