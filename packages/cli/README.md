@@ -93,6 +93,7 @@ published before `@portable-doc/cli`.
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`rename <old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run]`](#rename) | move or retitle a doc and rewrite every link to it across the folder |
+| [`archive [folder] --unchanged-for <duration> [--to <folder>] [--include-linked] [--dry-run] [--json]`](#archive) | move docs nobody links to or has changed in a while into an archive folder, relinking them |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
@@ -776,6 +777,15 @@ $ cat notes.json | npx portable-doc render --format text
   text, named on stderr. A section's notes blocks are its speaker notes. The
   file holds no clock, so the same doc writes the same bytes. `-o` is needed,
   and `--section` works as for html.
+- `--format gemtext` prints the doc as Gemini gemtext (`.gmi`) for Gemini
+  capsules: `#`, `##` and `###` headings (deeper levels as `###`), a paragraph
+  one line, each link a `=> address words` line after its paragraph, an image
+  `=> src alt`, list items as `*` lines (nested ones flattened, numbered ones
+  keeping their number), `>` quotes, code, diagrams and tables in
+  preformatted blocks, a callout a `>` line of its label then its body, and
+  the footnotes as a list at the end. A line of text that would read as
+  gemtext line syntax gets a zero-width space first; only safe addresses are
+  written. `-o` and `--section` work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -2937,6 +2947,33 @@ it, refuses the move and nothing is written (exit 2), and so does a new path
 that is there already. It reads at most 10,000 docs, each at most 32 MiB,
 and stops with a message past that; a `.json` file that is not a doc, such
 as `package.json`, is skipped.
+
+## Archive
+
+```console
+$ npx portable-doc archive docs --unchanged-for 180d --dry-run
+docs/projects/2024-launch.json: unchanged 412 days, 0 links in
+$ npx portable-doc archive docs --unchanged-for 180d
+docs/projects/2024-launch.json -> docs/archive/projects/2024-launch.json
+```
+
+Docs folders fill with pages from old projects that nobody reads, links to
+or updates, and they crowd search and reports. `archive` moves each doc
+under the folder whose last git commit is at least `--unchanged-for` old
+(`180d`, `26w`, `6m` or `1y`) and that no doc outside the archive links
+to, by address or `[[wikilink]]`, into the archive folder (`--to`, default
+`archive` in the folder) at the same path, with `git mv`. Each moved doc
+gets `meta.archived` set to today, and every link to it across the git
+checkout is rewritten as `rename` rewrites it. `--include-linked` moves
+linked docs too.
+
+A doc with `meta.pinned: true`, one matching `portable-doc.json`'s
+`archive.keep` globs (such as `["policies/**"]`), one never committed,
+one already in the archive and the folder's `index.json` stay where they
+are. `--dry-run` lists each candidate with its age in days and its inbound
+links and moves nothing; `--json` prints `{ candidates, moved, changed }`.
+Outside a git checkout it stops (exit 2), as it does when a doc would not
+validate after the change or its archive path is taken: nothing is moved.
 
 ## Replace
 

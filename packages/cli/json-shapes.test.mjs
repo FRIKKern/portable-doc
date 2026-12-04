@@ -47,6 +47,7 @@ function samples({ git = false } = {}) {
 const RUNS = {
   anchors: { args: (d) => ['anchors', d, '--json'] },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
+  archive: { args: (d) => ['archive', d, '--unchanged-for', '0d', '--dry-run', '--json'], git: true },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
   cite: { args: (d) => ['cite', d, '--references', `${d}/b.json`, '--json'] },

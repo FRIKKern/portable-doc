@@ -388,6 +388,21 @@
         ]
       },
       "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
+    },
+    "archive": {
+      "type": "object",
+      "description": "What portable-doc archive does.",
+      "properties": {
+        "keep": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs, from this file's folder, of docs archive never moves, such as \"policies/**\"."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
