@@ -1575,6 +1575,24 @@ keeps it. No address is fetched and no file read. Every line and link search is 
 meter; where it runs out the rest is one paragraph, with the `budget` notice. `import capsule.gmi` and
 `convert --from gemtext` read it.
 
+## From Zim
+
+`fromZim(text, limits, { page })` reads a Zim desktop wiki page (a notebook's `.txt` that opens with
+`Content-Type: text/x-zim-wiki`) into `{ doc, notices }`. The header lines up to the first blank give
+`meta.date` from `Creation-Date`. `======` to `==` lines are headings, six `=` level 1 and the first of
+those the doc's title; `**bold**`, `//italic//`, `__highlight__`, `~~strike~~`, `''verbatim''`, `^{sup}`
+and `_{sub}` are marks. `[[Page:Sub#part|words]]` links to `./Page/Sub.json#part` and `[[+Child]]` to
+`./<page>/Child.json`, as the folder import names those docs (`page` is the page's file name); a web
+address is kept when `safeUrl` keeps it. `{{./image.png?width=200}}` is an image with its width, kept as
+written and never read. `*`, `1.` and `a.` items nest by tab; `[ ]`, `[*]`, `[x]` and `[>]` items make a
+checklist, `[*]` checked, `[x]` struck out and `[>]` moved kept unchecked with one `markup_kept_as_text`
+notice. `'''` blocks and `{{{code: lang="python"` objects are code; any other `{{{object` keeps its words,
+one `markup_kept_as_text` notice per kind. A tab-indented run is a blockquote and `@tag` a tag, gathered
+in `meta.tags`. A path with a `..` step, or led by `/` or `~`, keeps only its words. Every line and inline
+run is charged on the import's meter; where it runs out the rest is one paragraph, with the `budget`
+notice. `import Home.txt` reads a `.txt` with that header line as Zim and any other as plain text;
+`convert --from zim` reads it too.
+
 ## From Typst
 
 `fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
