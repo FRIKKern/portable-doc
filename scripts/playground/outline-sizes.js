@@ -12,6 +12,44 @@ import { MAX_DOC_BYTES, overCap } from './share.js';
 /** A section at or past this percent of a limit is near it. */
 export const NEAR_PERCENT = 90;
 
+/** A section over OUTSIZED_WORDS words and more than OUTSIZED_TIMES its siblings' median words is outsized. */
+export const OUTSIZED_TIMES = 3;
+export const OUTSIZED_WORDS = 300;
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+// Sets each heading row's outsized: { times, line } when its section is far longer than its siblings
+// (the other headings of its level under the same parent heading), else null. A lone heading has none.
+function markOutsized(blocks, root, rows) {
+  const groups = new Map();
+  const parents = [];
+  blocks.forEach((b, i) => {
+    if (!isTopHeading(b)) return;
+    const level = levelOf(b);
+    while (parents.length && parents.at(-1).level >= level) parents.pop();
+    const key = `${parents.at(-1)?.path ?? ''} ${level}`;
+    const path = `${root}/${i}`;
+    parents.push({ level, path });
+    groups.set(key, [...(groups.get(key) ?? []), path]);
+  });
+  for (const paths of groups.values()) {
+    for (const path of paths) {
+      const row = rows.get(path);
+      const others = paths.filter((p) => p !== path).map((p) => rows.get(p).words);
+      const mid = others.length ? median(others) : 0;
+      const big = others.length > 0 && row.words > OUTSIZED_WORDS && row.words > OUTSIZED_TIMES * mid;
+      const times = mid > 0 ? Math.round((row.words * 10) / mid) / 10 : null;
+      const n = others.length;
+      const of = `the median of its ${n} sibling section${n === 1 ? '' : 's'} (${mid} words)`;
+      row.outsized = big ? { times, line: times === null ? `${row.words} words, against ${of}` : `${times}x ${of}` } : null;
+    }
+  }
+}
+
 // One count against the most a limit allows: { percent, state, line }, null when the limit is unset.
 function against(n, most, key, unit) {
   if (most === undefined) return null;
@@ -33,7 +71,8 @@ function sized(words, minutes, budget, wordsKey, minutesKey) {
  * `intro` the blocks before the first heading against the section limits (null with none), and
  * `rows` a Map from each top-level heading's JSON pointer (as headingsOf writes it) to its section's
  * size: the headings of the shallowest level against sectionWords and sectionMinutes, deeper ones
- * counted to their next heading of the same or a higher level, with no colour. A doc whose blocks
+ * counted to their next heading of the same or a higher level, with no colour. Each row's outsized
+ * is { times, line } when its section is far longer than its siblings (markOutsized), else null. A doc whose blocks
  * pass the editor's cap is not counted: { tooBig: true }.
  */
 export function outlineSizes(doc, config, cap = MAX_DOC_BYTES) {
@@ -57,6 +96,7 @@ export function outlineSizes(doc, config, cap = MAX_DOC_BYTES) {
     const s = stats(blocks.slice(i, end === -1 ? undefined : end));
     rows.set(path, sized(s.words, s.minutes, null));
   });
+  markOutsized(blocks, root, rows);
   const whole = stats(blocks);
   return { doc: sized(whole.words, whole.minutes, budget, 'docWords', 'docMinutes'), intro, rows };
 }

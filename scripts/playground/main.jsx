@@ -193,13 +193,22 @@ function Size({ view }) {
 }
 
 // A section's words and minutes in the Outline, its budget state (near, over) in words and colour
-// and each limit's percent in its tooltip; nothing for a heading with no size.
+// and each limit's percent in its tooltip, and a marker when it is far longer than its siblings,
+// the ratio in its tooltip; nothing for a heading with no size.
 function SectionSize({ size }) {
   if (!size) return null;
   return (
-    <span className="pg-size" data-budget={size.state ?? undefined} title={size.title}>
-      {size.words} words · {size.minutes} min{size.state ? ` · ${size.state}` : ''}
-    </span>
+    <>
+      <span className="pg-size" data-budget={size.state ?? undefined} title={size.title}>
+        {size.words} words · {size.minutes} min{size.state ? ` · ${size.state}` : ''}
+      </span>
+      {size.outsized ? (
+        <span className="pg-size" data-budget="near" data-state="outsized" title={size.outsized.line}>
+          {' '}
+          · long
+        </span>
+      ) : null}
+    </>
   );
 }
 
