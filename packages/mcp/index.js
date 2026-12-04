@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourceTemplatesRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CompleteCall, complete } from './completion.js';
 import { getPrompt, listPrompts } from './prompts.js';
 import { listResources, listResourceTemplates, readResource } from './resources.js';
 import { TOOLS, callTool } from './tools.js';
@@ -22,13 +23,14 @@ export function configFromEnv(env = process.env) {
 }
 
 export function createServer(config = configFromEnv()) {
-  const server = new Server({ name: 'portable-doc', version: VERSION }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
+  const server = new Server({ name: 'portable-doc', version: VERSION }, { capabilities: { tools: {}, prompts: {}, resources: {}, completions: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
   server.setRequestHandler(ListPromptsRequestSchema, () => listPrompts());
   server.setRequestHandler(GetPromptRequestSchema, (request) => getPrompt(request.params.name, request.params.arguments));
   server.setRequestHandler(ListResourcesRequestSchema, () => listResources());
   server.setRequestHandler(ListResourceTemplatesRequestSchema, () => listResourceTemplates());
   server.setRequestHandler(ReadResourceRequestSchema, (request) => readResource(request.params.uri));
+  server.setRequestHandler(CompleteCall, (request) => complete(request.params));
   server.setRequestHandler(ToolCall, (request) => callTool(config, request.params.name, request.params.arguments));
   return server;
 }
