@@ -27,6 +27,10 @@ export const writer = {
             ['link', 'the email writes a #link as its words and address in text: mail clients do not follow in-page links'],
           ],
         },
+        callouts: {
+          // MJML: an <mj-text> with a left border in the tone's colour, led by its label in <strong>.
+          shows: 'label',
+        },
         code: {
           unread: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its code (an <mj-text> in a monospace font round a <pre> of the source, escaped; no language)',
         },
@@ -40,8 +44,14 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words in a paragraph, with no <a href>; its link is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /<p\b[^>]*><strong>([\s\S]*?)<\/strong><\/p>/ },
+        },
         lists: {
           unread: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its lists (<ul> and <ol> of <li> in an <mj-text>, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
+        },
+        parse: {
+          parse: { as: 'xml' },
         },
         spans: {
           excused: [
@@ -52,6 +62,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /<ol\b/,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

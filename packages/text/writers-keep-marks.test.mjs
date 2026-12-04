@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { CHAT_LIMITS, fromAsciiDoc, fromConfluence, fromHtml, fromLatex, fromMarkdown, fromOrg, fromRtf, toPlainText } from './index.js';
 import { asList, isMap } from './util.js';
 
@@ -273,9 +273,11 @@ test('every writer keeps bold, italic, code and strike on every marked run of ev
   // No skip-pass: each mark is on runs, and each hard case is read.
   for (const m of MARKS) assert.ok(runs.filter((r) => r.marks.includes(m)).length >= 5, `few runs with ${m}`);
   for (const name of Object.keys(HARD)) assert.ok(units.some((u) => u.where.startsWith(`this test: ${name} `)), name);
-  assert.deepEqual(WRITERS.filter((w) => !READ[w.name] && !EXCUSED.some(([names]) => names.includes(w.name)) && w.name !== 'round-trip Markdown' && w.name !== 'editor source').map((w) => w.name), [], 'writers with no reader and no excused row');
+  // A writer whose file says this test does not read it (keeps['marks'].unread, with why) is left out.
+  const read = readOf('marks');
+  assert.deepEqual(read.filter((w) => !READ[w.name] && !EXCUSED.some(([names]) => names.includes(w.name)) && w.name !== 'round-trip Markdown' && w.name !== 'editor source').map((w) => w.name), [], 'writers with no reader and no excused row');
   for (const [names, m, why, only] of EXCUSED) assert.ok(names.length && MARKS.includes(m) && typeof why === 'string' && why.trim().length > 20 && (only === undefined || typeof only === 'function'), `a row with no why: ${names} ${m}`);
-  const { used, wrong } = check(units, WRITERS);
+  const { used, wrong } = check(units, read);
   assert.deepEqual(wrong.slice(0, 15), [], `${wrong.length} marks lost`);
   const stale = EXCUSED.flatMap(([names, m]) => names.filter((name) => !used.has(`${name} ${m}`)).map((name) => `${name} ${m}`));
   assert.deepEqual(stale, [], 'excused rows no run needs: take them out');

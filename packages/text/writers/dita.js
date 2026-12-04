@@ -25,6 +25,13 @@ export const writer = {
             ['block', 'DITA writes an id, on its section on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor'],
           ],
         },
+        callouts: {
+          // DITA's <note type>: caution, an alias of danger, keeps its own type.
+          shows: {
+            read: (xml) => /<note type="(\w+)"/.exec(xml)?.[1],
+            kinds: { info: ['note', 'important'], neutral: ['note'], peace: ['note'], success: ['tip'], warning: ['warning'], danger: ['danger', 'caution'], loss: ['danger'] },
+          },
+        },
         diagrams: {
           excused: [
             ['source', 'DITA writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
@@ -35,15 +42,28 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /<div outputclass="expandable"><p><b>([\s\S]*?)<\/b><\/p>/ },
+        },
         lists: {
           excused: [
             ['start', "DITA's <ol> has no start attribute: a list numbered from 4 is numbered from 1"],
           ],
         },
+        parse: {
+          parse: { as: 'xml' },
+        },
         spans: {
           excused: [
             ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
           ],
+        },
+        steps: {
+          // A generic DITA topic has no <steps> (a task topic's): its steps are an <ol outputclass="steps">.
+          form: /<ol outputclass="steps">/,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

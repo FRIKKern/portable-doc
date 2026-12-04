@@ -18,10 +18,23 @@ export const writer = {
         'block-ids': {
           noAnchors: 'plain text has no links, so no place a link can land',
         },
+        callouts: {
+          shows: 'label',
+        },
+        expandables: {
+          marks: { mark: /^[ \t]*(\S.*)$/m },
+        },
         headings: {
           excused: [
             ['level', 'plain text writes a heading as a line of its words, with no mark of its level'],
           ],
+          read: true,
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
+        },
+        steps: {
+          form: null,
         },
         tables: {
           excused: [
@@ -30,6 +43,7 @@ export const writer = {
         },
         title: {
           excused: { title: 'a body to place in a page of your own, which holds the title' },
+          lang: null,
         },
       },
     },

@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, declared, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, opmlText, readOf, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
@@ -29,7 +29,8 @@ import { asList, isMap, str } from './util.js';
 const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out' };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
-const ALL = [...WRITERS, ...EXTRA];
+// A writer whose file says this test does not read it (keeps['footnotes'].unread, with why) is left out.
+const ALL = [...readOf('footnotes'), ...EXTRA];
 
 const t = (value) => ({ type: 'text', value });
 // A marker in a heading, one note's marker twice in a paragraph, a marker in a list item and in a

@@ -26,6 +26,12 @@ export const writer = {
             ['link', 'Confluence storage format writes a #link to a block as its words alone, with no link to the id'],
           ],
         },
+        callouts: {
+          shows: {
+            read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
+            kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
+          },
+        },
         'code-tabs': {
           excused: [
             ['tabs', 'Confluence has no tabs macro of its own (tabs come from marketplace apps): each tab is its label in bold over a code macro'],
@@ -41,10 +47,18 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">([^<]*)<\/ac:parameter>/ },
+        },
         headings: {
           excused: [
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
           ],
+          read: true,
+        },
+        parse: {
+          // Confluence storage format is XML with no root element: a page body is a run of elements.
+          parse: { as: 'xml fragment' },
         },
         spans: {
           excused: [
@@ -55,9 +69,11 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /<ol>/,
         },
         title: {
           excused: { title: "the page's own title field holds it, outside the storage format" },
+          lang: null,
         },
       },
     },

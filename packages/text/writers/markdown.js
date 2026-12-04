@@ -14,10 +14,22 @@ export const writer = {
     {
       order: 10, name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }),
       keeps: {
+        anchors: {
+          withAnchors: (blocks) => toMarkdown(blocks, { headingIds: true }),
+        },
         'block-ids': {
           excused: [
             ['block', 'Markdown has no anchor of its own for a block; toMarkdown writes no <a id> before one, so a #link to it lands nowhere on a Markdown host'],
           ],
+        },
+        callouts: {
+          shows: 'label',
+        },
+        expandables: {
+          marks: { mark: /^\*\*(.+)\*\*$/m },
+        },
+        headings: {
+          read: true,
         },
         'item-blocks': {
           excused: [
@@ -25,8 +37,15 @@ export const writer = {
             ['stats', 'numbering', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'],
           ],
         },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
+        },
+        steps: {
+          form: /^ *\d+\. /m,
+        },
         title: {
           excused: { title: 'a body to place in a page of your own, which holds the title; --front-matter writes it as the title key' },
+          lang: null,
         },
       },
     },
@@ -46,6 +65,24 @@ export const writer = {
           excused: [
             ['block', "round-trip Markdown carries a block's id as data its own reader takes back (^id, a portabledoc fence), not as an anchor a Markdown host gives a link"],
           ],
+        },
+        callouts: {
+          shows: 'read back',
+        },
+        expandables: {
+          marks: { mark: /^\*\*(.+)\*\*$/m },
+        },
+        headings: {
+          read: true,
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
+        },
+        steps: {
+          form: /^ *\d+\. /m,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

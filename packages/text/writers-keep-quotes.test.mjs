@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, excusedOf, opmlText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { fieldOf } from './read-aliases.js';
@@ -20,7 +20,8 @@ import { isMap, nonblank } from './util.js';
 
 // The writer of quotes that is no registry writer: the email body.
 const EXTRA = [{ name: 'email', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
-const ALL = [...WRITERS, ...EXTRA];
+// A writer whose file says this test does not read it (keeps['quotes'].unread, with why) is left out.
+const ALL = [...readOf('quotes'), ...EXTRA];
 
 // What a writer gets wrong of a quote, each with why: [writer, 'mark' | 'words' | 'source', why].
 // This list only shrinks: each row must excuse a quote in this run.

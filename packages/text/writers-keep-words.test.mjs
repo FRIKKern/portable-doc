@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';
@@ -183,7 +183,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const namedInBody = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
-    for (const writer of [...WRITERS, SLACK_KIT, POWERPOINT, OPENDOCUMENT]) {
+    // A writer whose file says this test does not read it (keeps['words'].unread, with why) is left out.
+    for (const writer of [...readOf('words'), SLACK_KIT, POWERPOINT, OPENDOCUMENT]) {
       if (big(blocks) && SLOW.includes(writer.name)) {
         bigSeen++;
         continue;

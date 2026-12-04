@@ -24,6 +24,9 @@ export const writer = {
             ['block', 'wikitext writes no {{anchor}} or <span id> before a block'],
           ],
         },
+        callouts: {
+          shows: 'label',
+        },
         code: {
           unread: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
         },
@@ -37,10 +40,14 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^'''(.+)'''$/m },
+        },
         headings: {
           excused: [
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
           ],
+          read: true,
         },
         'item-blocks': {
           excused: [
@@ -51,6 +58,9 @@ export const writer = {
         lists: {
           unread: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its lists (* and # by level, ☐ and ☑ boxes; a start other than 1 is not kept)',
         },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
+        },
         spans: {
           excused: [
             ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
@@ -60,6 +70,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^#+ /m,
+        },
+        title: {
+          lang: null,
         },
       },
     },

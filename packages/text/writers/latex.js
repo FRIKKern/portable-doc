@@ -27,6 +27,9 @@ export const writer = {
             ['link', 'LaTeX writes a #link to a block as its words alone, with no link to the id'],
           ],
         },
+        callouts: {
+          shows: 'label',
+        },
         diagrams: {
           excused: [
             ['source', 'LaTeX writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
@@ -37,18 +40,29 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\\textbf\{(.+)\}$/m },
+        },
         headings: {
           excused: [
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
           ],
+          read: true,
+        },
+        parse: {
+          parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },
         spans: {
           excused: [
             ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
           ],
         },
+        steps: {
+          form: /\\begin\{enumerate\}/,
+        },
         title: {
           excused: { title: 'a body to place in a page of your own, which holds the title; the article writes \\title' },
+          lang: null,
         },
       },
     },

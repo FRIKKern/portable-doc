@@ -19,6 +19,9 @@ export const writer = {
         'block-ids': {
           noAnchors: 'a man(7) page has no anchors: a reader pages through it',
         },
+        callouts: {
+          shows: 'label',
+        },
         diagrams: {
           excused: [
             ['source', 'man page writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
@@ -29,11 +32,18 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\\f\[B\](.+)\\f\[R\]$/m },
+        },
         headings: {
           excused: [
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
             ['parent', 'a man page has two heading levels, .SH and .SS, and its first h1 names the page: an h3 and the h4 under it are both .SS'],
           ],
+          read: true,
+        },
+        parse: {
+          parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },
         spans: {
           excused: [
@@ -44,6 +54,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^\.IP "\d+\."/m,
+        },
+        title: {
+          lang: null,
         },
       },
     },

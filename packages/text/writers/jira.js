@@ -27,6 +27,13 @@ export const writer = {
             ['link', 'Jira wiki markup writes a #link to a block as its words alone, with no link to the id'],
           ],
         },
+        callouts: {
+          // Jira's panels, as Confluence's macros: {note} is its yellow caution, {warning} the red one.
+          shows: {
+            read: (jira) => /^\{(info|tip|note|warning)[:}]/m.exec(jira)?.[1],
+            kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
+          },
+        },
         code: {
           unread: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
         },
@@ -40,6 +47,9 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\*(.+)\*$/m },
+        },
         'item-blocks': {
           excused: [
             ['*', 'inside', 'a Jira an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again'],
@@ -48,6 +58,9 @@ export const writer = {
         },
         lists: {
           unread: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },
         spans: {
           excused: [
@@ -58,6 +71,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^#+ /m,
+        },
+        title: {
+          lang: null,
         },
       },
     },

@@ -26,6 +26,10 @@ export const writer = {
             ['link', 'Typst links a #link only to a heading with its own id, the one with a <label>; any other is its words alone'],
           ],
         },
+        callouts: {
+          // A stroked #block: the tone's label in bold, then the title.
+          shows: 'label',
+        },
         code: {
           unread: 'no Typst reader here yet: packages/text/typst.test.mjs pins its code (a ```lang raw block, its fence longer than any run of backticks in the code)',
         },
@@ -39,8 +43,14 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\*(.+)\*$/m },
+        },
         lists: {
           unread: "no Typst reader here yet: packages/text/typst.test.mjs pins its lists (- and + nested by indent, ☐ and ☒ boxes, a start as the first item's number)",
+        },
+        parse: {
+          parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },
         spans: {
           excused: [
@@ -51,6 +61,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^ *\+ /m,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

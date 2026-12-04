@@ -47,13 +47,20 @@ export const writer = {
         lists: {
           unread: 'an outline has no list marks: an item is an outline like a heading, so no reader here tells them apart; packages/text/opml.test.mjs pins its lists (each item an outline, a nested list inside its item, _status on a checklist item)',
         },
+        parse: {
+          parse: { as: 'xml' },
+        },
         steps: {
           excused: [
             ['apart', "an outline's text is one line: steps are an outline of plain text's words, joined, so a title runs into its body"],
           ],
+          form: null,
         },
         terminal: {
           unread: 'an outline is one line of words: a terminal is an outline of its plain text, its lines joined; the word test holds its words',
+        },
+        title: {
+          lang: null,
         },
       },
     },

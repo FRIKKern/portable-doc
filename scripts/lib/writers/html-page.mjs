@@ -8,6 +8,9 @@ export const writer = {
     {
       order: 260, name: 'HTML page', package: '@portable-doc/react', export: 'renderPage', writes: 'html', write: (blocks) => ({ output: renderPage(blocks) }),
       keeps: {
+        anchors: {
+          withAnchors: (blocks) => renderPage(blocks, { headingIds: true }),
+        },
         'block-ids': {
           excused: [
             ['block', "the page is the renderer's HTML, which writes an id on a heading only"],
@@ -18,6 +21,7 @@ export const writer = {
             ['alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"],
             ['role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"],
           ],
+          shows: 'html class',
         },
         code: {
           excused: [
@@ -31,6 +35,9 @@ export const writer = {
             ['marker', 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'],
           ],
         },
+        expandables: {
+          marks: { mark: /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/, open: /<details( open)?[\s>]/ },
+        },
         images: {
           excused: [
             ['field-image', 'alt', 'field blocks are opt-in in the React renderer (@portable-doc/react/field-blocks): without them a field-image is an unsupported block; the HTML with field and embed blocks writer writes it'],
@@ -41,6 +48,15 @@ export const writer = {
           excused: [
             ['checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"],
           ],
+        },
+        parse: {
+          parse: { as: 'html' },
+        },
+        steps: {
+          form: /<ol class="bp-steps">/,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

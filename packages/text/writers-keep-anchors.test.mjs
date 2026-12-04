@@ -25,12 +25,8 @@ import { asList, isMap } from './util.js';
 const NO_ANCHORS = declared('anchors', 'noAnchors');
 // The option that turns a writer's heading anchors on, as render --heading-ids and toMarkdown's headingIds do.
 const ids = { headingIds: true };
-const WITH_ANCHORS = {
-  'readable Markdown': (blocks) => toMarkdown(blocks, ids),
-  HTML: (blocks) => renderPortableDocument(blocks, ids),
-  'HTML page': (blocks) => renderPage(blocks, ids),
-  'HTML with field and embed blocks': (blocks) => renderPortableDocument(blocks, { ...ids, blocks: { ...fieldBlocks, ...embedBlocks() } }),
-};
+// Each writer's own, from its file: keeps['anchors'].withAnchors on its registry entry.
+const WITH_ANCHORS = declared('anchors', 'withAnchors');
 
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'heading', a heading
 // anchored at its words written with no anchor or another one; 'id', the same for one with its own id; 'stray', an anchor on a heading that anchors.js gives no

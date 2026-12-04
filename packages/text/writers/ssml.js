@@ -40,6 +40,10 @@ export const writer = {
         'block-ids': {
           noAnchors: 'speech has no anchors: it is heard, not linked into',
         },
+        callouts: {
+          // SSML: its label as the first sentence, as plain text's.
+          shows: 'label',
+        },
         code: {
           unread: 'speech says a code block as its language and size, not its source: packages/text/ssml.test.mjs pins it (Code example in python, 3 lines.)',
         },
@@ -48,6 +52,9 @@ export const writer = {
         },
         diagrams: {
           unread: 'speech says the source as sentences; there is no code to read: packages/text/ssml.test.mjs pins it',
+        },
+        expandables: {
+          marks: { mark: /<p>([^\n]*?)<\/p>/ },
         },
         footnotes: {
           excused: "speech says a table as its size and head row, so a marker in a table's body cell is not said; packages/text/ssml.test.mjs pins its notes, read at the doc's end with their numbers",
@@ -61,6 +68,9 @@ export const writer = {
         lists: {
           unread: "speech has no list: each item is a sentence, a nested list's items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)",
         },
+        parse: {
+          parse: { as: 'xml' },
+        },
         quotes: {
           excused: [
             ['mark', 'SSML 1.1 has no quote element: a quote is spoken as its paragraphs, its source as one more, so nothing tells a listener where the quote is'],
@@ -71,8 +81,14 @@ export const writer = {
             ['spread', "writes a table with spans in the plain-text form (tableParts gives null), as a paragraph, not its table form; the spaces before a row's first cell can go"],
           ],
         },
+        steps: {
+          form: null,
+        },
         terminal: {
           unread: 'speech says a code block as its language and size, not its lines: packages/text/ssml.test.mjs pins it',
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

@@ -55,32 +55,9 @@ const BODY = 'a body to place in a page of your own, which holds the title';
 // Each writer's own, from its file: keeps['title'].excused on its registry entry.
 const EXCUSED = declared('title', 'excused');
 // The language each writer writes for meta.lang nb, as its format names it; null: the format has no place for it.
+// Each writer's own, from its file: keeps['title'].lang on its registry entry.
 const LANG = {
-  'readable Markdown': null,
-  'plain text': null,
-  LaTeX: null,
-  Confluence: null,
-  'man page': null,
-  wikitext: null,
-  reStructuredText: null,
-  Org: 'nb',
-  AsciiDoc: 'nb',
-  DocBook: 'nb',
-  OPML: null,
-  Jira: null,
-  Typst: 'nb',
-  DITA: 'nb',
-  Textile: null,
-  BBCode: null,
-  // RTF names a language by a Windows number (\langN), not a BCP 47 tag: the writer writes none.
-  RTF: null,
-  SSML: 'nb',
-  MJML: 'nb',
-  'reveal.js': null,
-  'round-trip Markdown': 'nb',
-  HTML: 'nb',
-  'HTML page': 'nb',
-  'HTML with field and embed blocks': 'nb',
+  ...declared('title', 'lang'),
   'LaTeX article': 'norsk',
   Word: 'nb',
   EPUB: 'nb',

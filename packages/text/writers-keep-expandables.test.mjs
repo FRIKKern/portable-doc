@@ -48,37 +48,13 @@ const STAR = { mark: /^\*(.+)\*$/m };
 const STRONG = { mark: /<p\b[^>]*><strong>([\s\S]*?)<\/strong><\/p>/ };
 // No bold in the format: the summary is the first line, the body after it.
 const LINE = { mark: /^[ \t]*(\S.*)$/m };
+// Each writer's own, from its file: keeps['expandables'].marks on its registry entry.
 const MARKS = {
-  HTML: DETAILS,
-  'HTML page': DETAILS,
-  'HTML with field and embed blocks': DETAILS,
+  ...declared('expandables', 'marks'),
   email: DETAILS,
   'GitLab Markdown': DETAILS,
   'GitHub Markdown': DETAILS,
   'Notion Markdown': { mark: /^[ \t]*- ▸ (.+)$/m },
-  Confluence: { mark: /<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">([^<]*)<\/ac:parameter>/ },
-  AsciiDoc: { mark: /^\.(\S.*)\n\[%collapsible(?:%open)?\]$/m, open: /^\[%collapsible(%open)?\]$/m },
-  DocBook: { mark: /<sidebar><title>([^<]*)<\/title>/ },
-  DITA: { mark: /<div outputclass="expandable"><p><b>([\s\S]*?)<\/b><\/p>/ },
-  'readable Markdown': BOLD_MD,
-  'round-trip Markdown': BOLD_MD,
-  reStructuredText: BOLD_MD,
-  Org: STAR,
-  Jira: STAR,
-  Textile: STAR,
-  Typst: STAR,
-  LaTeX: { mark: /^\\textbf\{(.+)\}$/m },
-  'man page': { mark: /^\\f\[B\](.+)\\f\[R\]$/m },
-  wikitext: { mark: /^'''(.+)'''$/m },
-  BBCode: { mark: /^\[b\](.+)\[\/b\]$/m },
-  // RTF: a paragraph of the summary in a {\b } group.
-  RTF: { mark: /^\\pard\\plain\\s0[^ ]* \{\\b (.*)\}\\par$/m },
-  MJML: STRONG,
-  'reveal.js': STRONG,
-  SSML: { mark: /<p>([^\n]*?)<\/p>/ },
-  'plain text': LINE,
-  'Slack messages': LINE,
-  'Discord messages': LINE,
 };
 
 /* ── words, and where they are ── */

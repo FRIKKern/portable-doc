@@ -25,6 +25,12 @@ export const writer = {
             ['block', 'DocBook writes an xml:id, on its section on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor'],
           ],
         },
+        callouts: {
+          shows: {
+            read: (xml) => /<(note|tip|important|warning|caution)>/.exec(xml)?.[1].toUpperCase(),
+            kinds: { info: ['NOTE', 'IMPORTANT'], success: ['TIP'], warning: ['WARNING'], danger: ['CAUTION'], neutral: ['NOTE'], loss: ['CAUTION'], peace: ['NOTE'] },
+          },
+        },
         diagrams: {
           excused: [
             ['source', 'DocBook writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
@@ -35,10 +41,22 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /<sidebar><title>([^<]*)<\/title>/ },
+        },
+        parse: {
+          parse: { as: 'xml' },
+        },
         spans: {
           excused: [
             ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
           ],
+        },
+        steps: {
+          form: /<procedure>/,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

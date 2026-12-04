@@ -15,6 +15,9 @@ export const writer = {
       writes: 'html',
       write: (blocks) => ({ output: renderPortableDocument(blocks, { blocks: { ...fieldBlocks, ...embedBlocks() } }) }),
       keeps: {
+        anchors: {
+          withAnchors: (blocks) => renderPortableDocument(blocks, { headingIds: true, blocks: { ...fieldBlocks, ...embedBlocks() } }),
+        },
         'block-ids': {
           excused: [
             ['block', "the renderer writes an id on a heading only; the field and embed blocks do not add a block's id either"],
@@ -25,6 +28,7 @@ export const writer = {
             ['alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"],
             ['role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"],
           ],
+          shows: 'html class',
         },
         code: {
           excused: [
@@ -37,13 +41,23 @@ export const writer = {
             ['link', "the embed emitter draws a target with no pre-rendered HTML as the inert ↪ target placeholder, the Elixir reader's twin (goldens/blocks/embed.golden.json); a web target's link or frame lands in Barkpark first (Z9)"],
           ],
         },
+        expandables: {
+          marks: { mark: /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/, open: /<details( open)?[\s>]/ },
+        },
         lists: {
           excused: [
             ['checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"],
           ],
         },
+        parse: {
+          parse: { as: 'html' },
+        },
+        steps: {
+          form: /<ol class="bp-steps">/,
+        },
         title: {
           excused: { title: 'a body to place in a page of your own, which holds the title; render --standalone writes <title>', lang: 'render --standalone writes lang on <html>; the fragment has none' },
+          lang: 'nb',
         },
       },
     },

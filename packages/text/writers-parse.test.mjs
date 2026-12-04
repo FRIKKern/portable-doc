@@ -13,7 +13,7 @@ import { test } from 'node:test';
 // parse5 is the HTML parser inside jsdom, the repo's HTML reader; its onParseError is its strict mode.
 import { parse, parseFragment } from 'parse5';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared } from '../../scripts/lib/writers.mjs';
 import { FORMATS } from '../cli/formats.js';
 import { unzip } from '../cli/zip.js';
 import { goldenBlocks } from './golden-reads.mjs';
@@ -27,38 +27,9 @@ const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragme
  * How each writer's output is parsed, by registry name, and `render <name>` for a render format
  * whose writer the registry does not run. `as: null` says why that format has no parse to fail.
  */
+// Each writer's own, from its file: keeps['parse'].parse on its registry entry.
 export const PARSE = {
-  'readable Markdown': none(MARKUP_WHY),
-  'plain text': none(MARKUP_WHY),
-  LaTeX: none(TOOLCHAIN_WHY),
-  // Confluence storage format is XML with no root element: a page body is a run of elements.
-  Confluence: fragment,
-  'man page': none(TOOLCHAIN_WHY),
-  wikitext: none(MARKUP_WHY),
-  reStructuredText: none(MARKUP_WHY),
-  Org: none(MARKUP_WHY),
-  AsciiDoc: none(MARKUP_WHY),
-  DocBook: xml,
-  OPML: xml,
-  Jira: none(MARKUP_WHY),
-  Typst: none(TOOLCHAIN_WHY),
-  DITA: xml,
-  Textile: none(MARKUP_WHY),
-  BBCode: none(MARKUP_WHY),
-  RTF: rtf,
-  SSML: xml,
-  MJML: xml,
-  // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
-  'reveal.js': html,
-  'Slack messages': none(MARKUP_WHY),
-  'Discord messages': none(MARKUP_WHY),
-  'search chunks': jsonl,
-  'round-trip Markdown': none(MARKUP_WHY),
-  HTML: html,
-  'HTML page': html,
-  'HTML with field and embed blocks': html,
-  'editor export': none(MARKUP_WHY),
-  'editor source': none(MARKUP_WHY),
+  ...declared('parse', 'parse'),
   'render email': html,
   'render docx': zip,
   'render odt': zip,

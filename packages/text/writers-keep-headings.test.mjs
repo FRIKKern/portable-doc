@@ -12,10 +12,11 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { outline } from '../cli/commands/outline.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, excusedOf } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { asList, isMap } from './util.js';
 
-const READ = ['readable Markdown', 'round-trip Markdown', 'plain text', 'LaTeX', 'AsciiDoc', 'reStructuredText', 'Org', 'wikitext', 'Confluence', 'man page'];
+// Each writer's own, from its file: keeps['headings'].read on its registry entry.
+const READ = Object.keys(declared('headings', 'read'));
 const ALL = READ.map((name) => WRITERS.find((w) => w.name === name));
 
 // What a writer loses of an outline, each with why: [writer, kind, why]. The kinds: 'order', a

@@ -64,6 +64,9 @@ export const writer = {
         lists: {
           unread: "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
         },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
+        },
         quotes: {
           excused: [
             ['source', "the synced editor's source mode (packages/editor, decision 0012) reads a blank cite back as no source, where the others fall back to attribution; Barkpark writes it, so the fix lands there first"],

@@ -42,6 +42,23 @@ export const keepsOf = (topic, writers = WRITERS) => Object.fromEntries(writers.
 export const declared = (topic, field, writers = WRITERS) =>
   Object.fromEntries(Object.entries(keepsOf(topic, writers)).filter(([, k]) => k[field] !== undefined).map(([name, k]) => [name, k[field]]));
 
+/**
+ * `table` (writer name → declaration) with each declaration that is the name of one of `keys` taken as
+ * that one: a writer file names a reader the test holds (`'html class'`), as the test's own code can't
+ * live in a writer file.
+ */
+export const byKey = (table, keys) => Object.fromEntries(Object.entries(table).map(([name, v]) => [name, typeof v === 'string' && Object.hasOwn(keys, v) ? keys[v] : v]));
+
+/**
+ * `writers` less those whose file says the writers-keep test `topic` does not read them
+ * (`keeps[topic].unread`, a reason of at least three words, which throws when it is blank).
+ */
+export function readOf(topic, writers = WRITERS) {
+  const unread = declared(topic, 'unread', writers);
+  for (const [name, why] of Object.entries(unread)) if (typeof why !== 'string' || why.trim().split(/\s+/).length < 3) throw new Error(`${name}: keeps['${topic}'].unread says why in at least three words`);
+  return writers.filter((w) => !Object.hasOwn(unread, w.name));
+}
+
 /** Each writer's `keeps[topic].excused` rows, each led by the writer's name: a writers-keep test's EXCUSED. */
 export const excusedOf = (topic, writers = WRITERS) => Object.entries(keepsOf(topic, writers)).flatMap(([name, k]) => (k.excused ?? []).map((row) => [name, ...row]));
 

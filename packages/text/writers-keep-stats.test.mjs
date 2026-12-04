@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, docbookText, excusedOf, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, docbookText, excusedOf, opmlText, readOf, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { asList, isMap, nonblank } from './util.js';
 
 const STATS = ['stats', 'stat-grid'];
@@ -158,7 +158,9 @@ function wrongs(writer, block) {
 }
 
 test('every writer keeps each stat whole, with its sign, in order, or a listed row excuses it', async () => {
-  assert.deepEqual(WRITERS.filter((w) => !READ[w.writes]).map((w) => w.name), [], 'a writer whose format this test cannot read');
+  // A writer whose file says this test does not read it (keeps['stats'].unread, with why) is left out.
+  const read = readOf('stats');
+  assert.deepEqual(read.filter((w) => !READ[w.writes]).map((w) => w.name), [], 'a writer whose format this test cannot read');
   const blocks = await sharedStats();
   // The stats and stat-grid goldens are read, maybe first as the shared round-trip cases made of them.
   const shared = blocks.filter(({ where }) => !where.startsWith('this test: ')).map(({ block }) => JSON.stringify(block));
@@ -169,7 +171,7 @@ test('every writer keeps each stat whole, with its sign, in order, or a listed r
   const used = new Set();
   const wrong = [];
   for (const { where, block } of blocks) {
-    for (const writer of WRITERS) {
+    for (const writer of read) {
       const got = wrongs(writer, block);
       if (!got.length) continue;
       const row = EXCUSED.find(([w, c]) => w === writer.name && c === where);

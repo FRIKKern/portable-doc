@@ -19,6 +19,9 @@ export const writer = {
         'block-ids': {
           noAnchors: 'a chat message has no anchors inside it',
         },
+        callouts: {
+          shows: 'label',
+        },
         code: {
           unread: 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',
         },
@@ -38,14 +41,23 @@ export const writer = {
         escape: {
           unread: 'no Discord Markdown reader here: packages/text/chat.test.mjs pins its escapes',
         },
+        expandables: {
+          marks: { mark: /^[ \t]*(\S.*)$/m },
+        },
         lists: {
           unread: 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },
         spans: {
           excused: [
             ['words', "the chat writer's table reads no spans: a covered cell's words show"],
             ['spread', "the chat writer's table reads no spans: a covered cell's words show"],
           ],
+        },
+        steps: {
+          form: null,
         },
         terminal: {
           excused: [

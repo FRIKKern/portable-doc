@@ -23,6 +23,9 @@ export const writer = {
             ['block', 'Org writes a CUSTOM_ID on a heading only, and no <<id>> target before any other block'],
           ],
         },
+        callouts: {
+          shows: { read: (org) => /^#\+BEGIN_(\w+)/m.exec(org)?.[1], kinds: { info: ['NOTE', 'IMPORTANT'], success: ['TIP'], warning: ['WARNING'], danger: ['CAUTION'], neutral: ['NOTE'], loss: ['CAUTION'], peace: ['NOTE'] } },
+        },
         code: {
           unread: "fromOrg takes a block's common indent off its code, so it cannot read a source back byte for byte: packages/text/org.test.mjs pins its code (#+BEGIN_SRC with its language, a , before a line opening with * or #+)",
         },
@@ -36,14 +39,21 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\*(.+)\*$/m },
+        },
         headings: {
           excused: [
             ['order', 'inside a list or a block Org has no heading: a heading there is its words in bold'],
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
           ],
+          read: true,
         },
         lists: {
           unread: 'fromOrg reads no [@n] start: packages/text/org.test.mjs pins its lists (- and 1. nested by indent, [ ] and [X] boxes, a start as [@n])',
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },
         spans: {
           excused: [
@@ -54,6 +64,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^ *\d+\. /m,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

@@ -27,6 +27,10 @@ export const writer = {
             ['link', 'the slides write a #link as its words and address in text, as the email does'],
           ],
         },
+        callouts: {
+          // reveal.js: the MJML writer's box, led by its label in <strong>; one titled Notes is the speaker notes.
+          shows: 'label',
+        },
         code: {
           unread: 'no reveal.js reader here yet: packages/text/revealjs.test.mjs pins its code (<pre><code class="language-x" data-trim> of the source, escaped)',
         },
@@ -40,8 +44,15 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words in a paragraph, with no <a href>; its link is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /<p\b[^>]*><strong>([\s\S]*?)<\/strong><\/p>/ },
+        },
         lists: {
           unread: "no reveal.js reader here yet: its lists are the MJML writer's (<ul> and <ol> of <li>, nested lists inside an item, ☐ and ☒ boxes), packages/text/revealjs.test.mjs pins their fragments",
+        },
+        parse: {
+          // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
+          parse: { as: 'html' },
         },
         spans: {
           excused: [
@@ -52,6 +63,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /<ol\b/,
+        },
+        title: {
+          lang: null,
         },
       },
     },

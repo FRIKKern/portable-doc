@@ -23,6 +23,15 @@ export const writer = {
             ['block', 'AsciiDoc writes [[id]] on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor'],
           ],
         },
+        callouts: {
+          shows: {
+            read: (adoc) => {
+              const m = /^\[(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$|^(NOTE|TIP|IMPORTANT|WARNING|CAUTION): /m.exec(adoc);
+              return m ? m[1] ?? m[2] : undefined;
+            },
+            kinds: { info: ['NOTE', 'IMPORTANT'], success: ['TIP'], warning: ['WARNING'], danger: ['CAUTION'], neutral: ['NOTE'], loss: ['CAUTION'], peace: ['NOTE'] },
+          },
+        },
         code: {
           unread: "fromAsciiDoc trims each line's trailing spaces, so it cannot read a source back byte for byte: packages/text/asciidoc.test.mjs pins its code ([source,lang] over ----, the delimiter longer when the source holds a line of dashes)",
         },
@@ -36,14 +45,21 @@ export const writer = {
             ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
           ],
         },
+        expandables: {
+          marks: { mark: /^\.(\S.*)\n\[%collapsible(?:%open)?\]$/m, open: /^\[%collapsible(%open)?\]$/m },
+        },
         headings: {
           excused: [
             ['order', 'inside a list or a delimited block AsciiDoc has no section: a heading there is its words in bold'],
             ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
           ],
+          read: true,
         },
         lists: {
           unread: 'fromAsciiDoc reads no [x] boxes and nests by marker, five deep: packages/text/asciidoc.test.mjs pins its lists (* and . by level, [start=N] on the outer list, * [x] and * [ ] boxes)',
+        },
+        parse: {
+          parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },
         spans: {
           excused: [
@@ -54,6 +70,10 @@ export const writer = {
           excused: [
             ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
           ],
+          form: /^\.+ /m,
+        },
+        title: {
+          lang: 'nb',
         },
       },
     },

@@ -22,37 +22,8 @@ const UNREAD = declared('steps', 'unread');
 
 // Each writer's own form for steps, matched in a steps block's output: null where the format has no
 // list, so the number written as text is its form.
-const FORM = {
-  'readable Markdown': /^ *\d+\. /m,
-  'round-trip Markdown': /^ *\d+\. /m,
-  'plain text': null,
-  'Slack messages': null,
-  'Discord messages': null,
-  'search chunks': null,
-  SSML: null,
-  OPML: null,
-  LaTeX: /\\begin\{enumerate\}/,
-  Confluence: /<ol>/,
-  'man page': /^\.IP "\d+\."/m,
-  wikitext: /^#+ /m,
-  reStructuredText: /^ *(?:#|\d+)\. /m,
-  Org: /^ *\d+\. /m,
-  AsciiDoc: /^\.+ /m,
-  DocBook: /<procedure>/,
-  Jira: /^#+ /m,
-  Typst: /^ *\+ /m,
-  // A generic DITA topic has no <steps> (a task topic's): its steps are an <ol outputclass="steps">.
-  DITA: /<ol outputclass="steps">/,
-  Textile: /^#+ /m,
-  BBCode: /\[list=1\]/,
-  // RTF: paragraphs led by a \pntext number.
-  RTF: /\{\\pntext 1\.\\tab\}/,
-  MJML: /<ol\b/,
-  'reveal.js': /<ol\b/,
-  HTML: /<ol class="bp-steps">/,
-  'HTML page': /<ol class="bp-steps">/,
-  'HTML with field and embed blocks': /<ol class="bp-steps">/,
-};
+// Each writer's own, from its file: keeps['steps'].form on its registry entry.
+const FORM = declared('steps', 'form');
 
 // What a writer gets wrong of a steps block, each with why: [writer, 'form' | 'number' | 'title' |
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
