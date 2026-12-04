@@ -44,7 +44,7 @@ function skipped(args) {
 // The rules to leave out, the long-paragraph and long-sentence limits, the team's terms and heading case `args` asks for.
 function options(args) {
   const severity = args[SEVERITY];
-  const skip = offRules(skipped(args), severity);
+  const skip = offRules(skipped(args), severity, Object.hasOwn(args, 'only'));
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
   const maxSentenceWords = Object.hasOwn(args, 'max_sentence_words') ? args.max_sentence_words : MAX_SENTENCE_WORDS;

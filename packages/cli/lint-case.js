@@ -60,7 +60,7 @@ export function recase(text, mode, keep = new Set()) {
 }
 
 // The words a team's terms list puts in ({ "Github": "GitHub" } keeps GitHub), each whole word too.
-const termWords = (terms) => new Set(Object.values(terms ?? {}).flatMap((t) => (typeof t === 'string' ? [t, ...t.split(/\s+/)] : [])));
+export const termWords = (terms) => new Set(Object.values(terms ?? {}).flatMap((t) => (typeof t === 'string' ? [t, ...t.split(/\s+/)] : [])));
 
 // Each heading's leaves, its text, and its text in `mode` case: { path, parts, before, after }.
 function headingCases(blocks, mode, terms) {

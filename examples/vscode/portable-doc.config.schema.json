@@ -116,6 +116,7 @@
               "date-format",
               "literal-markdown",
               "emphasis-overuse",
+              "list-consistency",
               "alt-long",
               "terms"
             ]
@@ -509,6 +510,7 @@
           "date-format",
           "literal-markdown",
           "emphasis-overuse",
+          "list-consistency",
           "alt-long",
           "terms"
         ]

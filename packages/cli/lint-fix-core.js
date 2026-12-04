@@ -11,7 +11,8 @@
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
 // with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. A list's
+// items get the full stop most of them end in, or lose it, and a capital where most start with one (list-consistency).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
@@ -19,6 +20,7 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
+import { fixListConsistency } from './lint-list-consistency.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
@@ -166,6 +168,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     for (const fix of found) words.push(fix);
   }
   if (words.length) keepAnchors(blocks, before);
+  // After the word fixes, so a term put in first is a term here too; it moves no block, so its paths are the doc's as given.
+  const items = skip.has('list-consistency') ? [] : fixListConsistency(blocks, terms);
   // After the word fixes, so their paths into the list's item are the doc's as given; the paragraph keeps the list's path.
   const lists = skip.has('list-single-item') ? [] : fixSingleItemLists(blocks);
   const headings = [];
@@ -189,6 +193,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     for (const fix of removed.reverse()) fixes.push(fix);
   }
   for (const fix of words) fixes.push(fix);
+  for (const fix of items) fixes.push(fix);
   for (const fix of lists) fixes.push(fix);
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);

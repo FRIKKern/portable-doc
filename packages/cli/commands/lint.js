@@ -74,6 +74,10 @@ starting # , - , * or 1. (two of them, or one # heading), is literal-markdown (c
 With lint.maxShare (0.1 to 0.9; 0.34 to start), a paragraph of 12 words or more with more than
 that share in bold, or more than three paragraphs in a row opening in bold ("Note:" labels aside),
 is emphasis-overuse (italic, headings, table cells and callout titles left alone).
+Off until lint.severity sets it to warning or error (or --only names it): a list of three or more
+one-paragraph items, checklists too, where some end in a full stop and others do not, or some start
+with a capital and others lower-case (list-consistency; code, numbers, terms and lists in a table
+left alone).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -88,7 +92,8 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, emphasis-overuse, alt-long, terms
+             date-format, literal-markdown, emphasis-overuse, list-consistency,
+             alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -110,6 +115,8 @@ A note is read as import reads it, so block paths in the output are its imported
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
+             give a list's items the full stop most of them end in, or take it off, and
+             a capital where most start with one (not after ? ! : or code),
              naming each one left and why,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
@@ -187,7 +194,7 @@ export async function run(args, given) {
   if (summed && (compact || opts.dryRun)) throw new UsageError(`${summed} cannot go with ${compact ? '--format' : '--dry-run, which lints nothing'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
-  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
+  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity, o.only !== undefined);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);

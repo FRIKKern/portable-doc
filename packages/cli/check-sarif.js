@@ -50,7 +50,7 @@ export const LINT_OPTIONS = {
 export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
-  { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule but list-consistency, "off" until set', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
 ];
 
 /**
@@ -58,7 +58,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms', 'link-vague']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms', 'link-vague', 'list-consistency']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -205,6 +205,11 @@ export const LINT_EXAMPLES = {
     config: { lint: { maxShare: 0.34 } },
     fails: [para({ type: 'strong', children: [text('Check the tide tables and the weather before you sail')] }, ' out of the harbour at dawn.')],
     fixed: [para('Check the ', { type: 'strong', children: [text('tide tables')] }, ' and the weather before you sail out of the harbour at dawn.')],
+  },
+  'list-consistency': {
+    config: { lint: { severity: { 'list-consistency': 'warning' } } },
+    fails: [{ type: 'list', items: [[text('Check the tide tables.')], [text('Pack a life jacket.')], [text('Tell someone your route')]] }],
+    fixed: [{ type: 'list', items: [[text('Check the tide tables.')], [text('Pack a life jacket.')], [text('Tell someone your route.')]] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
