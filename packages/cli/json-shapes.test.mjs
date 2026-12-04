@@ -51,6 +51,7 @@ const RUNS = {
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
   cite: { args: (d) => ['cite', d, '--references', `${d}/b.json`, '--json'] },
   codes: { args: () => ['codes', '--json'] },
+  config: { args: (d) => ['config', d, '--json'] },
   convert: { args: (d) => ['convert', `${d}/a.json`, `${d}/a.md`, '--report', '--json'] },
   diff: { args: (d) => ['diff', `${d}/a.json`, `${d}/b.json`, '--json'] },
   doctor: { args: (d) => ['doctor', d, '--json'] },
