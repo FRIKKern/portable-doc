@@ -133,8 +133,8 @@ export function fromDita(text, limits) {
     if (n.name === 'q') return `“${words()}”`;
     if (n.name === 'menucascade') return n.kids.filter(isEl).map(mark).join(' > ');
     if (n.name === 'fn') {
-      // A note's text is taken as written, never read as markdown: its words plain, not escaped.
-      notes.push(squash(textOf(n)));
+      // A note's text is taken as written, never read as Markdown: its words plain, escaped as every run is.
+      notes.push(esc(squash(textOf(n))));
       if (n.attrs.get('id')) noteIds.set(n.attrs.get('id'), notes.length);
       return `[^${notes.length}]`;
     }

@@ -130,6 +130,14 @@ test('hostile DITA ends in under 1 s: a billion laughs kept as written, 50,000 n
   }
 });
 
+test('a footnote keeps its words as written: Markdown syntax in a <fn> is never read as marks or a link', () => {
+  const { doc } = fromDita('<topic><title>T</title><body><p>A<fn>a *b* [c](https://x.test)</fn></p></body></topic>');
+  assert.equal(validate(doc).ok, true);
+  const [notes] = find(doc, 'footnote');
+  assert.deepEqual(notes.notes, [{ text: 'a *b* [c](https://x.test)' }]);
+  assert.doesNotMatch(JSON.stringify(notes), /"(em|link)"/);
+});
+
 test('anything at all reads without throwing, as a valid doc or a failure', () => {
   for (const s of [undefined, '', '<', '<topic', '<topic>', '<topic><title>', '<task><taskbody><steps><step/></steps>', '<topic><body><table><tgroup/></table><note/><codeblock/><fig/><lq/><image/><xref/><fn/></body></topic>', '<topic><body><p>&#0;&#xD800;</p></body></topic>']) {
     const { doc, failure } = fromDita(s);
