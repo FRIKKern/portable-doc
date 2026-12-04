@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 87 changes · writers-keeps reads a row's why, not its kind; writer-rows refuses a list for a writer's keeps and joins keeps by own name ([#2145](https://github.com/FRIKKern/portable-doc/pull/2145))
+- **Today** · 89 changes · The page and the email show the same headings, links and images: one test holds the React renderer and the email writer to it over every golden and shared case, and the email writes an action as its link ([#2139](https://github.com/FRIKKern/portable-doc/pull/2139))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
