@@ -5,8 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolved } from './commands/links.js';
+import { pageKeys, relinkHeading } from './heading-relink.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
+import { fixIdStyle, idRenames } from './lint-id-style.js';
+import { docTitle, headingTitles } from './lint-link-vague.js';
 import { fixTags } from './lint-tags.js';
 import { anchorLinks } from './lint-linked.js';
 import { UsageError, isRenderable, jsonText, load, parseDoc, read, sameFile, writeWords } from './shared.js';
@@ -57,12 +60,63 @@ export async function linkedByFile(files, io) {
 }
 
 /**
+ * id-style over a run of more than one doc: each of `files`' resolved path to { renames: [{ from, to }], keys }, the ids
+ * lint --fix gives lint.idStyle's (`style`) form there and the names a [[wikilink]] calls that doc by; docs with none left out.
+ */
+export async function idMoves(files, io, style) {
+  const out = new Map();
+  for (const file of new Set(files)) {
+    const loaded = file === '-' ? null : await load(file, io, { markdown: true });
+    if (!loaded || loaded.failure || !isRenderable(loaded.doc)) continue;
+    const renames = [];
+    for (const r of idRenames(Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks, style)) if (r.to !== null && !renames.some((x) => x.from === r.from)) renames.push({ from: r.from, to: r.to });
+    if (renames.length) out.set(path.resolve(file), { renames, keys: pageKeys(file, loaded.doc.title) });
+  }
+  return out;
+}
+
+// In `doc`, read from `file`, each link to an id another doc's fix renames (`moves`, as idMoves gives) moved with it,
+// with the edits anchors --rename and the lsp make (heading-relink.js): one fix row per id whose links moved.
+function relinkIds(doc, file, moves, skip) {
+  if (!moves?.size || file === '-' || skip.has('id-style')) return [];
+  const self = path.resolve(file);
+  const dir = path.dirname(self);
+  const text = JSON.stringify(doc);
+  const out = [];
+  for (const [other, { renames, keys }] of moves) {
+    if (other === self) continue;
+    for (const { from, to } of renames) {
+      if (!text.includes(JSON.stringify(`#${from}`).slice(1, -1))) continue;
+      const n = relinkHeading(doc, dir, other, from, to, keys);
+      if (n) out.push({ rule: 'id-style', path: Array.isArray(doc) ? '' : '/blocks', message: `${n === 1 ? 'a link' : `${n} links`} to ${path.relative(dir, other).split(path.sep).join('/')}#${from} -> #${to}` });
+    }
+  }
+  return out;
+}
+
+/**
+ * The title a relative link from `file` opens, for link-vague's fix: `name`'s heading in the doc `to` names,
+ * else that doc's title; '' when it does not read as a doc. Stdin has no folder, so it reads none.
+ */
+const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), to), 'utf8'));
+  } catch {
+    return '';
+  }
+  if (!isRenderable(doc)) return '';
+  return name ? (headingTitles(Array.isArray(doc) ? doc : doc.blocks).get(name) ?? '') : docTitle(doc);
+});
+
+/**
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
  * `linkedAnchors` as fixDoc takes it; `tags` the allowed tags (lint.tags), each other one with a clear closest renamed to it;
- * `dateFormat` lint.dateFormat, each date that reads one way only written in it.
+ * `dateFormat` lint.dateFormat, each date that reads one way only written in it; `ids` { style, moves }, lint.idStyle, each id
+ * it names a form for renamed with the doc's links to it, and over a folder (`moves`, as idMoves gives) the links to other docs' ids moved.
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, ids = {}) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -73,13 +127,16 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   const before = target.diff ? structuredClone(input.doc) : undefined;
   // Tags first: a rename moves no block, so both keep the paths of the doc as read.
   const fixes = fixTags(input.doc, tags, skip);
+  // Ids next: a rename moves no block either, and linked-heading-id below then pins the links' anchors as they are.
+  for (const f of fixIdStyle(Array.isArray(input.doc) ? input.doc : input.doc.blocks, ids.style, skip).fixes) fixes.push(f);
+  for (const f of relinkIds(input.doc, file, ids.moves, skip)) fixes.push(f);
   const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang };
-  const { fixes: more, left } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates);
-  for (const f of more) fixes.push(f);
+  const fixed = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates, titleFrom(file));
+  for (const f of fixed.fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
-  // A problem the fix chose to leave (a code block whose language is unclear), with why.
-  io.stderr(left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
+  // A problem the fix chose to leave (a code block whose language is unclear, an external vague link), with why.
+  io.stderr(fixed.left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
     if (!target.write) io.stdout(jsonText(input.doc));

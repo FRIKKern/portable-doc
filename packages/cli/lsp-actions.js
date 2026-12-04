@@ -11,6 +11,7 @@ import { lint } from './commands/lint.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix.js';
 import { RULES } from './lint-core.js';
+import { fixIdStyle } from './lint-id-style.js';
 import { fixTags } from './lint-tags.js';
 import { isRenderable, jsonSafe, jsonText } from './shared.js';
 import { docPointer, lineStarts, parseText, positionAt, valueEnd } from './lsp-text.js';
@@ -71,9 +72,11 @@ export function codeActions(text, params, options) {
       if (!passes.has(rule)) {
         const copy = JSON.parse(body);
         const skip = new Set(RULES.filter((r) => r !== rule));
-        const fixes = [...fixTags(copy, options.tags, skip), ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes];
-        // A paragraph literal-markdown made two blocks or more moves the blocks after it: its quick fix edits one block, so none is offered (fix all is).
-        const grew = fixes.some((f) => f.rule === 'literal-markdown' && f.message.includes(', '));
+        const ids = fixIdStyle(blocksOf(copy), options.idStyle, skip);
+        const fixes = [...fixTags(copy, options.tags, skip), ...ids.fixes, ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes];
+        // A paragraph literal-markdown made two blocks or more moves the blocks after it, and a renamed id moves links in other
+        // blocks: a quick fix edits one block, so none is offered (fix all is).
+        const grew = ids.links > 0 || fixes.some((f) => f.rule === 'literal-markdown' && f.message.includes(', '));
         passes.set(rule, { copy, grew, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
       }
       return passes.get(rule);
@@ -109,7 +112,7 @@ export function codeActions(text, params, options) {
   }
   if (wanted('source.fixAll')) {
     const copy = JSON.parse(body);
-    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase, false, undefined, dates).fixes];
+    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixIdStyle(blocksOf(copy), options.idStyle, options.ignore).fixes, ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase, false, undefined, dates).fixes];
     if (fixes.length) actions.push({ title: `Fix all ${fixes.length} lint ${fixes.length === 1 ? 'problem' : 'problems'} lint --fix can`, kind: 'source.fixAll', edit: edit(shift, text.length, jsonText(copy)) });
   }
   return actions;

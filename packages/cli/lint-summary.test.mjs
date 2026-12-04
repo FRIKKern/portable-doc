@@ -1,46 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-// lint --summary and check --summary: a table of problems per rule with the docs each touches, the
-// docs with the most, and totals, in 80 columns; --summary-only prints just that, --json carries it
-// as a summary object, and with a baseline it counts only the new problems.
-
+// lint --summary and check --summary: a table of problems per rule with the docs each reaches,
+// sorted by count, the docs with the most problems and the totals, in 80 columns; --summary-only
+// drops the problem lines, --json carries the summary object, and the summary counts only the
+// problems reported (lint.severity's severities, a baseline's old problems left out). Synthetic docs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { main } from './index.js';
-import { clip, problemSummary, summaryText } from './problem-summary.js';
+import { problemSummary, summaryLines } from './lint-summary.js';
 
-const text = (value) => [{ type: 'text', value }];
-const heading = (level, value) => ({ type: 'heading', level, content: text(value) });
-const image = { type: 'image', src: 'https://example.com/boat.png' }; // image-alt
-const empty = { type: 'paragraph', content: [] }; // empty-paragraph
-const jump = [heading(1, 'Tides'), heading(3, 'Spring tides')]; // heading-jump
-const fine = { type: 'paragraph', content: text('High water comes at noon.') };
-
-// Three rules over five docs: image-alt 6 in 3 docs, empty-paragraph 3 in 3, heading-jump 2 in 2.
-const DOCS = {
-  'a.json': [...jump, image, image, image, empty],
-  'b.json': [image, image, empty, fine],
-  'c.json': [image, fine],
-  'd.json': [empty, fine],
-  'e.json': [...jump, fine],
-};
-
-/** A temp folder, a git root, with the docs under docs/ and, when given, portable-doc.json holding `config`. */
-function folder(config) {
+/** A temp git root holding docs/a.json to docs/f.json: five with problems from three rules, f clean. */
+function repo() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lint-summary-')));
   fs.mkdirSync(path.join(dir, '.git'));
   fs.mkdirSync(path.join(dir, 'docs'));
-  if (config) fs.writeFileSync(path.join(dir, 'portable-doc.json'), JSON.stringify(config));
-  for (const [name, blocks] of Object.entries(DOCS)) fs.writeFileSync(path.join(dir, 'docs', name), JSON.stringify({ blocks }));
+  // [repeated-word, heading-punctuation, heading-jump] per doc: 6 in 4 docs, 3 in 3, 2 in 2.
+  const plan = { a: [3, 1, 1], b: [1, 1, 0], c: [1, 1, 0], d: [1, 0, 0], e: [0, 0, 1], f: [0, 0, 0] };
+  for (const [name, [repeated, punct, jump]] of Object.entries(plan)) {
+    const blocks = [{ id: 'top', type: 'heading', level: 2, text: punct ? 'Tides.' : 'Tides' }];
+    if (jump) blocks.push({ id: 'deep', type: 'heading', level: 4, text: 'Depth' });
+    for (let i = 0; i < repeated; i++) blocks.push({ id: `p${i}`, type: 'paragraph', text: `Moor the the boat ${i}.` });
+    blocks.push({ id: 'end', type: 'paragraph', text: 'The harbour is calm.' });
+    fs.writeFileSync(path.join(dir, 'docs', `${name}.json`), JSON.stringify({ title: name, blocks }));
+  }
   return dir;
 }
 
-/** main(args) run in `dir`, as { status, stdout, stderr }. */
 async function call(dir, args) {
   const r = { stdout: '', stderr: '' };
-  const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: true, env: {} };
+  const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false };
   const back = process.cwd();
   process.chdir(dir);
   try {
@@ -52,75 +42,94 @@ async function call(dir, args) {
 }
 
 const RULES = [
-  { rule: 'image-alt', severity: 'warning', problems: 6, docs: 3 },
-  { rule: 'empty-paragraph', severity: 'warning', problems: 3, docs: 3 },
+  { rule: 'repeated-word', severity: 'warning', problems: 6, docs: 4 },
+  { rule: 'heading-punctuation', severity: 'warning', problems: 3, docs: 3 },
   { rule: 'heading-jump', severity: 'warning', problems: 2, docs: 2 },
 ];
-const TOP = [{ doc: 'docs/a.json', problems: 5 }, { doc: 'docs/b.json', problems: 3 }, { doc: 'docs/c.json', problems: 1 }, { doc: 'docs/d.json', problems: 1 }, { doc: 'docs/e.json', problems: 1 }];
-const narrow = (out) => out.split('\n').every((l) => [...l].length <= 80);
+const TOP = [
+  { doc: 'docs/a.json', problems: 5 },
+  { doc: 'docs/b.json', problems: 2 },
+  { doc: 'docs/c.json', problems: 2 },
+  { doc: 'docs/d.json', problems: 1 },
+  { doc: 'docs/e.json', problems: 1 },
+];
 
-test('lint --summary prints the problems, then the rules by count with docs affected, the top docs and totals', async () => {
-  const r = await call(folder(), ['lint', 'docs', '--summary']);
-  assert.equal(r.status, 1, r.stderr);
-  const [lines, table, top, totals] = r.stdout.split('\n\n');
-  assert.equal(lines.split('\n').length, 11);
-  assert.match(lines, /^docs\/a\.json: heading-jump at /m);
-  const rows = table.split('\n').map((l) => l.split(/ {2,}/));
-  assert.deepEqual(rows, [['rule', 'severity', 'problems', 'docs'], ...RULES.map((x) => [x.rule, x.severity, String(x.problems), String(x.docs)])]);
-  assert.deepEqual(top.split('\n').slice(1).map((l) => l.split(/ {2,}/)), TOP.map((t) => [t.doc, String(t.problems)]));
-  assert.equal(totals, '11 problems in 5 docs from 3 rules\n');
-  assert.ok(narrow(r.stdout.slice(r.stdout.indexOf('\n\nrule'))));
+test('lint --summary prints the problems, then a rule table by count, the top docs and the totals, in 80 columns', async () => {
+  const dir = repo();
+  const r = await call(dir, ['lint', 'docs', '--summary', '--no-config']);
+  assert.equal(r.status, 1);
+  const lines = r.stdout.trimEnd().split('\n');
+  assert.equal(lines.filter((l) => /^docs\/[a-f]\.json: /.test(l)).length, 11);
+  const table = lines.slice(lines.indexOf('') + 1);
+  assert.match(table[0], /^rule +severity +problems +docs$/);
+  assert.match(table[1], /^repeated-word +warning +6 +4$/);
+  assert.match(table[2], /^heading-punctuation +warning +3 +3$/);
+  assert.match(table[3], /^heading-jump +warning +2 +2$/);
+  assert.equal(table[4], '');
+  assert.match(table[5], /^doc +problems$/);
+  assert.deepEqual(table.slice(6, 11).map((l) => l.split(/ +/)), TOP.map((t) => [t.doc, `${t.problems}`]));
+  assert.equal(table.at(-1), 'total: 11 problems from 3 rules in 5 of 6 docs');
+  for (const l of lines) assert.ok(l.length <= 80 || /^docs\//.test(l), `over 80 columns: ${l}`);
 });
 
-test('lint --summary-only prints the summary alone; --json carries the summary object beside the problems', async () => {
-  const dir = folder();
-  const only = await call(dir, ['lint', 'docs', '--summary-only']);
+test('lint --summary-only omits the problem lines, and --json carries the summary object beside them', async () => {
+  const dir = repo();
+  const only = await call(dir, ['lint', 'docs', '--summary-only', '--no-config']);
   assert.equal(only.status, 1);
-  assert.doesNotMatch(only.stdout, / at \/blocks\//);
-  assert.match(only.stdout, /^rule {2,}severity {2,}problems {2,}docs$/m);
-  const json = JSON.parse((await call(dir, ['lint', 'docs', '--summary', '--json'])).stdout);
-  assert.equal(json.problems.length, 5);
-  assert.deepEqual(json.summary, { rules: RULES, top: TOP, totals: { problems: 11, docs: 5, rules: 3 } });
-  assert.deepEqual(Object.keys(JSON.parse((await call(dir, ['lint', 'docs', '--summary-only', '--json'])).stdout)), ['summary']);
+  assert.doesNotMatch(only.stdout, /^docs\/a\.json: /m);
+  assert.match(only.stdout, /^rule +severity/);
+  assert.match(only.stdout, /^total: 11 problems from 3 rules in 5 of 6 docs\n$/m);
+  const json = JSON.parse((await call(dir, ['lint', 'docs', '--summary', '--json', '--no-config'])).stdout);
+  assert.equal(json.problems.length, 6);
+  assert.deepEqual(json.summary, { rules: RULES, top: TOP, totals: { problems: 11, rules: 3, docs: 5, checked: 6 } });
+  assert.deepEqual(Object.keys(JSON.parse((await call(dir, ['lint', 'docs', '--summary-only', '--json', '--no-config'])).stdout)), ['summary']);
   assert.equal((await call(dir, ['lint', 'docs', '--summary', '--format', 'compact'])).status, 2);
   assert.equal((await call(dir, ['lint', 'docs', '--summary', '--summary-only'])).status, 2);
 });
 
-test("lint --summary gives each rule the severity portable-doc.json's lint.severity lists it with, and leaves off rules out", async () => {
-  const dir = folder({ lint: { severity: { 'heading-jump': 'error', 'empty-paragraph': 'off' } } });
+test('lint --summary honours lint.severity: a rule set to error says so, one set to off is not counted', async () => {
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, 'portable-doc.json'), JSON.stringify({ lint: { severity: { 'heading-jump': 'error', 'heading-punctuation': 'off' } } }));
   const { summary } = JSON.parse((await call(dir, ['lint', 'docs', '--summary-only', '--json'])).stdout);
   assert.deepEqual(summary.rules, [RULES[0], { ...RULES[2], severity: 'error' }]);
-  assert.deepEqual(summary.totals, { problems: 8, docs: 4, rules: 2 });
+  assert.deepEqual(summary.totals, { problems: 8, rules: 2, docs: 5, checked: 6 });
 });
 
-test('check --summary counts each check/rule, validate and links too, and with a baseline only the new problems', async () => {
-  const dir = folder();
-  fs.writeFileSync(path.join(dir, 'docs', 'f.json'), JSON.stringify({ blocks: [{ type: 'paragraph', content: [{ type: 'link', href: './gone.json', children: text('the old page') }] }] }));
+test('check --summary covers every check, and with a baseline counts only the new problems', async () => {
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, 'docs/g.json'), JSON.stringify({ title: 'g', blocks: [{ id: 'x', type: 'paragraph', content: [{ type: 'text', value: 'the guide', marks: [{ type: 'link', href: './missing.json' }] }] }] }));
   let r = await call(dir, ['check', 'docs', '--summary', '--no-config']);
-  assert.equal(r.status, 1, r.stderr);
-  assert.match(r.stdout, /^lint: 11 problems\nlinks: 1 problem\n\nrule {2,}severity/m);
-  assert.match(r.stdout, /^lint\/image-alt {2,}warning {2,}6 {2,}3$/m);
-  assert.match(r.stdout, /^links\/\S+ {2,}error {2,}1 {2,}1$/m);
-  assert.match(r.stdout, /^12 problems in 6 docs from 4 rules$/m);
-  assert.ok(narrow(r.stdout.slice(r.stdout.indexOf('\n\nrule'))));
-  r = await call(dir, ['check', 'docs', '--summary-only', '--no-config']);
-  assert.doesNotMatch(r.stdout, / at \/blocks\/|^lint: /m);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^docs\/g\.json: links missing at \/blocks\/0: /m);
+  assert.match(r.stdout, /^check\/rule +severity +problems +docs$/m);
+  assert.match(r.stdout, /^lint\/repeated-word +warning +6 +4$/m);
+  assert.match(r.stdout, /^links\/missing +error +1 +1$/m);
+  assert.match(r.stdout, /^total: 12 problems from 4 rules in 6 of 7 docs\nvalidate: 0 problems\n/m);
+  const only = await call(dir, ['check', 'docs', '--summary-only', '--no-config']);
+  assert.doesNotMatch(only.stdout, /^docs\/g\.json: /m);
+  assert.match(only.stdout, /^lint: 11 problems$/m);
+  // Recorded once, then one new problem: the summary counts that one only.
   assert.equal((await call(dir, ['check', 'docs', '--write-baseline', 'base.json', '--no-config'])).status, 0);
-  fs.writeFileSync(path.join(dir, 'docs', 'd.json'), JSON.stringify({ blocks: [empty, fine, ...jump] }));
-  const json = JSON.parse((await call(dir, ['check', 'docs', '--baseline', 'base.json', '--summary', '--json', '--no-config'])).stdout);
-  assert.equal(json.problems.length, 1);
-  assert.deepEqual(json.summary, { rules: [{ rule: 'lint/heading-jump', severity: 'warning', problems: 1, docs: 1 }], top: [{ doc: 'docs/d.json', problems: 1 }], totals: { problems: 1, docs: 1, rules: 1 } });
-  assert.equal((await call(dir, ['check', 'docs', '--summary', '--github', '--no-config'])).status, 2);
+  fs.writeFileSync(path.join(dir, 'docs/f.json'), JSON.stringify({ title: 'f', blocks: [{ id: 'n', type: 'paragraph', text: 'Coil the the rope.' }] }));
+  r = await call(dir, ['check', 'docs', '--baseline', 'base.json', '--summary', '--json', '--no-config']);
+  assert.equal(r.status, 1);
+  const json = JSON.parse(r.stdout);
+  assert.equal(json.baselined, 12);
+  assert.deepEqual(json.summary, { rules: [{ check: 'lint', rule: 'repeated-word', severity: 'warning', problems: 1, docs: 1 }], top: [{ doc: 'docs/f.json', problems: 1 }], totals: { problems: 1, rules: 1, docs: 1, checked: 7 } });
+  assert.equal((await call(dir, ['check', 'docs', '--summary', '--sarif', '--no-config'])).status, 2);
 });
 
-test('a long rule name or doc path is cut with an ellipsis to fit 80 columns', () => {
-  const rule = `lint/${'very-long-rule-name-'.repeat(5)}`;
-  const doc = `docs/${'deep/'.repeat(20)}guide.json`;
-  const out = summaryText(problemSummary([{ doc, rule, severity: 'warning' }]));
-  assert.ok(narrow(out), out);
-  assert.match(out, /^lint\/very-long-rule-name-.*… {2}warning {10}1 {7}1$/m);
-  assert.match(out, /^….*\/guide\.json {2,}1$/m);
-  assert.equal(clip('abcdef', 4), 'abc…');
-  assert.equal(clip('abcdef', 4, true), '…def');
-  assert.equal(summaryText(problemSummary([])), 'summary: no problems\n');
+test('long rule names keep their head and long doc names their end, an ellipsis for the rest; ten docs at most', () => {
+  const rule = `a-rule-${'x'.repeat(80)}`;
+  const doc = `docs/${'deep/'.repeat(20)}last.json`;
+  // The long-named doc has two problems, so it leads the top docs.
+  const rows = [{ file: doc, rule }, ...Array.from({ length: 12 }, (_, i) => ({ file: i ? `docs/${i}.json` : doc, rule }))];
+  const s = problemSummary(rows, 12);
+  assert.equal(s.top.length, 10);
+  const lines = summaryLines(s);
+  for (const l of lines) assert.ok(l.length <= 80, `over 80 columns: ${l}`);
+  assert.match(lines[1], /^a-rule-x+… +warning +13 +12$/);
+  assert.match(lines[3], /^the 10 docs with the most +problems$/);
+  assert.match(lines[4], /^…[a-z/]*\/last\.json +2$/);
+  assert.deepEqual(summaryLines(problemSummary([], 3)), ['total: 0 problems from 0 rules in 0 of 3 docs']);
 });

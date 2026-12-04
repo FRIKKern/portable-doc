@@ -84,6 +84,8 @@ const RUNS = {
   tags: { args: (d) => ['tags', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
   terms: { args: (d) => ['terms', '--suggest', d, '--json'] },
+  // b.nb.json lacks b.json's section and a.json has no nb: an incomplete and a missing problem.
+  translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },

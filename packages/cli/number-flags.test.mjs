@@ -40,6 +40,7 @@ const ROWS = [
   ['links', '--top', [file, '--by-domain'], {}],
   ['lint', '--max-words', [file, '--no-config'], { min: 20 }],
   ['lint', '--max-sentence-words', [file, '--no-config'], { min: 10 }],
+  ['lint', '--max', [dir, '--suggest-config', '--no-config'], { min: 0, max: 1000 }],
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
   ['merge', '--depth', [file, file, '--toc'], { max: 6 }],
   ['merge-file', '--marker-size', [file, file, file, '-o', path.join(dir, 'merged.json')], { max: 100 }],
@@ -66,6 +67,7 @@ const ROWS = [
   ['validate', '--max-errors', [file], { max: 1000 }],
   ['watch', '--max-words', [dir, '--no-config'], { min: 20, long: true }],
   ['words', '--min', [dir], {}],
+  ['words', '--top', [dir], { max: 500 }],
 ].map(([command, flag, args, { min = 1, max = Infinity, integer = true, long = false }]) => ({ command, flag, args, min, max, integer, long }));
 
 // Value flags whose usage shows a number (N, <n>, n, <s>, percent) but are not numbers to range, each with why.

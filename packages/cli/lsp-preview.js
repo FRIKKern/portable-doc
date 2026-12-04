@@ -45,7 +45,7 @@ async function rendered(doc, format, file) {
     } catch {
       footer = pageFooter(doc, file);
     }
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto'), footer: footer.html }) };
+    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

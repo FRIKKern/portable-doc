@@ -27,8 +27,8 @@ export interface ImportFormat {
   browser?: boolean;
   /** Whether a file with a shared ending is this format. */
   root?: (text: string, end: string) => boolean;
-  /** The file's text as a doc. `name` is the file's name; `limits` the import's limits or its work meter. */
-  read: (text: string, options?: { name?: string; limits?: Partial<ImportLimits> | WorkMeter }) => FormatRead;
+  /** The file's text as a doc. `name` is the file's name; `limits` the import's limits or its work meter; `beside(name)` whether a plain file of that name sits in the input's folder. */
+  read: (text: string, options?: { name?: string; limits?: Partial<ImportLimits> | WorkMeter; beside?: (name: string) => boolean }) => FormatRead;
   /** Its paragraph in portable-doc import --help. */
   help?: string;
   /** A short text of it, which the MCP import tool's test and the playground's test import. */

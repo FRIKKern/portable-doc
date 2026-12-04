@@ -8,9 +8,9 @@ import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
- * Each rule's options: its lint key and how the table edits it: `number` a whole number, `choice` one of
+ * Each rule's options: its lint key and how the table edits it: `number` a number (a whole one but for lint.maxShare), `choice` one of
  * `choices` ('' leaves it unset), `list` words split at commas and line breaks, `dictionary` a pasted word
- * list, one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
+ * list, `text` the words as typed (lint.idStyle: kebab, snake or a regular expression), one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
  */
 export const RULE_OPTIONS = {
   'long-paragraph': [{ key: 'maxWords', kind: 'number' }],
@@ -24,6 +24,8 @@ export const RULE_OPTIONS = {
   'table-wide': [{ key: 'maxColumns', kind: 'number' }, { key: 'maxCellWords', kind: 'number' }],
   'image-heavy': [{ key: 'maxKB', kind: 'number' }],
   'date-format': [{ key: 'dateFormat', kind: 'choice', choices: Object.keys(DATE_FORMATS) }],
+  'emphasis-overuse': [{ key: 'maxShare', kind: 'number' }],
+  'id-style': [{ key: 'idStyle', kind: 'text' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
@@ -51,7 +53,7 @@ export function optionsOf(config, rule) {
 function written(kind, raw) {
   const text = raw.trim();
   if (text === '') return undefined;
-  if (kind === 'number') return /^\d+$/.test(text) ? Number(text) : text;
+  if (kind === 'number') return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : text;
   if (kind === 'list') return words(text);
   if (kind === 'dictionary') return [words(text)];
   return text;
