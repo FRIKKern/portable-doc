@@ -1,0 +1,24 @@
+{
+  "description": "archive [folder] --unchanged-for <duration> --json: the candidates, each move and each link it rewrote", "type": "object",
+  "additionalProperties": false, "required": ["candidates", "moved", "changed"],
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "days", "links"], "additionalProperties": false,
+        "properties": {"file": {"type": "string"}, "days": {"type": "integer"}, "links": {"type": "integer"}}
+      }
+    },
+    "moved": {
+      "type": "array",
+      "items": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}
+    },
+    "changed": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "path", "from", "to"],
+        "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}}
+      }
+    }
+  }
+}

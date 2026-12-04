@@ -134,7 +134,7 @@ const CASES = [
 
 // The commands whose other causes need what a temp folder cannot give, so only their unknown flag is driven here.
 const NOT_DRIVEN = {
-  blame: 'git history', changelog: 'git history', history: 'git history', hook: 'a git checkout', check: 'git (--staged, --since) beyond what validate and lint drive',
+  archive: 'git history', blame: 'git history', changelog: 'git history', history: 'git history', hook: 'a git checkout', check: 'git (--staged, --since) beyond what validate and lint drive',
   post: 'the network (a webhook)', preview: 'a server, a port and Ctrl-C (130)', watch: 'a watched folder and Ctrl-C', lsp: 'an editor on stdin',
   book: 'an EPUB build and the built React package', feed: 'the built React package and an output folder', digest: 'a folder of dated docs and git history', report: 'an output file',
   convert: 'an output file', import: 'Markdown input and output files', init: 'a folder to set up', doctor: 'a git checkout, a config and a docs folder', new: 'templates and an output file',

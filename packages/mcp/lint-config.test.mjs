@@ -89,7 +89,7 @@ test('check with config applies its lint and budget, failing as portable-doc che
 
 test('a wrong config is InvalidParams with the CLI reader\'s message, in lint and in check', async () => {
   for (const name of ['lint', 'check']) {
-    await assert.rejects(callTool({}, name, { doc, config: { lnt: {} } }), invalid(/config: unknown key "lnt"; the keys: lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, extends, kinds$/));
+    await assert.rejects(callTool({}, name, { doc, config: { lnt: {} } }), invalid(/config: unknown key "lnt"; the keys: lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, extends, kinds, archive$/));
     await assert.rejects(callTool({}, name, { doc, config: { lint: { ignore: ['long-paragraf'] } } }), invalid(/unknown rule "long-paragraf" in lint\.ignore/));
     await assert.rejects(callTool({}, name, { doc, config: { lint: { maxWords: 5 } } }), invalid(/"lint\.maxWords" must be a whole number from 20/));
     await assert.rejects(callTool({}, name, { doc, config: { lint: { ignore: [], only: [] } } }), invalid(/give lint\.ignore or lint\.only, not both/));
