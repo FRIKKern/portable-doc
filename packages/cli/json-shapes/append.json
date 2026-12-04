@@ -1,0 +1,15 @@
+{
+  "description": "append <doc> --json, input on stdin: the new doc, each new top-level block and the import's notices; {ok: false, errors} when the new doc does not validate",
+  "type": "object", "additionalProperties": false, "required": ["ok"],
+  "properties": {
+    "ok": {"type": "boolean"}, "doc": {"type": ["object", "array"]},
+    "added": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["path", "type", "id"],
+        "properties": {"path": {"type": "string"}, "type": {"type": "string"}, "id": {"type": ["string", "null"]}}
+      }
+    },
+    "notices": {"type": "array"}, "errors": {"type": "array"}
+  }
+}
