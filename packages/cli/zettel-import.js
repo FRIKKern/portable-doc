@@ -21,6 +21,7 @@ import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { docHref, pagesUnder } from './github-wiki-import.js';
+import { textInside } from './import-file.js';
 import { markdownDoc } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { dotRelative } from './import-url.js';
@@ -138,10 +139,11 @@ export function importZettel(folder, out, { ids = false, keepIds = false, keepWi
   }
   if (meter.over) notices.push({ code: meter.limits.notice, path: '', fix: `notes past the import's work budget of ${meter.limits.budget} left out` });
   const notes = [];
+  let root;
   for (const file of all) {
     try {
-      if (fs.statSync(path.join(folder, file)).size > meter.limits.budget) throw new Error(`the note is over the import's work budget of ${meter.limits.budget}`);
-      notes.push({ file, ...readZettelNote(fs.readFileSync(path.join(folder, file), 'utf8'), limits) });
+      // Through fileInside (import-file.js): the folder's own regular file, one name, no FIFO, within the budget.
+      notes.push({ file, ...readZettelNote(textInside((root ??= fs.realpathSync(folder)), file, meter.limits.budget), limits) });
     } catch (error) {
       notices.push({ code: 'zettel_note_unreadable', path: file, fix: readWords(error) });
     }
