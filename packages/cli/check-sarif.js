@@ -61,7 +61,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'typography', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -149,8 +149,8 @@ export const LINT_EXAMPLES = {
     fixed: [para('See the ', link(tides, 'tide tables'), '.')],
   },
   'code-language': {
-    fails: [{ type: 'code', value: 'npm install portable-doc' }],
-    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc' }],
+    fails: [{ type: 'code', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
+    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
   },
   'heading-punctuation': { fails: [heading(2, 'Tide tables:')], fixed: [heading(2, 'Tide tables')] },
   'alt-repeated': {

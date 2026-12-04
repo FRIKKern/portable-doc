@@ -101,7 +101,9 @@ A note is read as import reads it, so block paths in the output are its imported
              set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
-             (a "Figure 3:" label off),
+             (a "Figure 3:" label off), give a code block of two lines or more with no language
+             the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
+             javascript; never in a terminal), naming each one left and why,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
