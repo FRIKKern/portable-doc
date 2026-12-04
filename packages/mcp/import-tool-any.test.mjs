@@ -47,6 +47,7 @@ const SAMPLES = {
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
+  creole: '== Notes\n\nPack **water** before //noon//.\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
 };
 
