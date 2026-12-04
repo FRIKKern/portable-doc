@@ -27,7 +27,7 @@ const FORMAT_HELP = INPUT_FORMATS.filter((row) => row.help).map((row) => `${row.
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--thread <ts>] [--report [--strict]] [--dry-run]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -252,6 +252,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --whole-page          with an HTML page: read all of it, its navigation, header, footer and sidebars too
   --all-cells           with a notebook: read every cell as written, its remove-* and hide-* tags ignored
   --outliner            read Markdown as a Logseq or Roam page's outline, though it does not look like one
+  --thread <ts>         with a Slack channel export: only the message with that ts and its replies
   --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
@@ -282,7 +283,7 @@ An <aside> callout is a callout, its first emoji its tone (else info), in any im
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -324,17 +325,32 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
+ * `opts`: ids, wholePage, allCells, outliner, thread (a Slack ts), and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = TEXT_READS) {
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread } = {}, rows = TEXT_READS) {
   const row = formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images });
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : n.code === 'notion_renamed' ? `${name}: notion_renamed: ${n.from} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+
+/** A file's first 4 kB as text, '' when it cannot be read: enough for a row's root rule. */
+function head(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const bytes = Buffer.alloc(4096);
+      return bytes.subarray(0, fs.readSync(fd, bytes, 0, bytes.length, 0)).toString('utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return '';
+  }
+}
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {
@@ -484,7 +500,10 @@ async function runParsed(files, opts, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
-  if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  // A Slack export's day is an array of messages, which the TiddlyWiki and Roam checks below would take.
+  const slack = /\.(?:json|slack)$/i.test(files[0] ?? '') && !isFolder(files[0]) && formatOf(files[0], head(files[0]), TEXT_READS)?.id === 'slack';
+  if (opts.thread !== undefined && !slack) throw new UsageError('--thread goes with a Slack channel export (.json)');
+  if (!slack && /\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
     if (tiddlywiki.isTiddlyWiki(files[0])) {
       picked('tiddlywiki');
@@ -498,7 +517,7 @@ async function runParsed(files, opts, io) {
       return reading.importReadingListExport(files[0], output, opts, io);
     }
   }
-  if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+  if (!slack && /\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     const ghost = await import('../ghost-import.js');
     if (ghost.isGhost(files[0])) {

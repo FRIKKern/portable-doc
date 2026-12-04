@@ -25,9 +25,10 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
 // The name without its last ending, as the command line titles a CSV doc.
 const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
 
-// The endings the playground words its own way.
+// The endings the playground words its own way. A .json file is read only when a row's root rule takes it (a
+// Slack export's day); else its read gives undefined and it goes in as it is.
 const OWN = [
-  { ends: ['json'], from: 'JSON' },
+  { ends: ['json'], from: 'JSON', read: (text, name) => (formatOf(name, text) ? readRow(text, name, INPUT_FORMATS) : undefined) },
   { ends: ['md', 'markdown'], from: 'the Markdown', read: (text) => docFromMarkdown(text) },
   { ends: ['mdx'], from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
   {
@@ -66,8 +67,8 @@ function readRow(text, name, rows) {
  * The table for `rows` of import's table: OWN, then each other ending of theirs, read by readRow when a
  * browser-safe row has it, else `cli`. Each entry's `ends` (lowercase, no dot), `from` (what the status
  * says the doc was made from) and `read(text, name)`, which gives { text, blocks, notices } or { error }
- * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON has
- * no `read`: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
+ * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON no
+ * row takes has no `read` result: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
  * offered by Open file.
  */
 export function fileTypes(rows = INPUT_FORMATS) {

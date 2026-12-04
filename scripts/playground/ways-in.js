@@ -46,8 +46,8 @@ export const WAYS_IN = Object.freeze({
   html: (html) => imported(docFromHtml(html), 'the pasted page', html),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
-   * text()), by its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is; any
-   * other ending with an importer is read by it, as `portable-doc import` reads it (a notebook's images
+   * text()), by its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is, unless it is a
+   * Slack export's day; any other ending with an importer is read by it, as `portable-doc import` reads it (a notebook's images
    * inline), its notices in the status as the Markdown way says them; an ending only the command line
    * reads is refused with that command; a name not in the table is JSON when its text starts with { or [, else Markdown.
    */
@@ -63,13 +63,13 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const json = type ? !type.read : /^\uFEFF?\s*[[{]/.test(text);
+    const read = type?.read?.(text, file.name);
+    const json = type ? !read : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
     if (!type) {
       const made = imported(docFromMarkdown(text), 'the Markdown', text, file.name);
       return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
     }
-    const read = type.read(text, file.name);
     const made = imported(read, read.from ?? type.from, text, file.name);
     return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
   },
