@@ -10,7 +10,7 @@ import { termsWrong } from '../cli/lint-terms.js';
 import { offRules } from '../cli/config-parse.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
-import { ALLOW_HOSTS, DICTIONARY, DOMAINS, HEADING_MAX_WORDS, LIMITS, SEVERITY, TAGS } from './lint-config.js';
+import { ALLOW_HOSTS, DATE_FORMAT, DICTIONARY, DOMAINS, HEADING_MAX_WORDS, LIMITS, SEVERITY, TAGS } from './lint-config.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -64,8 +64,9 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords and lint.maxKB, the same.
-  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, ...args[LIMITS] };
+  // config's lint.maxColumns, lint.maxCellWords and lint.maxKB, and lint.dateFormat, the same.
+  const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
@@ -113,7 +114,7 @@ export function lintFix(args, linkedAnchors, fileName) {
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok
