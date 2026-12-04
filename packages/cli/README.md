@@ -42,7 +42,7 @@ show the same text as man pages, built from each usage when the package is packe
 | [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`config [folder] [--json] [--key <dotted.key>]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
+| [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -377,15 +377,19 @@ lint.headingCase = "title"  (shared/docs.json)
 ...
 $ npx portable-doc config --key lint.severity.long-paragraph
 lint.severity.long-paragraph = "error"  (portable-doc.json)
+$ npx portable-doc config --check
+portable-doc.json is valid
 ```
 
 When a rule seems on or off for no reason, `config` says what set it: every
-setting the nearest `portable-doc.json` gives the folder, `extends` merged in,
-as `key = value  (source)`, the source being that file, a shared file it
+setting the nearest `portable-doc.json` gives the folder (or a doc's folder),
+`extends` merged in, as `key = value  (source)`, the source being that file, a shared file it
 extends, `profile:strict`, `profile:relaxed` or `default`. `--json` prints
 `{ file, settings: [{ key, value, source }] }`; `--key` prints one setting and
 exits 1 when it is unset. With no `portable-doc.json` it prints the defaults
-after a note; a file its reader refuses exits 2.
+after a note; a file its reader refuses exits 2. `--check` only reads the file
+and its `extends` chain, and exits 1 with the reader's message, such as an
+unknown key, when it refuses it.
 
 ## Format
 
@@ -711,6 +715,17 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. `-o` is needed (exit 2
   without it), and `--section` works as for html.
+- `--format odt -o notes.odt` writes an OpenDocument Text file for
+  LibreOffice and other ODF readers: the doc's title in the Title style,
+  headings in Heading 1 to 6 at their outline level, bullet, numbered and
+  check lists (nested), tables with a header row, links (http, https and
+  mailto only), footnotes at their [n] markers, bold, italic, struck and code
+  text, quotes and callouts (led by their label in bold) in the Quotations
+  style, code blocks in the Code style, and local or data: png, jpeg and gif
+  images packed in. A web image is never fetched, and an image outside the
+  doc's folder is never read: each is its alt text, named on stderr. Its
+  meta.xml holds the doc's title, author and date and no clock, so the same
+  doc writes the same bytes. `-o` is needed, and `--section` works as for html.
 - `--format ipynb` prints the doc as a Jupyter notebook (nbformat 4.5) that
   opens and runs: each run of prose is a Markdown cell, a heading opening a
   new one; each top-level code block in the notebook's language is a code cell

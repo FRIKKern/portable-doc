@@ -6,7 +6,7 @@
 // <mj-text> of plain HTML; code is <mj-text> in a monospace font; a callout an <mj-text> with a
 // left border in its tone's colour, led by its label; a card's actions and an action block
 // <mj-button>; an image <mj-image> with its alt and size; a divider <mj-divider>; a table
-// <mj-table>. Each field is read as the plain-text writer reads it, as toBBCode does, so the word
+// <mj-table>; columns a table of one row, a cell for each column. Each field is read as the plain-text writer reads it, as toBBCode does, so the word
 // test (writers-keep-words.test.mjs) holds this writer to the same words. Every piece of the doc's
 // text is escaped for XML and HTML; a link or a button keeps only an http, https or mailto
 // address, an image only an http or https one. Nothing is fetched or read.
@@ -256,6 +256,11 @@ const HANDLERS = {
   footnote,
   action,
   card: (b, c) => blocks(cardParts(b), c),
+  // Columns side by side, as an email lays them out: one table row, each column a cell of its blocks.
+  columns: (b, c) => {
+    const cells = asList(b.columns).map((col) => `<td class="bp-cols__c" style="vertical-align:top;padding:0 8px 0 0">\n${blocks(asList(col), c)}\n</td>`);
+    return cells.length ? `<table class="bp-cols" role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 12px"><tr>\n${cells.join('\n')}\n</tr></table>` : '';
+  },
   divider: () => `<hr style="border:none;border-top:1px solid ${RULE};margin:12px 0"/>`,
 };
 
