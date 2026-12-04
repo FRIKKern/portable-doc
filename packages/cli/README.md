@@ -4132,7 +4132,11 @@ citation offers each key of that doc with its entry's first words (`Lamport, L.
 line; and a key with no entry gets a Warning, code `citation-missing`, with a
 quick fix to the closest key (`lamprt1994` to `lamport1994`). Keys are read as
 `check`'s links check reads them; the doc is read only under 32 MiB, and again
-only when it changes on disk. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+only when it changes on disk. With `"vars"` in `portable-doc.json`, each
+`{{name}}` it defines gets an inlay hint of its value (`= 2.3`), typing
+`{{` completes the var names with their values, and `check`'s vars problems
+(`unknown-var`, naming the closest var) are Warnings; a `{{name}}` in code
+gets nothing, as `check` reads vars. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
