@@ -5,6 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { blockDetail, listBlocks, loadCatalog } from './catalog.js';
 import { CODES } from '@portable-doc/validate';
+import { RULES } from '../cli/lint-core.js';
 import { createServer } from './index.js';
 
 const catalog = loadCatalog();
@@ -24,8 +25,8 @@ test('lists codes and one resource per block type', async () => {
     const { resources } = await client.listResources();
     const types = listBlocks(catalog).blocks.map((b) => b.type);
     assert.ok(types.length > 0);
-    assert.deepEqual(resources.map((r) => r.uri), ['portable-doc://codes', 'portable-doc://schema', ...['guide', 'changelog', 'meeting'].map((n) => `portable-doc://templates/${n}`), ...types.map((t) => `portable-doc://blocks/${t}`), ...CODES.map((c) => `portable-doc://codes/${c}`)]);
-    for (const r of resources) assert.equal(r.mimeType, 'application/json');
+    assert.deepEqual(resources.map((r) => r.uri), ['portable-doc://codes', 'portable-doc://schema', ...['guide', 'changelog', 'meeting'].map((n) => `portable-doc://templates/${n}`), ...types.map((t) => `portable-doc://blocks/${t}`), ...CODES.map((c) => `portable-doc://codes/${c}`), 'portable-doc://rules', ...RULES.map((r) => `portable-doc://rules/${r}`)]);
+    for (const r of resources) assert.equal(r.mimeType, r.uri.startsWith('portable-doc://rules') ? 'text/markdown' : 'application/json');
     const read = await client.readResource({ uri: 'portable-doc://codes' });
     const { codes } = JSON.parse(read.contents[0].text);
     assert.deepEqual(codes.map((c) => c.code).sort(), [...CODES].sort());

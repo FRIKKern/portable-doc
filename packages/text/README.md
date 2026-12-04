@@ -1718,6 +1718,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jira` | Jira wiki markup | `.jira` | `formats/jira.js` | yes |
 | `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
+| `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
