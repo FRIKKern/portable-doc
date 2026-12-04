@@ -168,6 +168,7 @@ const PANES = [
   { pane: 'SettingsPane', props: { text: SETTINGS_TEXT, settings: readSettings(SETTINGS_TEXT), onText: nothing, say: nothing } },
   { pane: 'SettingsPane', as: 'not read', props: { text: BAD_SETTINGS, settings: readSettings(BAD_SETTINGS), onText: nothing, say: nothing }, page: false },
   { pane: 'CitePane', props: { style: 'numeric', onStyle: nothing, pasted: '', onPasted: nothing, references: { from: 'references.json' } } },
+  { pane: 'Present', props: { doc: DOC, render: () => '<p>The harbour, tide by tide.</p>', startSlide: 1 } },
   { pane: 'ReadAloud', props: { doc: DOC, headings: [{ text: 'Tides', path: '/blocks/1' }], onBlock: nothing } },
   { pane: 'VersionsPane', props: { versions: { list: [{ title: 'Harbour', at: 1_700_000_000_000, why: 'download', json: JSON_TEXT }] }, title: 'Harbour', onCompare: nothing, onRestore: nothing } },
   { pane: 'BlockForm', props: { doc: DOC, path: '/blocks/4', onSet: nothing, onChange: nothing, onJump: nothing } },
