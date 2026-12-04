@@ -10,7 +10,7 @@ import { addresses, links } from '../cli/link-list.js';
 import { unique } from '../cli/links-fix.js';
 import { closest } from '../cli/shared.js';
 import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
-import { clip } from './section.js';
+import { clip } from '../cli/doc-section.js';
 import { bad, isMap } from './tool-kit.js';
 
 export const MAX_LINK_DOCS = 50;

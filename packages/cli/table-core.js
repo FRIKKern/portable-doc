@@ -92,7 +92,7 @@ function edit({ applyAction, mergeCells, project }, t, action, word, opts) {
  * `block`, a table, after `action` (sort, transpose, add-column, remove-column, drop-empty-rows) with its
  * column or title `word` and `opts` ({ desc, numeric, after }): { table, did }, the table keeping its own id
  * (or none). Throws Refused for a column it has not or a table these edits cannot change. `ops` are the MCP
- * table ops (packages/mcp/ops/table.js), which the caller loads: the cli imports them lazily, the playground bundles them.
+ * table ops (ops/table.js), which the caller loads: the cli imports them lazily, the playground bundles them.
  */
 export function editTableWith(ops, block, action, word, opts) {
   // The MCP table ops address a table by its id, so one without gets a stand-in while it is edited.
