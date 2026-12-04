@@ -36,7 +36,7 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, maxShare: null, sectionEmpty: false,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, maxShare: null, idStyle: null, sectionEmpty: false,
   },
   exclude: [],
   format: { canonical: false },

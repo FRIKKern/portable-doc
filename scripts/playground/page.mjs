@@ -60,6 +60,7 @@ export const style = `<style>${THEME_CSS}  html > body > header, html > body > m
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
   .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; background: var(--paper-bg); color: var(--paper-ink); }
   .pg-render .pg-picked { outline: 2px solid var(--pg-ok); outline-offset: 4px; border-radius: 2px; }
+  .pg-move { opacity: 0; margin-right: 4px; padding: 0 2px; border: 0; background: none; color: var(--pg-muted); font: inherit; cursor: grab; } li:hover > .pg-move, tr:hover .pg-move, .pg-move:focus { opacity: 1; } .pg-render .pg-moving { opacity: .6; } .pg-render .pg-move-to { outline: 2px dashed var(--pg-ok); outline-offset: 2px; }
   @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');

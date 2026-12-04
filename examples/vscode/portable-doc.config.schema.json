@@ -116,6 +116,7 @@
               "date-format",
               "literal-markdown",
               "emphasis-overuse",
+              "id-style",
               "section-empty",
               "alt-long",
               "terms"
@@ -197,6 +198,12 @@
           "minimum": 0.1,
           "maximum": 0.9,
           "description": "The most of a paragraph's words (from 12 words) that may be bold before emphasis-overuse warns, such as 0.34; it also names more than three paragraphs in a row opening in bold. Off when unset."
+        },
+        "idStyle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The form id-style holds block ids to: kebab (setup-steps), snake (setup_steps) or a regular expression starting ^ and ending $, with no repeated group that repeats; lint --fix renames ids to kebab or snake and moves the links to them."
         },
         "sectionEmpty": {
           "type": "boolean",
@@ -514,6 +521,7 @@
           "date-format",
           "literal-markdown",
           "emphasis-overuse",
+          "id-style",
           "section-empty",
           "alt-long",
           "terms"

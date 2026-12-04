@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 171 changes · lint gains emphasis-overuse: with lint.maxShare set (0.1 to 0.9, 0.34 to start), a paragraph of 12 words or more with more than that share in bold, or more than three paragraphs in a row opening in bold, is named with its share ([#2366](https://github.com/FRIKKern/portable-doc/pull/2366))
+- **Today** · 177 changes · publish --search writes search.html and search-index.json, so a published mkdocs, docusaurus, hugo or docsify site searches every section with no server ([#2389](https://github.com/FRIKKern/portable-doc/pull/2389))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
