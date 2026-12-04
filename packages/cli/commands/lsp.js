@@ -70,6 +70,8 @@ on a block's "id" value or a #link to it changes the id and each #link to it, as
 does, and refuses an id already used or not a valid one. Rename on a #tag node's name or a
 meta.tags entry renames that tag (on ops in ops/oncall, ops) in every doc under the workspace
 folder, as tags --rename does, nested tags too; a name already used merges, with a message.
+On a #link, a block id, a heading, a [n] footnote marker or note, a [@key] or a #tag, the doc
+highlights the target and every reference to it in the doc, resolved as check resolves them.
 Completion after # in a text value, and in meta.tags, offers the folder's tags with their doc
 counts, most used first, a nested tag after its parent; hover on a tag names its docs (ten
 linked) and the tags tags --similar groups with it.
