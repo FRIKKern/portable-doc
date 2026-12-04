@@ -57,6 +57,8 @@ const DECODE = {
   discord: escaped,
   typst: escaped,
   rst: (s) => s.replace(/\\(.)/g, '$1'),
+  // Creole: each ~ escape as its character.
+  creole: (s) => s.replace(/~(.)/g, '$1'),
   // A <nowiki> run is read as it stands: its < is no tag.
   wikitext: (s) => markup(s.replace(/<nowiki>([\s\S]*?)<\/nowiki>/g, (_, x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;'))),
   // <url|text> is a link's text; any other <…> is markup.
@@ -111,6 +113,8 @@ const QUOTE = {
   Jira: dashed(/\{quote\}([\s\S]*?)\{quote\}/, '— '),
   BBCode: dashed(/\[quote\]([\s\S]*?)\[\/quote\]/, '— '),
   Textile: dashed(/^bq\. ((?:.+\n?)+)/m, '— '),
+  // Creole 1.0 has no quote: the words in quotation marks and the source after a dash, as plain text's.
+  Creole: plainQuote,
   wikitext: dashed(/<blockquote>([\s\S]*?)<\/blockquote>/, '<br />— '),
   Confluence: dashed(/<blockquote>([\s\S]*?)<\/blockquote>/, '<p>— '),
   MJML: dashed(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/, '<br/>\n— '),

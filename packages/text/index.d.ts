@@ -348,6 +348,15 @@ export function toTextile(doc: Doc | unknown): string;
 export function toBBCode(doc: Doc | unknown, options?: { flavor?: 'phpbb' | 'steam' }): string;
 
 /**
+ * The document as WikiCreole 1.0 for wikis that take it: the title as a bold lead line, = to ======
+ * headings, **bold**, //italic//, {{{code}}} (and __underline__, ^^sup^^, ,,sub,,), [[url|words]] for
+ * a safe address and [[page]] for a relative .json doc, {{src|alt}} images, * and # lists nested by
+ * repeat, |= head cells, {{{ }}} code blocks, callouts as a bold label line, and the doc's notes as a
+ * numbered list at the end. Text Creole would read as markup gets its ~ escape.
+ */
+export function toCreole(doc: Doc | unknown): string;
+
+/**
  * The document as SSML 1.1 for text-to-speech (Azure, Google, Polly): one <speak> with xml:lang from
  * meta.lang (en-US when it has none); headings as strong emphasis with a 600 ms pause before and 300 ms
  * after; paragraphs as <p>; each list item an <s>, numbered ones read with their number; code as

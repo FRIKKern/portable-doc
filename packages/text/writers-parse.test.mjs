@@ -45,6 +45,7 @@ export const PARSE = {
   DITA: xml,
   Textile: none(MARKUP_WHY),
   BBCode: none(MARKUP_WHY),
+  Creole: none(MARKUP_WHY),
   SSML: xml,
   MJML: xml,
   // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.

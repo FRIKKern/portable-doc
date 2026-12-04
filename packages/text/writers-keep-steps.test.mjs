@@ -47,6 +47,7 @@ const FORM = {
   DITA: /<ol outputclass="steps">/,
   Textile: /^#+ /m,
   BBCode: /\[list=1\]/,
+  Creole: /^#+ /m,
   MJML: /<ol\b/,
   'reveal.js': /<ol\b/,
   HTML: /<ol class="bp-steps">/,
@@ -58,7 +59,7 @@ const FORM = {
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
 const AS_TEXT = "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list";
 const EXCUSED = [
-  ...['Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'Jira', 'Typst', 'Textile', 'BBCode', 'MJML', 'reveal.js'].map((w) => [w, 'form', AS_TEXT]),
+  ...['Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'Jira', 'Typst', 'Textile', 'BBCode', 'Creole', 'MJML', 'reveal.js'].map((w) => [w, 'form', AS_TEXT]),
   ['OPML', 'apart', "an outline's text is one line: steps are an outline of plain text's words, joined, so a title runs into its body"],
 ];
 

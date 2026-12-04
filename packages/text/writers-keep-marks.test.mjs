@@ -164,6 +164,8 @@ const READ = {
   Typst: byPatterns({ strong: delim('\\*'), em: delim('_'), code: /`([^`]*)`/g, strike: /#strike\[((?:\\.|[^\]])*)\]/g }, /[*_]|#\w+(?:\("[^"]*"\))?|\\/g),
   Textile: byPatterns({ strong: delim('\\*'), em: delim('_'), code: /@([^@]*)@/g, strike: delim('-') }, /[*_[\]]|":\S+/g),
   BBCode: byPatterns({ strong: /\[b\](.*?)\[\/b\]/g, em: /\[i\](.*?)\[\/i\]/g, code: /\[code\](.*?)\[\/code\]/g, strike: /\[s\](.*?)\[\/s\]/g }, /\[\/?\w+(?:=[^\]]*)?\]/g),
+  // Creole: ** and // (not the // of an address), {{{ }}}; a ~ escapes the character after it.
+  Creole: byPatterns({ strong: /(?<!~)\*\*(.+?)(?<!~)\*\*/g, em: /(?<![~:])\/\/(.+?)(?<![~:])\/\//g, code: /\{\{\{(.*?\}*)\}\}\}/g }, /\[\[[^|\]]*\||~/g),
   'Slack messages': byPatterns({ strong: delim('\\*'), em: delim('_'), code: /`([^`\n]*)`/g, strike: delim('~') }, /[*_~]|<[^|>]*\||>/g),
 };
 
@@ -181,6 +183,7 @@ const EXCUSED = [
   [['man page'], 'strike', 'roff has no struck-through font'],
   [['man page'], 'code', 'a man page writes a literal in bold, as man pages do: roff has no fixed-width font a terminal shows'],
   [['reStructuredText'], 'strike', 'reStructuredText has no strike'],
+  [['Creole'], 'strike', 'WikiCreole 1.0 has no strike: struck words are written as they are'],
   [['reStructuredText'], 'strong', 'reStructuredText inline markup does not nest: a run under two marks, or a mark in or over a link, keeps one', nested],
   [['reStructuredText'], 'em', 'reStructuredText inline markup does not nest: a run under two marks, or a mark in or over a link, keeps one', nested],
   ...Object.entries(CHAT_LIMITS).map(([flavor, limit]) => [[`${flavor[0].toUpperCase()}${flavor.slice(1)} messages`], 'code', `a code span longer than one message (${limit} characters) is cut between messages, so no message holds both its backticks`, longer(limit)]),

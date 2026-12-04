@@ -68,6 +68,7 @@ const MARKS = {
   'readable Markdown': BOLD_MD,
   'round-trip Markdown': BOLD_MD,
   reStructuredText: BOLD_MD,
+  Creole: BOLD_MD,
   Org: STAR,
   Jira: STAR,
   Textile: STAR,

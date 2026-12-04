@@ -7,7 +7,7 @@
 // <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Typst #footnote[…]<fn-n>, then
 // #footnote(<fn-n>); DITA an <fn id="fn-n">,
 // then an <xref type="fn"> to it; Jira keeps the marker as
-// typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
+// typed and writes the notes as a # list at the doc's end, as Creole does; Textile keeps the marker as typed and
 // writes each note as an fnN. paragraph at the end; BBCode keeps the marker as typed and writes the
 // notes as a [list=1] at the end; MJML keeps the marker as typed and writes the notes as an
 // <ol class="footnotes"> at the end. A marker
@@ -94,6 +94,8 @@ const unJira = (s) => unBackslash(s).replace(/&(?:#(\d+)|amp);/g, (_, n) => (n ?
 const unTextile = (s) => s.replace(/&(?:#(\d+)|(amp|lt|gt));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : ENTITY[e]));
 // BBCode: the zero-width space after an escaped [ taken out.
 const unBBCode = (s) => s.replace(/\u200b/g, '');
+// Creole: each ~ escape read.
+const unCreole = (s) => s.replace(/~(.)/g, '$1');
 const unNowiki = (s) => s.replace(/<\/?nowiki>/g, '');
 const unLatex = (s) => s.replace(/\\text(?:backslash|asciitilde|asciicircum)\{\}/g, ' ');
 const unRoff = (s) => s.replace(/\\\[rs\]|\\-|\\&/g, (e) => ({ '\\[rs]': '\\', '\\-': '-', '\\&': '' })[e]);
@@ -187,6 +189,13 @@ const FORMATS = {
     plain: unBBCode,
     markers: (o) => typed(unBBCode(o)),
     note: (o, n) => /\[list=1\]\n((?:\[\*\].*\n)+)\[\/list\]\n$/.exec(o)?.[1].split('\n')[n - 1]?.slice(3) ?? null,
+  },
+  // Creole: as Jira, the # list that ends the output, which Creole numbers itself.
+  creole: {
+    typed: true,
+    plain: unCreole,
+    markers: (o) => typed(unCreole(o)),
+    note: (o, n) => /(?:^|\n\n)((?:# .*(?:\n|$))+)$/.exec(o)?.[1].split('\n')[n - 1]?.slice(2) ?? null,
   },
   // SSML: the markers as typed; note n the last <s> reading n. and its words, as the doc's notes come at its end.
   ssml: { typed: true, plain: ssmlText, markers: (o) => typed(ssmlText(o)), note: (o, n) => [...o.matchAll(new RegExp(`<s>${n}\\. (.*?)</s>`, 'g'))].at(-1)?.[1] ?? null },

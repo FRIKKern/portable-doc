@@ -96,6 +96,7 @@ const READ = {
   typst: escapes,
   textile: entities,
   bbcode: (s) => zws(s.replace(/\[\/?[a-z*]+(?:=[^\]]*)?\]/g, '')),
+  creole: (s) => s.replace(/~(.)|\*\*/g, (_, ch) => ch ?? ''),
   ssml: ssmlText,
   mjml: (s) => entities(tags(s)),
   revealjs: (s) => entities(tags(s)),

@@ -619,6 +619,28 @@ marker) has a zero-width space after it, so no forum reads it as a tag, and
 each `[/code` in code has one too. Nothing is fetched or read. `portable-doc
 render --format bbcode` prints it, `--bbcode-flavor steam` for Steam.
 
+## Creole
+
+`toCreole(doc)` writes the doc as WikiCreole 1.0 for wikis that take it: the
+title as a bold lead line (none when the first heading says it); `=` to
+`======` headings; `**bold**`, `//italic//` and `{{{code}}}`, with `__underline__`,
+`^^sup^^` and `,,sub,,` where the doc has them (Creole 1.0 has no strike, so
+struck words are written as they are); `[[address|words]]` for a link safeUrl
+keeps and `[[page]]` (or `[[page|words]]`) for a relative `.json` doc, any
+other link its words; `*` and `#` lists nested by repeating the marker,
+checklist items as `☐` and `☒`; tables with a `|=head|` row; `{{{ }}}` code
+blocks on lines of their own, a line opening with `}}}` one space in, which
+Creole takes away again; a callout as its label in bold over its content and
+body; a quote in quotation marks with its source after a dash; `{{src|alt}}`
+images with the caption in italics under them; `\\` breaks; `----` dividers; an
+equation's TeX as code; and the doc's footnotes as a numbered list at the end.
+Text Creole would read as markup gets its `~` escape: every `~`, `|` and `\`,
+each character of a run of two or more markup characters (`**`, `//`, `[[`,
+`{{`, `}}}`, `,,` and the like), a `* / _ [ ] { }` at either end of a run of
+text, a line opening with `= * # |` or `----`, and a `=` ending a heading.
+Inline code holding `}}}` is escaped text. Nothing is fetched or read.
+`portable-doc render --format creole` prints it.
+
 ## SSML
 
 `toSsml(doc)` writes the doc as SSML 1.1 for text-to-speech services (Azure,

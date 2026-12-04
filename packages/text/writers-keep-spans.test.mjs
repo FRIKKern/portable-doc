@@ -87,6 +87,7 @@ const SPREADS = {
   reStructuredText: 'the list-table it writes has no merged cells',
   Org: 'an Org table has no merged cells',
   Jira: 'a Jira table has no merged cells',
+  Creole: 'a WikiCreole 1.0 table has no merged cells',
   BBCode: "phpBB's BBCode has no tables",
   OPML: 'an outline has no tables',
   SSML: 'speech says a table, it draws none',
@@ -102,7 +103,7 @@ const CARRIES = ['round-trip Markdown', 'editor source'];
 const PLAIN = 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph';
 const EXCUSED = [
   ...['Confluence', 'MJML', 'reveal.js', 'LaTeX', 'wikitext', 'AsciiDoc', 'DocBook', 'Typst', 'DITA', 'Textile'].map((w) => [w, 'merged', `${PLAIN}: no merged cells yet`]),
-  ...['man page', 'reStructuredText', 'Org', 'Jira', 'BBCode', 'SSML'].map((w) => [w, 'spread', `${PLAIN}, not its table form; the spaces before a row's first cell can go`]),
+  ...['man page', 'reStructuredText', 'Org', 'Jira', 'BBCode', 'Creole', 'SSML'].map((w) => [w, 'spread', `${PLAIN}, not its table form; the spaces before a row's first cell can go`]),
   ...['Slack messages', 'Discord messages'].flatMap((w) => ['words', 'spread'].map((a) => [w, a, "the chat writer's table reads no spans: a covered cell's words show"])),
   ...['words', 'spread'].map((a) => ['editor export', a, "the editor's Markdown reads no spans: a covered cell's words show"]),
   ['email', 'words', 'toEmailHtml reads no spans: a covered cell is written too'],

@@ -157,6 +157,11 @@ function bbcodeHolds(output, { tex, display }) {
   const code = `[code]${tex.replace(/\[(?=\/code)/gi, '[\u200b')}[/code]`;
   return display ? `\n${output}\n`.includes(`\n${code}\n`) : output.includes(code);
 }
+/** Creole: a displayed equation's TeX in a {{{ }}} block of its own (a line opening with }}} one space in), an inline one's in {{{ }}}. */
+function creoleHolds(output, { tex, display }) {
+  if (display) return `\n${output}\n`.includes(`\n{{{\n${tex.replace(/^(?=[ \t]*\}\}\})/gm, ' ')}\n}}}\n`);
+  return [...output.matchAll(/\{\{\{(.*?\}*)\}\}\}/g)].some(([, inner]) => inner === tex);
+}
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -198,6 +203,7 @@ const HOLDS = {
   typst: typstHolds,
   textile: textileHolds,
   bbcode: bbcodeHolds,
+  creole: creoleHolds,
   // SSML: the symbols plain text writes, a sentence or paragraph of their own.
   ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
   mjml: mjmlHolds,
@@ -217,7 +223,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, revealjs: /<pre\b|<code>/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, creole: /\{\{\{/, mjml: /<pre\b|<code>/, revealjs: /<pre\b|<code>/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

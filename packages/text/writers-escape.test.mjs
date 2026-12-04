@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, Creole, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -247,6 +247,27 @@ const bbcodeWords = (bb) =>
     .replace(/\[\/?(?:b|i|u|s|strike|code|url|img|list|olist|quote|size|hr|h[1-6]|table|tr|th|td|\*)(?:=[^\]\n]*)?\]/gi, ' ')
     .replace(/\u200b/g, '');
 
+/**
+ * Creole's words: a {{{ }}} span's code and each ~ escape's character as written; outside them, the
+ * markup toCreole writes read away ({{src|alt}} as its alt, [[address|words]] as its words, heading,
+ * list and box marks at a line start, |= and | cells, ** // __ ^^ ,, and \\ breaks). Markup a doc's
+ * words made would be read away too, and those words not found.
+ */
+function creoleWords(cr) {
+  const kept = [];
+  const hold = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  const text = cr
+    .replace(/\{\{\{(.*?\}*)\}\}\}/g, (_, s) => hold(s))
+    .replace(/~(.)/g, (_, ch) => hold(ch))
+    .replace(/\{\{[^|}]*(?:\|((?:[^}]|\}(?!\}))*))?\}\}/g, (_, alt = '') => ` ${alt} `)
+    .replace(/\[\[([^|\]]*)(?:\|((?:[^\]]|\](?!\]))*))?\]\]/g, (_, page, words) => ` ${words ?? page} `)
+    .split('\n')
+    .map((l) => l.replace(/^(?:=+ |[*#]+ (?:[☐☒] )?)/, ''))
+    .join('\n')
+    .replace(/\|=?|\*\*|\/\/|__|\^\^|,,|\\\\/g, ' ');
+  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -316,6 +337,7 @@ const READERS = {
   typst: typstWords,
   textile: textileWords,
   bbcode: bbcodeWords,
+  creole: creoleWords,
   // SSML: its text, tags left out and references read; its table cells are lost (said as the table's size).
   ssml: ssmlText,
   mjml: mjmlWords,

@@ -23,6 +23,7 @@ const NO_ANCHORS = {
   'man page': 'a man(7) page has no anchors: a reader pages through it',
   OPML: 'an outline holds text and notes; it has no anchors or in-page links',
   BBCode: 'forum BBCode has no anchors a post can link inside itself',
+  Creole: 'WikiCreole 1.0 has no anchors: a #link is its words alone',
   SSML: 'speech has no anchors: it is heard, not linked into',
   'Slack messages': 'a chat message has no anchors inside it',
   'Discord messages': 'a chat message has no anchors inside it',

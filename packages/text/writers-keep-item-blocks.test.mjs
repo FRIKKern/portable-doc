@@ -27,6 +27,7 @@ const EXCUSED = [
   ...both('wikitext', '*', `a wikitext ${ONE_LINE}`),
   ...both('Jira', '*', `a Jira ${ONE_LINE}`),
   ...both('Textile', '*', `a Textile ${ONE_LINE}`),
+  ...both('Creole', '*', `a Creole ${ONE_LINE}`),
   ['editor source', '*', 'inside', "the synced editor's Markdown (packages/editor, decision 0012): its source mode writes an item's words and nested lists only, so a block under an item is lost; Barkpark writes it, so the fix comes there first"],
   ...both('readable Markdown', 'stats', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'),
 ];
@@ -205,7 +206,7 @@ function lostInLines(output, c) {
   if (at < 0 || lineOf(c.next) !== end || (c.number !== null && digits && Number(digits[1]) !== c.number)) lost.push('numbering');
   return lost;
 }
-const LINES = { text: (o) => o, slack: (o) => o, discord: (o) => o, typst: (o) => o, wikitext: (o) => o, jira: (o) => o, textile: (o) => o, jsonl: chunkText };
+const LINES = { text: (o) => o, slack: (o) => o, discord: (o) => o, typst: (o) => o, wikitext: (o) => o, jira: (o) => o, textile: (o) => o, creole: (o) => o, jsonl: chunkText };
 
 /** What a writer lost of a case: from its read-back blocks, its format's reader, its tags or its lines. */
 function lost(writer, c) {

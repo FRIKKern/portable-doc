@@ -66,6 +66,8 @@ const SHOWS = {
   Textile: LABEL,
   // BBCode has no callout: a [quote] led by its label in [b].
   BBCode: LABEL,
+  // Creole has no callout: its label in bold on a line, as Textile's.
+  Creole: LABEL,
   // SSML: its label as the first sentence, as plain text's.
   SSML: LABEL,
   // MJML: an <mj-text> with a left border in the tone's colour, led by its label in <strong>.

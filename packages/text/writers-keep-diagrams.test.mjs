@@ -23,7 +23,7 @@ const AS_TEXT = 'writes the source as a paragraph, its lines joined or broken by
 // diagram form or with the language mermaid. Dropping a diagram's words is never excused. This
 // list only shrinks: each row must excuse a case in this run.
 const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'DocBook', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages'].map((w) => [w, 'source', `${w} ${AS_TEXT}`]),
+  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'DocBook', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'Creole', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages'].map((w) => [w, 'source', `${w} ${AS_TEXT}`]),
 ];
 // Writers this test does not read for code, each with why; every writer is still held to the words.
 const UNREAD = {
@@ -93,6 +93,8 @@ const READERS = {
   jira: pattern(/\{(?:code(?::(?<lang>[\w+#-]+))?|noformat)\}\n(?<body>[\s\S]*?)\n\{(?:code|noformat)\}/g),
   textile: pattern(/<pre><code class="(?<lang>[^"]*)">(?<body>[\s\S]*?)<\/code><\/pre>|^bc\. (?<alt>.*)$/gm, unescape),
   bbcode: pattern(/\[code\](?<body>[\s\S]*?)\[\/code\]/g, (s) => s.replace(/\[\u200b(?=\/code)/gi, '[')),
+  // Creole: a {{{ }}} block on lines of its own; a line opening with }}} has one space more.
+  creole: pattern(/^\{\{\{\n(?<body>[\s\S]*?)\n\}\}\}$/gm, (s) => s.replace(/^ (?=[ \t]*\}\}\})/gm, '')),
   // .. code-block:: mermaid, or sphinxcontrib-mermaid's .. mermaid:: directive.
   rst: pattern(/^(?<ind>[ \t]*)\.\. (?:code-block:: (?<lang>\S+)|(?<style>mermaid)::)\n\n(?<body>(?:\k<ind> {3}.*(?:\n|$)|\n(?=\k<ind> {3}))*)/gm, (s, ind) => trimEnds(dedent(s, ind).replace(/^ {3}/gm, '')), (g) => g.style ?? g.lang ?? null),
 };

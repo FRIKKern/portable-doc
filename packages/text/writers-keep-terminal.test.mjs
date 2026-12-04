@@ -98,6 +98,8 @@ const READERS = {
   jira: pattern(/\{(?:code(?::[\w+#-]+)?|noformat)\}\n(?<body>[\s\S]*?)\n\{(?:code|noformat)\}/g),
   textile: pattern(/<pre>(?:<code class="(?<lang>[^"]*)">)?(?<body>[\s\S]*?)(?:<\/code>)?<\/pre>|^bc\. (?<alt>.*(?:\n.+)*)/gm),
   bbcode: pattern(/\[code\](?<body>[\s\S]*?)\[\/code\]/g, (s) => s.replace(/\[\u200b(?=\/code)/gi, '[')),
+  // Creole: a {{{ }}} block on lines of its own; a line opening with }}} has one space more.
+  creole: pattern(/^\{\{\{\n(?<body>[\s\S]*?)\n\}\}\}$/gm, (s) => s.replace(/^ (?=[ \t]*\}\}\})/gm, '')),
   rst: pattern(/^(?<ind>[ \t]*)\.\. code-block:: (?<lang>\S+)\n\n(?<body>(?:\k<ind> {3}.*(?:\n|$)|\n(?=\k<ind> {3}))*)/gm, (s) => trimEnds(s.replace(/^ {3}/gm, ''))),
 };
 

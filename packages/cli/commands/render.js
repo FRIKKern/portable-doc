@@ -467,6 +467,15 @@ $ cat notes.json | npx portable-doc render --format text
   \`[h1]\` to \`[h3]\`, \`[strike]\`, \`[olist]\`, \`[table]\` and \`[hr]\`. A \`[\` of the
   text that could open a tag has a zero-width space after it, so no forum reads
   it as a tag. \`-o\` and \`--section\` work as for html.
+- \`--format creole\` prints the doc as WikiCreole 1.0 for wikis that take it: the
+  title in bold, \`=\` to \`======\` headings, \`**bold**\`, \`//italic//\` and
+  \`{{{code}}}\`, \`[[address|words]]\` for a safe address and \`[[page]]\` for a
+  relative \`.json\` doc (any other link is its words), \`*\` and \`#\` lists
+  nested by repeating the marker with \`☐\` and \`☒\` checklist items, \`|=head|\`
+  tables, \`{{{ }}}\` code blocks, a callout as its label in bold over its body,
+  \`{{src|alt}}\` images, \`----\` and the footnotes as a numbered list at the
+  end. Text Creole would read as markup gets its \`~\` escape. \`-o\` and
+  \`--section\` work as for html.
 - \`--format ssml\` prints the doc as SSML for text-to-speech services (Azure,
   Google, Polly): one \`<speak>\` with \`xml:lang\` from \`meta.lang\`, headings in
   \`<emphasis level="strong">\` with a pause before and after, paragraphs as \`<p>\`,
