@@ -27,6 +27,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
+import { backToTopParts, markSections, wantsBackToTop } from '../render-back-to-top.js';
 import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
@@ -261,6 +262,8 @@ export async function run(args, io) {
     const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
     // A long page remembers where the reader stopped (meta.resume true or false decides); it needs the heading ids.
     const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
+    // A long page gets a fixed Back to top link and Back to contents links (meta.backToTop true or false decides).
+    const backToTop = opts.standalone && wantsBackToTop(doc) ? backToTopParts() : null;
     const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
@@ -276,8 +279,10 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
+      if (backToTop) out = markSections(out);
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
-      const extras = [search, progress, resume].filter(Boolean);
+      // Back to top has no script; it goes first so its anchor tops the page.
+      const extras = [backToTop, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
@@ -691,6 +696,14 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   allows it by its hash. With storage blocked the page works as before; in
   print the bar is hidden. Headings get ids, as with \`--heading-ids\`.
   \`meta.resume\` set to \`true\` turns it on for a shorter doc, \`false\` off.
+- \`--format html --standalone\` on a doc over 2,000 words adds a "Back to
+  top" link fixed at the bottom right and, when the doc has a contents list,
+  a "Back to contents" link at the end of each top-level section. Both are
+  plain links with no script; where the browser supports scroll-linked CSS
+  the fixed link shows once the reader is a screen down, else always.
+  Scrolling is smooth only when the reader has not asked for reduced
+  motion, and print hides both. \`meta.backToTop\` set to \`false\` turns them
+  off, \`true\` on for a shorter doc.
 - \`--standalone --table-tools\` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
