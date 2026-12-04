@@ -2409,6 +2409,15 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+`--unknown` lists only the words lint's spelling rule names: each word in
+none of `portable-doc.json`'s `lint.dictionaries` and `lint.words`, read
+as the rule reads it (code and addresses skipped), with its count, the place
+it is first seen, and `likely typo` when a dictionary word is one edit away
+and it is seen once or twice; `--json` gives `{ word, count, first, typo }`.
+`--write words/team.txt` adds the words listed (at least `--min` times) and
+not likely typos to that dictionary file inside the project, one per line,
+sorted and each once, and prints how many it added, so a team can turn the
+spelling rule on in one step and fix what is left.
 
 ## Terms
 

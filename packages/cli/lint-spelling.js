@@ -89,13 +89,11 @@ function known(key, dictionary) {
 }
 
 /**
- * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
- * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
- * with its count and up to three suggestions. Words with a digit, single letters and words in
- * capitals (API) are left alone.
+ * The words under `blocks` the spelling rule names against `dictionary` (a Set of folded words; empty:
+ * every word): Map folded word → { word, path, count }, word and path as first seen. Code, maths and
+ * addresses are left out, as are words with a digit, single letters and words in capitals (API).
  */
-export function spellingProblems(blocks, dictionary, show = String) {
-  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+export function unknownWords(blocks, dictionary) {
   const unknown = new Map();
   for (const { path, holder, key } of spots(blocks)) {
     for (const [w] of holder[key].replace(ADDRESS, ' ').matchAll(WORD)) {
@@ -106,6 +104,18 @@ export function spellingProblems(blocks, dictionary, show = String) {
       else if (!known(k, dictionary)) unknown.set(k, { word: w, path, count: 1 });
     }
   }
+  return unknown;
+}
+
+/**
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
+ * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
+ * with its count and up to three suggestions. Words with a digit, single letters and words in
+ * capitals (API) are left alone.
+ */
+export function spellingProblems(blocks, dictionary, show = String) {
+  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+  const unknown = unknownWords(blocks, dictionary);
   const out = [];
   let asked = 0;
   for (const [k, { word, path, count }] of unknown) {
