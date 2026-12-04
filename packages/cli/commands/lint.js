@@ -99,7 +99,9 @@ A note is read as import reads it, so block paths in the output are its imported
              (its id on the first block), give an image with no alt its caption or its figure's
              (a "Figure 3:" label off), give a code block of two lines or more with no language
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
-             javascript; never in a terminal), naming each one left and why,
+             javascript; never in a terminal), give a "click here" link to a heading or doc
+             in the folder that heading's words or the doc's title (an external one is left),
+             naming each one left and why,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
