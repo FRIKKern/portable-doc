@@ -1543,6 +1543,23 @@ Every tag and run of text is charged its length times the open tags on the impor
 cell more; where it runs out the rest keeps its words as one paragraph, with the `budget` notice.
 `import post.bbcode` reads it.
 
+## From Typst
+
+`fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
+none of it. `=` to `======` are headings, a trailing `<label>` the heading's id; `*strong*`, `_emph_`,
+`` `raw` ``, `#strike[…]` and `#underline[…]` are marks; `#link("url")[words]`, `#link(<label>)[words]` and
+bare `https://` addresses are links (`safeUrl`). `-` and `+` lists nest by indent, ☐ and ☒ making a
+checklist; `/ Term: description` lines and `#table(columns: n, table.header(…), […], …)` are tables;
+```` ```lang ```` blocks are code; `$ … $` on its own line is an equation and `$…$` among words inline code,
+both kept as their Typst source, with one `typst_math_kept` notice where TeX would read it otherwise.
+`#figure(image("path"), caption: […])` is an image with the caption as its alt, and only a path inside
+the doc's folder is kept (`typst_image_dropped` otherwise); `#footnote[…]` is a `[n]` marker and a note
+in a footnote block; `#set document(title:, author:)` gives the title and `meta.author`. `#let`, `#show`,
+`#import`, `#include`, `#eval` and any other code keep the words of their `[…]` content, with one
+`typst_code_not_run` notice per kind; no file is read and no address fetched. Every line, bracket match
+and table cell is charged on the import's meter; where it runs out the rest is one paragraph, with the
+`budget` notice. `import paper.typ` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
