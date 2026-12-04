@@ -92,6 +92,19 @@ test('portable-doc.json redact.allow keeps an address', async () => {
   assert.equal(rows.length, 5);
 });
 
+test('a doc nested past the depth limit is refused, not passed or written with its deep text kept', async () => {
+  let deep = { note: `write to ${EMAIL}` };
+  for (let i = 0; i < 1001; i++) deep = { inner: deep };
+  const file = path.join(tmp, 'deep.json');
+  fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text: 'Hello.', meta: deep }] }));
+  const checked = await call([file, '--check']);
+  assert.equal(checked.status, 2);
+  assert.match(checked.stderr, /deep\.json: nested deeper than 1000 levels/);
+  const out = path.join(tmp, 'deep-out.json');
+  assert.equal((await call([file, '-o', out])).status, 2);
+  assert.ok(!fs.existsSync(out), 'nothing is written');
+});
+
 test('a 4 MB run is scanned in linear time', () => {
   const MB = 1024 * 1024;
   const runs = ['a'.repeat(MB), `${'a.'.repeat(MB / 4)}@${'b-'.repeat(MB / 4)}`, '+1 '.repeat(MB / 3), `eyJ${'a'.repeat(MB)}`, 'http://'.repeat(MB / 7)];

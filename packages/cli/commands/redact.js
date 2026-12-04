@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
@@ -235,6 +235,12 @@ export async function run(args, io) {
     const loaded = await loadDoc(file, io);
     if (loaded.failure) {
       io.stderr(`${loaded.name}: ${loaded.failure.message}\n`);
+      code = 2;
+      continue;
+    }
+    // redactDoc reads no deeper than MAX_VALUE_DEPTH, so a deeper doc is refused, not passed or written with its deep text kept.
+    if (walkDepth(loaded.doc) > MAX_VALUE_DEPTH) {
+      io.stderr(`${loaded.name}: nested deeper than ${MAX_VALUE_DEPTH} levels\n`);
       code = 2;
       continue;
     }
