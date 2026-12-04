@@ -32,6 +32,7 @@
   {"name":"terms","order":7.651,"synopsis":"--suggest <file or folder...>","summary":"list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms"},
   {"name":"cite","order":7.652,"synopsis":"<file or folder...>","summary":"list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites"},
   {"name":"tags","order":7.653,"synopsis":"<file or folder...> [--rename <old> <new>] [--remove <tag>]","summary":"list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere"},
+  {"name":"redact","order":7.654,"synopsis":"<file or folder> [-o out] [--check] [--json] [--keep <kinds>]","summary":"take emails, phone numbers, keys and tokens, internal hosts and private blocks out of docs before they go out"},
   {"name":"strings","order":7.655,"synopsis":"<export or import> <doc> [file]","summary":"export a doc's words as XLIFF, PO or CSV for translators, and import the translation back"},
   {"name":"excerpt","order":7.66,"synopsis":"[file...]","summary":"print a doc's first words on one line, for meta descriptions, feeds and search snippets"},
   {"name":"feed","order":7.67,"synopsis":"<folder> --base-url <url>","summary":"write an Atom feed or a JSON Feed of the dated docs in a folder, newest first"},

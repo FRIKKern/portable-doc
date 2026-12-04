@@ -47,6 +47,7 @@ const ROWS = [
   ['move-section', ['move-section', 'guide.json', '#install', 'notes.json', '--root', '.'], ['guide.json', 'notes.json']],
   ['new', ['new', 'out/new.json'], ['out/']],
   ['publish', ['publish', '.', '--to', 'mkdocs', '-o', 'out/site'], ['out/']],
+  ['redact', ['redact', 'guide.json', '-o', 'out/guide.json'], ['out/']],
   ['relink', ['relink', './notes.json', './notes-2.json', 'guide.json', '--write'], ['guide.json']],
   ['rename', ['rename', 'notes.json', 'out/notes.json', '--root', '.'], ['notes.json', 'guide.json', 'out/']],
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],

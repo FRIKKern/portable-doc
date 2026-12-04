@@ -75,6 +75,7 @@ const RUNS = {
   search: { args: (d) => ['search', 'tides', d, '--json'] },
   split: { args: (d) => ['split', `${d}/a.json`, '-o', `${d}/parts`, '--level', '1', '--dry-run', '--json'] },
   stats: { args: (d) => ['stats', d, '--json'] },
+  redact: { args: (d) => ['redact', d, '--json'] },
   tags: { args: (d) => ['tags', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
   terms: { args: (d) => ['terms', '--suggest', d, '--json'] },

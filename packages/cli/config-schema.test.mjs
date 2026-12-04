@@ -27,6 +27,7 @@ const every = {
   index: 'search.json',
   references: 'references.json',
   journal: 'journal',
+  redact: { allow: ['press@example.com'] },
   extends: 'strict',
 };
 const keys = (o) => Object.keys(o).sort();

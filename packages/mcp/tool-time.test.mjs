@@ -161,6 +161,7 @@ const ROWS = {
   tasks: (at) => ({ docs: at.list('docs'), all: true }),
   digest: (at) => ({ docs: at.list('docs'), since: '1970-01-01', base_url: BASE_URL, by_tag: true }),
   tree: (at) => ({ doc: at.doc }),
+  redact: (at) => ({ doc: at.doc }),
   replace: (at) => ({ doc: at.doc, old: 'harbour', new: 'haven' }),
   book: (at) => ({ docs: at.list('docs') }),
   format: (at) => ({ docs: at.list('docs'), indent: 8 }),

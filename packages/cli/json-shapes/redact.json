@@ -1,0 +1,13 @@
+{
+  "description": "redact --json: one row per finding, its kind and the characters it took out, never the text",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "path", "kind", "length"],
+    "properties": {
+      "file": {"type": "string"},
+      "path": {"type": "string"},
+      "kind": {"type": "string", "enum": ["email", "phone", "secret", "host", "private"]},
+      "length": {"type": "integer"}
+    }
+  }
+}

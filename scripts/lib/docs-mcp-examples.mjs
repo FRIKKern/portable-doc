@@ -88,6 +88,7 @@ export const EXAMPLES = {
   move_section: { docs: DOCS, from: 'tides.json', section: 'berths', to: 'moorings.json' },
   new: { template: 'meeting', title: 'Harbour board', date: '2026-12-01' },
   outline: { doc: TIDES },
+  redact: { doc: { title: 'Crew', blocks: [para('contact', 'Ask skipper@harbour.example or call +47 912 34 567.'), { id: 'staff', type: 'section', role: 'private', blocks: [para('gate', 'Gate code 4411.')] }] } },
   relink: { doc: TIDES, from: './moorings.json', to: './berths/moorings.json' },
   rename_doc: { docs: DOCS, from: 'moorings.json', to: 'berths/moorings.json' },
   render: { doc: MOORINGS, format: 'markdown' },

@@ -77,6 +77,7 @@ published before `@portable-doc/cli`.
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
 | [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
 | [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
+| [`redact <file or folder> [-o out] [--check] [--json] [--keep <kinds>]`](#redact) | take emails, phone numbers, keys and tokens, internal hosts and private blocks out of docs before they go out |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -2209,6 +2210,34 @@ outright), and a doc that would not validate after the change is left as it is
 (exit 1). A folder stands for every `.json` doc under it; at most 10,000 docs
 are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
 that is not a doc or one that cannot be written.
+
+## Redact
+
+```console
+$ npx portable-doc redact guide.json
+guide.json: /blocks/1/content/0/value: email (17 characters)
+guide.json: /blocks/2: private (212 characters)
+$ npx portable-doc redact guide.json -o public/guide.json
+$ npx portable-doc redact docs --check
+```
+
+Docs written for a team carry things that must not reach a public site or a
+customer: a colleague's email, a phone number, a key pasted in an example, an
+internal host, a section meant only for staff. `redact` finds, in text, code and
+link addresses, email addresses, phone numbers, keys and tokens (by the prefixes
+of AWS, GitHub, GitLab, Slack, Stripe, Google and npm keys, JWTs, and in code long
+hex or high-entropy base64 strings), internal hosts (`file:` addresses and the
+hosts lint's `link-local` names) and blocks whose role is `private` or with
+`meta.private` true. It prints one line per finding with its kind and length,
+never the text itself; `--json` prints `{ file, path, kind, length }` rows.
+
+`-o` writes the doc with each finding replaced by `[redacted <kind>]` (marks
+kept), private blocks gone and links to them, or to internal hosts, made plain
+text; for a folder, `-o` names a folder. `--check` writes nothing and exits 1
+when anything would be redacted, for CI. `--keep email,phone` leaves those kinds
+in, and portable-doc.json's `redact.allow` lists strings never redacted, such as
+a press address. Exit 2 for an unreadable file, bad JSON, a file that is not a doc
+or one that cannot be written.
 
 ## Strings
 

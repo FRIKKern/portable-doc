@@ -67,6 +67,8 @@ const papers = path.join(tmp, 'papers');
 fs.mkdirSync(papers);
 const paperDocs = [{ name: 'a.json', doc: cites('knuth1984') }, { name: 'b.json', doc: cites('knuth1984', 'lamprt1994') }];
 for (const { name, doc } of paperDocs) write(papers, name, doc);
+const leaky = { title: 'Crew', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Ask skipper@harbour.example or call +47 912 34 567.', marks: ['strong'] }] }, { id: 'staff', type: 'section', role: 'private', blocks: [{ type: 'paragraph', content: words('Gate code 4411.') }] }] };
+const LEAKY = write(tmp, 'leaky.json', leaky);
 const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => ({ id, type: 'paragraph', text: id })) };
 const REFS = write(tmp, 'refs.json', refs);
 
@@ -138,6 +140,7 @@ const PAIRS = {
   lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool gives each row its severity and its rule\'s uri'], cli_: fileless, tool_: (r) => unrated(r.problems) },
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
+  redact: { cli: [LEAKY, '--json'], tool: { doc: leaky }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.findings },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.moved },
   rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],
