@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian or notion> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault or a Notion import: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -991,6 +991,7 @@ $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
+$ npx portable-doc publish content --to notion -o notion.zip
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1050,6 +1051,18 @@ $ npx portable-doc publish content --to obsidian -o vault
   `attachments/` with its address set to match; and
   `.obsidian/app.json` with wikilinks on and that attachment folder, written
   only when absent unless `--force`. `import <vault> -o <folder>` reads it back.
+- `--to notion` writes the tree Notion's Markdown import takes (Notion is
+  not called): each doc as `<Title>.md`, its title made a file name every
+  platform takes (`/` and `:` as spaces, `<Title 2>.md` on a clash), led
+  by its title as a `#` heading, by `render --format markdown --flavor
+  notion` (callouts with emoji, toggles, checklists); a subfolder as the page
+  of its `index` doc with its docs in a folder of the same name, as Notion
+  nests subpages; each local image copied into a folder named for its page; a
+  link to a doc of the folder as the relative path of its page
+  (`../Title.md`). With `-o <name>.zip` it writes one zip, entries sorted
+  at one fixed time, so the same docs give the same bytes; a file there that
+  is not a zip is kept unless `--force`. `import <folder> --notion` reads
+  the unzipped tree back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
