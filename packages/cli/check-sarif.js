@@ -42,6 +42,7 @@ export const LINT_OPTIONS = {
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
+  'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -198,6 +199,12 @@ export const LINT_EXAMPLES = {
   'literal-markdown': {
     fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
     fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
+  },
+  'emphasis-overuse': {
+    options: { maxShare: 0.34 },
+    config: { lint: { maxShare: 0.34 } },
+    fails: [para({ type: 'strong', children: [text('Check the tide tables and the weather before you sail')] }, ' out of the harbour at dawn.')],
+    fixed: [para('Check the ', { type: 'strong', children: [text('tide tables')] }, ' and the weather before you sail out of the harbour at dawn.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
