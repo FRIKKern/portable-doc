@@ -18,6 +18,8 @@ import { baseUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
+import { varsFor } from '../config.js';
+import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
 import { citeError, citeFor } from '../render-cite.js';
@@ -191,7 +193,8 @@ export async function run(args, io) {
     io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more));
     if (!opts.force) return io.stderr(`${input.name}: not rendered, the doc is invalid (--force renders it anyway)\n`), 1;
   }
-  let doc = input.doc;
+  // portable-doc.json's vars filled in the output, never in the file; convert names the file it read (io.varsFrom).
+  let doc = fillVars(input.doc, varsFor(io.varsFrom ?? files[0] ?? '-')).doc;
   if (opts.section !== undefined) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;

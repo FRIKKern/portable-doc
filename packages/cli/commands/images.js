@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc images`: every image a doc holds, with its alt and size; missing files named, sizes read from the files,
-// and --fix mends a declared ratio its file disagrees with.
+// --fix mends a declared ratio its file disagrees with, and --fill-alt gives an image with no alt its caption.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fillAlts } from '../alt-caption.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { dataImageFile, writeDataImages } from '../data-images.js';
 import { fieldSrc, images } from '../doc-assets.js';
@@ -22,7 +23,7 @@ export { images };
 export const order = 8.55;
 export const synopsis = '[file...]';
 export const summary = 'list every image in docs; name missing files, read and fill in width and height';
-export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg] | --fix] [--root <folder>] [--json]
+export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg] | --fix | --fill-alt] [--root <folder>] [--json]
        portable-doc images <folder> --unused [--root <folder>] [--json]
 
 Each image, figure and field-image in a doc, nested blocks too: its src, alt (a field-image's
@@ -42,6 +43,10 @@ A folder stands for every .json file under it; each doc's images are listed unde
   --fix    set the height of each image or figure whose declared ratio is over 2% off its local
            file's (inside the doc's folder, as check's image-size reads it) to keep its width at the
            file's ratio, in place. Needs files, not stdin.
+  --fill-alt  give each image with no alt its caption, or the caption of the figure that holds it,
+           a leading "Figure 3:" or "Fig. 3." label off, when 3 to 150 characters are left and they are
+           not a file name, in place; print one line per image filled and one per image still with no
+           alt. No alt is made from anything else. Needs files, not stdin.
   --unused  list each image file under the folder (png, jpg, jpeg, gif, webp, svg, avif) that no doc
            under it references by an image, figure, card media, field-image or link, each address
            resolved from its doc's folder; largest first, with a total. Deletes nothing: remove them
@@ -50,11 +55,12 @@ A folder stands for every .json file under it; each doc's images are listed unde
   --root <folder>  with --check, --sizes or --unused, look up each /path (/img/a.png) from that folder
   --json   print rows of { file, path, type, src, alt, width, height }, with --sizes also
            fileWidth and fileHeight (null when not read); --check prints { missing: [{ file, src, path }], checked, skipped };
-           --unused prints rows of { file, bytes }
+           --unused prints rows of { file, bytes }; --fill-alt prints { filled: [{ file, path, alt }],
+           missing: [{ file, path, src }] }
 Exit: 0 listed or nothing missing, 1 a local image file is missing or --extract left one, 2 usage error, unreadable file,
 bad JSON or not a doc.`;
 
-export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--fix': 'fix', '--root': 'root=', '--unused': 'unused', '--json': 'json' };
+export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--fix': 'fix', '--fill-alt': 'fillAlt', '--root': 'root=', '--unused': 'unused', '--json': 'json' };
 
 // --extract's work limit: data: images moved per doc in one run, and the largest one decoded.
 const MAX_EXTRACT = 1000;
@@ -189,6 +195,29 @@ function fix(loaded, io) {
   return code;
 }
 
+/** --fill-alt: alt from each caption on the images with none, each changed file rewritten; the images left with no alt listed. */
+function fillAlt(loaded, io, json) {
+  let code = 0;
+  const [filled, missing] = [[], []];
+  for (const d of loaded) {
+    if (d.failure) {
+      code = 2;
+      continue;
+    }
+    const found = fillAlts(blocksOf(d.doc));
+    if (found.filled.length && rewrite(d, io)) code = 2;
+    else for (const f of found.filled) filled.push({ file: d.name, ...f });
+    for (const m of found.missing) missing.push({ file: d.name, ...m });
+  }
+  if (json) io.stdout(jsonText({ filled, missing }));
+  else {
+    const out = filled.map((f) => `${f.file}: alt set at ${shown(f.path)}: ${shown(f.alt)}\n`);
+    for (const m of missing) out.push(`${m.file}: no alt at ${shown(m.path)}: ${m.src === '' ? '(no src)' : shown(m.src)}\n`);
+    io.stdout(`${out.join('')}${filled.length} alt ${filled.length === 1 ? 'text' : 'texts'} set from captions; ${missing.length} ${missing.length === 1 ? 'image' : 'images'} still without alt\n`);
+  }
+  return code;
+}
+
 // Point the image `r` at `rel`: a block's src, or a field-image's value in the form it holds.
 function pointAt(r, rel, size) {
   const b = r.block;
@@ -286,6 +315,8 @@ export async function run(args, io) {
   if (opts.check && opts.sizes) throw new UsageError('--check and --sizes cannot be used together');
   if (opts.fix && (opts.check || opts.sizes || opts.extract || opts.write || opts.allowSvg || opts.unused || opts.json || opts.root !== undefined)) throw new UsageError('--fix cannot be used with --check, --sizes, --extract, --write, --allow-svg, --unused, --json or --root');
   if (opts.fix && (!files.length || files.includes('-'))) throw new UsageError('--fix rewrites files, so it needs files, not stdin');
+  if (opts.fillAlt && (opts.check || opts.sizes || opts.extract || opts.write || opts.allowSvg || opts.unused || opts.fix || opts.root !== undefined)) throw new UsageError('--fill-alt cannot be used with --check, --sizes, --extract, --write, --allow-svg, --unused, --fix or --root');
+  if (opts.fillAlt && (!files.length || files.includes('-'))) throw new UsageError('--fill-alt rewrites files, so it needs files, not stdin');
   if (opts.extract && (opts.check || opts.sizes)) throw new UsageError('--extract cannot be used with --check or --sizes');
   if (opts.extract && opts.json) throw new UsageError('--extract and --json cannot be used together');
   if (opts.allowSvg && !opts.extract) throw new UsageError('--allow-svg works only with --extract');
@@ -302,6 +333,7 @@ export async function run(args, io) {
   const all = await docs(inputs, io);
   if (opts.extract) return extract(all, io, opts);
   if (opts.fix) return fix(all, io);
+  if (opts.fillAlt) return fillAlt(all, io, opts.json);
   if (opts.check) return check(all, io, opts.json, opts.root);
   if (opts.write) return write(all, io, opts.root);
   const rows = [];
@@ -359,6 +391,14 @@ A size that is set but wrong stretches the picture: \`check\` names it
 (\`image-size\`), and \`--fix\` sets the height of each image or figure whose
 declared ratio is over 2% off its local file's (inside the doc's folder) so
 it keeps its width at the file's ratio, in place.
+
+Many images have a caption but no alt, and \`image-alt\` flags them all.
+\`--fill-alt\` gives each image with no alt its caption, or the caption of the
+figure that holds it, with a leading \`Figure 3:\` or \`Fig. 3.\` label taken
+off, when 3 to 150 characters are left and they are not a file name, in place.
+It prints one line per image filled and one per image still without alt
+(\`{ filled, missing }\` with \`--json\`); no alt is made from anything but a
+caption. \`lint --fix\` does the same, and so do the editor's quick fixes.
 
 Docs that hold their pictures inline as \`data:\` addresses grow to megabytes.
 \`--extract\` names each \`data:image\` src (png, jpeg, gif or webp; svg too

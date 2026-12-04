@@ -18,6 +18,8 @@ const doc = JSON.stringify({ blocks: [{ type: 'heading', level: 2, text: 'Boats'
 const file = path.join(dir, 'boats.json');
 fs.writeFileSync(file, doc);
 const out = path.join(dir, 'parts');
+const outline = path.join(dir, 'plan.txt');
+fs.writeFileSync(outline, 'Plan\nGoals\n');
 
 // Each numeric flag: the command, the flag, the other arguments it needs to reach the check, and its
 // range as the command states it. `long`: an accepted value starts a server or watcher, so only refusals run.
@@ -39,6 +41,7 @@ const ROWS = [
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
   ['merge', '--depth', [file, file, '--toc'], { max: 6 }],
   ['merge-file', '--marker-size', [file, file, file, '-o', path.join(dir, 'merged.json')], { max: 100 }],
+  ['new', '--level', ['--outline', outline], { max: 6 }],
   ['outline', '--depth', [file], { max: 6 }],
   ['preview', '--port', [file], { min: 0, max: 65535, long: true }],
   ['related', '--top', [dir], { max: 10 }],
