@@ -46,6 +46,11 @@ numbered and bulleted paragraphs as nested lists (start kept), tables (a header 
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>\-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
+An OpenDocument text file (.odt, from LibreOffice or Google Docs) imports too, \-o required: its Title paragraph and
+text:h headings by outline level, lists nested and numbered by their list style, tables (header rows as the head), links,
+bold, italic, underline, strike and monospace spans as marks, notes as [n] markers and one footnote block, and images
+from Pictures/ written beside the doc as <doc>\-images/<file>, alt from the description; meta.xml gives title, author
+and dates. A DOCTYPE is refused; what is left out is one odt_left_out notice per kind, with its count.
 A PowerPoint deck (.pptx) imports too, \-o required: slides in the deck's order, each title an h2 (a title slide first,
 the doc's title), text frames as paragraphs and lists by level, bold, italic and links as marks, tables (the first row
 the head), pictures written beside the doc as <doc>\-images/<file> with their description as alt, notes as an info
