@@ -188,6 +188,8 @@ nested * and # lists, || tables, {code}, {quote}, panels as callouts and !images
 A Gemini gemtext page (.gmi, .gemini; convert --from gemtext) imports too: # headings (a first-line # the title), * lists,
 quotes, \`\`\` blocks as code, and => links on the paragraph above when it holds their words, else a list; an image
 address an image; nothing is fetched.
+A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sections as headings, steps as a numbered
+list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
