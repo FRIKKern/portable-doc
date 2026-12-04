@@ -105,6 +105,7 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -4006,6 +4007,32 @@ with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains `since`, `new: { problems, docs }` and
 `totals: { then, now }`. `--fail-on problems` then fails only on a new
 problem. It cannot go with `--since` or a baseline.
+
+## Inventory
+
+```console
+$ npx portable-doc inventory content/ --columns path,title,words,links_in,problems
+path,title,words,links_in,problems
+content/guide.json,Harbour guide,42,0,0
+content/notes.json,Harbour notes,30,1,0
+content/tides.json,Tides,6,1,0
+$ npx portable-doc inventory content/ -o inventory.csv
+```
+
+A docs audit or a content plan lives in a spreadsheet, and `inventory`
+writes it: one row per doc with its path, title, words, reading minutes,
+sections and images (as `stats` counts them), links out (as `links` lists
+them) and in (from the other docs, as `graph` finds them), owner
+(`meta.owner`), tags, kind, when it last changed and who changed it (from
+`git log`; outside git the file's time), how many problems `check` lists
+and `meta.summary` or its first 20 words. The counts come from the same
+functions those commands use, so the sheet agrees with them. The CSV is
+RFC 4180 with a byte order mark so Excel reads it as UTF-8, and a cell
+starting with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet
+does not run it as a formula. `--columns path,title,words` picks and orders
+the columns; `--format json` (or `-o` a `.json` file) writes the same rows
+as a JSON list, tags as a list. Exit 0 written, 2 for a usage error or a doc
+that cannot be read (the others are still written).
 
 ## Watch
 
