@@ -191,6 +191,12 @@ test('the packed packages install offline into a new project, whose portable-doc
   assert.equal(applied.status, 0, applied.stderr);
   assert.deepEqual(JSON.parse(applied.stdout).blocks.map((b) => b.id), ['intro', 'prices', 'outro']);
 
+  // import reads its table from the format folders of the installed text and cli packages.
+  fs.writeFileSync(path.join(app, 'notes.rst'), 'Notes\n=====\n\nPack water.\n');
+  const imported = run('import', 'notes.rst');
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.equal(JSON.parse(imported.stdout).blocks.at(-1).content[0].value, 'Pack water.');
+
   const sorted = run('table', 'doc.json', 'prices', 'sort', 'Item');
   assert.equal(sorted.status, 0, sorted.stderr);
   assert.deepEqual(JSON.parse(sorted.stdout).blocks[1].rows.map((row) => row[0][0].value), ['Anchor', 'Rope']);

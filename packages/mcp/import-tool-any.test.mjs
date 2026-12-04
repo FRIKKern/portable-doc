@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { main } from '../cli/index.js';
+import { TEXT_READS } from '../cli/import-formats.js';
 import { FORMATS } from './tools/import.js';
 import { TOOLS, callTool } from './tools.js';
 
@@ -25,8 +26,9 @@ const notebook = {
   ],
 };
 
-// One sample per format; a format added to FORMATS needs one here.
-const SAMPLES = {
+// One sample per format: these, written when the formats were one table; a format added since gives
+// its own, its file's `sample` (packages/text/formats/<id>.js or packages/cli/import-formats/<id>.js).
+const WRITTEN = {
   markdown: `---\ntitle: Notes\n---\n# Start\n\nSee [setup](./setup.md).\n\n![logo](./img/logo.png)\n\n![shot](data:image/png;base64,${PNG})\n`,
   html: '<html lang="en"><head><title>Page</title></head><body><nav>Menu</nav><article><h1>Hello</h1><p>Read <a href="./more.html">more</a>.</p><img src="./pic.png" alt="A pic"></article></body></html>',
   notebook: JSON.stringify(notebook),
@@ -53,6 +55,7 @@ const SAMPLES = {
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
   dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
+const SAMPLES = Object.fromEntries(TEXT_READS.map((row) => [row.id, WRITTEN[row.id] ?? row.sample]));
 
 const call = (args) => callTool({}, 'import', args);
 
@@ -82,7 +85,8 @@ test('import is listed, local and read-only, takes text, format, name, ids and b
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['text', 'format', 'name', 'ids', 'base_url']);
   assert.deepEqual(tool.inputSchema.properties.format.enum, Object.keys(FORMATS));
   assert.match(tool.description, /never fetches/);
-  assert.deepEqual(Object.keys(SAMPLES), Object.keys(FORMATS), 'each format has a sample');
+  assert.deepEqual(Object.keys(SAMPLES), Object.keys(FORMATS));
+  assert.deepEqual(Object.keys(SAMPLES).filter((format) => typeof SAMPLES[format] !== 'string'), [], 'a format file with no sample: give its format a `sample`, a short text of it');
 });
 
 for (const format of Object.keys(SAMPLES)) {
