@@ -131,6 +131,7 @@ const CASES = [
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.
   ['related', 'related', { docs: DOCS.slice(0, 20), top: 10 }],
+  ['duplicates', 'duplicates', { docs: DOCS.slice(0, 20), min_words: 3, similarity: 0.5 }],
   ['redact', 'redact', { doc: DOC }],
   ['history', 'history', { versions: [{ label: 'before', doc: REVERSED }, { label: 'after', doc: DOC }] }],
   ['table', 'table', { doc: TABLED, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }],
@@ -144,6 +145,8 @@ const CASES = [
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
+  ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],

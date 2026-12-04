@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or a Starlight content tree, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -11,26 +11,30 @@ import { eachBlock, isHeading } from '../block-walk.js';
 import { outline } from '../doc-anchors.js';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, readConfig } from '../config.js';
+import { CONFIG_FILE, readConfig, varsFor } from '../config.js';
 import { untilStopped } from '../convert-watch.js';
 import { loadDoc } from '../load-doc.js';
 import { addresses } from '../link-list.js';
 import { titleOf } from '../outline-folder.js';
+import { tagPages } from '../tag-pages.js';
 import { shown } from '../words.js';
 import { images } from './images.js';
 import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
 import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publish-hugo.js';
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
+import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
+import { starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
 import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { newestPages } from './versions.js';
+import { fillVars } from '../vars.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or an Obsidian vault: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--watch [--prune]]
@@ -38,12 +42,16 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
 hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.md, a folder's index doc as its README.md;
-obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a clash in its folder).
-  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a clash in its folder;
+notion: <Title>.md, a subfolder as its index doc's <Title>.md with its docs in <Title>/, as Notion nests pages;
+starlight: src/content/docs/<name>.mdx).
+  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian|notion|starlight>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
@@ -55,14 +63,22 @@ obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a cl
                             outline order, and index.html loading a pinned Docsify (written only when absent, or --force);
                             obsidian: render --flavor obsidian with YAML front matter (title and meta: aliases, tags),
                             each local image or linked file under attachments/, and .obsidian/app.json with wikilinks on
-                            and that attachment folder (written only when absent, or --force).
+                            and that attachment folder (written only when absent, or --force);
+                            notion: the tree Notion's Markdown import takes, as a folder, or with -o <name>.zip as
+                            one zip (entries sorted, one fixed time, so the same docs give the same bytes):
+                            render --flavor notion (callouts with emoji, toggles, checklists), each page led by its
+                            title as a # heading, its local images in a folder named for it. Notion is not called;
+                            starlight: front matter with the title, meta.description, sidebar.order in outline order
+                            and meta.draft; callouts as :::note, :::tip, :::caution or :::danger asides, tabs and code
+                            tabs as <Tabs>, cards as <CardGrid>, steps as <Steps>, each { } < > of the words escaped;
+                            and starlight-sidebar.json, the sidebar to give starlight() in astro.config.mjs
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
                             docsify: the site's name (default: the folder's name)
   --docsify-ids             docsify: a link to a heading as page.md?id=anchor, the form Docsify scrolls to (default #anchor)
   --version <version>       antora: the component version (default ~, a versionless component)
-  -o, --output <folder>     the site folder to write
+  -o, --output <folder>     the site folder to write (notion: or a .zip file)
   --force                   overwrite a file publish did not write, or one changed since it wrote it
   --dry-run                 list each file it would write; write nothing
   --watch                   then watch the folder as watch does (saves within 150 ms count once) and publish each
@@ -75,6 +91,8 @@ obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a cl
                             hugo) or the site folder (docsify); a doc with meta.draft or meta.noindex true is left out
   --base-url <url>          with --sitemap: the http or https address the pages live under
   --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
+  --tag-pages               also publish tags/<tag> for each tag, linking the docs that carry it, and tags/index, as
+                            tags --index writes them (not with --watch); a doc there with meta.generated true is replaced
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
                             also write the newest version's pages under its latest name (default latest/), and open
                             each older version's page with a callout linking to the same page in the newest version
@@ -84,13 +102,15 @@ antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copie
 a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]];
 hugo: a link to a doc of the folder is {{< ref "/page.md#anchor" >}}; docsify: /page.md#anchor from the site's top;
 obsidian: a link or [[wikilink]] to a doc of the folder is [[Title]], [[Title#Heading]] or [[Title|words]], folder/Title
-when two notes share a title). At most 10,000 docs; nothing outside the folder is read.
+when two notes share a title; notion: a link to a doc of the folder is the relative path of its page, ../Title.md,
+without its #anchor, as Notion's import links pages; starlight: its route, /folder/page/#anchor, lowercased, an index
+doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 // --sitemap: the folder of the site source each site serves as its top.
@@ -207,7 +227,8 @@ async function docAt(file, folder, io) {
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), { code: 2 };
   const result = validate(input.doc);
   if (!result.ok) return io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more)), { code: 1 };
-  return { d: { file: path.resolve(file), name: input.name, doc: input.doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') } };
+  // portable-doc.json's vars filled in the pages, never in the doc's file.
+  return { d: { file: path.resolve(file), name: input.name, doc: fillVars(input.doc, varsFor(file)).doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') } };
 }
 
 /** A link to doc `to` as a numbered address that wikiLinks turns into a [[link]]. */
@@ -216,6 +237,7 @@ const toPage = (site, to, anchor) => `${site.sentinel}${site.targets.push({ name
 /** One doc's files: its page and each local image it shows, [[site path, { data } or { from: an image file }]]. */
 function pageFiles(site, d, byFile, io) {
   if (site.obsidian) return noteFiles(site, d, byFile, io);
+  if (site.notion) return notionFiles(site, d, byFile, io);
   const files = [];
   const copy = structuredClone(d.doc);
   for (const a of addresses(blocksOf(copy))) {
@@ -234,6 +256,10 @@ function pageFiles(site, d, byFile, io) {
     if (site.docsify) {
       const href = docsifyHref(docsifyPage(to.id), hash === -1 ? '' : a.href.slice(hash), site.opts.docsifyIds);
       for (const set of a.sets) set(href);
+      continue;
+    }
+    if (site.starlight) {
+      for (const set of a.sets) set(starlightRoute(to.id) + (hash === -1 ? '' : a.href.slice(hash)));
       continue;
     }
     if (site.hugo) {
@@ -261,9 +287,9 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.docsify) {
-      // Beside its page, at its path in the folder; Docsify reads an image's src from the page's own folder.
-      files.push([posix(rel), { from: real }]);
+    } else if (site.docsify || site.starlight) {
+      // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
+      files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));
       img.block.src = up.startsWith('../') ? up : `./${up}`;
     } else if (site.hugo) {
@@ -288,6 +314,8 @@ function pageFiles(site, d, byFile, io) {
     const doc = Array.isArray(copy) ? { blocks: copy } : copy;
     if (typeof doc.title !== 'string' || doc.title.trim() === '') doc.title = titleOf(d.doc, d.file);
     files.push([docsifyPage(d.id), { data: toMarkdown(doc, { callouts: 'github', frontMatter: true }) }]);
+  } else if (site.starlight) {
+    files.push([starlightPage(d.id), { data: starlightMdx(copy, titleOf(d.doc, d.file), site.weights.get(d.id)) }]);
   } else if (site.hugo) {
     const doc = hugoFront(copy, d.id, titleOf(d.doc, d.file), site.weights.get(d.id), site.opts.menu);
     files.push([`content/${hugoPage(d.id, site.opts.bundles)}`, { data: toMarkdown(doc, { flavor: 'hugo' }).split(`ref "${site.root}/`).join('ref "/') }]);
@@ -319,9 +347,14 @@ function siteFiles(site, docs, pages, io) {
     site.notes = vaultNames(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
     site.wikiPages = wikiPages(docs);
   }
+  if (site.notion) {
+    // A page's name, and so each link to it and its images' folder, follows every title: each page is rendered again.
+    pages.clear();
+    site.tree = notionPages(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
+  }
   const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
-  if (site.hugo) {
-    // Hugo has no nav file: each page's front matter holds its weight in the outline, so each page is rendered again.
+  if (site.hugo || site.starlight) {
+    // Each page's front matter holds its place in the outline (Hugo's weight, Starlight's sidebar.order), so each page is rendered again.
     pages.clear();
     site.weights = hugoWeights(nav);
   }
@@ -339,7 +372,8 @@ function siteFiles(site, docs, pages, io) {
     for (const [rel, entry] of pages.get(d.file)) planned.set(rel, entry);
   }
   if (site.wiki) return { planned: planned.set('_Sidebar.md', { data: sidebar(nav, site.names) }), yml: null };
-  if (site.hugo) return { planned, yml: null };
+  if (site.hugo || site.notion) return { planned, yml: null };
+  if (site.starlight) return { planned: planned.set('starlight-sidebar.json', { data: starlightSidebar(nav) }), yml: null };
   if (site.obsidian) {
     // .obsidian/ is the vault's to edit once it is open: app.json is written when absent, or with --force.
     if (site.opts.force || !fs.existsSync(path.join(site.out, '.obsidian/app.json'))) planned.set('.obsidian/app.json', { data: APP_JSON });
@@ -485,7 +519,7 @@ function watchSite(site, docs, pages, list, io, hooks) {
   let ids = docs.map((d) => d.id).join('\n');
   const pageOf = (file) => {
     const id = posix(path.relative(site.folder, file)).replace(/\.json$/i, '');
-    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.docsify ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
+    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.starlight ? starlightPage(id) : site.docsify ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : site.notion ? (site.tree.pages.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
   };
   // A saved .json doc of the folder; never one under the site folder, so publish's own writes start nothing.
   const pick = (rel) => {
@@ -522,15 +556,33 @@ function watchSite(site, docs, pages, list, io, hooks) {
   return untilStopped({ command: 'publish', root: site.folder, recursive: true, pick, inputs: list, target: pageOf, reconvert: republish, gone: republish, prune: site.opts.prune, io, ...hooks });
 }
 
+/** --tag-pages: `docs` with tags --index's pages as docs of the folder at tags/; true when a doc of its own is in the way. */
+function withTagPages(docs, folder, given, io) {
+  const { pages, skipped } = tagPages(docs, path.join(folder, 'tags'), readConfig(folder)?.lint?.tags);
+  for (const tag of skipped) io.stderr(`portable-doc publish: ${shown(tag)} is not in lint.tags; no page published for it\n`);
+  for (const p of pages) {
+    const at = docs.findIndex((d) => d.file === p.file);
+    const id = posix(path.relative(folder, p.file)).replace(/\.json$/i, '');
+    const d = { file: p.file, name: path.join(given, `${id}.json`), doc: p.doc, id };
+    if (at === -1) docs.push(d);
+    else if (isMap(docs[at].doc) && isMap(docs[at].doc.meta) && docs[at].doc.meta.generated === true) docs[at] = d;
+    else return io.stderr(`${shown(docs[at].name)}: a doc of the folder is where --tag-pages puts a tag page; nothing written\n`), true;
+  }
+  return false;
+}
+
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify or obsidian${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
+  if (opts.watch && opts.tagPages) throw new UsageError('--tag-pages lists every doc, so it does not go with --watch');
   if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
+  const zipped = opts.to === 'notion' && /\.zip$/i.test(opts.output);
+  if (zipped && opts.watch) throw new UsageError('--watch writes a folder; publish --to notion -o <folder> --watch');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
@@ -544,7 +596,7 @@ export async function run(args, io, hooks = {}) {
   if (docsify && (name.trim() === '' || /[\n\r]/.test(name))) throw new UsageError('--name is one line of words');
   if (!docsify && !/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
   if (!opts.sitemap && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap');
-  if (opts.sitemap && SITEMAP_DIR[opts.to] === undefined) throw new UsageError('--sitemap is for mkdocs, docusaurus, hugo or docsify: an Antora component, a GitHub wiki or an Obsidian vault is not served as it is');
+  if (opts.sitemap && SITEMAP_DIR[opts.to] === undefined) throw new UsageError('--sitemap is for mkdocs, docusaurus, hugo or docsify: an Antora component, a GitHub wiki, an Obsidian vault or a Notion import is not served as it is');
   if (opts.sitemap && opts.baseUrl === undefined) throw new UsageError('--sitemap needs --base-url, the address the pages live under');
   const siteRoot = opts.sitemap ? feedRoot(opts.baseUrl) : null;
   if (opts.sitemap && siteRoot === null) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
@@ -565,6 +617,7 @@ export async function run(args, io, hooks = {}) {
     else docs.push(got.d);
   }
   if (invalid) return io.stderr('portable-doc publish: nothing written, a doc is invalid\n'), 1;
+  if (opts.tagPages && withTagPages(docs, folder, files[0], io)) return 1;
   if (latest && docs.some((d) => d.id.startsWith(`${latest.latest}/`))) throw new UsageError(`--latest writes ${shown(latest.latest)}, a folder that holds docs already`);
   if (latest) addNotices(docs, latest);
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
@@ -575,16 +628,16 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext }, latest };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext }, latest };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
   const planned = withLatest(site, withSitemap(site, docs, siteFiles(site, docs, pages, io)));
   if (typeof planned === 'number') return planned;
-  const { code } = writeSite(site, planned, io);
+  const code = zipped ? writeNotionZip(site, planned.planned, io) : writeSite(site, planned, io).code;
   if (code !== 0 || opts.dryRun) return code;
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
   const app = planned.planned.has('.obsidian/app.json');
-  const tail = hugo ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : 'sidebars.js')}`;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo || (site.obsidian && !app) ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
+  const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : 'sidebars.js')}`;
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo || site.notion || (site.obsidian && !app) ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
   return opts.watch ? watchSite(site, docs, pages, list.map((f) => path.resolve(f)), io, hooks) : 0;
 }
 
@@ -598,6 +651,8 @@ $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
+$ npx portable-doc publish content --to notion -o notion.zip
+$ npx portable-doc publish content --to starlight -o site
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -657,6 +712,31 @@ $ npx portable-doc publish content --to obsidian -o vault
   \`attachments/\` with its address set to match; and
   \`.obsidian/app.json\` with wikilinks on and that attachment folder, written
   only when absent unless \`--force\`. \`import <vault> -o <folder>\` reads it back.
+- \`--to notion\` writes the tree Notion's Markdown import takes (Notion is
+  not called): each doc as \`<Title>.md\`, its title made a file name every
+  platform takes (\`/\` and \`:\` as spaces, \`<Title 2>.md\` on a clash), led
+  by its title as a \`#\` heading, by \`render --format markdown --flavor
+  notion\` (callouts with emoji, toggles, checklists); a subfolder as the page
+  of its \`index\` doc with its docs in a folder of the same name, as Notion
+  nests subpages; each local image copied into a folder named for its page; a
+  link to a doc of the folder as the relative path of its page
+  (\`../Title.md\`). With \`-o <name>.zip\` it writes one zip, entries sorted
+  at one fixed time, so the same docs give the same bytes; a file there that
+  is not a zip is kept unless \`--force\`. \`import <folder> --notion\` reads
+  the unzipped tree back.
+- \`--to starlight\` writes an Astro Starlight content tree: each doc as
+  \`src/content/docs/<name>.mdx\`, with front matter holding its title,
+  \`meta.description\`, \`sidebar.order\` in the outline's order and
+  \`meta.draft\`; callouts as \`:::note\`, \`:::tip\`, \`:::caution\` or
+  \`:::danger\` asides (the title in brackets), tabs and code tabs as
+  \`<Tabs><TabItem label>\`, cards as \`<CardGrid><Card>\` and steps as
+  \`<Steps>\`, their import written once per page, the rest as \`render
+  --format markdown\` writes it, and each \`{ } < >\` of the doc's words
+  escaped so none of it runs as JSX; a link to a doc of the folder as its route,
+  \`/folder/page/#anchor\`, lowercased, an index doc as its folder's; each
+  local image copied beside its page; and \`starlight-sidebar.json\`, the
+  \`sidebar\` to give \`starlight()\` in \`astro.config.mjs\` (the config is
+  not written).
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only

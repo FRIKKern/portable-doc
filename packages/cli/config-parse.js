@@ -12,9 +12,10 @@ import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
+import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -43,10 +44,11 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
+const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -153,5 +155,14 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     if (!(Array.isArray(folders) && folders.length && folders.every(name) && new Set(folders).size === folders.length)) throw bad('"versions.folders" must be a list of the version folders, from this file\'s folder, oldest first, each once, such as ["v1", "v2"]', ['versions', 'folders']);
     if (!name(latest) || folders.includes(latest)) throw bad('"versions.latest" must be a folder name no version has, such as "latest"', ['versions', 'latest']);
   }
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' } };
+  // root: true stops the walk up for more portable-doc.json files to layer under this one (config.js).
+  if (data.root !== undefined && typeof data.root !== 'boolean') throw bad('"root" must be true or false: true layers no portable-doc.json above this one under it', ['root']);
+  // vars: names to strings, each {{name}} filled when docs are rendered, published or converted (vars.js).
+  const vars = data.vars ?? null;
+  const varsBad = vars === null ? null : varsWrong(vars);
+  if (varsBad) throw bad(shown(`"vars" ${varsBad.what}`), ['vars', ...varsBad.at]);
+  // editUrl: where a page's Edit this page link goes, {path} the doc's path from the repo's root.
+  const editUrl = data.editUrl ?? null;
+  if (editUrl !== null && !editUrlOk(editUrl)) throw bad('"editUrl" must be an http or https address holding {path}, such as "https://forge.example.com/edit/main/{path}"', ['editUrl']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl };
 }
