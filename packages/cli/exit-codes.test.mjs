@@ -89,6 +89,8 @@ const CASES = [
   ...read('duplicates'),
   ...read('vars'),
   ...read('redact'),
+  ...read('accessibility'),
+  ['accessibility', 'below --min', ['--min', '100', jump], /below --min/],
   ['tasks', 'open item', ['--check', open], /item is open/],
   ...read('cite'),
   ['cite', 'missing citation', ['--check', cites, '--references', clean], /citation is missing/],
