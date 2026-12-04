@@ -49,6 +49,7 @@ const SAMPLES = {
   jira: 'h1. Notes\n\nPack *water* before noon. {toc}\n',
   gemtext: '# Notes\n\nPack water before noon.\n=> https://example.com/water water\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
+  dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
 
 const call = (args) => callTool({}, 'import', args);
