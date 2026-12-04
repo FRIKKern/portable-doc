@@ -79,7 +79,7 @@ function nameOf(args) {
 function bytesOf(data) {
   if (typeof data !== 'string') throw bad('data must be a base64 string');
   const size = Math.floor(data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-  if (size > MAX_MESSAGE_BYTES) throw bad(`data is over ${MAX_MESSAGE_BYTES} bytes once decoded`);
+  if (size > MAX_MESSAGE_BYTES) throw bad(`data is over ${MAX_MESSAGE_BYTES} bytes once decoded`, 'too_large');
   if (data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw bad('data is not base64: only A-Z, a-z, 0-9, + and /, padded with = to a length that is a multiple of 4');
   return Buffer.from(data, 'base64');
 }
@@ -104,7 +104,7 @@ function readText(args, name) {
   const t = args.text;
   if (typeof t !== 'string' && !(args.format === 'notebook' && isMap(t))) throw bad(args.format === 'notebook' ? 'text must be the notebook JSON as an object, or its text' : 'text must be a string');
   const text = typeof t === 'string' ? t : JSON.stringify(t);
-  if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) throw bad(`text is over ${MAX_MESSAGE_BYTES} bytes`);
+  if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES) throw bad(`text is over ${MAX_MESSAGE_BYTES} bytes`, 'too_large');
   const out = importText(`${name}.${FORMATS[args.format].ext}`, text, { ids: args.ids === true, images: name });
   if (out.failure) throw bad(out.failure.message);
   const { doc, notices } = out;
@@ -112,7 +112,7 @@ function readText(args, name) {
 }
 
 export function handler(args) {
-  if (typeof args.format !== 'string' || !(Object.hasOwn(FORMATS, args.format) || Object.hasOwn(BINARY, args.format))) throw bad(`format must be one of ${NAMES}, ${BINARY_NAMES}; got ${JSON.stringify(String(args.format).slice(0, 40))}`);
+  if (typeof args.format !== 'string' || !(Object.hasOwn(FORMATS, args.format) || Object.hasOwn(BINARY, args.format))) throw bad(`format must be one of ${NAMES}, ${BINARY_NAMES}; got ${JSON.stringify(String(args.format).slice(0, 40))}`, 'unknown_format');
   const [hasText, hasData] = [Object.hasOwn(args, 'text'), Object.hasOwn(args, 'data')];
   if (hasText && hasData) throw bad('give text or data, not both: text for a text format, data for a binary one');
   const row = BINARY[args.format];
