@@ -23,6 +23,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { browserBuildSync as buildSync } from './playground/build.mjs';
+import { TEXT_FORMATS } from '../packages/cli/text-formats.js';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -295,8 +296,10 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 17, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks, Lint, Check and Readability panels');
+  // A writer file with a label (text-formats.js) adds a tab past the ten text tabs the playground had.
+  assert.equal(panels.length, 17 + TEXT_FORMATS.length - 10, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks, Lint, Check and Readability panels, and a tab added since');
   const labels = { latex: 'LaTeX', confluence: 'Confluence', man: 'Man page', wikitext: 'Wikitext', rst: 'reStructuredText', org: 'Org', asciidoc: 'AsciiDoc' };
+  for (const row of TEXT_FORMATS.filter((r) => !['markdown', 'text', 'email'].includes(r.name))) labels[row.name] = row.label;
   for (const [id, label] of Object.entries(labels)) assert.match(html, new RegExp(`<button[^>]*id="pg-tab-${id}"[^>]*>${label}</button>`), `the ${id} tab`);
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { formatNames, orList } from './formats.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, 'bin', 'portable-doc.mjs');
@@ -28,5 +29,5 @@ test('render --format latex prints a LaTeX article: escaped text, a native equat
   }
   const bad = run(['render', file, '--format', 'tex']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /--format must be html, markdown, text, email, latex, confluence, man, wikitext, rst, org, asciidoc, docbook, opml, jira, typst, dita, textile, bbcode, rtf, ssml, mjml, revealjs, docx, odt, ipynb, slack-blocks, slack, discord, chunks, slides or pptx/);
+  assert.ok(bad.stderr.includes(`--format must be ${orList(formatNames())}, not "tex"`), bad.stderr);
 });
