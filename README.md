@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 51 changes · Every writer keeps each stat's label, value and signed change together and in order, held by a test ([#2017](https://github.com/FRIKKern/portable-doc/pull/2017))
+- **Today** · 53 changes · import reads a Gemini gemtext page (.gmi, .gemini, convert --from gemtext, MCP import, the playground): headings and the title, links on their paragraph or as a list, images, lists, quotes and code ([#2036](https://github.com/FRIKKern/portable-doc/pull/2036))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change

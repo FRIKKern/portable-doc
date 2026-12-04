@@ -845,6 +845,18 @@ export function fromJira(text: string, limits?: Partial<ImportLimits> | WorkMete
 };
 
 /**
+ * A Gemini capsule's page (gemtext, .gmi) as a doc: # ## ### headings, a # on the first line the title; => links,
+ * a run right after a paragraph that holds each one's words in order put on those words, else a list of links,
+ * an image address an image block; * lists, > quotes and ``` blocks as code, a one-word alt its lang. gemini://
+ * and relative addresses kept as written (a .. path its words), any other kept when safeUrl keeps it; nothing
+ * is fetched. Every line and link search is charged to the import's work meter. Never throws.
+ */
+export function fromGemtext(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title?: string; blocks: Block[] };
+  notices: ImportWorkNotice[];
+};
+
+/**
  * A Typst document as a doc, read and never run: = headings with their <label> ids, marks, links, lists and
  * ☐ ☒ checklists, term lists and #table as tables, raw blocks as code, maths as its Typst source, figures,
  * footnotes, and #set document's title and author. Other code keeps the words of its content with a notice per

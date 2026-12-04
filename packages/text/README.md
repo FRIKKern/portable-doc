@@ -1562,6 +1562,19 @@ words kept, one `markup_kept_as_text` notice per name. Every line, inline run, t
 and closer search is charged on the import's meter; where it runs out the rest is one paragraph, with
 the `budget` notice. `import issue.jira` and `convert --from jira` read it.
 
+## From Gemtext
+
+`fromGemtext(text)` reads a Gemini capsule's page (gemtext, `.gmi` or `.gemini`) into `{ doc, notices }`.
+`#`, `##` and `###` lines are headings, a `#` on the first line the doc's title; `* ` lines a list and
+`>` lines one blockquote per run; a ```` ``` ```` line opens and closes a code block, its alt text the
+language when it is one word. `=> address words` is a link: a run of them right after a paragraph whose
+words hold each link's words, in order, puts the links on those words, and any other run is a list of
+links; an address ending in an image type is an image, its words the alt. `gemini://` and relative
+addresses are kept as written (a path with a `..` step keeps only its words), any other when `safeUrl`
+keeps it. No address is fetched and no file read. Every line and link search is charged on the import's
+meter; where it runs out the rest is one paragraph, with the `budget` notice. `import capsule.gmi` and
+`convert --from gemtext` read it.
+
 ## From Typst
 
 `fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
