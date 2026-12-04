@@ -409,9 +409,10 @@ content/notes.json: formatted
 $ npx portable-doc format --check content/
 ```
 
-Lays a doc's JSON out one way: two-space indent, a final newline, keys in the
-order the file has them, and no byte order mark. With no flag it prints the one
-doc to stdout. `--write` rewrites each file that is not laid out that way and
+Lays a doc's JSON out one way: two-space indent, a final newline and keys in
+the order the file has them. A file saved with Windows line endings (CRLF) or a
+byte order mark keeps them, so format never flips a whole file. With no flag it
+prints the one doc to stdout. `--write` rewrites each file that is not laid out that way and
 names it; `--check` names each such file and changes nothing, so a CI step
 fails on a doc someone saved by hand, and shows the first line that differs, as
 the file has it and as format would write it (cut to 80 characters). A folder
