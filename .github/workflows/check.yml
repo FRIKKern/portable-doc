@@ -39,8 +39,9 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: npm run ${{ matrix.first }}
-      # One test file per core (node --test's default leaves one core idle).
-      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2 --test-concurrency=$(nproc)
+      # node --test's default concurrency (cores - 1): at one file per core, CPU-budget tests ran 60% slower and one
+      # went over its budget, and the shards took longer in total.
+      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2
   check:
     # always(): it runs when a job above fails or is cancelled, and then fails itself, so the required check is
     # never skipped (a skipped required check would count as passing). It checks out and runs nothing from the repo.

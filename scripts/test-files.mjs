@@ -10,8 +10,6 @@
 // the least weight so far, heaviest first: SLOW holds the seconds the slowest files took in CI, any
 // other file weighs SMALL. So every file is in exactly one shard, and the N shards run the whole list.
 // A stale weight only makes the shards uneven; it never leaves a file out.
-// --test-concurrency=N passes on to `node --test`: how many test files run at once (its default is one less
-// than the cores).
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -78,11 +76,6 @@ if (shardArgs.length) {
   }
   console.error(`test-files: shard ${m[1]}/${m[2]} has ${picked.length} of ${files.length} test files`);
 }
-const concurrencyArgs = process.argv.filter((a) => a.startsWith('--test-concurrency'));
-if (concurrencyArgs.length && (concurrencyArgs.length > 1 || !/^--test-concurrency=[1-9]\d*$/.test(concurrencyArgs[0]))) {
-  console.error(`test-files: ${concurrencyArgs.join(' ')} is not --test-concurrency=N with N >= 1`);
-  process.exit(1);
-}
 /** Each path git reports as changed or untracked, with a hash of its bytes ('gone' when deleted). */
 function treeState() {
   const r = spawnSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { cwd: root, encoding: 'utf8' });
@@ -103,7 +96,7 @@ function treeState() {
 
 if (process.argv.includes('--run')) {
   const before = treeState();
-  process.exitCode = spawnSync(process.execPath, ['--test', ...concurrencyArgs, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
+  process.exitCode = spawnSync(process.execPath, ['--test', ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
   const after = treeState();
   const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
   if (left.length) {

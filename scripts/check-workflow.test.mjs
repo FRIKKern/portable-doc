@@ -41,7 +41,7 @@ test('npm run check is check:fast and then the root tests, the two parts the wor
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
 });
 
-test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one test file per core, and one red shard does not cancel the other', () => {
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, and one red shard does not cancel the other', () => {
   assert.equal(
     jobs().test,
     [
@@ -55,7 +55,7 @@ test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one test fil
       "          - { shard: 2, first: 'react:build' }",
       ...STEPS,
       '      - run: npm run ${{ matrix.first }}',
-      '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2 --test-concurrency=$(nproc)',
+      '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/2',
     ].join('\n'),
   );
 });
@@ -79,16 +79,6 @@ test('the job named check needs every other job, always runs, runs no repo code,
     ].join('\n'),
   );
   assert.doesNotMatch(text, /continue-on-error/);
-});
-
-test('a --test-concurrency that is not one positive number is refused, before anything runs', () => {
-  for (const arg of ['--test-concurrency=0', '--test-concurrency=x', '--test-concurrency', '--test-concurrency=4 --test-concurrency=2']) {
-    const r = list(...arg.split(' '));
-    assert.equal(r.status, 1, arg);
-    assert.equal(r.stderr, `test-files: ${arg} is not --test-concurrency=N with N >= 1\n`, arg);
-  }
-  const ok = list('--test-concurrency=4');
-  assert.equal(ok.status, 0, ok.stderr);
 });
 
 test('the shards together list every test file exactly once', () => {
