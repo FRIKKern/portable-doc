@@ -21,6 +21,9 @@ import { isWeb } from '../links-external.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
+// Each format file's own paragraph (its `help`), in the table's order: a format added by its file says what it reads here.
+const FORMAT_HELP = INPUT_FORMATS.filter((row) => row.help).map((row) => `${row.help.trim()}\n`).join('');
+
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
@@ -195,7 +198,7 @@ bottom, text cards as Markdown, file and link cards as links (never read or fetc
 A Zim wiki page (a .txt that opens with Content-Type: text/x-zim-wiki; convert --from zim; any other .txt stays plain
 text) imports too: ====== headings (the first the title), marks, [[Page:Sub]] and [[+Child]] links to the .json beside
 it, {{./image.png?width=200}} images (never read), tab-nested lists and checklists, ''' and {{{code: blocks, @tags.
-A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
+${FORMAT_HELP}A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
 block's id and ((uuid)) as a #link to it, [[Page]] and #[[Page]] as wikilinks; collapsed:: dropped.

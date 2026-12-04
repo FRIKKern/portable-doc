@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { TEXT_READS } from '../cli/import-formats.js';
 import { measure } from './limits.js';
 import { callTool, loadTools } from './tools.js';
 
@@ -38,7 +39,8 @@ const TABLE_DOC = { blocks: [DOC.blocks[2], { id: 'fees', type: 'table', head: [
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARKDOWN = '# Harbour\n\nPack water.\n';
 const NOTEBOOK = { nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', language: 'python', display_name: 'Python 3' } }, cells: [{ cell_type: 'markdown', metadata: {}, source: ['# Harbour\n', '\n', 'Pack water.\n'] }] };
-const TEXTS = { notebook: NOTEBOOK, html: '<p>Pack water.</p>', confluence: '<p>Pack water.</p>', dita: '<topic id="harbour"><title>Harbour</title><body><p>Pack water.</p></body></topic>', canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack water.","x":0,"y":0,"width":100,"height":40}]}' };
+// A text each import format reads with no failure: these, or a format file's own `sample`, or MARKDOWN.
+const TEXTS = { ...Object.fromEntries(TEXT_READS.filter((row) => row.sample).map((row) => [row.id, row.sample])), notebook: NOTEBOOK, html: '<p>Pack water.</p>', confluence: '<p>Pack water.</p>', dita: '<topic id="harbour"><title>Harbour</title><body><p>Pack water.</p></body></topic>', canvas: '{"nodes":[{"id":"a","type":"text","text":"Pack water.","x":0,"y":0,"width":100,"height":40}]}' };
 const XLIFF = (await callTool({}, 'strings', { action: 'export', doc: DOC, to: 'nb' })).structuredContent.text;
 const IMPORT = { action: 'import', to: undefined, file: XLIFF };
 

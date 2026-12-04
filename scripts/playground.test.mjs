@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { parse as parseJs } from 'acorn';
-import { buildSync, transformSync } from 'esbuild';
+import { transformSync } from 'esbuild';
 import { underBudget } from './lib/cpu-budget.mjs';
 import { validate } from '@portable-doc/validate';
 import { bundlePlayground } from './playground/build.mjs';
@@ -22,6 +22,7 @@ import { JSDOM } from 'jsdom';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { browserBuildSync as buildSync } from './playground/build.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
