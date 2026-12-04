@@ -64,7 +64,8 @@ At a new element of a blocks array (a callout body, a tab, a list item's childre
 offers a snippet per common block type: its types --example block, tab stops on the text.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
 Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
-whose id or heading anchor it names; references list every link in the doc to a block; rename
+whose id or heading anchor it names; references on a heading, a block's id or the title list
+every link to it across the workspace folder (#links, ./doc.json#anchor, [[Title#Heading]]); rename
 on a block's "id" value or a #link to it changes the id and each #link to it, as ids --rename
 does, and refuses an id already used or not a valid one. Rename on a #tag node's name or a
 meta.tags entry renames that tag (on ops in ops/oncall, ops) in every doc under the workspace
