@@ -138,6 +138,12 @@ report's page for that folder (portable-doc.json's lint choices, exclude globs, 
 or --baseline, as report applies them) is written to a file in a folder of its own under the OS
 temp folder, never into the workspace, and its file: address is returned for the editor to open; a
 second run rewrites that file. At most 10,000 docs; a doc over 32 MiB is a row that could not be read.
+portable-doc.preview, given { uri, format } of an open doc, returns { format, output }: its
+text, saved or not, as render writes it; html (the default) as render --format html --standalone,
+any other text format as render --format <name>; a format that makes a file is refused, naming
+the text ones. Images stay their addresses and nothing is fetched. A doc that does not validate
+returns { format, problems } instead. When a previewed doc is checked again after typing,
+portable-doc/previewChanged { uri } is sent, so the editor asks again.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
@@ -330,6 +336,16 @@ once from its text and its last diagnostics; a doc gets at most 500
 diagnostics, the most severe, after one Information at its top giving the
 total. \`"lsp": { "debounceMs": 300, "maxProblems": 500 }\` in
 \`portable-doc.json\` sets both; a \`debounceMs\` of 0 checks at each change.
+The command \`portable-doc.preview\`, given \`{ uri, format }\` of an open doc,
+returns \`{ format, output }\`: its text, saved or not, as \`render\` writes it,
+for a preview pane beside the JSON. \`html\`, the default, is \`render --format
+html --standalone\` (the React renderer, its stylesheet inline); any other text
+format is \`render --format <name>\`, and one that makes a file (\`docx\`) is
+refused with the text formats named. Images stay their addresses and nothing is
+fetched. A doc that does not validate returns \`{ format, problems }\` instead.
+When a previewed doc is checked again after typing, the server sends the
+notification \`portable-doc/previewChanged\` with \`{ uri }\`, so the editor
+asks again.
 With \`"references": "refs.json"\` in \`portable-doc.json\`, typing \`[@\` in a
 citation offers each key of that doc with its entry's first words (\`Lamport, L.
 (1994). LaTeX…\`), filtered as typed; hover on a cited key shows its entry's full
