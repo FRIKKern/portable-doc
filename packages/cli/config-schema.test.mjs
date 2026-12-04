@@ -30,6 +30,7 @@ const every = {
   extends: 'strict',
   kinds: { rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem', level: 2, aliases: ['Background'], optional: false, minWords: 1 }] } },
   redact: { allow: ['press@example.com'] },
+  versions: { folders: ['v1', 'v2'], latest: 'latest' },
 };
 const keys = (o) => Object.keys(o).sort();
 

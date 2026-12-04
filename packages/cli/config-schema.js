@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES } from './config.js';
+import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
@@ -124,6 +124,10 @@ export function configSchema() {
       redact: object(REDACT_KEYS, {
         allow: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Strings portable-doc redact never takes out, such as a published "press@example.com".' },
       }, 'What portable-doc redact keeps.'),
+      versions: object(VERSIONS_KEYS, {
+        folders: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', minLength: 1 }, description: 'The product\'s version folders, from this file\'s folder, oldest first, such as ["v1", "v2"]: portable-doc versions checks links across them and pages the newest lacks.' },
+        latest: { type: 'string', minLength: 1, description: 'The folder name publish --latest writes the newest version\'s pages under (default "latest").' },
+      }, 'Docs kept per product version.'),
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },
