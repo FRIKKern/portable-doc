@@ -3960,6 +3960,24 @@ read exits 2. `"journal": "journal"` is the folder, from the file's folder,
 `new --daily` writes the day's note into; see New above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
+Many repos can share one set of rules with `extends`: `"strict"` or
+`"relaxed"`, the profiles `init --profile` writes, or the path, from the
+file's folder, of a team's shared `portable-doc.json` in the same repo:
+
+```json
+{ "extends": "../shared/docs.json", "lint": { "maxWords": 300 } }
+```
+
+What it names is merged under the file's own keys: objects key by key, a list
+or value replaced whole (a file's own `lint.ignore` or `lint.only` replaces
+both of the shared lists). A shared file may extend another, at most 5 files
+past the first; each is checked strictly, and its paths (`lint.terms`,
+`lint.dictionaries`, `baseline` and the rest) stay from its own folder. A
+cycle is refused naming the chain, as is a path outside the git root or a URL:
+nothing is fetched. Every command that reads the file, `lint`, `check`,
+`watch` and `lsp` among them, gets the merged settings; MCP's `config`
+argument and the playground's Settings take the profile names.
+
 ## In a pre-commit hook or CI
 
 ```sh
