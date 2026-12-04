@@ -6,7 +6,7 @@
 // words (lsp-link-hover.js), on an image's src its file's size, alt and problems, with Fill width and height as a fix (lsp-image-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Fix all in folder in lsp-fix-all-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Promote and Demote section in lsp-promote-heading.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
-// definition, references and rename of anchors (lsp-navigate.js; references on a heading, block id or title across the folder in lsp-backlinks.js), formatting (lsp-format.js),
+// definition, references and rename of anchors (lsp-navigate.js; a target and its references in the doc highlighted in lsp-highlight.js; references on a heading, block id or title across the folder in lsp-backlinks.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js), tag renames across the folder (lsp-rename-tag.js), the folder's tags completed and hovered (lsp-tags.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
@@ -62,6 +62,7 @@ import { prepareTagRename, renameTag } from './lsp-rename-tag.js';
 import { tagIndex } from './lsp-tags.js';
 import { prepareTitleRename, renameTitle } from './lsp-rename-title.js';
 import { selectionRanges } from './lsp-select.js';
+import { documentHighlights } from './lsp-highlight.js';
 import { legend, semanticTokens } from './lsp-semantic.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { capped, lspLimits } from './lsp-limits.js';
@@ -316,7 +317,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/', '@'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/', '@'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, documentHighlightProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -461,6 +462,10 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/semanticTokens/full': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : semanticTokens(text));
+      }
+      case 'textDocument/documentHighlight': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : documentHighlights(text, p.position));
       }
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
