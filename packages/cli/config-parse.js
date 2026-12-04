@@ -7,6 +7,7 @@ import { closest } from './closest.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { LIMITS } from './lint-table-image.js';
+import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
@@ -14,7 +15,7 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'maxColumns', 'maxCellWords', 'maxKB'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -96,6 +97,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.tags !== undefined && !(strings(lint.tags) && lint.tags.length)) throw bad('"lint.tags" must be a list of the allowed tags, such as ["ops", "billing"]', ['lint', 'tags']);
   if (lint.domains !== undefined && !(Array.isArray(lint.domains) && lint.domains.length && lint.domains.every((d) => typeof d === 'string' && DOMAIN.test(d)))) throw bad('"lint.domains" must be a list of the hosts docs may link to, such as ["example.com", "*.example.org"]', ['lint', 'domains']);
   if (lint.allowHosts !== undefined && !(Array.isArray(lint.allowHosts) && lint.allowHosts.length && lint.allowHosts.every((h) => typeof h === 'string' && ALLOW_HOST.test(h)))) throw bad('"lint.allowHosts" must be a list of the team\'s own hosts links may go to, such as ["build.internal", "*.corp.example", "10.0.0.5"]', ['lint', 'allowHosts']);
+  if (lint.dateFormat !== undefined && !Object.hasOwn(DATE_FORMATS, lint.dateFormat)) throw bad(`"lint.dateFormat" must be one of ${Object.keys(DATE_FORMATS).map((f) => `"${f}"`).join(', ')}`, ['lint', 'dateFormat']);
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);
   for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`, ['format', key], closest(key, FORMAT_KEYS));

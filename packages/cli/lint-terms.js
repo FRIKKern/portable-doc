@@ -34,8 +34,8 @@ function inPlace(text, at, from, to) {
   return false;
 }
 
-/** Each string a reader sees under `blocks`, outside code and maths: { path, holder, key }, path the block's. terms --suggest reads its words here too. */
-export function spots(blocks) {
+/** Each string a reader sees under `blocks`, outside code and maths and any node `leave` picks: { path, holder, key }, path the block's. terms --suggest reads its words here too. */
+export function spots(blocks, leave = () => false) {
   // The blocks eachBlock visits, known by the object, not by a path string, which grows with the depth.
   const nested = new Set();
   eachBlock(blocks, (b) => nested.add(b));
@@ -50,7 +50,7 @@ export function spots(blocks) {
     const walk = (v, depth) => {
       if (depth >= MAX_VALUE_DEPTH) return;
       if (Array.isArray(v)) return v.forEach((x) => !nested.has(x) && walk(x, depth + 1));
-      if (!isMap(v) || isCode(v)) return;
+      if (!isMap(v) || isCode(v) || leave(v)) return;
       for (const key of v.type === 'text' ? ['value', ...FIELDS] : FIELDS) if (typeof v[key] === 'string') out.push({ path, holder: v, key });
       for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !nested.has(x)) walk(x, depth + 1);
     };

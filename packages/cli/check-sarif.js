@@ -41,6 +41,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCellWords', type: 'whole number from 10 to 1000', default: '60', meaning: 'The most words a table cell may hold.', example: 40 },
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
+  'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -56,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -181,6 +182,12 @@ export const LINT_EXAMPLES = {
     options: { imageBytes: (src) => (src === 'harbour.png' ? 2400 * 1024 : 180 * 1024) },
     fails: [{ type: 'image', src: 'harbour.png', alt: 'Fishing boats moored in the harbour at dawn' }],
     fixed: [{ type: 'image', src: 'harbour.webp', alt: 'Fishing boats moored in the harbour at dawn' }],
+  },
+  'date-format': {
+    options: { dateFormat: 'iso' },
+    config: { lint: { dateFormat: 'iso' } },
+    fails: [para('High water on 25/12/2026 is at six.')],
+    fixed: [para('High water on 2026-12-25 is at six.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
