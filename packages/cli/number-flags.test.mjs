@@ -38,6 +38,7 @@ const ROWS = [
   ['lint', '--max-sentence-words', [file, '--no-config'], { min: 10 }],
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
   ['merge', '--depth', [file, file, '--toc'], { max: 6 }],
+  ['merge-file', '--marker-size', [file, file, file, '-o', path.join(dir, 'merged.out')], {}],
   ['outline', '--depth', [file], { max: 6 }],
   ['preview', '--port', [file], { min: 0, max: 65535, long: true }],
   ['render', '--width', [file, '--format', 'text'], { min: 20, max: 1000 }],
