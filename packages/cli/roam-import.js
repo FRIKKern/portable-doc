@@ -47,7 +47,8 @@ export function isRoam(file) {
     try {
       const head = Buffer.alloc(4096);
       const text = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString('utf8');
-      return /^\uFEFF?\s*\[\s*\{/.test(text) && /"title"\s*:/.test(text);
+      // A Slack export's messages may carry a "title" too (files, attachments): never Roam's.
+      return /^\uFEFF?\s*\[\s*\{/.test(text) && /"title"\s*:/.test(text) && !/(?<!\\)"type"\s*:\s*"message"/.test(text);
     } finally {
       fs.closeSync(fd);
     }

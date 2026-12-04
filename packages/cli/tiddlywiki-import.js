@@ -47,7 +47,7 @@ export function isTiddlyWiki(file) {
     try {
       const head = Buffer.alloc(8192);
       const text = head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)).toString('utf8');
-      if (/\.json$/i.test(file)) return /^\uFEFF?\s*\[\s*\{/.test(text) && /"title"\s*:/.test(text) && /"(?:text|created|modified|tags)"\s*:\s*"/.test(text) && !/"(?:children|uid|create-time)"\s*:/.test(text);
+      if (/\.json$/i.test(file)) return /^\uFEFF?\s*\[\s*\{/.test(text) && /"title"\s*:/.test(text) && /"(?:text|created|modified|tags)"\s*:\s*"/.test(text) && !/"(?:children|uid|create-time)"\s*:/.test(text) && !/(?<!\\)"type"\s*:\s*"message"/.test(text);
       return /<meta\s+name="application-name"\s+content="TiddlyWiki"|class="tiddlywiki-tiddler-store"|id="storeArea"/i.test(text);
     } finally {
       fs.closeSync(fd);

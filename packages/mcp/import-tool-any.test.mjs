@@ -47,24 +47,26 @@ const SAMPLES = {
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
   typst: '#set document(title: "Notes")\n\nPack *water* before noon.\n',
+  slack: JSON.stringify([{ type: 'message', ts: '1700000000.000100', user: 'U1', user_profile: { real_name: 'Ana' }, text: 'Pack *water* before <https://example.com/noon|noon>.' }, { type: 'message', subtype: 'channel_join', ts: '1700000001.000100', user: 'U2', text: '<@U2> has joined the channel' }]),
 };
 
 const call = (args) => callTool({}, 'import', args);
 
-/** What portable-doc import <dir>/doc.<ext> -o <dir>/doc.json --json gives: { doc, notices, files: { name: base64 } }. */
+/** What portable-doc import <dir>/doc.<ext> -o <dir>/doc.json --json gives (-o <dir>/out.json for a .json input): { doc, notices, files: { name: base64 } }. */
 async function cli(format) {
   const dir = fs.mkdtempSync(path.join(tmp, `${format}-`));
   const file = path.join(dir, `doc.${FORMATS[format].ext}`);
+  const out = path.join(dir, FORMATS[format].ext === 'json' ? 'out.json' : 'doc.json');
   fs.writeFileSync(file, SAMPLES[format]);
   let stdout = '';
   const io = { stdout: (t) => void (stdout += t), stderr: () => {}, readStdin: async () => '', stdinIsTTY: false };
-  assert.equal(await main(['import', file, '-o', path.join(dir, 'doc.json'), '--json'], io), 0, format);
+  assert.equal(await main(['import', file, '-o', out, '--json'], io), 0, format);
   const { notices } = JSON.parse(stdout);
-  const doc = JSON.parse(fs.readFileSync(path.join(dir, 'doc.json'), 'utf8'));
+  const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^(?:doc\.(?:json|[a-z]+)|out\.json)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }

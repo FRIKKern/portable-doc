@@ -843,6 +843,23 @@ export function fromTypst(text: string, limits?: Partial<ImportLimits> | WorkMet
 };
 
 /**
+ * A Slack channel export's day file (a JSON array of messages) as a doc, in ts order: each message a paragraph
+ * led by its author (user_profile.real_name, else `users`, else the user id) and its UTC ISO time, then its
+ * mrkdwn as blocks (*bold*, _italic_, ~strike~, `code`, ``` code blocks, > quotes, <url|words> links kept when
+ * safeUrl keeps them with token parameters dropped, <@U1> as @name, <#C1|name> as #name, :emoji: as written);
+ * a thread's replies one quote each under their parent; files by name, linked to their permalink, url_private
+ * dropped; attachments as callouts. Bot messages and joins or leaves are left out, one notice per kind. `name`
+ * <channel>/<YYYY-MM-DD>.json titles the doc by its channel, else the first message's first words do; `thread`
+ * keeps one thread. All the work is charged to the import's work meter. Fetches nothing; reads no other file.
+ */
+export function fromSlackExport(text: string, options?: { name?: string; thread?: string; users?: { id: string; name?: string; real_name?: string; profile?: { real_name?: string } }[] | Record<string, string>; limits?: Partial<ImportLimits> | WorkMeter }):
+  | {
+      doc: { title?: string; blocks: Block[] };
+      notices: ({ code: 'slack_message_left_out'; path: string; kind: 'bot' | 'join' | 'leave' | 'other'; count: number; fix: string } | ImportWorkNotice)[];
+    }
+  | { failure: { kind: 'read'; message: string } };
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

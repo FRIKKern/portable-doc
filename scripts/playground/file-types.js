@@ -50,8 +50,8 @@ const OWN = [
 ];
 
 const CLI_ONLY = 'only the command line reads it';
-// What the status says a doc was made from for a row: the words of the entry for its own ending, else its name.
-const said = (row) => OWN.find((type) => type.ends.includes(row.ends[0]))?.from ?? `the ${row.name}`;
+// What the status says a doc was made from for a row: the words of the entry that reads its own ending, else its name.
+const said = (row) => OWN.find((type) => type.read && type.ends.includes(row.ends[0]))?.from ?? `the ${row.name}`;
 
 /** A file by its row of `rows` (formatOf: its ending, and for .xml its root), as an entry's read gives it, with `from`; no row: Markdown. */
 function readRow(text, name, rows) {
@@ -66,17 +66,18 @@ function readRow(text, name, rows) {
  * The table for `rows` of import's table: OWN, then each other ending of theirs, read by readRow when a
  * browser-safe row has it, else `cli`. Each entry's `ends` (lowercase, no dot), `from` (what the status
  * says the doc was made from) and `read(text, name)`, which gives { text, blocks, notices } or { error }
- * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON has
- * no `read`: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
- * offered by Open file.
+ * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON's
+ * `read` gives null, it goes in as it is, but for a file a browser-safe row takes by its root (a Slack
+ * export). An entry with `cli` has no browser importer (its reason why) and is not offered by Open file.
  */
 export function fileTypes(rows = INPUT_FORMATS) {
   const files = rows.filter((row) => !row.folder);
+  const json = { ...OWN[0], read: (text, name) => (formatOf(name, text, files)?.browser ? readRow(text, name, files) : null) };
   const rest = [...new Set(files.flatMap((row) => row.ends))].filter((end) => !OWN.some((type) => type.ends.includes(end))).map((end) => {
     const browser = files.find((row) => row.browser && row.ends.includes(end));
     return browser ? { ends: [end], from: said(browser), read: (text, name) => readRow(text, name, files) } : { ends: [end], cli: CLI_ONLY };
   });
-  return Object.freeze([...OWN, ...rest]);
+  return Object.freeze([json, ...OWN.slice(1), ...rest]);
 }
 
 /** The table for import's table as it is. */

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromSlackExport, fromTypst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -20,6 +20,10 @@ const HTML = '<!doctype html><html><head><title>Sales</title></head><body><h1>Sa
 const CONFLUENCE = '<h1>Sales</h1><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Look here.</p></ac:rich-text-body></ac:structured-macro>';
 const DOCBOOK = '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Sales</title><section><title>Q1</title><para>Some <emphasis>words</emphasis>.</para></section></article>';
 const OPML = '<?xml version="1.0"?>\n<opml version="2.0"><head><title>Sales</title></head><body><outline text="Q1"><outline text="Some words"/></outline></body></opml>\n';
+const SLACK = JSON.stringify([
+  { type: 'message', ts: '1700000000.000100', user: 'U1', user_profile: { real_name: 'Ana' }, text: 'Sales are *up*.' },
+  { type: 'message', subtype: 'bot_message', ts: '1700000001.000100', bot_id: 'B1', text: 'Deploy done' },
+]);
 const NOTEBOOK = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', metadata: {}, source: '# Sales\n\nSome *words*.' }] });
 
 // Each file, what the status says it was made from, and the { doc, notices } the command line makes of it.
@@ -51,6 +55,7 @@ const FILES = [
   { name: 'post.bbcode', from: 'the BBCode forum post', text: '[b]Sales[/b]\n\nSome [i]words[/i] in [color=red]red[/color].\n', cli: (t) => convertOrg(t, false, fromBBCode), first: 'markup_kept_as_text at line 3' },
   { name: 'post.bb', from: 'the BBCode forum post', text: '[quote="Ana"]Some words.[/quote]\n', cli: (t) => convertOrg(t, false, fromBBCode) },
   { name: 'refs.bib', from: 'the BibTeX references', text: '@article{lamport1986, author = {Leslie Lamport}, title = {LaTeX}, journal = {Notes}, year = 1986}\n', cli: (t) => convertOrg(t, false, fromBibtex) },
+  { name: 'channel.json', from: 'the Slack channel export', text: SLACK, cli: (t) => convertOrg(t, false, fromSlackExport), first: 'slack_message_left_out' },
   { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
 ];
 

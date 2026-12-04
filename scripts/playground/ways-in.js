@@ -63,13 +63,14 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const json = type ? !type.read : /^\uFEFF?\s*[[{]/.test(text);
+    // JSON's read gives null for a doc, which goes in as it is.
+    const read = type?.read ? type.read(text, file.name) : null;
+    const json = type ? !read : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
     if (!type) {
       const made = imported(docFromMarkdown(text), 'the Markdown', text, file.name);
       return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
     }
-    const read = type.read(text, file.name);
     const made = imported(read, read.from ?? type.from, text, file.name);
     return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
   },

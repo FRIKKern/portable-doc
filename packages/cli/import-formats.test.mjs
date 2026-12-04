@@ -16,7 +16,7 @@ import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 const here = (file) => new URL(file, import.meta.url);
 const FILES = INPUT_FORMATS.filter((row) => !row.folder);
 // A text each row with a root rule takes under its own ending; every other row takes any text there.
-const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>' };
+const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', slack: '[{"type":"message","ts":"1700000000.000100","user":"U1","text":"Hi"}]' };
 const XML = {
   feed: '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>\n',
   confluence: ROOTED.confluence,
@@ -98,6 +98,12 @@ test('a .xml file goes to the feed, Confluence or DocBook import by its root, el
   // Read from text alone (MCP, diff), a feed is no text row: Markdown, as before.
   assert.equal(formatOf('page.xml', XML.feed, TEXT_READS), undefined);
   assert.ok(importText('page.dbk', '# Notes\n').failure);
+});
+
+test('a .json file is the Slack row only when its root is an array of messages, so no other JSON is claimed', () => {
+  assert.equal(formatOf('2024-01-15.json', ROOTED.slack)?.id, 'slack');
+  for (const json of ['{"blocks":[]}', '[{"title":"Page","children":[]}]', '[{"type":"paragraph","ts":"1"}]', '[]', '']) assert.equal(formatOf('doc.json', json), undefined, json);
+  assert.deepEqual(fromFormats().json, ['.json']);
 });
 
 test('a row added to the table is in import, convert, MCP import and the playground', () => {

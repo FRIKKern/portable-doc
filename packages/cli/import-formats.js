@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromDokuWiki, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromSlackExport, fromTypst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -12,6 +12,11 @@ import { readNotebook } from './notebook-read.js';
 export const FEED_ROOT = /^﻿?\s*(?:(?:<\?[^<>]*\?>|<!--(?:(?!-->)[^])*-->|<!DOCTYPE[^<>[]*(?:\[[^\]]*\])?\s*>)\s*)*<(rss|feed)[\s/>]/i;
 // Confluence storage format holds ac: or ri: elements.
 const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
+/** A .json file whose root is an array of Slack messages (type message, a ts): a channel export's day file; no other JSON. */
+export const isSlackExport = (text) => {
+  const head = String(text ?? '').slice(0, 65_536);
+  return /^\uFEFF?\s*\[\s*\{/.test(head) && /(?<!\\)"type"\s*:\s*"message"/.test(head) && /(?<!\\)"ts"\s*:\s*"\d/.test(head);
+};
 // A file name without its folder and last ending, as a CSV doc's title.
 /** A .txt file under a data/pages/ folder is a DokuWiki page: its id, the path below that folder (ns/page.txt as ns:page); else undefined. */
 export const dokuPage = (name) => /(?:^|[/\\])data[/\\]pages[/\\](.+)\.txt$/i.exec(String(name ?? ''))?.[1].split(/[/\\]/).join(':');
@@ -70,6 +75,8 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'bibtex', name: 'BibTeX references', ends: ['bib'], text: true, browser: true, read: (text, { limits } = {}) => fromBibtex(text, limits) },
   { id: 'bbcode', name: 'BBCode forum post', ends: ['bbcode', 'bb'], text: true, browser: true, read: (text, { limits } = {}) => fromBBCode(text, limits) },
   { id: 'typst', name: 'Typst document', ends: ['typ'], text: true, browser: true, read: (text, { limits } = {}) => fromTypst(text, limits) },
+  // Not `text`: a .json file is a doc to diff and convert unless its root is Slack's.
+  { id: 'slack', name: 'Slack channel export', ends: ['json'], root: (text) => isSlackExport(text), browser: true, read: (text, { name, thread, limits } = {}) => fromSlackExport(text, { name, thread, limits }) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
   { id: 'odt', name: 'OpenDocument text', ends: ['odt'], module: 'odt-import.js', is: 'isOdt', run: 'runOdt' },

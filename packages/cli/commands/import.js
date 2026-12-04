@@ -24,7 +24,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--thread <ts>] [--report [--strict]] [--dry-run]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -183,6 +183,10 @@ A BBCode forum post (.bbcode, .bb; phpBB, vBulletin, Steam) imports too: [h1] an
 [spoiler] as an expandable and [hr]; [color], [font] and other tags dropped keeping their words, with a notice.
 A Typst file (.typ) imports without running any of its code: headings with their <label> ids, marks, links, lists and
 checklists, term lists and #table as tables, raw blocks, maths as its source, figures, footnotes and #set document.
+A Slack channel export's day file (a .json array of messages, as <channel>/<YYYY-MM-DD>.json, titled by the channel)
+imports in ts order: each message led by its author and UTC time, its mrkdwn as marks, code, quotes, links, @names and
+#channels, a thread's replies as quotes under it, files by name (url_private dropped, nothing fetched), attachments as
+callouts; bot messages, joins and leaves left out with a notice per kind. Any other .json imports as before.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
@@ -241,6 +245,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
   --hidden              with a PowerPoint .pptx deck: import its hidden slides too
+  --thread <ts>         with a Slack export: only the thread whose first message has that ts, and its replies
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
                         With a reading list: -o names a folder, given one doc per folder
@@ -267,7 +272,7 @@ An <aside> callout is a callout, its first emoji its tone (else info), in any im
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -297,6 +302,8 @@ export function convertHtml(text, ids = false, wholePage = false, limits = undef
   return convertOrg(text, ids, (t) => htmlDoc(t, { wholePage, limits }));
 }
 
+const THREAD_SAID = '--thread goes with a Slack channel export (a .json array of messages)';
+
 /** The formats import reads from a file (import-formats.js, less the folder ones); the docs site's Formats page lists every row. */
 export const IMPORT_FORMATS = INPUT_FORMATS.filter((row) => !row.folder);
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
@@ -309,11 +316,11 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
+ * `opts`: ids, wholePage, allCells, outliner, thread (a Slack export's), and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = TEXT_READS) {
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, thread, images } = {}, rows = TEXT_READS) {
   const row = formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images });
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, thread, images });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
@@ -468,6 +475,7 @@ async function runParsed(files, opts, io) {
     const other = ['check', 'report', 'json'].find((k) => opts[k]);
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
+  if (opts.thread !== undefined && (!/\.json$/i.test(files[0] ?? '') || isFolder(files[0]))) throw new UsageError(THREAD_SAID);
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
@@ -552,7 +560,9 @@ async function runParsed(files, opts, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  picked((formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN).id);
+  const format = (formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN).id;
+  if (opts.thread !== undefined && format !== 'slack') throw new UsageError(THREAD_SAID);
+  picked(format);
   const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;

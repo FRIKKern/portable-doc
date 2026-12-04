@@ -1564,6 +1564,25 @@ in a footnote block; `#set document(title:, author:)` gives the title and `meta.
 and table cell is charged on the import's meter; where it runs out the rest is one paragraph, with the
 `budget` notice. `import paper.typ` reads it.
 
+## From a Slack export
+
+`fromSlackExport(text, { name, thread, users })` reads a Slack channel export's day file, the JSON array of
+messages at `<channel>/<YYYY-MM-DD>.json`, into `{ doc, notices }` (or `{ failure }` for JSON that is not
+an array, or a `thread` not in it). Messages go in `ts` order, each a paragraph led by its author in bold
+(`user_profile.real_name`, else the `users` given as users.json's list or `{ id: name }`, else the user
+id) and its time in UTC ISO 8601, then its text read as mrkdwn: `*bold*`, `_italic_`, `~strike~` and
+`` `code` `` marks, ```` ``` ```` blocks as code, `>` lines as a quote, `<url|words>` links kept when `safeUrl`
+keeps them with token query parameters (`t`, `token`, `xox…`) dropped, `<@U1>` as `@name`, `<#C1|name>` as
+`#name`, `<!here>` as `@here` and `:emoji:` as written. A reply (`thread_ts` naming a message that is no
+reply) is one quote under its parent, in order; a reply to a reply stands alone, so no `thread_ts` chain
+loops. Files are their name linked to their `permalink`, `url_private` dropped; attachments are callouts
+of their title and text. Bot messages and joins or leaves are left out, one `slack_message_left_out`
+notice per kind. `name` titles the doc by its channel folder, else the first message's first words do;
+`thread` keeps the thread whose first message has that `ts`. Nothing is fetched and no other file is
+read. Every message, line and character is charged on the import's meter; where it runs out the rest of
+the messages keep their text as one paragraph, with the `budget` notice. `import general/2024-01-15.json`
+reads it, `--thread <ts>` keeping one thread.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

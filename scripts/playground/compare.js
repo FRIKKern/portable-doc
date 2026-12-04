@@ -24,8 +24,9 @@ export function secondDoc(text, name = '') {
   if (type?.cli) return { error: useCli(name, type.cli) };
   if (overCap(text)) return { error: `${what} is too big to compare (over ${MB} MB)` };
   let json = text;
-  if (type ? type.read : !/^﻿?\s*[[{]/.test(text)) {
-    const made = type ? type.read(text, name) : docFromMarkdown(text);
+  // JSON's read gives null for a doc, which is compared as it is.
+  const made = type ? type.read?.(text, name) : /^﻿?\s*[[{]/.test(text) ? null : docFromMarkdown(text);
+  if (made) {
     if (made.error) return { error: `${what}: ${made.error}` };
     json = made.text;
   }
