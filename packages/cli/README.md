@@ -3322,6 +3322,17 @@ wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
 
+Reorganising a tree moves whole folders. Given a folder and its new path
+(`rename guides handbook/guides`), `rename` moves each doc under the
+folder, and each file under it that a doc links, such as an image, to the
+same place under the new path, with `git mv` where git tracks the file. In
+one pass it rewrites each address into the folder from outside, each address
+from a moved doc to a file outside, and an address between moved docs only
+if their places changed. Wikilinks stay, as no file name changes. It prints
+a line per moved file before the rewritten addresses; `--json` adds
+`files: [{ from, to }]`. A new path inside the folder is refused, and so is
+a file already at a new path, unless `--force`.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
