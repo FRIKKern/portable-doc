@@ -71,7 +71,7 @@ test('import reads every text row by its endings, convert takes every file row, 
     }
   }
   const from = fromFormats();
-  const named = /--from ([a-z|]+)\]/.exec(convertUsage)?.[1].split('|');
+  const named = /--from ([a-z0-9|-]+)\]/.exec(convertUsage)?.[1].split('|');
   for (const row of FILES) {
     assert.deepEqual(from[row.from ?? row.id], row.ends.map((end) => `.${end}`), `convert: ${row.id}`);
     assert.ok(named.includes(row.from ?? row.id), `convert --help: ${row.id}`);
