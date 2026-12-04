@@ -2,8 +2,9 @@
 // meaning; this one asks only that the file is usable at all: one stray & in DocBook, an unclosed
 // <li> in email HTML or a trailing comma in Block Kit JSON breaks the file while every word test
 // passes. Each writer in the registry (scripts/lib/writers.mjs), and each render format outside it
-// (packages/cli/formats.js), writes every shared case in fixtures/, every golden and a hostile doc
-// (every format's markup characters in text, attribute values and code). Then: HTML parses with
+// (packages/cli/formats.js), writes every shared case in fixtures/, every golden, a hostile doc
+// (every format's markup characters in text, attribute values and code) and the empty docs of
+// scripts/lib/empty-docs.mjs. Then: HTML parses with
 // parse5, jsdom's HTML parser, with no parse error and balanced elements; XML is well-formed by the
 // small checker below, the XML parts of docx, odt and pptx too; JSON goes through JSON.parse. A
 // writer with no row in PARSE fails by name. The HTML writers are @portable-doc/react's built dist:
@@ -12,6 +13,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 // parse5 is the HTML parser inside jsdom, the repo's HTML reader; its onParseError is its strict mode.
 import { parse, parseFragment } from 'parse5';
+import { EMPTY_DOCS } from '../../scripts/lib/empty-docs.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { FORMATS } from '../cli/formats.js';
@@ -230,10 +232,11 @@ export const HOSTILE = [
 // left for a fix of their own, so this doc is not read as HTML yet.
 const CONTROL = { name: 'control characters', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'a\u0001b\u000bc\u001fd\u007fe' }] }, { type: 'code', value: 'x\u0000y\u0008z' }], notAs: 'html' };
 
-/** Every case as { name, blocks, notAs? }: the shared cases, each golden block, the hostile doc and the control characters. */
+/** Every case as { name, blocks, notAs? }: the shared cases, each golden block, the hostile doc, the control characters and the empty docs. */
 async function allCases() {
   const golden = goldenBlocks({ has: () => true }).map(({ file, block }) => ({ name: `goldens/blocks/${file}`, blocks: [block] }));
-  return [...(await fixtureCases()).map((c) => ({ name: `${c.folder}/${c.name}`, blocks: c.blocks })), ...golden, { name: 'the hostile doc', blocks: HOSTILE }, CONTROL];
+  const empty = EMPTY_DOCS.filter((c) => Array.isArray(c.doc)).map((c) => ({ name: `empty: ${c.name}`, blocks: c.doc }));
+  return [...(await fixtureCases()).map((c) => ({ name: `${c.folder}/${c.name}`, blocks: c.blocks })), ...golden, { name: 'the hostile doc', blocks: HOSTILE }, CONTROL, ...empty];
 }
 
 test('every writer has a row in PARSE, and every row a writer', () => {

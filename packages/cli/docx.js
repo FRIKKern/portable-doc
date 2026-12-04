@@ -272,9 +272,10 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   // The title is shown once: not as a Title line too when the first block is a heading that says it.
   const said = isMap(blocks[0]) && /^(heading|h[1-6])$/.test(str(blocks[0].type)) && toPlainText([blocks[0]]).trim() === named;
   const title = named && !said ? styled('Title', run(named, {})) : '';
+  // A body of no paragraph is one Word repairs: an empty doc gets one empty paragraph.
   const body = title + blocks.map((b) => block(b)).join('');
   const { lang } = pageLang(doc);
-  const document = `${XML}<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="${NS.wp}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const document = `${XML}<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="${NS.wp}"><w:body>${body || '<w:p/>'}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const docRels = [
     `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>`,
     `<Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/>`,
