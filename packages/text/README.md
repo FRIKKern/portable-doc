@@ -289,6 +289,7 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
+expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; another block reads as
 a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
@@ -476,6 +477,8 @@ marker count (five at most), `[start=N]` and `* [x]` boxes; `[source,lang]` over
 tables with `[cols]` carrying each column's align and `options="header"`;
 callouts as `NOTE:`, `TIP:`, `WARNING:`, `CAUTION:` or `IMPORTANT:`, or as a
 delimited `====` block when they have a title (`.Title`) or a body;
+an expandable as a `====` block titled `.Summary` under `[%collapsible]`
+(`[%collapsible%open]` when it is open);
 `image::src[alt,width,height]` with a `.Caption`; a `[n]` footnote marker as
 `footnote:fn-n[text]`, and `footnote:fn-n[]` where it comes again; `stem:[tex]`
 and `[stem]` `++++` blocks; `'''` dividers.
