@@ -55,7 +55,10 @@ test('every reason a writer gives for a loss says why in words', () => {
         const parts = Array.isArray(k[field]) && field !== 'wordsThenAddress' ? k[field] : typeof k[field] === 'object' && !Array.isArray(k[field]) && k[field] !== null ? Object.values(k[field]) : [k[field]];
         for (const part of parts) {
           reasons += 1;
-          assert.ok(strings(part).some(said), `${w.name} ${topic}.${field}: ${JSON.stringify(part)} says no why`);
+          // A row's why is its last string, after its kind (which may itself run to three words) and before its
+          // `only`; a wordsThenAddress row is [why, read], its read a function or the name of one.
+          const why = !Array.isArray(part) ? undefined : field === 'wordsThenAddress' ? part[0] : part.filter((x) => typeof x === 'string').at(-1);
+          assert.ok(Array.isArray(part) ? typeof why === 'string' && said(why) : strings(part).some(said), `${w.name} ${topic}.${field}: ${JSON.stringify(part)} says no why`);
         }
       }
     }
