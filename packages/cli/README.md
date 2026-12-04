@@ -58,6 +58,7 @@ published before `@portable-doc/cli`.
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
+| [`changelog <folder> --since <ref>`](#changelog) | write what changed in a folder of docs since a git commit, as a doc for release notes |
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
@@ -1269,6 +1270,36 @@ author. The heading is followed back through a rename by its id, else by the
 block `diff` pairs with it, else by the closest heading text, and the list
 stops at the commit where the section first appears. At most 500 commits
 are read, each version at most 32 MiB.
+
+## Changelog
+
+```console
+$ npx portable-doc changelog docs --since v1.0 --format markdown
+# Changes since v1.0
+
+1 added, 1 changed; words +14 -3 in the changed docs.
+
+## Added
+
+### faq.json
+
+## Changed
+
+### guide.json
+
+- Words: +14 -3
+- Section retitled: Install → Installation
+```
+
+`changelog` writes release notes for a folder of docs from git: a line of
+totals, then each `.json` doc added, removed, renamed (by git's rename
+detection) or changed between `--since` and `--until` (`HEAD` when not given),
+a changed doc with its words added and removed and its top-level sections
+added, removed and retitled, matched as `diff` matches blocks. A doc only
+re-indented or with its keys reordered is unchanged. `--format` gives the doc
+(the default), `markdown` or `json`; `-o` writes a file. At most 5000 docs, each
+version at most 32 MiB; git runs without a shell. Exit 2 outside git or for an
+unknown commit.
 
 ## Blame
 
