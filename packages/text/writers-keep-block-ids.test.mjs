@@ -14,56 +14,18 @@ import { validate } from '@portable-doc/validate';
 import { eachBlock, isHeading } from '../cli/block-walk.js';
 import { fragment, links } from '../cli/link-list.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { asList, isMap } from './util.js';
 
 // A writer whose format has no anchor a link can reach, each with why.
-const NO_ANCHORS = {
-  'plain text': 'plain text has no links, so no place a link can land',
-  'man page': 'a man(7) page has no anchors: a reader pages through it',
-  OPML: 'an outline holds text and notes; it has no anchors or in-page links',
-  BBCode: 'forum BBCode has no anchors a post can link inside itself',
-  RTF: 'the RTF writer writes no bookmarks: a #link is its words alone',
-  SSML: 'speech has no anchors: it is heard, not linked into',
-  'Slack messages': 'a chat message has no anchors inside it',
-  'Discord messages': 'a chat message has no anchors inside it',
-  'search chunks': "a chunk is one section, its anchor its heading's; a search hit opens the section, not a block inside it",
-};
+// Each writer's own, from its file: keeps['block-ids'].noAnchors in its file's keeps.
+const NO_ANCHORS = declared('block-ids', 'noAnchors');
 
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'block', a block with an
 // id written with no anchor of that id; 'link', a #link to such a block not written as a link to that
 // id. This list only shrinks: each row must excuse a loss in this run.
-const HEADINGS_ONLY = (format, how) => `${format} writes ${how} on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor`;
-const AS_WORDS = (format) => `${format} writes a #link to a block as its words alone, with no link to the id`;
-const EXCUSED = [
-  ['readable Markdown', 'block', 'Markdown has no anchor of its own for a block; toMarkdown writes no <a id> before one, so a #link to it lands nowhere on a Markdown host'],
-  ['LaTeX', 'block', 'the LaTeX body writes no \\label after a block, so no \\ref can reach it'],
-  ['LaTeX', 'link', AS_WORDS('LaTeX')],
-  ['Confluence', 'block', 'Confluence storage format writes no anchor macro before a block'],
-  ['Confluence', 'link', AS_WORDS('Confluence storage format')],
-  ['wikitext', 'block', 'wikitext writes no {{anchor}} or <span id> before a block'],
-  ['reStructuredText', 'block', HEADINGS_ONLY('rst', 'a .. _id: target')],
-  ['Org', 'block', 'Org writes a CUSTOM_ID on a heading only, and no <<id>> target before any other block'],
-  ['AsciiDoc', 'block', HEADINGS_ONLY('AsciiDoc', '[[id]]')],
-  ['DocBook', 'block', HEADINGS_ONLY('DocBook', 'an xml:id, on its section')],
-  ['Jira', 'block', 'Jira wiki markup writes no {anchor} macro before a block'],
-  ['Jira', 'link', AS_WORDS('Jira wiki markup')],
-  ['Typst', 'block', HEADINGS_ONLY('Typst', 'a <label>')],
-  ['Typst', 'link', 'Typst links a #link only to a heading with its own id, the one with a <label>; any other is its words alone'],
-  ['DITA', 'block', HEADINGS_ONLY('DITA', 'an id, on its section')],
-  ['Textile', 'block', HEADINGS_ONLY('Textile', '(#id)')],
-  ['MJML', 'block', 'the email writes no id on a block: mail clients drop in-page anchors'],
-  ['MJML', 'link', 'the email writes a #link as its words and address in text: mail clients do not follow in-page links'],
-  ['reveal.js', 'block', 'the slides write no id on a block: reveal.js reaches a slide by its number, #/2'],
-  ['reveal.js', 'link', 'the slides write a #link as its words and address in text, as the email does'],
-  ['round-trip Markdown', 'block', "round-trip Markdown carries a block's id as data its own reader takes back (^id, a portabledoc fence), not as an anchor a Markdown host gives a link"],
-  ['HTML', 'block', 'the renderer writes an id on a heading only, with headingIds; no other block carries its id'],
-  ['HTML page', 'block', "the page is the renderer's HTML, which writes an id on a heading only"],
-  ['HTML with field and embed blocks', 'block', "the renderer writes an id on a heading only; the field and embed blocks do not add a block's id either"],
-  ['editor export', 'block', "the editor's export writes a block as Markdown with no <a id> before it"],
-  ['editor source', 'block', "the editor's source mode carries a block's id as JSON in a comment, for its own reader, not as an anchor"],
-  ['editor source', 'link', "the editor's source mode writes a link mark as its words alone; it keeps only a link node's address"],
-];
+// Each writer's own, from its file: keeps['block-ids'].excused in its file's keeps.
+const EXCUSED = excusedOf('block-ids');
 
 const t = (value) => ({ type: 'text', value });
 const to = (href) => ({ type: 'paragraph', content: [t('See '), { type: 'text', value: href, marks: [{ type: 'link', href }] }] });

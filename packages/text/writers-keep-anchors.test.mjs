@@ -8,75 +8,29 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { renderPage, renderPortableDocument } from '@portable-doc/react';
-import { embedBlocks } from '@portable-doc/react/embed';
-import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { validate } from '@portable-doc/validate';
 import { anchors } from '../cli/anchors.js';
 import { outline } from '../cli/doc-anchors.js';
 import { fragment, links } from '../cli/link-list.js';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { toMarkdown } from './index.js';
 import { asList, isMap } from './util.js';
 
 // A writer whose format has no anchor a link can reach, each with why.
-const NO_ANCHORS = {
-  'plain text': 'plain text has no links, so no place a link can land',
-  'man page': 'a man(7) page has no anchors: a reader pages through it',
-  OPML: 'an outline holds text and notes; it has no anchors or in-page links',
-  BBCode: 'forum BBCode has no anchors a post can link inside itself',
-  RTF: 'the RTF writer writes no bookmarks: a #link is its words alone',
-  SSML: 'speech has no anchors: it is heard, not linked into',
-  'Slack messages': 'a chat message has no anchors inside it',
-  'Discord messages': 'a chat message has no anchors inside it',
-};
+// Each writer's own, from its file: keeps['anchors'].noAnchors in its file's keeps.
+const NO_ANCHORS = declared('anchors', 'noAnchors');
 // The option that turns a writer's heading anchors on, as render --heading-ids and toMarkdown's headingIds do.
 const ids = { headingIds: true };
-const WITH_ANCHORS = {
-  'readable Markdown': (blocks) => toMarkdown(blocks, ids),
-  HTML: (blocks) => renderPortableDocument(blocks, ids),
-  'HTML page': (blocks) => renderPage(blocks, ids),
-  'HTML with field and embed blocks': (blocks) => renderPortableDocument(blocks, { ...ids, blocks: { ...fieldBlocks, ...embedBlocks() } }),
-};
+// Each writer's own, from its file: keeps['anchors'].withAnchors in its file's keeps.
+const WITH_ANCHORS = declared('anchors', 'withAnchors');
 
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'heading', a heading
 // anchored at its words written with no anchor or another one; 'id', the same for one with its own id; 'stray', an anchor on a heading that anchors.js gives no
 // heading; 'link', a #link to a heading not written as a link to its anchor. This list only shrinks:
 // each row must excuse a loss in this run.
-const OWN_ID = (format, mark) => `${format} writes ${mark} only on a heading with its own id; a heading anchored at its words gets none`;
-const AS_WORDS = (format) => `${format} writes a #link as its words alone, with no link to the heading`;
-// A writer that writes no anchor on any heading: its words' and its own id's alike.
-const HOST_SLUG = "the editor's export writes no {#id}; a Markdown host slugs a heading's words its own way: -1 for a repeat, a dash kept per space, its own id lost";
-const MINTED = 'the editor gives each block it reads a new id, so a heading with no id of its own reads back anchored at that one';
-const ANY_HEADING = (name, why) => [[name, 'heading', why], [name, 'id', why]];
-const EXCUSED = [
-  ...ANY_HEADING('LaTeX', 'the LaTeX body writes no \\label on a section, so no \\ref can reach it'),
-  ['LaTeX', 'link', AS_WORDS('LaTeX')],
-  ...ANY_HEADING('Confluence', 'Confluence storage format writes no anchor macro in a heading; Confluence anchors a heading at the page title and its words'),
-  ['Confluence', 'link', AS_WORDS('Confluence storage format')],
-  ...ANY_HEADING('wikitext', 'wikitext writes no id on a heading; MediaWiki anchors it at its words, spaces as underscores'),
-  ['reStructuredText', 'heading', OWN_ID('rst', 'a .. _id: target')],
-  ['Org', 'heading', OWN_ID('Org', 'a CUSTOM_ID')],
-  ['AsciiDoc', 'heading', OWN_ID('AsciiDoc', '[[id]]')],
-  ['DocBook', 'heading', OWN_ID('DocBook', 'an xml:id')],
-  ...ANY_HEADING('Jira', 'Jira wiki markup writes no {anchor} macro on a heading'),
-  ['Jira', 'link', AS_WORDS('Jira wiki markup')],
-  ['Typst', 'heading', OWN_ID('Typst', 'a <label>')],
-  ['Typst', 'link', 'Typst links a #link only to a heading with its own id, the one with a <label>; any other is its words alone'],
-  ['DITA', 'heading', OWN_ID('DITA', 'an id')],
-  ['Textile', 'heading', OWN_ID('Textile', 'h2(#id).')],
-  ...ANY_HEADING('MJML', 'the email writes no id on a heading: mail clients drop in-page anchors'),
-  ['MJML', 'link', 'the email writes a #link as its words and address in text: mail clients do not follow in-page links'],
-  ...ANY_HEADING('reveal.js', "the slides write no id on a heading: reveal.js reaches a slide by its number, #/2"),
-  ['reveal.js', 'link', 'the slides write a #link as its words and address in text, as the email does'],
-  ['search chunks', 'heading', "a chunk starts at a heading at the top; one in a card, callout or list item is inside its section's chunk, with no anchor of its own"],
-  ...ANY_HEADING('editor export', HOST_SLUG),
-  ['editor export', 'stray', HOST_SLUG],
-  ['editor source', 'heading', MINTED],
-  ['editor source', 'stray', MINTED],
-  ['editor source', 'link', "the editor's source mode writes a link mark as its words alone; it keeps only a link node's address"],
-];
+// Each writer's own, from its file: keeps['anchors'].excused in its file's keeps.
+const EXCUSED = excusedOf('anchors');
 // Docs whose anchors.js anchor is not the one the renderer writes, each with why. Only shrinks.
 const DOC_DIFFERS = [
   ['headings heading-inline-marks-and-link', "outline (packages/cli/doc-anchors.js) reads a heading's words through toPlainText, which writes a link's address after its words, so anchors.js slugs the address in; the renderer and toMarkdown slug the words alone"],

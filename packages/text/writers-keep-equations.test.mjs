@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
@@ -19,12 +19,8 @@ import { typstMath } from './typst.js';
 import { codeSpan, isMap, str } from './util.js';
 
 // Writers this test does not read yet, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its equations are read where plain text's are",
-  OPML: 'an outline is one line of words: an equation is an outline of its TeX, with no mark of display or inline; the word test holds its words',
-};
+// Each writer's own, from its file: keeps['equations'].unread in its file's keeps.
+const UNREAD = declared('equations', 'unread');
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's equations.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), ...EXTRA];
