@@ -22,7 +22,8 @@ const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
 /**
- * One zip file from `entries`, [{ name, data, store }]: data a Buffer or a string (UTF-8), name in ASCII.
+ * One zip file from `entries`, [{ name, data, store }]: data a Buffer or a string (UTF-8), name in UTF-8
+ * (flagged so when it is not ASCII, as zip readers then read it).
  * An entry is deflated unless `store` is set or deflating would not make it smaller.
  */
 export function zip(entries) {
@@ -32,13 +33,14 @@ export function zip(entries) {
   for (const entry of entries) {
     const data = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(String(entry.data), 'utf8');
     const name = Buffer.from(entry.name, 'utf8');
+    const flags = name.length === entry.name.length ? 0 : 0x800; // bit 11: the name is UTF-8
     const packed = entry.store ? null : zlib.deflateRawSync(data);
     const [method, body] = packed && packed.length < data.length ? [8, packed] : [0, data];
     const crc = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4); // version needed: 2.0
-    local.writeUInt16LE(0, 6); // flags
+    local.writeUInt16LE(flags, 6);
     local.writeUInt16LE(method, 8);
     local.writeUInt16LE(DOS_TIME, 10);
     local.writeUInt16LE(DOS_DATE, 12);
@@ -51,7 +53,7 @@ export function zip(entries) {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4); // made by: 2.0
     central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(flags, 8);
     central.writeUInt16LE(method, 10);
     central.writeUInt16LE(DOS_TIME, 12);
     central.writeUInt16LE(DOS_DATE, 14);

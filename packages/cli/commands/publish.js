@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree or a Docsify site, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site or a Notion import, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,23 +21,26 @@ import { images } from './images.js';
 import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
 import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publish-hugo.js';
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
+import { notionFiles, writeNotionZip } from '../publish-notion.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify or notion> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site or a Notion import: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--watch [--prune]]
        portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
-hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.md, a folder's index doc as its README.md).
-  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.md, a folder's index doc as its README.md;
+notion: <Title>.md, see below).
+  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|notion>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
@@ -46,7 +49,12 @@ hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.
                             hugo: render --flavor hugo's shortcodes, +++ front matter with the title, the doc's
                             meta (date, draft, tags) and a weight in outline order, and each local image under static/;
                             docsify: GitHub alerts and front matter with the title, _sidebar.md of nested links in
-                            outline order, and index.html loading a pinned Docsify (written only when absent, or --force).
+                            outline order, and index.html loading a pinned Docsify (written only when absent, or --force);
+                            notion: the tree Notion's Markdown import takes, each doc as <Title>.md by render --flavor
+                            notion (its title safe as a file name, " 2" on a clash), a subfolder as its index doc's page
+                            (else one named for it) with its docs in a folder of the same name, each page's images in
+                            that folder too, and a link to a doc of the folder as the relative ./Page.md path.
+                            -o x.zip writes the tree as one zip, the same docs giving the same bytes; no --watch.
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
@@ -70,7 +78,7 @@ Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file p
 
 export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'notion'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 
@@ -279,6 +287,7 @@ function pageFiles(site, d, byFile, io) {
  * nav file; `yml` is mkdocs.yml or antora.yml, written whatever is there. A number is the exit code of a failure.
  */
 function siteFiles(site, docs, pages, io) {
+  if (site.notion) return { planned: notionFiles(docs, site.realFolder, io), yml: null };
   const byFile = new Map(docs.map((d) => [d.file, d]));
   const planned = new Map(); // site path -> { data } or { from }
   if (site.wiki) {
@@ -443,7 +452,7 @@ export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo or docsify${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify or notion${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
@@ -453,6 +462,8 @@ export async function run(args, io, hooks = {}) {
   const antora = opts.to === 'antora';
   const hugo = opts.to === 'hugo';
   const docsify = opts.to === 'docsify';
+  const notion = opts.to === 'notion';
+  if (notion && opts.watch) throw new UsageError('--watch is not for --to notion');
   if (!hugo && (opts.bundles || opts.menu)) throw new UsageError('--bundles and --menu are for --to hugo');
   if (!docsify && opts.docsifyIds) throw new UsageError('--docsify-ids is for --to docsify');
   if (!antora && (opts.version !== undefined || (!docsify && opts.name !== undefined))) throw new UsageError('--name and --version are for --to antora; --name is for --to docsify too');
@@ -480,15 +491,15 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, notion, via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
   const planned = siteFiles(site, docs, pages, io);
   if (typeof planned === 'number') return planned;
-  const { code } = writeSite(site, planned, io);
+  const { code } = notion && /\.zip$/i.test(out) ? { code: writeNotionZip(planned.planned, out, opts.output, opts.dryRun, io) } : writeSite(site, planned, io);
   if (code !== 0 || opts.dryRun) return code;
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
-  const tail = hugo ? '' : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : 'sidebars.js')}`;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
+  const tail = hugo || notion ? '' : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : 'sidebars.js')}`;
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo || notion ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
   return opts.watch ? watchSite(site, docs, pages, list.map((f) => path.resolve(f)), io, hooks) : 0;
 }
 
@@ -501,6 +512,7 @@ $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
 $ npx portable-doc publish content --to docsify -o site --name Harbour
+$ npx portable-doc publish content --to notion -o notion.zip
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -550,6 +562,15 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
   title in the outline's order; and \`index.html\` loading Docsify 4.13.1, its
   front matter and alerts plugins, named by \`--name\` (default the folder's
   name), written only when absent unless \`--force\`.
+- \`--to notion\` writes the tree Notion's Markdown import takes: each doc as
+  \`<Title>.md\` by \`render --format markdown --flavor notion\` (callouts with
+  emoji, toggles, checklists), its title made safe as a file name on every
+  platform (\` 2\` on a clash); a subfolder as the page of its \`index\` doc
+  (else one named for the folder) with its docs in a folder of the same name,
+  as Notion nests subpages; each local image copied into its page's folder;
+  a link to a doc of the folder as the relative \`./Page.md\` path Notion
+  resolves. \`-o notion.zip\` writes the tree as one zip to import, entries
+  sorted at one fixed time, so the same docs give the same bytes.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only
