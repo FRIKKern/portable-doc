@@ -5,7 +5,7 @@
 /** Each lint rule: what it flags, and the fix; the docs site's Lint rules page reads them too. */
 export const LINT_RULES = {
   'heading-jump': ['A heading level skips one, as h2 then h4', 'Make the heading one level below the one before it; lint --fix does.'],
-  'image-alt': ['An image has no alt text', 'Say in alt what the image shows.'],
+  'image-alt': ['An image has no alt text', 'Say in alt what the image shows; lint --fix takes it from the image\'s caption or its figure\'s, a "Figure 3:" label off, and leaves one with no caption to you.'],
   'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
   'empty-paragraph': ['A paragraph has no words', 'Write some or remove it; lint --fix removes it.'],
   'duplicate-anchor': ['Two headings have the same anchor, so links reach the first only', 'Give one heading other words or its own id.'],
@@ -26,7 +26,7 @@ export const LINT_RULES = {
   'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
   'tag-unknown': ['A tag is not in the team\'s allowed tags (portable-doc.json lint.tags)', 'Rename it to the allowed tag named, or add it to lint.tags; lint --fix renames it when exactly one allowed tag is within two edits.'],
   'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
-  'code-language': ['A code block or code tab names no language, so it is shown unhighlighted and copy buttons cannot tell shell from JSON', 'Name its language, such as bash or json, or text for plain text.'],
+  'code-language': ['A code block or code tab names no language, so it is shown unhighlighted and copy buttons cannot tell shell from JSON', 'Name its language, such as bash or json, or text for plain text; lint --fix names the one the code clearly reads as, from two lines up.'],
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
   'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],

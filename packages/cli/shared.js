@@ -253,14 +253,19 @@ const hashOf = (script) => `'sha256-${crypto.createHash('sha256').update(script)
 const policyOf = (scripts) => `default-src 'none'; script-src ${scripts.map(hashOf).join(' ')}; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
 export const standalonePolicy = policyOf([themeScript]);
 
+// The page footer's look (page-footer.js): quiet under the text, kept whole in print with its link's address shown.
+const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); font-size: 0.875rem; }
+@media print { .pd-page-footer { break-inside: avoid; } .pd-page-footer a[href]::after { content: " (" attr(href) ")"; } }`;
+
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
+ * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '' }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '' }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -275,12 +280,12 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
+${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
 ${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
 ${body}</main>
-${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
+${footer ? `${footer}\n` : ''}${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 

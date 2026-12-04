@@ -12,6 +12,7 @@ import { isHeading, levelOf, outline } from './outline.js';
 import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
+import { footerFor } from '../page-footer.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, socialTags } from '../social-meta.js';
@@ -25,6 +26,7 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
+import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -48,7 +50,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--table-tools] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -58,8 +60,11 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
   --search              with --standalone: a search box that ranks the page's sections as search does,
                         its index and script inline; hidden with scripts off and in print
+  --table-tools         with --standalone: tables with a head row sort by a click on a header, numbers
+                        and dates as such, and over 10 rows get a filter box; else meta.tableTools
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
-                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
+                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
+                        {{social}} and {{meta.key}}
   --social              with --template: write the og: and twitter: tags into <head> when the
                         template has no {{social}}
   --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
@@ -69,6 +74,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
+  --no-footer           with --standalone or --template: no "Last updated" date (meta.updated, else the
+                        doc's last commit, else its file's time) and no Edit this page link (editUrl in
+                        portable-doc.json); a template's {{updated}} and {{editUrl}} are then empty
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -118,7 +126,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--table-tools': 'tableTools', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -132,6 +140,7 @@ export async function run(args, io) {
   if (opts.print && !opts.standalone) throw new UsageError('--print is for --standalone');
   if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
+  if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -139,6 +148,7 @@ export async function run(args, io) {
   const themeProblem = themeError(opts, format);
   if (themeProblem) throw new UsageError(themeProblem);
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
+  if (opts.noFooter && !opts.standalone && opts.template === undefined) throw new UsageError('--no-footer is for --standalone or --template');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
@@ -239,16 +249,21 @@ export async function run(args, io) {
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
     const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
-    out = r.html;
+    // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
+    out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
+    const tables = opts.standalone && out.includes(' data-pd-table-tools>');
+    const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
-      const parts = search === null ? {} : { top: search.top, end: search.end, script: search.script };
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: search === null ? head : [head, search.style].filter(Boolean).join('\n'), print, ...parts, theme, team });
-    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme });
+      const scripts = [search?.script, tables && TABLE_SCRIPT].filter(Boolean);
+      const parts = { ...(search === null ? {} : { top: search.top, end: search.end }), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
+      const styled = [head, search?.style, tables && TABLE_STYLE].filter(Boolean).join('\n');
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html });
+    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
     if (missing) return io.stderr(`portable-doc render: ${missing.replace(/^html/, 'slides')}\n`), 2;
@@ -633,6 +648,18 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   hidden. Headings get ids, as with \`--heading-ids\`. An index over 2 MB is
   refused (exit 2), naming its size:
   \`npx portable-doc render notes.json --format html --standalone --search -o notes.html\`.
+- \`--standalone --table-tools\` makes reference tables (endpoints, error
+  codes, plans) easy to scan: each table with a head row gets header buttons
+  that sort its rows by that column, ascending then descending, with
+  \`aria-sort\` set. Numbers sort as numbers, with thousands separators and
+  units (\`12 MB\`, \`1.5 s\`), ISO and month-name dates as dates, and the rest
+  in \`meta.lang\`'s order; empty cells go last. A table over 10 rows also gets
+  a filter box that hides rows without its text and announces how many are
+  shown. \`meta.tableTools: true\` does the same without the flag. A table
+  with merged cells is left as it is. One small fixed script, which holds no
+  doc text, adds the buttons, so with scripts off the table is unchanged;
+  print shows the current order, every row, and no controls:
+  \`npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html\`.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
@@ -645,11 +672,22 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding \`</style>\` is refused (exit 2), since a page cannot hold it.
   With \`--template\`, both go into \`{{themeCss}}\`.
+- \`--standalone\` pages end with a footer, a \`contentinfo\` landmark kept
+  whole in print: "Last updated" and the day the doc last changed
+  (\`meta.updated\` when set, else its last git commit, else its file's time),
+  written in \`meta.lang\`'s words in UTC, so a commit gives the same page
+  anywhere. When \`portable-doc.json\` has \`editUrl\`, an http or https address
+  holding \`{path}\` such as \`"https://forge.example.com/edit/main/{path}"\`,
+  an Edit this page link follows, \`{path}\` the doc's path from the repo's root,
+  URL-encoded. A doc from stdin gets a date only from \`meta.updated\`.
+  \`--no-footer\` leaves the footer out.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
   \`{{dir}}\` (as \`--standalone\` reads them), \`{{description}}\` (the
-  doc's first 160 characters), \`{{date}}\` (\`meta.date\`),
+  doc's first 160 characters), \`{{date}}\` (\`meta.date\`), \`{{updated}}\`
+  and \`{{editUrl}}\` (the footer's date and Edit address, empty with
+  \`--no-footer\`),
   \`{{social}}\` (the tags \`--standalone\` writes; \`--social\` puts them
   before \`</head>\` in a template with no \`{{social}}\`), \`{{themeCss}}\`
   (the \`--theme\` sheet and \`--css\` file, for a \`<style>\`) and

@@ -57,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -75,7 +75,10 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
  */
 export const LINT_EXAMPLES = {
   'heading-jump': { fails: [heading(2, 'Tides'), heading(4, 'Spring tides')], fixed: [heading(2, 'Tides'), heading(3, 'Spring tides')] },
-  'image-alt': { fails: [{ type: 'image', src: 'harbour.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
+  'image-alt': {
+    fails: [{ type: 'figure', caption: 'Figure 1: Fishing boats moored in the harbour at dawn', child: { type: 'image', src: 'harbour.jpg' } }],
+    fixed: [{ type: 'figure', caption: 'Figure 1: Fishing boats moored in the harbour at dawn', child: { type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' } }],
+  },
   'link-words': { fails: [para(link(tides, ''))], fixed: [para(link(tides, 'Tide tables'))] },
   'empty-paragraph': { fails: [para('Tides turn twice a day.'), para()], fixed: [para('Tides turn twice a day.')] },
   'duplicate-anchor': { fails: [heading(2, 'Install'), heading(2, 'Install')], fixed: [heading(2, 'Install'), heading(2, 'Install on Windows')] },
@@ -142,8 +145,8 @@ export const LINT_EXAMPLES = {
     fixed: [para('See the ', link(tides, 'tide tables'), '.')],
   },
   'code-language': {
-    fails: [{ type: 'code', value: 'npm install portable-doc' }],
-    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc' }],
+    fails: [{ type: 'code', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
+    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
   },
   'heading-punctuation': { fails: [heading(2, 'Tide tables:')], fixed: [heading(2, 'Tide tables')] },
   'alt-repeated': {

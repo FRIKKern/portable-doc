@@ -74,9 +74,12 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   // Tags first: a rename moves no block, so both keep the paths of the doc as read.
   const fixes = fixTags(input.doc, tags, skip);
   const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang };
-  for (const f of fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates).fixes) fixes.push(f);
+  const { fixes: more, left } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates);
+  for (const f of more) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
+  // A problem the fix chose to leave (a code block whose language is unclear), with why.
+  io.stderr(left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
     if (!target.write) io.stdout(jsonText(input.doc));

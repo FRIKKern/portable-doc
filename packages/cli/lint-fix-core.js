@@ -8,9 +8,12 @@
 // mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a paragraph
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
-// [n] marker uses is removed and the notes after it move up, their markers renumbered with them.
+// [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
+// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A code block
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
+import { fillAlts } from './alt-caption.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
@@ -18,6 +21,7 @@ import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
+import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
@@ -119,8 +123,8 @@ function pinLinked(blocks, counts) {
 }
 
 /**
- * Fixes `blocks` in place: { blocks, fixes }, each fix { rule, path, message } with the path
- * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words;
+ * Fixes `blocks` in place: { blocks, fixes, left }, each fix { rule, path, message } with the path
+ * in the doc as given, and `left` the problems it chose not to fix, { rule, path, message } with why. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words;
  * `headingCase` the team's heading case, 'sentence' or 'title' (none recased when unset);
  * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted);
  * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset);
@@ -134,6 +138,10 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const fixes = footnotes && !skip.has('footnote-unused') ? fixFootnotes(blocks) : [];
   // First too, so each id is the anchor the links reach in the doc as given.
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
+  // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
+  const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
+  // Before empty paragraphs go too; it only sets a language, so it moves no block.
+  const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (dates.format !== undefined && !skip.has('date-format'));
   const before = wording ? anchors(outline(blocks)) : [];
@@ -178,5 +186,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of lists) fixes.push(fix);
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
-  return { blocks, fixes };
+  for (const fix of alts) fixes.push(fix);
+  for (const fix of code.fixes) fixes.push(fix);
+  return { blocks, fixes, left: code.left };
 }

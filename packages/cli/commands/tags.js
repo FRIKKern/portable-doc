@@ -45,15 +45,41 @@ A folder stands for every .json doc under it; at most ${MAX_DOCS} docs, each at 
   --out <folder>  with --index: where tags/ goes (default: the first folder given, else .)
 Exit: 0 listed, written or changed, 1 a doc would not validate after the change and is not written,
 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number
-a rewrite would change, or a file that cannot be written.`;
+a rewrite would change, a file that cannot be written, or with --index a symlink or a file not a
+tag page where a tag page goes (nothing is written).`;
 
 export const flags = { '--docs': 'docs', '--similar': 'similar', '--json': 'json', '--rename': 'rename', '--remove': 'remove=', '--write': 'write', '--dry-run': 'dryRun', '--index': 'index', '--out': 'out=' };
+
+/** Why `file` may not be replaced by a tag page (a symlink, or not a doc with meta.generated true), or null when it may. */
+function inTheWay(file) {
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+  if (stat.isSymbolicLink()) return 'a symlink';
+  if (!stat.isFile() || stat.size > MAX_DOC_BYTES) return 'a file that is not a tag page';
+  let doc;
+  try {
+    doc = JSON.parse(readUtf8(file).replace(/^\uFEFF/, ''));
+  } catch {
+    doc = null;
+  }
+  return doc?.meta?.generated === true ? null : 'a file that is not a tag page';
+}
 
 /** --index: write the tag pages of `docs` under <out>/tags/; the exit code. */
 function writeIndex(docs, out, allowed, io) {
   const dir = path.join(out, 'tags');
   const { pages, skipped } = tagPages(docs.map((d) => ({ file: path.resolve(d.file), doc: d.doc })), path.resolve(dir), allowed);
   for (const tag of skipped) io.stderr(`portable-doc tags: ${shown(tag)} is not in lint.tags; no page written for it\n`);
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) return io.stderr(`${shown(dir)}: a symlink is where --index puts the tag pages; nothing written\n`), 2;
+  for (const p of pages) {
+    const name = path.join(dir, path.basename(p.file));
+    const why = inTheWay(name);
+    if (why) return io.stderr(`${shown(name)}: ${why} is where --index puts a tag page; nothing written\n`), 2;
+  }
   try {
     fs.mkdirSync(dir, { recursive: true });
     for (const p of pages) fs.writeFileSync(p.file, jsonText(p.doc));
