@@ -1455,8 +1455,8 @@ is a list item; deeper outlines are nested list items. `_note` is a paragraph un
 `type="link"` with `url` a link (the address kept, never fetched), and `_status="checked"` or a
 `complete`/`_complete` attribute a checklist item. Entities are decoded and inline HTML in `text`
 (`<b>`, `<i>`, `<a href>`, ...) read as marks. The parse charges each tag its bytes times its depth on
-the import's meter; where it runs out the rest of the outline's words are one paragraph, with the
-`budget` notice. Outlines past 16 levels are read as siblings, one `nesting_flattened` notice.
+the import's meter, and each `<outline>` 2,048 more, so many short items are cut too; where it runs
+out the rest of the outline's words are one paragraph, with the `budget` notice. Outlines past 16 levels are read as siblings, one `nesting_flattened` notice.
 A file whose root is not `<opml>` gives `{ doc: null, failure }`. `import outline.opml` reads it.
 
 ## From DocBook
