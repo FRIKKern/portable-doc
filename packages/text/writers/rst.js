@@ -55,6 +55,9 @@ export const writer = {
         lists: {
           unread: 'no rst reader here yet: packages/text/rst.test.mjs pins its lists (* and #. items, each start kept, nested lists indented between blank lines)',
         },
+        meta: {
+          excused: { author: ':Authors: docinfo: the writer writes none yet', date: ':Date: docinfo: the writer writes none yet', description: '.. meta:: :description: the writer writes none yet' },
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

@@ -48,6 +48,10 @@ export const writer = {
         lists: {
           unread: 'fromRtf reads every list flat, its items at one level: packages/text/rtf.test.mjs pins its lists (\\pntext bullets, numbers from the start and ☐ ☒ boxes, \\li a quarter inch deeper for each list an item is in)',
         },
+        meta: {
+          excused: { description: '{\\doccomm}: the writer writes none yet' },
+          dayOnly: '{\\creatim} holds a year, month and day; the writer writes no hour',
+        },
         parse: {
           parse: { as: 'rtf' },
         },

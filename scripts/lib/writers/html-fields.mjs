@@ -49,6 +49,9 @@ export const writer = {
             ['checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"],
           ],
         },
+        meta: {
+          noPlace: 'a body to place in a page of your own, which holds the meta; render --standalone writes the <head>',
+        },
         parse: {
           parse: { as: 'html' },
         },

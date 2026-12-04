@@ -43,6 +43,9 @@ export const writer = {
         lists: {
           unread: 'no BBCode reader here yet: packages/text/bbcode.test.mjs pins its lists ([list] and [list=1] round [*] items, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
         },
+        meta: {
+          noPlace: 'a forum post; the forum holds who wrote it and when',
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, excusedOf, opmlText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
+import { chunkText, excusedOf, opmlText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { fieldOf } from './read-aliases.js';

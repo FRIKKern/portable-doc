@@ -44,6 +44,9 @@ export const writer = {
         lists: {
           unread: "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its lists are read where plain text's are",
         },
+        meta: {
+          unread: "an index's chunks are a doc's sections, each with its heading path; a chunk has no field for the doc's meta",
+        },
         parse: {
           parse: { as: 'jsonl' },
         },

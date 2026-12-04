@@ -51,7 +51,6 @@ const EXTRA = [
 // Each writer's own, from its file: keeps['title'].unread on its registry entry.
 const UNREAD = declared('title', 'unread');
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
-const BODY = 'a body to place in a page of your own, which holds the title';
 // Each writer's own, from its file: keeps['title'].excused on its registry entry.
 const EXCUSED = declared('title', 'excused');
 // The language each writer writes for meta.lang nb, as its format names it; null: the format has no place for it.

@@ -15,8 +15,6 @@ import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { isMap, mdUrl, str } from './util.js';
 
-const PLAIN = 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change';
-const HTML_PARA = 'writes an embed as its plain-text words in a paragraph, with no <a href>; its link is the next change';
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
 // Each writer's own, from its file: keeps['embeds'].excused on its registry entry.

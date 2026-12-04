@@ -50,6 +50,10 @@ export const writer = {
             ['start', "DITA's <ol> has no start attribute: a list numbered from 4 is numbered from 1"],
           ],
         },
+        meta: {
+          excused: { author: '<prolog><author>: the writer writes none yet', date: '<prolog><critdates><created>: the writer writes none yet', description: "<shortdesc> holds the doc's first words, not meta.description" },
+          firstWords: '<shortdesc>, the summary a DITA map shows under a link',
+        },
         parse: {
           parse: { as: 'xml' },
         },

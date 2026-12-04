@@ -49,6 +49,9 @@ export const writer = {
           ],
           read: true,
         },
+        meta: {
+          noPlace: 'a body to place in a page of your own, which holds the meta; the article writes \\author and \\date',
+        },
         parse: {
           parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },

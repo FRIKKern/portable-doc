@@ -50,6 +50,9 @@ export const writer = {
         lists: {
           unread: "no reveal.js reader here yet: its lists are the MJML writer's (<ul> and <ol> of <li>, nested lists inside an item, ☐ and ☒ boxes), packages/text/revealjs.test.mjs pins their fragments",
         },
+        meta: {
+          noPlace: "slides inside a page a team serves; that page's <head> holds the meta",
+        },
         parse: {
           // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
           parse: { as: 'html' },

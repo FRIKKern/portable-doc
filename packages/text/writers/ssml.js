@@ -68,6 +68,9 @@ export const writer = {
         lists: {
           unread: "speech has no list: each item is a sentence, a nested list's items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)",
         },
+        meta: {
+          noPlace: 'speech has no header; a <meta> in SSML names a resource, not the text',
+        },
         parse: {
           parse: { as: 'xml' },
         },

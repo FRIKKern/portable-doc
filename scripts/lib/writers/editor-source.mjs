@@ -64,6 +64,9 @@ export const writer = {
         lists: {
           unread: "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
         },
+        meta: {
+          unread: "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with meta: Barkpark writes it",
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

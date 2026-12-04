@@ -17,7 +17,6 @@ import { isMap, str } from './util.js';
 
 // toMarkdown's flavors: GitHub, GitLab, Notion and the rest; no registry writer of their own.
 const FLAVORS = MARKDOWN_FLAVORS.map((f) => ({ name: `${f.label} Markdown`, writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks, f.options) }) }));
-const AS_TEXT = 'writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid';
 // What a writer may lose of a diagram, each with why: [writer, 'source' | 'form' | 'caption', why].
 // 'source': no code block holds the source byte for byte. 'form': it does, but not as the format's
 // diagram form or with the language mermaid. Dropping a diagram's words is never excused. This

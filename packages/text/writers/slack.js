@@ -49,6 +49,9 @@ export const writer = {
         lists: {
           unread: 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
         },
+        meta: {
+          unread: "chat messages post a doc's blocks in a channel, which has no field for a doc's meta",
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

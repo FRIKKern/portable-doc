@@ -21,8 +21,6 @@ import { asList, isMap } from './util.js';
 
 // What a writer may lose of a block in an item, or its reader here misreads, each with why: [writer,
 // block type ('*': any), 'inside' | 'numbering', why]. This list only shrinks: each row must excuse a case in this run.
-const both = (writer, kind, why) => ['inside', 'numbering'].map((what) => [writer, kind, what, why]);
-const ONE_LINE = 'an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again';
 // Each writer's own, from its file: keeps['item-blocks'].excused on its registry entry.
 const EXCUSED = excusedOf('item-blocks');
 // Writers this test does not read, each with why.

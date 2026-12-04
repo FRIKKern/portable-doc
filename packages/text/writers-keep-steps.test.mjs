@@ -27,7 +27,6 @@ const FORM = declared('steps', 'form');
 
 // What a writer gets wrong of a steps block, each with why: [writer, 'form' | 'number' | 'title' |
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
-const AS_TEXT = "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list";
 // Each writer's own, from its file: keeps['steps'].excused on its registry entry.
 const EXCUSED = excusedOf('steps');
 

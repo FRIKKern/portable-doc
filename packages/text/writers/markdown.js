@@ -37,6 +37,9 @@ export const writer = {
             ['stats', 'numbering', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'],
           ],
         },
+        meta: {
+          noPlace: 'a body to place in a page of your own, which holds the meta; --front-matter writes it',
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

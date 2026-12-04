@@ -49,6 +49,10 @@ export const writer = {
         lists: {
           unread: "no Typst reader here yet: packages/text/typst.test.mjs pins its lists (- and + nested by indent, ☐ and ☒ boxes, a start as the first item's number)",
         },
+        meta: {
+          excused: { date: '#set document(date: datetime(...)): the writer writes none yet', description: '#set document(description:): the writer writes none yet' },
+          dayOnly: "Typst's datetime() for a document's date is a day",
+        },
         parse: {
           parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },

@@ -23,7 +23,6 @@ const ALL = READ.map((name) => WRITERS.find((w) => w.name === name));
 // heading not read back after the one before it; 'card title', a card's title heading not read
 // back; 'level', one read back with no level; 'parent', one under another heading than in the doc.
 // This list only shrinks: each row must excuse a loss in this run.
-const CARD = "a card's title is a bold line over its body, not a heading of the doc";
 // Each writer's own, from its file: keeps['headings'].excused on its registry entry.
 const EXCUSED = excusedOf('headings');
 

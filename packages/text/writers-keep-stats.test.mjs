@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, docbookText, excusedOf, opmlText, readOf, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { chunkText, docbookText, excusedOf, opmlText, readOf, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { asList, isMap, nonblank } from './util.js';
 
 const STATS = ['stats', 'stat-grid'];

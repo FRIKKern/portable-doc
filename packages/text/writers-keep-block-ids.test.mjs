@@ -24,8 +24,6 @@ const NO_ANCHORS = declared('block-ids', 'noAnchors');
 // What a writer does not keep, each with why: [writer, kind, why]. The kinds: 'block', a block with an
 // id written with no anchor of that id; 'link', a #link to such a block not written as a link to that
 // id. This list only shrinks: each row must excuse a loss in this run.
-const HEADINGS_ONLY = (format, how) => `${format} writes ${how} on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor`;
-const AS_WORDS = (format) => `${format} writes a #link to a block as its words alone, with no link to the id`;
 // Each writer's own, from its file: keeps['block-ids'].excused on its registry entry.
 const EXCUSED = excusedOf('block-ids');
 

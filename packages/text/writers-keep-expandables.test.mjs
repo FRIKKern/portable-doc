@@ -43,11 +43,6 @@ const EXCUSED = [...excusedOf('expandables'), ['GitHub Markdown', 'summary', "ca
 // The summary's text in its mark, the first in the output (a capture group), and where the format
 // carries open, the first fold's open flag (a capture group that matches only when open).
 const DETAILS = { mark: /<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/, open: /<details( open)?[\s>]/ };
-const BOLD_MD = { mark: /^\*\*(.+)\*\*$/m };
-const STAR = { mark: /^\*(.+)\*$/m };
-const STRONG = { mark: /<p\b[^>]*><strong>([\s\S]*?)<\/strong><\/p>/ };
-// No bold in the format: the summary is the first line, the body after it.
-const LINE = { mark: /^[ \t]*(\S.*)$/m };
 // Each writer's own, from its file: keeps['expandables'].marks on its registry entry.
 const MARKS = {
   ...declared('expandables', 'marks'),

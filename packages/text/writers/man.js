@@ -42,6 +42,9 @@ export const writer = {
           ],
           read: true,
         },
+        meta: {
+          noPlace: { author: '.TH holds a name, section, date and version; an AUTHORS section would add words to the body', description: "NAME's description is the doc's first paragraph" },
+        },
         parse: {
           parse: { as: null, why: 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back' },
         },

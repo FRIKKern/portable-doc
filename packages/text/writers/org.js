@@ -52,6 +52,9 @@ export const writer = {
         lists: {
           unread: 'fromOrg reads no [@n] start: packages/text/org.test.mjs pins its lists (- and 1. nested by indent, [ ] and [X] boxes, a start as [@n])',
         },
+        meta: {
+          excused: { description: '#+DESCRIPTION: the writer writes none yet' },
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
+import { chunkText, readOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toOdt } from '../cli/odt.js';
 import { toPptx } from '../cli/pptx.js';

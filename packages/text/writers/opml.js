@@ -47,6 +47,10 @@ export const writer = {
         lists: {
           unread: 'an outline has no list marks: an item is an outline like a heading, so no reader here tells them apart; packages/text/opml.test.mjs pins its lists (each item an outline, a nested list inside its item, _status on a checklist item)',
         },
+        meta: {
+          noPlace: { description: "OPML 2.0's <head> has no field for a summary" },
+          excused: { author: '<ownerName>: the writer writes none yet' },
+        },
         parse: {
           parse: { as: 'xml' },
         },

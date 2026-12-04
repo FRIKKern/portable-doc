@@ -56,6 +56,9 @@ export const writer = {
           ],
           read: true,
         },
+        meta: {
+          noPlace: "the page's own fields hold it, outside the storage format",
+        },
         parse: {
           // Confluence storage format is XML with no root element: a page body is a run of elements.
           parse: { as: 'xml fragment' },

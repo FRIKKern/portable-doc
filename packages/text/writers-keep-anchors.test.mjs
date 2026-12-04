@@ -8,9 +8,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { renderPage, renderPortableDocument } from '@portable-doc/react';
-import { embedBlocks } from '@portable-doc/react/embed';
-import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { validate } from '@portable-doc/validate';
 import { anchors } from '../cli/anchors.js';
 import { outline } from '../cli/doc-anchors.js';
@@ -32,12 +29,6 @@ const WITH_ANCHORS = declared('anchors', 'withAnchors');
 // anchored at its words written with no anchor or another one; 'id', the same for one with its own id; 'stray', an anchor on a heading that anchors.js gives no
 // heading; 'link', a #link to a heading not written as a link to its anchor. This list only shrinks:
 // each row must excuse a loss in this run.
-const OWN_ID = (format, mark) => `${format} writes ${mark} only on a heading with its own id; a heading anchored at its words gets none`;
-const AS_WORDS = (format) => `${format} writes a #link as its words alone, with no link to the heading`;
-// A writer that writes no anchor on any heading: its words' and its own id's alike.
-const HOST_SLUG = "the editor's export writes no {#id}; a Markdown host slugs a heading's words its own way: -1 for a repeat, a dash kept per space, its own id lost";
-const MINTED = 'the editor gives each block it reads a new id, so a heading with no id of its own reads back anchored at that one';
-const ANY_HEADING = (name, why) => [[name, 'heading', why], [name, 'id', why]];
 // Each writer's own, from its file: keeps['anchors'].excused on its registry entry.
 const EXCUSED = excusedOf('anchors');
 // Docs whose anchors.js anchor is not the one the renderer writes, each with why. Only shrinks.

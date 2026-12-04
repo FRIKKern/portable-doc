@@ -30,6 +30,9 @@ export const writer = {
           ],
           read: true,
         },
+        meta: {
+          noPlace: 'plain text has no header',
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

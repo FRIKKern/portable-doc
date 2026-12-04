@@ -53,6 +53,9 @@ export const writer = {
         lists: {
           unread: 'no Textile reader here yet: packages/text/textile.test.mjs pins its lists (* and # by level, ☐ and ☒ boxes; a start other than 1 is not kept)',
         },
+        meta: {
+          noPlace: 'Textile has no header',
+        },
         parse: {
           parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning' },
         },

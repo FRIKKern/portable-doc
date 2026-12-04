@@ -18,8 +18,6 @@ import { FORMATS } from '../cli/formats.js';
 import { unzip } from '../cli/zip.js';
 import { goldenBlocks } from './golden-reads.mjs';
 
-const MARKUP_WHY = 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning';
-const TOOLCHAIN_WHY = 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back';
 const none = (why) => ({ as: null, why });
 const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragment', 'json', 'jsonl', 'zip', 'rtf'].map((as) => ({ as }));
 

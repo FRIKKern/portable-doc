@@ -37,7 +37,6 @@ const EXCUSED = excusedOf('callouts');
 const LABEL = 'label';
 // The callout's own blocks read back: its tone and title.
 const READ_BACK = 'read back';
-const ADMONITIONS = { info: ['NOTE', 'IMPORTANT'], success: ['TIP'], warning: ['WARNING'], danger: ['CAUTION'], neutral: ['NOTE'], loss: ['CAUTION'], peace: ['NOTE'] };
 const rootTag = (html) => /<[^>]*\bclass="bp-callout bp-callout--[\w-]+"[^>]*>/.exec(html)?.[0] ?? '';
 const HTML_CLASS = {
   read: (html) => /\bclass="bp-callout bp-callout--([\w-]+)"/.exec(html)?.[1],

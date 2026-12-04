@@ -50,6 +50,11 @@ export const writer = {
         lists: {
           unread: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its lists (<ul> and <ol> of <li> in an <mj-text>, nested lists inside an item, ☐ and ☒ boxes; a start other than 1 is not kept)',
         },
+        meta: {
+          noPlace: { author: 'an email names its sender in the mail tool, not in MJML', date: 'an email is dated by the mail tool that sends it' },
+          excused: { description: "<mj-preview> holds the doc's first words, not meta.description" },
+          firstWords: "<mj-preview>, the line an inbox shows under an email's subject",
+        },
         parse: {
           parse: { as: 'xml' },
         },
