@@ -175,6 +175,7 @@ const PAIRS = {
 const INTENDED = {
   merge: 'merge joins files and the concat tool docs sent to it; only --by-tag maps, and concat-tag.test.mjs compares that topic doc with the one merge --by-tag writes',
   init: 'init writes portable-doc.json and a hook into a folder, and check and lint take only its --profile, the same table; check-profile.test.mjs compares check under a profile with check under the config init writes',
+  history: 'history reads the commits of a file in a git repository and the tool the versions it is sent; history-tool.test.mjs compares the tool\'s rows with history --json over commits of the same versions',
   book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
 };
 
