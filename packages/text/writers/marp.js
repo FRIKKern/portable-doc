@@ -19,7 +19,7 @@ export const writer = {
       '  for `--format slides`. Each slide is the Markdown writer\'s, so no text of',
       '  the doc becomes a directive. An expandable titled Notes is the speaker',
       '  notes, a slide past 12 list items or 120 words goes on under its heading',
-      '  marked (continued), and an image with a width gets ` w:N` after its alt.',
+      '  marked (continued), and an image with a width gets `w:N` in its alt text.',
     ].join('\n'),
   },
   registry: [
