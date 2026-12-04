@@ -1,0 +1,59 @@
+.\" Generated from packages/cli/commands/merge.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-MERGE" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-merge \- join docs into one, renaming block ids that would clash
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc merge <file|folder>... [\-o file] [\-\-title t] [\-\-headings [\-\-level n] [\-\-nest]]
+[\-\-title\-page t] [\-\-toc [\-\-depth n]] [\-\-keep\-links]
+[\-\-by\-tag tag] [\-\-all\-tags] [\-\-sections] [\-\-by\-date]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Writes one doc whose blocks are each input's blocks in order; the first doc's title, meta and
+other keys are kept; each key or meta key of a later input left out is one line on stderr
+(<file>: meta.lang nb left out; the merged doc keeps en; no title line with \-\-headings,
+\-\-title\-page or \-\-title).
+A folder gives every .json under it, sorted by name, leaving out the
+index.json split \-\-index writes (one line on stderr). A block id (nested ones too) already used by an earlier block gets \-2, \-3,
+and so on; each rename is one line on stderr: <file>: <path>: id <old> \-> <new>. A link from one input
+to another (b.json, b.json#setup) or to its own #name becomes that place's #anchor in the merged doc
+(a bare file: its \-\-headings heading, else its first block); one line each: <file>: <path>: link <old> \-> <new>.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write the doc to this file, not stdout; never one of the inputs
+.IP "\[bu]" 4
+\f[B]\-\-title <t>\f[R] the merged doc's title, in place of the first doc's
+.IP "\[bu]" 4
+\f[B]\-\-headings\f[R] put a heading above each input's blocks: its title, else its file name without .json (stdin with no title gets none); its id is a slug of the text
+.IP "\[bu]" 4
+\f[B]\-\-level <n>\f[R] the level of those headings, 1 to 6 (default 2)
+.IP "\[bu]" 4
+\f[B]\-\-nest\f[R] move each input's own headings down to sit under its \-\-headings heading, never past h6 (one line on stderr each: <file>: <path>: heading h<n> \-> h6)
+.IP "\[bu]" 4
+\f[B]\-\-title\-page <t>\f[R] start the doc with an h1 of t and a list of the inputs' titles (else file names), each a link to that input's first heading
+.IP "\[bu]" 4
+\f[B]\-\-toc\f[R] put a toc block after the title page, else after the first top\-level heading, as toc writes it; with \-\-headings it lists those headings
+.IP "\[bu]" 4
+\f[B]\-\-depth <n>\f[R] the toc block's depth, 1 to 6
+.IP "\[bu]" 4
+\f[B]\-\-keep\-links\f[R] leave every address as it was
+.IP "\[bu]" 4
+\f[B]\-\-by\-tag <tag>\f[R] a topic doc: each input doc whose meta.tags hold the tag, in the given order, under a heading linking back to its file (as \-\-headings writes it), after a paragraph naming the tag and the number of parts; titled the tag (or \-\-title); the \-o file, or anything under the \-o folder, is never read
+.IP "\[bu]" 4
+\f[B]\-\-all\-tags\f[R] a topic doc for every tag, each written to <tag>.json in the \-o folder (default topics), a nested tag in a folder of its own; one line each on stdout
+.IP "\[bu]" 4
+\f[B]\-\-sections\f[R] with \-\-by\-tag or \-\-all\-tags, also each top\-level section whose heading holds the #tag, from docs not taken whole, joined under one heading a doc
+.IP "\[bu]" 4
+\f[B]\-\-by\-date\f[R] with \-\-by\-tag or \-\-all\-tags, the parts oldest first by meta.date or meta.published; undated ones last
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written, 1 no input doc carries the \-\-by\-tag tag, 2 usage error (fewer than two docs, or none with \-\-by\-tag or \-\-all\-tags, \-o naming an input, \-\-level or \-\-depth not 1 to 6, \-\-level or \-\-nest without \-\-headings, \-\-depth without \-\-toc, an empty \-\-title\-page), unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a file that cannot be written (nothing is written).
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-split\f[R](1)
