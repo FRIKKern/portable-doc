@@ -83,7 +83,7 @@ test('check and MCP lint with lint.domains in its config give what lint gives', 
   const checked = JSON.parse((await cli(policy, ['check', 'doc.json', '--json'])).stdout).filter((p) => p.rule === 'link-domain');
   assert.deepEqual(checked.map((p) => [p.path, p.message]), lintRows.map((p) => [p.path, p.message]));
   const { problems } = (await callTool({}, 'lint', { doc: doc(), config: policy, only: ['link-domain'] })).structuredContent;
-  assert.deepEqual(problems.map(({ severity, ...p }) => p), lintRows, 'MCP adds each row its severity');
+  assert.deepEqual(problems.map(({ severity, uri, ...p }) => p), lintRows, 'MCP adds each row its severity');
 });
 
 test('hosts are read without user, port, case or trailing dot, and *. takes the domain and its subdomains only', () => {

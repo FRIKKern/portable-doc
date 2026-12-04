@@ -93,9 +93,9 @@ test('severities off in portable-doc.json silence each rule', async () => {
 test('MCP lint reports the same problems: one doc without its name, docs with it', async () => {
   const cliRows = JSON.parse((await cli(null, ['lint', 'this.json', '--json'])).stdout);
   const many = (await callTool({}, 'lint', { docs: [{ name: 'this.json', doc: doc() }] })).structuredContent.docs[0].problems;
-  assert.deepEqual(many.map(({ severity, ...p }) => p), cliRows);
+  assert.deepEqual(many.map(({ severity, uri, ...p }) => p), cliRows);
   const one = (await callTool({}, 'lint', { doc: doc() })).structuredContent.problems;
-  assert.deepEqual(ours(one).map(({ severity, ...p }) => p), ours(lint(doc().blocks)));
+  assert.deepEqual(ours(one).map(({ severity, uri, ...p }) => p), ours(lint(doc().blocks)));
   const off = (await callTool({}, 'lint', { doc: doc(), ignore: RULES })).structuredContent.problems;
   assert.deepEqual(ours(off), []);
 });

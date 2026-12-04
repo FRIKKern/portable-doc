@@ -52,7 +52,7 @@ test('lint with config gives the problems portable-doc lint gives beside that po
   const { problems } = (await callTool({}, 'lint', { doc, config: lintConfig })).structuredContent;
   const run = await cli(lintConfig, ['lint']);
   assert.equal(run.status, 1, run.stderr);
-  assert.deepEqual(problems.map(({ severity, ...p }) => p), run.json);
+  assert.deepEqual(problems.map(({ severity, uri, ...p }) => p), run.json);
   assert.deepEqual(problems.map((p) => p.rule), ['heading-jump', 'terms']);
 });
 

@@ -94,7 +94,7 @@ test('lint and check read lint.dictionaries and lint.words from portable-doc.jso
 test('MCP lint takes the dictionaries as word lists in config and matches the CLI', async () => {
   const config = { lint: { dictionaries: [COMMON], words: ['portable-doc'] } };
   const got = await callTool({}, 'lint', { doc: doc(), only: ['spelling'], config });
-  const rated = spelling(doc().blocks, { dictionary: spellingSet([COMMON], ['portable-doc']) }).map((p) => ({ ...p, severity: 'warning' }));
+  const rated = spelling(doc().blocks, { dictionary: spellingSet([COMMON], ['portable-doc']) }).map((p) => ({ ...p, severity: 'warning', uri: `portable-doc://rules/${p.rule}` }));
   assert.deepEqual(got.structuredContent.problems, rated);
   assert.equal(got.structuredContent.problems.length, 1);
   await assert.rejects(callTool({}, 'lint', { doc: doc(), config: { lint: { dictionaries: ['words.txt'] } } }), /lint\.dictionaries" must be a list of word lists/);
