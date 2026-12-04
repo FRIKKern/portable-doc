@@ -65,6 +65,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromJira': 'reads Jira wiki markup into a doc and notices',
   '@portable-doc/text fromGemtext': 'reads a Gemini gemtext page into a doc and notices, fetching none of its links',
   '@portable-doc/text fromRtf': 'reads an RTF file into a doc and notices',
+  '@portable-doc/text fromCanvas': 'reads an Obsidian JSON Canvas into a doc and notices, reading none of its files',
   '@portable-doc/text fromTypst': 'reads a Typst document into a doc and notices, running none of its code',
   '@portable-doc/text fromRst': 'reads a reStructuredText file into blocks and notices',
   '@portable-doc/text fromWikitext': "reads a MediaWiki page's wikitext into blocks and notices",

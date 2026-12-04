@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromCanvas, fromConfluence, fromDita, fromDocBook, fromGemtext, fromJira, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -56,6 +56,7 @@ const FILES = [
   { name: 'index.gemini', from: 'the Gemini gemtext page', text: '## Sales\n* one\n> two\n', cli: (t) => convertOrg(t, false, fromGemtext) },
   { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
   { name: 'page.dita', from: 'the DITA topic', text: '<topic id="s"><title>Sales</title><body><p>Some <i>words</i>.</p></body></topic>', cli: (t) => convertOrg(t, false, fromDita) },
+  { name: 'board.canvas', from: 'the Obsidian JSON Canvas', text: '{"nodes":[{"id":"g","type":"group","label":"Sales","x":0,"y":0,"width":400,"height":300},{"id":"a","type":"text","text":"Some _words_.","x":20,"y":40,"width":200,"height":60}]}', cli: (t) => convertOrg(t, false, (x) => fromCanvas(x, undefined, { title: 'board' })) },
 ];
 
 // The status the file way gives, as the Markdown way words it.
