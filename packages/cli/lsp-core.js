@@ -14,7 +14,8 @@
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
-// [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js)
+// [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js),
+// a doc rendered for the editor's preview pane, with a notification as it changes (lsp-preview.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
@@ -79,6 +80,7 @@ import { splitParagraphActions } from './lsp-split-paragraph.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
 import { SHOW_REPORT, folderHealth, reportLenses } from './lsp-report.js';
+import { PREVIEW, previews } from './lsp-preview.js';
 import { documentSymbols } from './lsp-symbols.js';
 import { REFRESH_CONTENTS, refreshEdit, tocLenses, tocProblems } from './lsp-toc.js';
 
@@ -234,6 +236,9 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   };
   // A typed doc's check waiting for its debounce, by uri: a newer change moves it, and a check run at once takes its place.
   const pending = new Map();
+  // The docs the editor asked a preview of (lsp-preview.js).
+  const previewed = previews();
+  const notify = (m) => send(frame(m));
   const settle = (uri) => {
     if (!pending.has(uri)) return;
     clearTimeout(pending.get(uri));
@@ -261,15 +266,16 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
     if (lensRefresh) send(frame({ jsonrpc: '2.0', id: `portable-doc-lens-${++lensAsks}`, method: 'workspace/codeLens/refresh' }));
   };
   // A change checks the doc once typing pauses; requests meanwhile answer from its text and the diagnostics last shown.
+  // A previewed doc's editor hears it changed once it is checked again.
   const typed = (uri) => {
     const wait = debounce ? lspLimits(fileOf(uri)).debounceMs : 0;
-    if (wait === 0) return check(uri);
+    if (wait === 0) return check(uri), previewed.changed(uri, notify);
     settle(uri);
     const timer = setTimeout(() => {
       pending.delete(uri);
       // As a notification's work, a failure is dropped, not thrown out of the timer.
       try {
-        if (docs.has(uri)) check(uri);
+        if (docs.has(uri)) check(uri), previewed.changed(uri, notify);
       } catch {}
     }, wait);
     timer.unref?.();
@@ -317,7 +323,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/', '@'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, documentHighlightProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/', '@'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, documentHighlightProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS, PREVIEW] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -375,6 +381,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         settle(p.textDocument.uri);
         docs.delete(p.textDocument.uri);
         renamed.closed(p.textDocument.uri);
+        previewed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
         headings.closed(p.textDocument.uri);
         backlinks.closed(p.textDocument.uri);
@@ -473,6 +480,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'workspace/executeCommand': {
         if (p.command === SHOW_BACKLINKS) return later(m.id, backlinks.locations(p.arguments));
+        if (p.command === PREVIEW) return previewed.run(p.arguments, (uri) => docs.get(uri), fileOf).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
         if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
         if (p.command === FIX_LINKS_FOLDER || p.command === FIX_ALL_FOLDER) {
           // The edit goes to the editor as workspace/applyEdit and the summary as a message; the reply holds both.
