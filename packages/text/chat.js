@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
-// Headings become bold lines, tables aligned text in a code fence, images their alt and address.
+// Headings become bold lines, tables aligned text in a code fence, images their alt and address,
+// a terminal its title, its code in a fence and its footer.
 // Any other block (a diagram, a stat, tabs, steps, a footnote) is its words as the plain-text
 // writer (toPlainText) writes them, escaped, so the word test (writers-keep-words.test.mjs) holds
 // these messages to the same words.
@@ -183,6 +184,17 @@ function block(f, b, depth = 0) {
   }
 }
 
+/**
+ * A terminal at the top of a doc, as the blocks it posts in its place: its title in bold, its
+ * children (a code block a fence, so its commands and output stay apart and copyable), its footer.
+ */
+function terminal(f, b) {
+  const live = b.live === true || b.live === 'true' || b.live === 'live';
+  const line = (s) => f.esc(plain(s)).replace(/```/g, 'ʼʼʼ');
+  const title = line([str(b.title), live ? '(live)' : ''].filter(Boolean).join(' '));
+  return [title && f.bold(title), ...asList(fieldOf(b, 'children')).map((c) => block(f, c, 1)), line(str(b.footer))];
+}
+
 /* ── splitting ── */
 
 /** `s` cut into pieces of at most `max` units, at a line break, else a space, never inside a surrogate pair. */
@@ -267,14 +279,15 @@ export function toChatMessages(doc, options) {
   const messages = [];
   let now = '';
   for (const b of list) {
-    const rendered = block(f, b);
-    if (rendered === '') continue;
-    for (const piece of pieces(rendered, max)) {
-      if (now !== '' && now.length + 2 + piece.length > max) {
-        messages.push(now);
-        now = '';
+    for (const rendered of isMap(b) && b.type === 'terminal' ? terminal(f, b) : [block(f, b)]) {
+      if (rendered === '') continue;
+      for (const piece of pieces(rendered, max)) {
+        if (now !== '' && now.length + 2 + piece.length > max) {
+          messages.push(now);
+          now = '';
+        }
+        now = now === '' ? piece : `${now}\n\n${piece}`;
       }
-      now = now === '' ? piece : `${now}\n\n${piece}`;
     }
   }
   return now === '' ? messages : [...messages, now];
