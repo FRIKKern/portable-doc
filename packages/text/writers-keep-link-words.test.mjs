@@ -11,16 +11,13 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml, toPlainText } from './index.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its links are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its links are pinned there first",
-  SSML: 'speech: it says a link\'s words and no address, as a reader says them; writers-keep-words.test.mjs holds those words',
-};
+// Each writer's own, from its file: keeps['link-words'].unread on its registry entry.
+const UNREAD = declared('link-words', 'unread');
 // Formats with no way to attach words to an address: they write the words, then the address. Each with why, and how its words read.
 const WORDS_THEN_ADDRESS = {
   'plain text': ['plain text has no link form: the words, then the address in parentheses', (o) => o],

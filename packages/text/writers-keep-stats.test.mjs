@@ -12,13 +12,14 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, docbookText, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, docbookText, excusedOf, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { asList, isMap, nonblank } from './util.js';
 
 const STATS = ['stats', 'stat-grid'];
 // What a writer gets wrong of a stats block, each with why: [writer, case, why]. This list only
 // shrinks: each row must excuse a case in this run.
-const EXCUSED = [];
+// Each writer's own, from its file: keeps['stats'].excused on its registry entry.
+const EXCUSED = excusedOf('stats');
 
 const item = (label, value, more = {}) => ({ label, value, ...more });
 const OWN = {

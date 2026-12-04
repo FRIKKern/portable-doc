@@ -31,6 +31,50 @@ export const writer = {
   registry: [
     // SSML for text-to-speech, read through ssmlText (scripts/lib/writers.mjs). It says a table's size and head row, not its
     // body cells, and a code block's size, not its source: those paths are listed as lost.
-    { order: 180, name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }) },
+    {
+      order: 180, name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }),
+      keeps: {
+        anchors: {
+          noAnchors: 'speech has no anchors: it is heard, not linked into',
+        },
+        'block-ids': {
+          noAnchors: 'speech has no anchors: it is heard, not linked into',
+        },
+        code: {
+          unread: 'speech says a code block as its language and size, not its source: packages/text/ssml.test.mjs pins it (Code example in python, 3 lines.)',
+        },
+        'code-tabs': {
+          unread: 'speech says each label, then the code as its language and size, not its source: packages/text/ssml.test.mjs pins it',
+        },
+        diagrams: {
+          unread: 'speech says the source as sentences; there is no code to read: packages/text/ssml.test.mjs pins it',
+        },
+        footnotes: {
+          excused: "speech says a table as its size and head row, so a marker in a table's body cell is not said; packages/text/ssml.test.mjs pins its notes, read at the doc's end with their numbers",
+        },
+        'item-blocks': {
+          unread: 'speech has no list: an item and the blocks under it are sentences in a row, and packages/text/ssml.test.mjs pins their order',
+        },
+        'link-words': {
+          unread: "speech: it says a link's words and no address, as a reader says them; writers-keep-words.test.mjs holds those words",
+        },
+        lists: {
+          unread: "speech has no list: each item is a sentence, a nested list's items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)",
+        },
+        quotes: {
+          excused: [
+            ['mark', 'SSML 1.1 has no quote element: a quote is spoken as its paragraphs, its source as one more, so nothing tells a listener where the quote is'],
+          ],
+        },
+        spans: {
+          excused: [
+            ['spread', "writes a table with spans in the plain-text form (tableParts gives null), as a paragraph, not its table form; the spaces before a row's first cell can go"],
+          ],
+        },
+        terminal: {
+          unread: 'speech says a code block as its language and size, not its lines: packages/text/ssml.test.mjs pins it',
+        },
+      },
+    },
   ],
 };

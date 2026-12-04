@@ -11,16 +11,14 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { itemOf } from './read-aliases.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers this test does not read, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its steps are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its steps are pinned there first",
-};
+// Each writer's own, from its file: keeps['steps'].unread on its registry entry.
+const UNREAD = declared('steps', 'unread');
 
 // Each writer's own form for steps, matched in a steps block's output: null where the format has no
 // list, so the number written as text is its form.
@@ -59,10 +57,8 @@ const FORM = {
 // What a writer gets wrong of a steps block, each with why: [writer, 'form' | 'number' | 'title' |
 // 'apart' | 'body', why]. This list only shrinks: each row must excuse a steps block in this run.
 const AS_TEXT = "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list";
-const EXCUSED = [
-  ...['Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'Jira', 'Typst', 'Textile', 'BBCode', 'MJML', 'reveal.js'].map((w) => [w, 'form', AS_TEXT]),
-  ['OPML', 'apart', "an outline's text is one line: steps are an outline of plain text's words, joined, so a title runs into its body"],
-];
+// Each writer's own, from its file: keeps['steps'].excused on its registry entry.
+const EXCUSED = excusedOf('steps');
 
 /* ── reading an output as numbered lines ── */
 

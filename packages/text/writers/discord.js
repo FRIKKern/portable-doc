@@ -10,6 +10,52 @@ export const writer = {
     write: (doc) => toChatMessages(doc, { flavor: 'discord' }), print: json,
   },
   registry: [
-    { order: 220, name: 'Discord messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'discord', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n\n') }) },
+    {
+      order: 220, name: 'Discord messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'discord', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n\n') }),
+      keeps: {
+        anchors: {
+          noAnchors: 'a chat message has no anchors inside it',
+        },
+        'block-ids': {
+          noAnchors: 'a chat message has no anchors inside it',
+        },
+        code: {
+          unread: 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',
+        },
+        'code-tabs': {
+          unread: 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
+        },
+        diagrams: {
+          excused: [
+            ['source', 'Discord messages writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        escape: {
+          unread: 'no Discord Markdown reader here: packages/text/chat.test.mjs pins its escapes',
+        },
+        lists: {
+          unread: 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
+        },
+        spans: {
+          excused: [
+            ['words', "the chat writer's table reads no spans: a covered cell's words show"],
+            ['spread', "the chat writer's table reads no spans: a covered cell's words show"],
+          ],
+        },
+        terminal: {
+          excused: [
+            ['output', "Discord's Markdown has no fence longer than ```, so a ``` line in code is written ʼʼʼ (packages/text/chat.js), or it would end the fence"],
+          ],
+        },
+        title: {
+          unread: "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
+        },
+      },
+    },
   ],
 };

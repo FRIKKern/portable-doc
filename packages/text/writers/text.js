@@ -9,6 +9,29 @@ export const writer = {
     label: 'Text', file: ['txt', 'text/plain;charset=utf-8'],
   },
   registry: [
-    { order: 20, name: 'plain text', package: '@portable-doc/text', export: 'toPlainText', writes: 'text', write: (blocks) => ({ output: toPlainText(blocks) }) },
+    {
+      order: 20, name: 'plain text', package: '@portable-doc/text', export: 'toPlainText', writes: 'text', write: (blocks) => ({ output: toPlainText(blocks) }),
+      keeps: {
+        anchors: {
+          noAnchors: 'plain text has no links, so no place a link can land',
+        },
+        'block-ids': {
+          noAnchors: 'plain text has no links, so no place a link can land',
+        },
+        headings: {
+          excused: [
+            ['level', 'plain text writes a heading as a line of its words, with no mark of its level'],
+          ],
+        },
+        tables: {
+          excused: [
+            ['rows', "a row whose cells hold only spaces is a blank line, and plain text drops blank lines at a block's ends"],
+          ],
+        },
+        title: {
+          excused: { title: 'a body to place in a page of your own, which holds the title' },
+        },
+      },
+    },
   ],
 };

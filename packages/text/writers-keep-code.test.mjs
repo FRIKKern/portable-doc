@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -20,30 +20,11 @@ import { asList, isMap, str } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a block's code, each with why: [writer, block type, 'source' |
 // 'language', why]. This list only shrinks: each row must excuse a block in this run.
-const EXCUSED = [
-  ...HTML.map((w) => [w, 'code', 'language', "the React code block writes its <pre> with no language; Barkpark's figures.ex is its source (Z9), so the language comes there first"]),
-  ...HTML.map((w) => [w, 'diff', 'source', "the React diff writes styled rows: a line's +, - or space becomes its colour and git's ---, index and diff --git lines are left out; Barkpark's components.ex is its source (Z9)"]),
-];
+// Each writer's own, from its file: keeps['code'].excused on its registry entry.
+const EXCUSED = excusedOf('code');
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
-  AsciiDoc: "fromAsciiDoc trims each line's trailing spaces, so it cannot read a source back byte for byte: packages/text/asciidoc.test.mjs pins its code ([source,lang] over ----, the delimiter longer when the source holds a line of dashes)",
-  Org: "fromOrg takes a block's common indent off its code, so it cannot read a source back byte for byte: packages/text/org.test.mjs pins its code (#+BEGIN_SRC with its language, a , before a line opening with * or #+)",
-  wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
-  Typst: 'no Typst reader here yet: packages/text/typst.test.mjs pins its code (a ```lang raw block, its fence longer than any run of backticks in the code)',
-  Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
-  Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its code (<pre><code class="lang"> with a language, else bc. or <pre>, the source as written)',
-  BBCode: 'no BBCode reader here yet: packages/text/bbcode.test.mjs pins its code ([code] with the source as written, a zero-width space in each [/code; no language)',
-  SSML: 'speech says a code block as its language and size, not its source: packages/text/ssml.test.mjs pins it (Code example in python, 3 lines.)',
-  'reveal.js': 'no reveal.js reader here yet: packages/text/revealjs.test.mjs pins its code (<pre><code class="language-x" data-trim> of the source, escaped)',
-  MJML: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its code (an <mj-text> in a monospace font round a <pre> of the source, escaped; no language)',
-  reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',
-  'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
-  'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its code is read where plain text's is; packages/text/chunks.test.mjs pins code kept",
-  OPML: 'an outline is one line of words: a code block is an outline of its plain text, its lines joined; the word test holds its words',
-};
+// Each writer's own, from its file: keeps['code'].unread on its registry entry.
+const UNREAD = declared('code', 'unread');
 // The formats that write a code block's language as written; LaTeX's listings and Confluence's
 // code macro name only languages from their own closed lists, and plain text and roff have no place.
 const NAMES_LANGUAGE = ['markdown', 'html'];

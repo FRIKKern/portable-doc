@@ -11,7 +11,25 @@ export const writer = {
     label: 'Markdown', file: ['md', 'text/markdown;charset=utf-8'],
   },
   registry: [
-    { order: 10, name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }) },
+    {
+      order: 10, name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }),
+      keeps: {
+        'block-ids': {
+          excused: [
+            ['block', 'Markdown has no anchor of its own for a block; toMarkdown writes no <a id> before one, so a #link to it lands nowhere on a Markdown host'],
+          ],
+        },
+        'item-blocks': {
+          excused: [
+            ['stats', 'inside', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'],
+            ['stats', 'numbering', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'],
+          ],
+        },
+        title: {
+          excused: { title: 'a body to place in a page of your own, which holds the title; --front-matter writes it as the title key' },
+        },
+      },
+    },
     {
       order: 240,
       name: 'round-trip Markdown',
@@ -22,6 +40,13 @@ export const writer = {
       write: (blocks) => {
         const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
         return { output: markdown, lost: lost.map((l) => l.path), readBack: fromMarkdown(markdown) };
+      },
+      keeps: {
+        'block-ids': {
+          excused: [
+            ['block', "round-trip Markdown carries a block's id as data its own reader takes back (^id, a portabledoc fence), not as an anchor a Markdown host gives a link"],
+          ],
+        },
       },
     },
   ],

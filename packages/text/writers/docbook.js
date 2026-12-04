@@ -12,6 +12,35 @@ export const writer = {
   registry: [
     // A DocBook 5 article: XML, its words read from the whole output as Confluence's are; the escape and
     // callout tests read its text through docbookText (scripts/lib/writers.mjs).
-    { order: 100, name: 'DocBook', package: '@portable-doc/text', export: 'toDocBook', writes: 'docbook', write: (blocks) => ({ output: toDocBook(blocks) }) },
+    {
+      order: 100, name: 'DocBook', package: '@portable-doc/text', export: 'toDocBook', writes: 'docbook', write: (blocks) => ({ output: toDocBook(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'DocBook writes an xml:id only on a heading with its own id; a heading anchored at its words gets none'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'DocBook writes an xml:id, on its section on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor'],
+          ],
+        },
+        diagrams: {
+          excused: [
+            ['source', 'DocBook writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+      },
+    },
   ],
 };

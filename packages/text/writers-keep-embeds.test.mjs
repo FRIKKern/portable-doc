@@ -12,26 +12,18 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { isMap, mdUrl, str } from './util.js';
 
 const PLAIN = 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change';
 const HTML_PARA = 'writes an embed as its plain-text words in a paragraph, with no <a href>; its link is the next change';
 // What a writer may lose of an embed, each with why: [writer, 'link' | 'unsafe' | 'marker', why].
 // This list only shrinks: each row must excuse an embed in this run.
-const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'Slack messages', 'Discord messages'].map((w) => [w, 'link', PLAIN]),
-  ['MJML', 'link', HTML_PARA],
-  ['reveal.js', 'link', HTML_PARA],
-  ...['HTML', 'HTML page'].flatMap((w) => ['link', 'marker'].map((what) => [w, what, 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'])),
-  ['HTML with field and embed blocks', 'link', 'the embed emitter draws a target with no pre-rendered HTML as the inert ↪ target placeholder, the Elixir reader\'s twin (goldens/blocks/embed.golden.json); a web target\'s link or frame lands in Barkpark first (Z9)'],
-];
+// Each writer's own, from its file: keeps['embeds'].excused on its registry entry.
+const EXCUSED = excusedOf('embeds');
 // Writers this test does not read yet, each with why.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its embeds are pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its embeds are pinned there first",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, with each \" escaped for JSON",
-};
+// Each writer's own, from its file: keeps['embeds'].unread on its registry entry.
+const UNREAD = declared('embeds', 'unread');
 const ALL = WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name));
 
 const embed = (target) => ({ type: 'embed', target });

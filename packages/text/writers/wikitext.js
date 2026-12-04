@@ -10,6 +10,58 @@ export const writer = {
   },
   registry: [
     // MediaWiki wikitext: <nowiki> runs and entities part words, never join them.
-    { order: 60, name: 'wikitext', package: '@portable-doc/text', export: 'toWikitext', writes: 'wikitext', write: (blocks) => ({ output: toWikitext(blocks) }) },
+    {
+      order: 60, name: 'wikitext', package: '@portable-doc/text', export: 'toWikitext', writes: 'wikitext', write: (blocks) => ({ output: toWikitext(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'wikitext writes no id on a heading; MediaWiki anchors it at its words, spaces as underscores'],
+            ['id', 'wikitext writes no id on a heading; MediaWiki anchors it at its words, spaces as underscores'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'wikitext writes no {{anchor}} or <span id> before a block'],
+          ],
+        },
+        code: {
+          unread: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
+        },
+        diagrams: {
+          excused: [
+            ['source', 'wikitext writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        headings: {
+          excused: [
+            ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
+          ],
+        },
+        'item-blocks': {
+          excused: [
+            ['*', 'inside', 'a wikitext an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again'],
+            ['*', 'numbering', 'a wikitext an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again'],
+          ],
+        },
+        lists: {
+          unread: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its lists (* and # by level, ☐ and ☑ boxes; a start other than 1 is not kept)',
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+        steps: {
+          excused: [
+            ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+          ],
+        },
+      },
+    },
   ],
 };

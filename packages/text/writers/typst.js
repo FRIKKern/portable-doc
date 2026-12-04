@@ -11,6 +11,48 @@ export const writer = {
   },
   registry: [
     // Typst markup: its backslash escapes part words, never join them.
-    { order: 130, name: 'Typst', package: '@portable-doc/text', export: 'toTypst', writes: 'typst', write: (blocks) => ({ output: toTypst(blocks) }) },
+    {
+      order: 130, name: 'Typst', package: '@portable-doc/text', export: 'toTypst', writes: 'typst', write: (blocks) => ({ output: toTypst(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'Typst writes a <label> only on a heading with its own id; a heading anchored at its words gets none'],
+            ['link', 'Typst links a #link only to a heading with its own id, the one with a <label>; any other is its words alone'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'Typst writes a <label> on a heading only; a paragraph, callout, table, code block, list item or image with an id gets no anchor'],
+            ['link', 'Typst links a #link only to a heading with its own id, the one with a <label>; any other is its words alone'],
+          ],
+        },
+        code: {
+          unread: 'no Typst reader here yet: packages/text/typst.test.mjs pins its code (a ```lang raw block, its fence longer than any run of backticks in the code)',
+        },
+        diagrams: {
+          excused: [
+            ['source', 'Typst writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        lists: {
+          unread: "no Typst reader here yet: packages/text/typst.test.mjs pins its lists (- and + nested by indent, ☐ and ☒ boxes, a start as the first item's number)",
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+        steps: {
+          excused: [
+            ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+          ],
+        },
+      },
+    },
   ],
 };

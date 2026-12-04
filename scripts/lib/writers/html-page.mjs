@@ -5,6 +5,44 @@ import { renderPage } from '@portable-doc/react';
 export const writer = {
   registry: [
     // One whole page around the HTML, as a server with no React of its own serves a doc.
-    { order: 260, name: 'HTML page', package: '@portable-doc/react', export: 'renderPage', writes: 'html', write: (blocks) => ({ output: renderPage(blocks) }) },
+    {
+      order: 260, name: 'HTML page', package: '@portable-doc/react', export: 'renderPage', writes: 'html', write: (blocks) => ({ output: renderPage(blocks) }),
+      keeps: {
+        'block-ids': {
+          excused: [
+            ['block', "the page is the renderer's HTML, which writes an id on a heading only"],
+          ],
+        },
+        callouts: {
+          excused: [
+            ['alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"],
+            ['role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"],
+          ],
+        },
+        code: {
+          excused: [
+            ['code', 'language', "the React code block writes its <pre> with no language; Barkpark's figures.ex is its source (Z9), so the language comes there first"],
+            ['diff', 'source', "the React diff writes styled rows: a line's +, - or space becomes its colour and git's ---, index and diff --git lines are left out; Barkpark's components.ex is its source (Z9)"],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'],
+            ['marker', 'the core renderer has no embed emitter (@portable-doc/react/embed is opt-in): an embed is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it'],
+          ],
+        },
+        images: {
+          excused: [
+            ['field-image', 'alt', 'field blocks are opt-in in the React renderer (@portable-doc/react/field-blocks): without them a field-image is an unsupported block; the HTML with field and embed blocks writer writes it'],
+            ['field-image', 'address', 'field blocks are opt-in in the React renderer (@portable-doc/react/field-blocks): without them a field-image is an unsupported block; the HTML with field and embed blocks writer writes it'],
+          ],
+        },
+        lists: {
+          excused: [
+            ['checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"],
+          ],
+        },
+      },
+    },
   ],
 };

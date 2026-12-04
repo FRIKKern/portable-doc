@@ -11,6 +11,46 @@ export const writer = {
   },
   registry: [
     // The body of the article render --format latex prints; the preamble around it holds no words of the doc.
-    { order: 30, name: 'LaTeX', package: '@portable-doc/text', export: 'toLatex', writes: 'latex', write: (blocks) => ({ output: toLatex(blocks, { body: true }) }) },
+    {
+      order: 30, name: 'LaTeX', package: '@portable-doc/text', export: 'toLatex', writes: 'latex', write: (blocks) => ({ output: toLatex(blocks, { body: true }) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'the LaTeX body writes no \\label on a section, so no \\ref can reach it'],
+            ['id', 'the LaTeX body writes no \\label on a section, so no \\ref can reach it'],
+            ['link', 'LaTeX writes a #link as its words alone, with no link to the heading'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'the LaTeX body writes no \\label after a block, so no \\ref can reach it'],
+            ['link', 'LaTeX writes a #link to a block as its words alone, with no link to the id'],
+          ],
+        },
+        diagrams: {
+          excused: [
+            ['source', 'LaTeX writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        headings: {
+          excused: [
+            ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
+          ],
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+        title: {
+          excused: { title: 'a body to place in a page of your own, which holds the title; the article writes \\title' },
+        },
+      },
+    },
   ],
 };

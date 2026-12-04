@@ -11,6 +11,55 @@ export const writer = {
   },
   registry: [
     // Jira wiki markup: its backslash escapes and character references part words, never join them.
-    { order: 120, name: 'Jira', package: '@portable-doc/text', export: 'toJira', writes: 'jira', write: (blocks) => ({ output: toJira(blocks) }) },
+    {
+      order: 120, name: 'Jira', package: '@portable-doc/text', export: 'toJira', writes: 'jira', write: (blocks) => ({ output: toJira(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'Jira wiki markup writes no {anchor} macro on a heading'],
+            ['id', 'Jira wiki markup writes no {anchor} macro on a heading'],
+            ['link', 'Jira wiki markup writes a #link as its words alone, with no link to the heading'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'Jira wiki markup writes no {anchor} macro before a block'],
+            ['link', 'Jira wiki markup writes a #link to a block as its words alone, with no link to the id'],
+          ],
+        },
+        code: {
+          unread: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
+        },
+        diagrams: {
+          excused: [
+            ['source', 'Jira writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        'item-blocks': {
+          excused: [
+            ['*', 'inside', 'a Jira an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again'],
+            ['*', 'numbering', 'a Jira an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again'],
+          ],
+        },
+        lists: {
+          unread: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
+        },
+        spans: {
+          excused: [
+            ['spread', "writes a table with spans in the plain-text form (tableParts gives null), as a paragraph, not its table form; the spaces before a row's first cell can go"],
+          ],
+        },
+        steps: {
+          excused: [
+            ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+          ],
+        },
+      },
+    },
   ],
 };

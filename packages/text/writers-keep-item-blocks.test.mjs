@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { LIST_TYPES } from './blocks-prose.js';
 import { fromAsciiDoc, fromHtml, fromMarkdown, fromOrg, fromRst } from './index.js';
 import { asList, isMap } from './util.js';
@@ -23,18 +23,11 @@ import { asList, isMap } from './util.js';
 // block type ('*': any), 'inside' | 'numbering', why]. This list only shrinks: each row must excuse a case in this run.
 const both = (writer, kind, why) => ['inside', 'numbering'].map((what) => [writer, kind, what, why]);
 const ONE_LINE = 'an item is one line: a block under it is written after that line, which ends the list, and the # items after it are numbered from 1 again';
-const EXCUSED = [
-  ...both('wikitext', '*', `a wikitext ${ONE_LINE}`),
-  ...both('Jira', '*', `a Jira ${ONE_LINE}`),
-  ...both('Textile', '*', `a Textile ${ONE_LINE}`),
-  ...both('RTF', 'table', 'an RTF table is \\trowd rows at the margin, outside any paragraph: a table under an item is written after it, not indented under its words'),
-  ['editor source', '*', 'inside', "the synced editor's Markdown (packages/editor, decision 0012): its source mode writes an item's words and nested lists only, so a block under an item is lost; Barkpark writes it, so the fix comes there first"],
-  ...both('readable Markdown', 'stats', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'),
-];
+// Each writer's own, from its file: keeps['item-blocks'].excused on its registry entry.
+const EXCUSED = excusedOf('item-blocks');
 // Writers this test does not read, each with why.
-const UNREAD = {
-  SSML: 'speech has no list: an item and the blocks under it are sentences in a row, and packages/text/ssml.test.mjs pins their order',
-};
+// Each writer's own, from its file: keeps['item-blocks'].unread on its registry entry.
+const UNREAD = declared('item-blocks', 'unread');
 
 const t = (value) => [{ type: 'text', value }];
 const p = (value) => ({ type: 'paragraph', content: t(value) });

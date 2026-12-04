@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
 import { toEmailHtml } from './index.js';
@@ -22,20 +22,14 @@ const EXTRA = [{ name: 'email', writes: 'html', write: (blocks) => ({ output: to
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
-const UNREAD = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout label is pinned there first",
-  'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout is pinned there first",
-  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its callouts are read where plain text's are; scripts/callout-rule.test.mjs counts its words",
-  OPML: "an outline has no callout form: a callout is an outline of its plain text, written by toPlainText as the plain text row is, so its tone is read where plain text's is; scripts/callout-rule.test.mjs counts its words",
-};
+// Each writer's own, from its file: keeps['callouts'].unread on its registry entry.
+const UNREAD = declared('callouts', 'unread');
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer gets wrong of a callout, each with why: [writer, 'tone' | 'alias' | 'role' |
 // 'title' | 'order', why]. This list only shrinks: each row must excuse a callout in this run.
-const EXCUSED = [
-  ...HTML.map((w) => [w, 'alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"]),
-  ...HTML.map((w) => [w, 'role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"]),
-];
+// Each writer's own, from its file: keeps['callouts'].excused on its registry entry.
+const EXCUSED = excusedOf('callouts');
 
 /* ── how each format shows the tone ── */
 

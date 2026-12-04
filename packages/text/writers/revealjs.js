@@ -11,6 +11,49 @@ export const writer = {
   },
   registry: [
     // reveal.js slides: the MJML writer's HTML in <section>s, its words read as an HTML writer's are.
-    { order: 200, name: 'reveal.js', package: '@portable-doc/text', export: 'toRevealJs', writes: 'revealjs', write: (blocks) => ({ output: toRevealJs(blocks) }) },
+    {
+      order: 200, name: 'reveal.js', package: '@portable-doc/text', export: 'toRevealJs', writes: 'revealjs', write: (blocks) => ({ output: toRevealJs(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'the slides write no id on a heading: reveal.js reaches a slide by its number, #/2'],
+            ['id', 'the slides write no id on a heading: reveal.js reaches a slide by its number, #/2'],
+            ['link', 'the slides write a #link as its words and address in text, as the email does'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'the slides write no id on a block: reveal.js reaches a slide by its number, #/2'],
+            ['link', 'the slides write a #link as its words and address in text, as the email does'],
+          ],
+        },
+        code: {
+          unread: 'no reveal.js reader here yet: packages/text/revealjs.test.mjs pins its code (<pre><code class="language-x" data-trim> of the source, escaped)',
+        },
+        diagrams: {
+          excused: [
+            ['source', 'reveal.js writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words in a paragraph, with no <a href>; its link is the next change'],
+          ],
+        },
+        lists: {
+          unread: "no reveal.js reader here yet: its lists are the MJML writer's (<ul> and <ol> of <li>, nested lists inside an item, ☐ and ☒ boxes), packages/text/revealjs.test.mjs pins their fragments",
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+        steps: {
+          excused: [
+            ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+          ],
+        },
+      },
+    },
   ],
 };

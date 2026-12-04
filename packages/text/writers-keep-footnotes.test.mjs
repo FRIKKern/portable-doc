@@ -20,16 +20,13 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, opmlText, rtfText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers that lose footnotes, each with why. This list only shrinks: each must still lose one in this run.
-const EXCUSED = {
-  'editor export': "the synced editor's Markdown (packages/editor, decision 0012) writes the notes as a quote with no numbers: Barkpark writes it, so its notes are pinned there first",
-  'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out',
-  SSML: "speech says a table as its size and head row, so a marker in a table's body cell is not said; packages/text/ssml.test.mjs pins its notes, read at the doc's end with their numbers",
-};
+// Each writer's own, from its file: keeps['footnotes'].excused on its registry entry.
+const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out' };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS, ...EXTRA];

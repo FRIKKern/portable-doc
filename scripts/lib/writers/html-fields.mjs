@@ -14,6 +14,38 @@ export const writer = {
       export: 'renderPortableDocument',
       writes: 'html',
       write: (blocks) => ({ output: renderPortableDocument(blocks, { blocks: { ...fieldBlocks, ...embedBlocks() } }) }),
+      keeps: {
+        'block-ids': {
+          excused: [
+            ['block', "the renderer writes an id on a heading only; the field and embed blocks do not add a block's id either"],
+          ],
+        },
+        callouts: {
+          excused: [
+            ['alias', "React's callout knows only the seven tones and writes an alias (warn, tip, caution, error) as info; Barkpark's walk.ex is its source (Z9), so the alias is read there first"],
+            ['role', "React's callout root has no role (note or alert), so a screen reader is not told it is a callout; Barkpark's walk.ex is its source (Z9), so the role comes there first"],
+          ],
+        },
+        code: {
+          excused: [
+            ['code', 'language', "the React code block writes its <pre> with no language; Barkpark's figures.ex is its source (Z9), so the language comes there first"],
+            ['diff', 'source', "the React diff writes styled rows: a line's +, - or space becomes its colour and git's ---, index and diff --git lines are left out; Barkpark's components.ex is its source (Z9)"],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', "the embed emitter draws a target with no pre-rendered HTML as the inert ↪ target placeholder, the Elixir reader's twin (goldens/blocks/embed.golden.json); a web target's link or frame lands in Barkpark first (Z9)"],
+          ],
+        },
+        lists: {
+          excused: [
+            ['checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"],
+          ],
+        },
+        title: {
+          excused: { title: 'a body to place in a page of your own, which holds the title; render --standalone writes <title>', lang: 'render --standalone writes lang on <html>; the fragment has none' },
+        },
+      },
     },
   ],
 };

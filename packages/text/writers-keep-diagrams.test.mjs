@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, declared, excusedOf, rtfText } from '../../scripts/lib/writers.mjs';
 import { MARKDOWN_FLAVORS, toMarkdown } from './index.js';
 import { isMap, str } from './util.js';
 
@@ -22,14 +22,11 @@ const AS_TEXT = 'writes the source as a paragraph, its lines joined or broken by
 // 'source': no code block holds the source byte for byte. 'form': it does, but not as the format's
 // diagram form or with the language mermaid. Dropping a diagram's words is never excused. This
 // list only shrinks: each row must excuse a case in this run.
-const EXCUSED = [
-  ...['LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'DocBook', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages'].map((w) => [w, 'source', `${w} ${AS_TEXT}`]),
-];
+// Each writer's own, from its file: keeps['diagrams'].excused on its registry entry.
+const EXCUSED = excusedOf('diagrams');
 // Writers this test does not read for code, each with why; every writer is still held to the words.
-const UNREAD = {
-  SSML: 'speech says the source as sentences; there is no code to read: packages/text/ssml.test.mjs pins it',
-  OPML: "an outline is one line of words: a diagram is an outline of its source's and caption's plain text, joined",
-};
+// Each writer's own, from its file: keeps['diagrams'].unread on its registry entry.
+const UNREAD = declared('diagrams', 'unread');
 // The formats with a place for a code block's language: a diagram there must name mermaid.
 const NAMES_LANGUAGE = ['markdown', 'html', 'xml', 'docbook', 'dita', 'org', 'asciidoc', 'wikitext', 'textile', 'rst', 'typst', 'mjml', 'revealjs', 'discord'];
 

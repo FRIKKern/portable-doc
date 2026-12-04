@@ -31,6 +31,20 @@ const OTHER = await Promise.all(fs.readdirSync(HERE).filter((f) => f.endsWith('.
  */
 export const WRITERS = registryTable([...WRITER_FILES, ...writerFiles(OTHER)]);
 
+/**
+ * What each writer declares for the writers-keep test `topic` in its file (its registry entry's
+ * `keeps[topic]`): `{ [writer name]: that declaration }`, for the writers of `writers` that have one.
+ * A writers-keep test reads its per-writer tables from here, so a writer added by its file brings them.
+ */
+export const keepsOf = (topic, writers = WRITERS) => Object.fromEntries(writers.filter((w) => w.keeps?.[topic] !== undefined).map((w) => [w.name, w.keeps[topic]]));
+
+/** One field of each writer's `keeps[topic]`: `{ [writer name]: value }`, for the writers that give it. */
+export const declared = (topic, field, writers = WRITERS) =>
+  Object.fromEntries(Object.entries(keepsOf(topic, writers)).filter(([, k]) => k[field] !== undefined).map(([name, k]) => [name, k[field]]));
+
+/** Each writer's `keeps[topic].excused` rows, each led by the writer's name: a writers-keep test's EXCUSED. */
+export const excusedOf = (topic, writers = WRITERS) => Object.entries(keepsOf(topic, writers)).flatMap(([name, k]) => (k.excused ?? []).map((row) => [name, ...row]));
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"' };
 /** A DocBook article's text: each tag a space, each entity its character (a code block's &#13; a carriage return). */
 export const docbookText = (xml) => xml.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#13);/g, (_, e) => ENTITIES[e] ?? '\r');

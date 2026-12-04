@@ -10,6 +10,56 @@ export const writer = {
   },
   registry: [
     // Confluence storage format is XML: its words are read from the whole output, a code macro's CDATA too.
-    { order: 40, name: 'Confluence', package: '@portable-doc/text', export: 'toConfluence', writes: 'xml', write: (blocks) => ({ output: toConfluence(blocks) }) },
+    {
+      order: 40, name: 'Confluence', package: '@portable-doc/text', export: 'toConfluence', writes: 'xml', write: (blocks) => ({ output: toConfluence(blocks) }),
+      keeps: {
+        anchors: {
+          excused: [
+            ['heading', 'Confluence storage format writes no anchor macro in a heading; Confluence anchors a heading at the page title and its words'],
+            ['id', 'Confluence storage format writes no anchor macro in a heading; Confluence anchors a heading at the page title and its words'],
+            ['link', 'Confluence storage format writes a #link as its words alone, with no link to the heading'],
+          ],
+        },
+        'block-ids': {
+          excused: [
+            ['block', 'Confluence storage format writes no anchor macro before a block'],
+            ['link', 'Confluence storage format writes a #link to a block as its words alone, with no link to the id'],
+          ],
+        },
+        'code-tabs': {
+          excused: [
+            ['tabs', 'Confluence has no tabs macro of its own (tabs come from marketplace apps): each tab is its label in bold over a code macro'],
+          ],
+        },
+        diagrams: {
+          excused: [
+            ['source', 'Confluence writes the source as a paragraph, its lines joined or broken by markup, so it no longer parses as Mermaid; the source belongs in its code block with the language mermaid'],
+          ],
+        },
+        embeds: {
+          excused: [
+            ['link', 'writes an embed as its plain-text words, ↪ and the address, with no link in its format; its link form is the next change'],
+          ],
+        },
+        headings: {
+          excused: [
+            ['card title', "a card's title is a bold line over its body, not a heading of the doc"],
+          ],
+        },
+        spans: {
+          excused: [
+            ['merged', 'writes a table with spans in the plain-text form (tableParts gives null), as a paragraph: no merged cells yet'],
+          ],
+        },
+        steps: {
+          excused: [
+            ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+          ],
+        },
+        title: {
+          excused: { title: "the page's own title field holds it, outside the storage format" },
+        },
+      },
+    },
   ],
 };

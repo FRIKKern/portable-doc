@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, excusedOf, opmlText, rtfText } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toEmailHtml } from './index.js';
 import { fieldOf } from './read-aliases.js';
@@ -24,12 +24,8 @@ const ALL = [...WRITERS, ...EXTRA];
 
 // What a writer gets wrong of a quote, each with why: [writer, 'mark' | 'words' | 'source', why].
 // This list only shrinks: each row must excuse a quote in this run.
-const EXCUSED = [
-  ['SSML', 'mark', 'SSML 1.1 has no quote element: a quote is spoken as its paragraphs, its source as one more, so nothing tells a listener where the quote is'],
-  ['editor source', 'source', "the synced editor's source mode (packages/editor, decision 0012) reads a blank cite back as no source, where the others fall back to attribution; Barkpark writes it, so the fix lands there first"],
-  ['editor source', 'mark', "the synced editor's source mode (packages/editor, decision 0012) keeps a list item's words only, so a quote in a list item is gone on read back; Barkpark writes it, so the fix lands there first"],
-  ['editor export', 'source', "the synced editor's Markdown (packages/editor, decision 0012) reads a blank cite as no source, where the others fall back to attribution; Barkpark writes it, so the fix lands there first"],
-];
+// Each writer's own, from its file: keeps['quotes'].excused on its registry entry.
+const EXCUSED = excusedOf('quotes');
 
 /* ── how each format reads back ── */
 
