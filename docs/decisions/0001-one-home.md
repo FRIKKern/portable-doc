@@ -21,7 +21,7 @@ One name everywhere: PortableDoc. Stored docs keep `"format": "portableDoc"`, so
 
 The move goes rules first, code later, in reward milestones R0–R7. Every milestone ships a reward you can see (Z10); every step copies first and switches later (Z9).
 
-Progress is visible from here: the roadmap picture and the README timeline are generated from the board by `scripts/`, refreshed daily and on every push by `.github/workflows/housekeeping.yml`.
+Progress is visible from here: the roadmap picture and the README timeline are generated from the board by `scripts/`, refreshed hourly by `.github/workflows/housekeeping.yml`.
 
 ## Considered
 
