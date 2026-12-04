@@ -20,6 +20,7 @@ const ROWS = [
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
+  ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
