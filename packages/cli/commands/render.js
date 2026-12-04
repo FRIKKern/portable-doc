@@ -28,6 +28,7 @@ import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
 import { resumeParts, wantsResume } from '../render-resume.js';
+import { backToTopParts, wantsBackToTop, withSectionLinks } from '../render-back-to-top.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
@@ -261,6 +262,8 @@ export async function run(args, io) {
     const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
     // A long page remembers where the reader stopped (meta.resume true or false decides); it needs the heading ids.
     const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
+    // A long page gets a fixed Back to top link and Back to contents after each top-level section (meta.backToTop decides).
+    const backTop = opts.standalone && wantsBackToTop(doc) ? backToTopParts() : null;
     const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
@@ -268,7 +271,7 @@ export async function run(args, io) {
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
-    out = zoomed.html;
+    out = backTop ? withSectionLinks(zoomed.html) : zoomed.html;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
     if (opts.standalone) {
       const css = stylesheet();
@@ -277,7 +280,7 @@ export async function run(args, io) {
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
-      const extras = [search, progress, resume].filter(Boolean);
+      const extras = [backTop, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
@@ -691,6 +694,14 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   allows it by its hash. With storage blocked the page works as before; in
   print the bar is hidden. Headings get ids, as with \`--heading-ids\`.
   \`meta.resume\` set to \`true\` turns it on for a shorter doc, \`false\` off.
+- \`--format html --standalone\` on a long doc, over 2,000 words, gets a
+  "Back to top" link fixed at the bottom right, shown once the reader has
+  scrolled a screen down where the browser can tell (always shown
+  elsewhere), and, when the doc has a contents list (a \`toc\` block), a
+  "Back to contents" link at the end of each top-level section. Both are
+  plain links that need no script; the jump is smooth unless the reader
+  asks for reduced motion, and in print both are hidden.
+  \`meta.backToTop\` set to \`true\` turns them on for a shorter doc, \`false\` off.
 - \`--standalone --table-tools\` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with

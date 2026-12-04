@@ -914,6 +914,14 @@ $ cat notes.json | npx portable-doc render --format text
   allows it by its hash. With storage blocked the page works as before; in
   print the bar is hidden. Headings get ids, as with `--heading-ids`.
   `meta.resume` set to `true` turns it on for a shorter doc, `false` off.
+- `--format html --standalone` on a long doc, over 2,000 words, gets a
+  "Back to top" link fixed at the bottom right, shown once the reader has
+  scrolled a screen down where the browser can tell (always shown
+  elsewhere), and, when the doc has a contents list (a `toc` block), a
+  "Back to contents" link at the end of each top-level section. Both are
+  plain links that need no script; the jump is smooth unless the reader
+  asks for reduced motion, and in print both are hidden.
+  `meta.backToTop` set to `true` turns them on for a shorter doc, `false` off.
 - `--standalone --table-tools` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
