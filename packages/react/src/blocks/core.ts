@@ -827,7 +827,14 @@ const image: Emit = (b, ctx) => {
   // ONLY images carrying this hook, so a Paper's chrome images never become
   // lightbox triggers. This registry renders the :article surface exclusively —
   // Elixir's email/default legs stay bare, and so does anything not routed here.
-  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}${imgLoading(ctx)}>`
+  const img = `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}${imgLoading(ctx)}>`
+  // darkSrc, the picture for a dark page: a <picture> the browser switches by the reader's colour
+  // scheme. Refused by safeImageSrc's rule like src (the plain img then); whitespace and commas
+  // escaped, as srcset reads them as separators.
+  const dark = str(b.darkSrc).trim() === '' ? '#' : safeImageSrc(b.darkSrc)
+  if (dark === '#') return img
+  const srcset = dark.replace(/[\s,]/g, encodeURIComponent)
+  return `<picture><source srcset="${srcset}" media="(prefers-color-scheme: dark)">${img}</picture>`
 }
 
 /* figure / diagram / asciicast (figures.ex) */

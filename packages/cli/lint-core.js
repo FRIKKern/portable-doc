@@ -39,7 +39,7 @@ export const HEADING_MAX_WORDS = 12;
 /** The range lint.headingMaxWords takes. */
 export const HEADING_WORDS_RANGE = [3, 50];
 
-const ADDRESS = ['href', 'src', 'poster', 'url'];
+const ADDRESS = ['href', 'src', 'darkSrc', 'poster', 'url'];
 const blank = (v) => typeof v !== 'string' || v.trim() === '';
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic|heif|ico)$/i;
 
@@ -212,7 +212,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     if (!isVague(l.text)) continue;
     // An image's or a video's own address is not a link a reader clicks.
     const b = byPath.get(l.path);
-    if (b && (b.src === l.href || b.poster === l.href)) continue;
+    if (b && [b.src, b.darkSrc, b.poster].includes(l.href)) continue;
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
   mark('link-vague');

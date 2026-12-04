@@ -369,7 +369,7 @@ export const FENCE_KEPT_AS_CODE = Object.freeze({
   count: Object.freeze({ code: 'fence_block_count', fix: `write a JSON array of 1 to ${MAX_FENCE_BLOCKS} blocks in the fence` }),
   depth: Object.freeze({ code: 'fence_too_deep', fix: `nest the blocks within validate's limits where the fence sits: under ${MAX_DEPTH} blocks and ${MAX_VALUE_DEPTH} JSON levels, counted with old names under their current names` }),
   type: Object.freeze({ code: 'fence_block_type', fix: `use only these block types in a fence: ${[...FENCE_TYPES].join(', ')}` }),
-  address: Object.freeze({ code: 'fence_unsafe_address', fix: 'in href, src, poster and url, use an http, https, mailto or tel address, a root-relative /path (not //host), or a #, ?, ./ or ../ link' }),
+  address: Object.freeze({ code: 'fence_unsafe_address', fix: 'in href, src, darkSrc, poster and url, use an http, https, mailto or tel address, a root-relative /path (not //host), or a #, ?, ./ or ../ link' }),
   invalid: Object.freeze({ code: 'fence_invalid', fix: 'fix the blocks until validate accepts them' }),
   id: Object.freeze({ code: 'fence_id_used', fix: 'give each block an id no earlier fence uses' }),
   place: Object.freeze({ code: 'fence_place', fix: "put the fence at the top level, in a list item or in a callout's body: a quote, and text read as text, hold no blocks" }),

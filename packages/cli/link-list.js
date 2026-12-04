@@ -25,7 +25,7 @@ export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
-const ADDRESS = ['href', 'src', 'poster', 'url'];
+const ADDRESS = ['href', 'src', 'darkSrc', 'poster', 'url'];
 const LABEL = ['alt', 'label', 'caption', 'title', 'text', 'name'];
 // One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');

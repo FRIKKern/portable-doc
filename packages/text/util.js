@@ -72,11 +72,12 @@ export function fullUrl(url, base) {
 }
 
 /** Fields that hold an address, wherever they sit: a link's or action's `href`, a media
- * `src` (image, video, captions, card media), a video `poster`, and `url`. A fence with an
+ * `src` (image, video, captions, card media), an image's `darkSrc` (the picture a dark page
+ * shows), a video `poster`, and `url`. A fence with an
  * unsafe value in one stays code. address-fields.test.mjs renders every string field of
  * the fence types with a URL in it, and each field that comes out as an address must be
  * here or on LINKED_BY_RULE. */
-export const ADDRESS_KEYS = Object.freeze(['href', 'src', 'poster', 'url']);
+export const ADDRESS_KEYS = Object.freeze(['href', 'src', 'darkSrc', 'poster', 'url']);
 
 /** Fields a renderer links under its own rule, which only ever links a safe address, so a
  * fence needs no check on them. Each is keyed by block type and path (`[]` for an array

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fillAlts } from '../alt-caption.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { withDarkRows } from '../dark-images.js';
 import { dataImageFile, writeDataImages } from '../data-images.js';
 import { fieldSrc, images } from '../doc-assets.js';
 import { fileImageSize } from '../image-file.js';
@@ -28,6 +29,7 @@ export const usage = `Usage: portable-doc images [file...] [--check | --sizes [-
 
 Each image, figure and field-image in a doc, nested blocks too: its src, alt (a field-image's
 label), the width and height the block sets, and the block path it sits in.
+An image's darkSrc, the picture a dark page shows, is a row of its own at <block path>/darkSrc.
 A folder stands for every .json file under it; each doc's images are listed under its name.
   --check  look up each local src (./img/a.png, ../a.png) from the doc's folder and print
            '<file>: missing <src> at <block path>' for each file that is not there; URLs, /paths
@@ -113,7 +115,7 @@ function check(loaded, io, json, root) {
   const missing = [];
   for (const d of loaded) {
     if (d.failure) continue;
-    const list = images(blocksOf(d.doc));
+    const list = withDarkRows(images(blocksOf(d.doc)));
     noStdin(d, list, root, '--check');
     for (const r of list) {
       if (!isLocal(r.src, root)) {
@@ -339,7 +341,7 @@ export async function run(args, io) {
   const rows = [];
   for (const d of all) {
     if (d.failure) continue;
-    const list = images(blocksOf(d.doc));
+    const list = withDarkRows(images(blocksOf(d.doc)));
     if (opts.sizes) noStdin(d, list, opts.root, '--sizes');
     for (const { block, ...r } of list) {
       const row = { file: d.name, ...r };

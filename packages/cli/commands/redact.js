@@ -42,7 +42,7 @@ export const flags = { '-o': 'out=', '--check': 'check', '--keep': 'keep=', '--j
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Keys whose strings name a shape, not words a reader sees: never scanned.
 const PLAIN = new Set(['type', 'id', 'lang', 'role', 'align', 'variant', 'level']);
-const ADDRESS = new Set(['href', 'src', 'poster', 'url']);
+const ADDRESS = new Set(['href', 'src', 'darkSrc', 'poster', 'url']);
 const SECRET = new RegExp(`(?<![\\w-])(?:${[
   '(?:AKIA|ASIA)[A-Z0-9]{16}', 'gh[pousr]_[A-Za-z0-9]{36,255}', 'github_pat_\\w{22,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}',
   '[rs]k_(?:live|test)_[A-Za-z0-9]{16,255}', 'sk-[\\w-]{20,255}', 'AIza[\\w-]{35}', 'glpat-[\\w-]{20,255}', 'npm_[A-Za-z0-9]{36}',

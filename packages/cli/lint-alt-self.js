@@ -6,7 +6,7 @@
 import { anchors } from './anchors.js';
 import { fragment, isRelative, target } from './link-list.js';
 
-const ADDRESS = ['href', 'src', 'poster', 'url'];
+const ADDRESS = ['href', 'src', 'darkSrc', 'poster', 'url'];
 const fold = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**

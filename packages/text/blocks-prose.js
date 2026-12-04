@@ -232,10 +232,21 @@ function image(b, ctx) {
   // Round-trip Markdown and flavor 'obsidian' write a vault image as an Obsidian embed, ![[name|300]], which keeps its name and size.
   const embed = ctx.md && (roundTripMode(ctx) || obsidianOf(ctx)) ? embedImage(b) : null;
   if (embed) return embed;
-  if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
+  if (ctx.md && url !== null) return githubDark(b, ctx, alt, url) ?? `![${alt}](${ctx.url(url)})`;
+  if (ctx.md) return ctx.start(alt);
   // Like a link, an address already shown as the alt is not written twice.
   const shown = url && ctx.url(url);
   return [alt ? `Image: ${alt}` : 'Image', shown && shown !== alt && `(${shown})`].filter(Boolean).join(' ');
+}
+
+// GitHub Markdown shows an image whose address ends #gh-light-mode-only on a light page only, and
+// #gh-dark-mode-only on a dark one: a darkSrc is the second of the pair. Other Markdown has no such
+// form, so it writes src alone; so does a pair whose address holds a #fragment of its own.
+function githubDark(b, ctx, alt, url) {
+  if (ctx.options?.callouts !== 'github') return null;
+  const dark = str(b.darkSrc).trim() === '' ? null : safeImageUrl(str(b.darkSrc).trim());
+  if (dark === null || url.includes('#') || dark.includes('#')) return null;
+  return `![${alt}](${ctx.url(`${url}#gh-light-mode-only`)})![${alt}](${ctx.url(`${dark}#gh-dark-mode-only`)})`;
 }
 
 function caption(b, ctx) {

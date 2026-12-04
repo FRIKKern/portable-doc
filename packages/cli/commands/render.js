@@ -27,6 +27,7 @@ import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
+import { settleDarkImages } from '../dark-images.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -243,7 +244,10 @@ export async function run(args, io) {
     // The index is built first, so one too big for the page is refused before the render.
     const search = opts.search ? searchParts(doc) : null;
     if (search?.refused) return io.stderr(`${input.name}: not rendered, ${search.refused}\n`), 2;
+    // A fixed --theme shows each image's darkSrc (dark) or its src (light, print), not the <picture>.
+    const unsettle = settleDarkImages(isRenderable(doc) ? (Array.isArray(doc) ? doc : doc.blocks) : [], opts.theme);
     const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null, wikilink: resolve && htmlWikilink(resolve) });
+    unsettle();
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
