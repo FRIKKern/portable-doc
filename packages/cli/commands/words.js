@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc words`: every distinct word in docs' plain text with its count and first places, for spell checks.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { dictionaryOf, readConfig } from '../config.js';
+import { dictionaryWords, oneEditOff, spellingSet, unknownWords } from '../lint-spelling.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, closest, configFrom, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 import { listTypes } from './types.js';
 
@@ -14,6 +18,7 @@ export const order = 7.65;
 export const synopsis = '[file...]';
 export const summary = 'list every distinct word in docs with its count and first place, for spell checks';
 export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--skip-type <types>] [--min N] [--json]
+       portable-doc words <folder> --unknown [--min N] [--write <file>] [--json]
 
 Each distinct word of the docs' plain text, most frequent first, then by word: its count, the
 word and the file and block path where it is first seen. A word is a run of letters and digits
@@ -27,10 +32,17 @@ A note is read as import reads it, so block paths in the output are its imported
                    and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+  --unknown        list the words lint's spelling rule reports instead: those outside code, links
+                   and addresses that no dictionary of portable-doc.json (lint.dictionaries and
+                   lint.words) holds, each with its count, first place and "typo" when it is seen
+                   at most twice and one edit from a dictionary word; --json gives { word, count,
+                   first, typo }, first a { file, path }
+  --write <file>   with --unknown, add the words listed and not flagged as typos to this dictionary
+                   file inside the folder, one per line, sorted, skipping words it already holds
 ${PICK_USAGE}
-Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
+Exit: 0 listed (--unknown too), 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=', '--unknown': 'unknown', '--write': 'write=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
@@ -129,6 +141,48 @@ function skipTypes(value) {
   return out;
 }
 
+/** The words of portable-doc.json's dictionaries, as lint's spelling rule reads them, from the folder lint reads it from. */
+function teamDictionary(io) {
+  const config = readConfig(configFrom(io));
+  if (!config) return new Set();
+  return config.lint.dictionaries ? dictionaryOf(config).dictionary : spellingSet([], config.lint.words);
+}
+
+/** Every word of `docs` that `dictionary` lacks: [{ word, count, first: { file, path }, typo }], most frequent first, then by word. */
+export function unknownList(docs, dictionary) {
+  const all = new Map();
+  for (const { file, blocks } of docs) {
+    for (const [key, { word, path: at, count }] of unknownWords(blocks, dictionary)) {
+      const row = all.get(key) ?? { word, count: 0, first: { file, path: at } };
+      all.set(key, row);
+      row.count += count;
+    }
+  }
+  const rows = [...all].map(([key, r]) => ({ ...r, typo: r.count <= 2 && oneEditOff(key, dictionary) }));
+  return rows.sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0));
+}
+
+/** Add `rows`' words not flagged as typos to dictionary file `file`, unless it holds them: the count added. */
+function seed(file, rows, folders) {
+  const real = path.resolve(file);
+  const inside = folders.some((f) => {
+    const rel = path.relative(path.resolve(f), real);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
+  if (!inside) throw new UsageError(`--write ${shown(file)} is not a file inside the folder read`);
+  let text = '';
+  try {
+    if (fs.existsSync(real)) text = readUtf8(real);
+  } catch (error) {
+    throw new UsageError(`--write ${shown(file)}: ${readWords(error)}`);
+  }
+  const held = new Set(dictionaryWords(text));
+  const words = rows.filter((r) => !r.typo && !held.has(fold(r.word))).map((r) => r.word);
+  words.sort((a, b) => (fold(a) < fold(b) ? -1 : fold(a) > fold(b) ? 1 : 0));
+  if (words.length) fs.writeFileSync(real, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${words.join('\n')}\n`);
+  return words.length;
+}
+
 const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r.places[0].path)}\n`;
 
 export async function run(args, io) {
@@ -136,6 +190,8 @@ export async function run(args, io) {
   const min = number('--min', opts.min, { fallback: 1 });
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
+  if (opts.write !== undefined && !opts.unknown) throw new UsageError('--write needs --unknown');
+  if (opts.unknown && (opts.notIn !== undefined || opts.skipType !== undefined)) throw new UsageError('--unknown reads words as lint does, so it takes no --not-in or --skip-type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -151,6 +207,16 @@ export async function run(args, io) {
     }
     const doc = input.doc;
     docs.push({ file: input.name, blocks: Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [] });
+  }
+  if (opts.unknown) {
+    const rows = unknownList(docs, teamDictionary(io)).filter((r) => r.count >= min);
+    const flag = (r) => `${r.count}  ${shown(r.word)}  ${r.first.file}:${shown(r.first.path)}${r.typo ? '  typo' : ''}\n`;
+    io.stdout(opts.json ? jsonText(rows) : rows.map(flag).join(''));
+    if (opts.write !== undefined) {
+      const added = seed(opts.write, rows, files.filter((f) => f !== '-' && isFolder(f)));
+      io.stderr(`added ${added} ${added === 1 ? 'word' : 'words'} to ${shown(opts.write)}\n`);
+    }
+    return failed ? 2 : 0;
   }
   const rows = wordList(docs, skip).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
@@ -178,6 +244,11 @@ misspelled words. \`--skip-type code,code-tabs,terminal\` leaves out every
 block of those types and every block inside them, so identifiers from code
 samples stay out of the list; an alias stands for its type, and an unknown
 type exits 2 and names the closest one. \`--min 3\` hides words seen fewer than three times.
+\`--unknown\` lists, across the docs, the words lint's spelling rule reports, read
+the same way and held against portable-doc.json's \`lint.dictionaries\` and
+\`lint.words\`, marking \`typo\` a word seen at most twice and one edit from a
+dictionary word; \`--write words.txt\` adds the rest, sorted, to a dictionary
+file inside the folder, so a team turns the spelling rule on in one step.
 \`--json\` prints a list of \`{ word, count, places }\`, with up to five
 \`{ file, path }\` places per word. Exit 0 when listed, 1 when \`--not-in\`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.`;

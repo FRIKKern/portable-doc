@@ -2108,6 +2108,11 @@ misspelled words. `--skip-type code,code-tabs,terminal` leaves out every
 block of those types and every block inside them, so identifiers from code
 samples stay out of the list; an alias stands for its type, and an unknown
 type exits 2 and names the closest one. `--min 3` hides words seen fewer than three times.
+`--unknown` lists, across the docs, the words lint's spelling rule reports, read
+the same way and held against portable-doc.json's `lint.dictionaries` and
+`lint.words`, marking `typo` a word seen at most twice and one edit from a
+dictionary word; `--write words.txt` adds the rest, sorted, to a dictionary
+file inside the folder, so a team turns the spelling rule on in one step.
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
