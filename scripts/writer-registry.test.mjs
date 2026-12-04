@@ -129,6 +129,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromQuarto', 'reads a Quarto document into a doc and notices'],
   ['@portable-doc/text fromRtf', 'reads an RTF file into a doc and notices'],
   ['@portable-doc/text fromRst', 'reads a reStructuredText file into blocks and notices'],
+  ['@portable-doc/text fromTextile', 'reads a Textile page into a doc and notices'],
   ['@portable-doc/text fromWikitext', "reads a MediaWiki page's wikitext into blocks and notices"],
   ['@portable-doc/text htmlMeta', "reads an HTML page's head into meta fields for an importer"],
   ['@portable-doc/text importMeta', "puts an imported doc's title and meta in one shape; it writes no format"],

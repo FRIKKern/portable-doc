@@ -46,6 +46,7 @@ const SAMPLES = {
   rtf: '{\\rtf1\\ansi {\\info{\\title Notes}}Pack {\\b water} before noon.\\par}',
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
+  textile: 'h2(#start). Start\n\nPack *water* before noon.[1]\n\nfn1. Fill it.\n',
 };
 
 const call = (args) => callTool({}, 'import', args);
