@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { readConfig } from './config.js';
+import { dictionaryOf, readConfig } from './config.js';
 import { main } from './index.js';
 import { frame, framer, lintOptions, server } from './lsp-core.js';
 
@@ -88,6 +88,14 @@ test('extends: "strict" applies the profile under the file\'s own keys', () => {
 test('a cycle is refused naming both files', () => {
   const dir = repo({ 'shared/docs.json': { extends: '../portable-doc.json' }, 'portable-doc.json': { extends: 'shared/docs.json' } });
   assert.throws(() => readConfig(dir), (e) => /extends makes a cycle: .*portable-doc\.json -> .*docs\.json -> .*portable-doc\.json$/.test(e.message));
+});
+
+test('a file in the repo whose name starts with two dots is inside it, for extends and lint.dictionaries', () => {
+  const dir = repo({ '..team.json': shared, 'portable-doc.json': { extends: '..team.json', lint: { dictionaries: ['..words.txt'] } } });
+  fs.writeFileSync(path.join(dir, '..words.txt'), 'harbour\n');
+  const config = readConfig(dir);
+  assert.deepEqual(config.lint.ignore, ['bare-url']);
+  assert.ok(dictionaryOf(config).dictionary.has('harbour'));
 });
 
 test('a path outside the repo root, a URL or a chain past five configs is refused', () => {

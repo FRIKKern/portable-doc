@@ -231,7 +231,14 @@ function cutNested(s, max) {
 
 /** A block as one or more pieces each within `max`; a fenced block is cut between lines into whole fences. */
 function pieces(b, max) {
-  if (typeof b === 'string') return b.length <= max ? [b] : b.split('\n').some((l) => FENCE.test(l)) ? cutNested(b, max) : cut(b, max);
+  if (typeof b === 'string') {
+    if (b.length <= max) return [b];
+    if (b.split('\n').some((l) => FENCE.test(l))) return cutNested(b, max);
+    // A quote or callout cut over messages stays one in each: a piece that starts inside a line gets its > back.
+    const inQuote = (s) => /^>( |$)/.test(s);
+    const quote = b.split('\n').every(inQuote);
+    return cut(b, quote ? max - 2 : max).map((p) => (quote && !inQuote(p) ? `> ${p}` : p));
+  }
   const room = max - fenced(b.fence, ['']).length;
   const out = [];
   let lines = [];

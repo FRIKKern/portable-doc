@@ -1,0 +1,47 @@
+.\" Generated from packages/cli/commands/validate.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-VALIDATE" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-validate \- check docs against the PortableDoc schema
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc validate [file...] [\-\-json | \-\-github | \-\-format compact] [\-\-summary] [\-\-quiet] [\-\-max\-errors <n>] [\-\-no\-config] [\-\-stdin\-filename <path>]
+portable\-doc validate \-\-staged [\-\- pathspec...] [\-\-json | \-\-github] [\-\-summary]
+portable\-doc validate \-\-since <ref> [\-\- pathspec...] [\-\-json | \-\-github] [\-\-summary]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
+Prints one line per error: "file: code at /path: message".
+Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print the results as JSON
+.IP "\[bu]" 4
+\f[B]\-\-github\f[R] print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
+.IP "\[bu]" 4
+\f[B]\-\-format compact\f[R] print one line per error, file:line:col: error validate/code: message, at the block's line and column (1:1 for stdin), sorted by file and line, as check \-\-format compact
+.IP "\[bu]" 4
+\f[B]\-\-staged\f[R] check the staged version of each added, copied, modified or renamed .json file, read from the git index and named from the current folder; the files given are git pathspecs. Nothing staged: no output, exit 0.
+.IP "\[bu]" 4
+\f[B]\-\-since <ref>\f[R] check the working\-tree version of each .json file added, copied, modified or renamed since the merge base of <ref> and HEAD, uncommitted edits included, named from the current folder; the files given are git pathspecs. Nothing changed: no output, exit 0. Cannot go with \-\-staged.
+.IP "\[bu]" 4
+\f[B]\-\-summary\f[R] end with "N docs: M valid, K invalid, J unreadable" and one line per error code, most frequent first
+.IP "\[bu]" 4
+\f[B]\-\-quiet\f[R] leave out valid docs: no "file: ok" lines, and none in \-\-json's files
+.IP "\[bu]" 4
+\f[B]\-\-max\-errors <n>\f[R] list at most n errors per doc (1 to 1000), the rest counted
+.IP "\[bu]" 4
+\f[B]\-\-no\-config\f[R] walk a folder without portable\-doc.json's exclude globs
+.IP "\[bu]" 4
+\f[B]\-\-stdin\-filename <path>\f[R] read the doc from stdin and name it by path; the file there is never read
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, \-\-staged or \-\-since outside a git checkout, or an unknown \-\-since ref.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-check\f[R](1)
