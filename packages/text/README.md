@@ -492,7 +492,8 @@ prints it.
 
 `toDocBook(doc)` writes the doc as a DocBook 5 article for DocBook XSL, Oxygen
 and publishing pipelines: the DocBook namespace, `xml:lang` from `meta.lang` and
-an `<info><title>` of the doc's title; each heading opens a `<section>` nested
+an `<info>` of the doc's title, an `<author>` for each name in `meta.author`,
+`meta.date` as `<date>` and `meta.description` as `<abstract>`; each heading opens a `<section>` nested
 by level, its id as `xml:id` (a heading inside another block is a
 `<bridgehead>`); `<emphasis>`, `<emphasis role="strong">`, `<literal>`,
 `<link xlink:href>` and `<link linkend>` for a section of the doc;
