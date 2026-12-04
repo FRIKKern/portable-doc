@@ -18,9 +18,9 @@ export const usage = `Usage: portable-doc config [folder or doc] [--json] [--key
 
 Prints every setting the nearest portable-doc.json gives the folder (default the working one) or the
 doc's folder, its extends chain merged in: each lint rule's severity, the other lint keys, exclude,
-format, budget, lsp, baseline, templates, index, references and journal. One line each, key = value
-(source), the source being the portable-doc.json that set it (from the working folder), a shared
-file it extends, profile:strict, profile:relaxed or default. It writes nothing.
+format, budget, lsp, baseline, templates, index, references, journal, versions and editUrl. One line
+each, key = value (source), the source being the portable-doc.json that set it (from the working
+folder), a shared file it extends, profile:strict, profile:relaxed or default. It writes nothing.
   --json               print { file, settings: [{ key, value, source }] }, file null with no portable-doc.json
   --key <dotted.key>   print one setting, such as lint.severity.long-paragraph
   --check              only read the file and its extends chain: print it is valid, or the reader's error
@@ -36,13 +36,14 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, maxShare: null,
   },
   exclude: [],
   format: { canonical: false },
   budget: null,
   lsp: { onSave: [], overdue: 'warning', debounceMs: DEBOUNCE_MS, maxProblems: MAX_PROBLEMS },
-  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null,
+  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null, versions: null, editUrl: null,
+  translations: { layout: null },
 };
 // Objects shown as one value: lint.terms is the team's words, not settings of their own.
 const WHOLE = ['lint.terms'];

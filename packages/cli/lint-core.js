@@ -12,8 +12,10 @@ import { caseProblems, insecureProblems } from './lint-case.js';
 import { codeLanguageProblems, headingPunctuationProblems } from './lint-code-heading.js';
 import { dateProblems } from './lint-dates.js';
 import { domainProblems } from './lint-domains.js';
+import { emphasisProblems } from './lint-emphasis.js';
 import { links } from './link-list.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
+import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
@@ -23,7 +25,7 @@ import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'emphasis-overuse', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -146,10 +148,11 @@ export function footnoteProblems(blocks, paths, show = String) {
  * file: address may still go to (link-local); `maxColumns` and `maxCellWords` a table's most columns and words in a cell
  * (table-wide); `maxKB` the most an image may weigh, `imageBytes(src)` its size in bytes or null when not weighed, a data:
  * image's decoded size when unset (image-heavy); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
- * date in another named, month names in `meta`.lang (date-format, off when unset). `mark(rule)`, when
+ * date in another named, month names in `meta`.lang (date-format, off when unset); `maxShare` the most of a paragraph's
+ * words that may be bold (emphasis-overuse, off when unset). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, maxShare, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -284,6 +287,10 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('image-heavy');
   for (const p of dateProblems(blocks, dateFormat, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
   mark('date-format');
+  for (const p of literalMarkdownProblems(blocks, show)) out.push(p);
+  mark('literal-markdown');
+  for (const p of emphasisProblems(byPath, maxShare, show)) out.push(p);
+  mark('emphasis-overuse');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });

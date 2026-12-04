@@ -7,21 +7,28 @@ import { closest } from './closest.js';
 import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
+import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
+import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
+// versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
+export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'maxShare'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
+export const TRANSLATION_KEYS = ['layout'];
+// translations.layout: guide.nb.json beside guide.json, or top-level folders named by language tags.
+export const TRANSLATION_LAYOUTS = ['suffix', 'folders'];
 export const LSP_KEYS = ['onSave', 'overdue', 'debounceMs', 'maxProblems'];
 // lsp.overdue: "warning", the default, or "off" to publish no overdue diagnostics.
 export const OVERDUE_SETTINGS = ['warning', 'off'];
@@ -41,10 +48,11 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
+const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -76,6 +84,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   for (const [key, [least, most]] of Object.entries(LIMITS)) {
     if (lint[key] !== undefined && !(Number.isInteger(lint[key]) && lint[key] >= least && lint[key] <= most)) throw bad(`"lint.${key}" must be a whole number from ${least} to ${most}`, ['lint', key]);
   }
+  const [lowShare, highShare] = SHARE_RANGE;
+  if (lint.maxShare !== undefined && !(typeof lint.maxShare === 'number' && lint.maxShare >= lowShare && lint.maxShare <= highShare)) throw bad(`"lint.maxShare" must be a number from ${lowShare} to ${highShare}`, ['lint', 'maxShare']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
@@ -142,5 +152,27 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (!isMap(redact)) throw bad('"redact" must be an object such as { "allow": ["press@example.com"] }', ['redact']);
   for (const key of Object.keys(redact)) if (!REDACT_KEYS.includes(key)) throw bad(`unknown key "redact.${shown(key)}"; the redact keys: ${REDACT_KEYS.join(', ')}`, ['redact', key], closest(key, REDACT_KEYS));
   if (redact.allow !== undefined && !strings(redact.allow)) throw bad('"redact.allow" must be a list of the strings redact keeps, such as ["press@example.com"]', ['redact', 'allow']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact };
+  const versions = data.versions ?? null;
+  if (versions !== null) {
+    if (!isMap(versions)) throw bad('"versions" must be an object such as { "folders": ["v1", "v2"], "latest": "latest" }', ['versions']);
+    for (const key of Object.keys(versions)) if (!VERSIONS_KEYS.includes(key)) throw bad(`unknown key "versions.${shown(key)}"; the versions keys: ${VERSIONS_KEYS.join(', ')}`, ['versions', key], closest(key, VERSIONS_KEYS));
+    const name = (v) => typeof v === 'string' && v !== '' && !v.split(/[\\/]/).some((part) => ['', '.', '..'].includes(part)) && !/^[a-z]:/i.test(v);
+    const { folders, latest = 'latest' } = versions;
+    if (!(Array.isArray(folders) && folders.length && folders.every(name) && new Set(folders).size === folders.length)) throw bad('"versions.folders" must be a list of the version folders, from this file\'s folder, oldest first, each once, such as ["v1", "v2"]', ['versions', 'folders']);
+    if (!name(latest) || folders.includes(latest)) throw bad('"versions.latest" must be a folder name no version has, such as "latest"', ['versions', 'latest']);
+  }
+  // root: true stops the walk up for more portable-doc.json files to layer under this one (config.js).
+  if (data.root !== undefined && typeof data.root !== 'boolean') throw bad('"root" must be true or false: true layers no portable-doc.json above this one under it', ['root']);
+  // vars: names to strings, each {{name}} filled when docs are rendered, published or converted (vars.js).
+  const vars = data.vars ?? null;
+  const varsBad = vars === null ? null : varsWrong(vars);
+  if (varsBad) throw bad(shown(`"vars" ${varsBad.what}`), ['vars', ...varsBad.at]);
+  // editUrl: where a page's Edit this page link goes, {path} the doc's path from the repo's root.
+  const editUrl = data.editUrl ?? null;
+  if (editUrl !== null && !editUrlOk(editUrl)) throw bad('"editUrl" must be an http or https address holding {path}, such as "https://forge.example.com/edit/main/{path}"', ['editUrl']);
+  const translations = data.translations ?? {};
+  if (!isMap(translations)) throw bad('"translations" must be an object such as { "layout": "folders" }', ['translations']);
+  for (const key of Object.keys(translations)) if (!TRANSLATION_KEYS.includes(key)) throw bad(`unknown key "translations.${shown(key)}"; the translations keys: ${TRANSLATION_KEYS.join(', ')}`, ['translations', key], closest(key, TRANSLATION_KEYS));
+  if (translations.layout !== undefined && !TRANSLATION_LAYOUTS.includes(translations.layout)) throw bad(`"translations.layout" must be ${TRANSLATION_LAYOUTS.map((l) => `"${l}"`).join(' or ')}`, ['translations', 'layout']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations };
 }

@@ -10,6 +10,10 @@
 // the least weight so far, heaviest first: SLOW holds the seconds the slowest files took in CI, any
 // other file weighs SMALL. So every file is in exactly one shard, and the N shards run the whole list.
 // A stale weight only makes the shards uneven; it never leaves a file out.
+// TEST_CONCURRENCY=N (a whole number from 1 up), when set, caps --run at N test files at once
+// (node --test --test-concurrency=N; node refuses that flag in NODE_OPTIONS). Unset: node's default, cores - 1.
+// The owner's Mac Studio runners set it in their own environment, so a CI shard there leaves cores for the
+// agents working on the same Mac. Any other value is refused before anything runs.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -28,6 +32,7 @@ const SLOW = {
   'packages/text/writers-deterministic.test.mjs': 160,
   'scripts/callout-rule.test.mjs': 80,
   'scripts/non-finite-grid.test.mjs': 75,
+  'packages/text/writers-time.test.mjs': 40,
   'packages/text/writers-keep-words.test.mjs': 38,
   'scripts/generate-docs-site.test.mjs': 36,
   'packages/text/writers-parse.test.mjs': 35,
@@ -95,9 +100,17 @@ function treeState() {
   return state;
 }
 
+const conc = process.env.TEST_CONCURRENCY;
+if (conc !== undefined && conc !== '' && !/^[1-9][0-9]*$/.test(conc)) {
+  console.error(`test-files: TEST_CONCURRENCY=${conc} is not a whole number from 1 up`);
+  process.exit(1);
+}
+
 if (process.argv.includes('--run')) {
   const before = treeState();
-  process.exitCode = spawnSync(process.execPath, ['--test', ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
+  const capped = conc ? [`--test-concurrency=${conc}`] : [];
+  if (conc) console.error(`test-files: at most ${conc} test files at once (TEST_CONCURRENCY)`);
+  process.exitCode = spawnSync(process.execPath, ['--test', ...capped, ...picked], { cwd: root, stdio: 'inherit' }).status ?? 1;
   const after = treeState();
   const left = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).sort();
   if (left.length) {

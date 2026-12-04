@@ -42,6 +42,7 @@ export const LINT_OPTIONS = {
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
+  'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -57,7 +58,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'terms', 'link-vague']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -75,7 +76,10 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
  */
 export const LINT_EXAMPLES = {
   'heading-jump': { fails: [heading(2, 'Tides'), heading(4, 'Spring tides')], fixed: [heading(2, 'Tides'), heading(3, 'Spring tides')] },
-  'image-alt': { fails: [{ type: 'image', src: 'harbour.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
+  'image-alt': {
+    fails: [{ type: 'figure', caption: 'Figure 1: Fishing boats moored in the harbour at dawn', child: { type: 'image', src: 'harbour.jpg' } }],
+    fixed: [{ type: 'figure', caption: 'Figure 1: Fishing boats moored in the harbour at dawn', child: { type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' } }],
+  },
   'link-words': { fails: [para(link(tides, ''))], fixed: [para(link(tides, 'Tide tables'))] },
   'empty-paragraph': { fails: [para('Tides turn twice a day.'), para()], fixed: [para('Tides turn twice a day.')] },
   'duplicate-anchor': { fails: [heading(2, 'Install'), heading(2, 'Install')], fixed: [heading(2, 'Install'), heading(2, 'Install on Windows')] },
@@ -91,7 +95,10 @@ export const LINT_EXAMPLES = {
     fixed: [para('The harbour opens at six. Boats leave on the morning tide.'), para('Fuel is sold at the north dock. Keep the slipway clear for the lifeboat at all times.')],
   },
   'alt-filename': { fails: [{ type: 'image', src: 'harbour.jpg', alt: 'IMG_1234.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
-  'link-vague': { fails: [para('For high water, ', link(tides, 'click here'), '.')], fixed: [para('For high water, see the ', link(tides, 'tide tables'), '.')] },
+  'link-vague': {
+    fails: [heading(2, 'Harbour'), para('For high water, ', link('#tides', 'click here'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+    fixed: [heading(2, 'Harbour'), para('For high water, see ', link('#tides', 'Tide tables'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+  },
   'table-head': {
     fails: [{ type: 'table', rows: [['Tide', 'Time'], ['High', '06:12'], ['Low', '12:30']] }],
     fixed: [{ type: 'table', head: ['Tide', 'Time'], rows: [['High', '06:12'], ['Low', '12:30']] }],
@@ -142,8 +149,8 @@ export const LINT_EXAMPLES = {
     fixed: [para('See the ', link(tides, 'tide tables'), '.')],
   },
   'code-language': {
-    fails: [{ type: 'code', value: 'npm install portable-doc' }],
-    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc' }],
+    fails: [{ type: 'code', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
+    fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc\nnpx portable-doc check docs' }],
   },
   'heading-punctuation': { fails: [heading(2, 'Tide tables:')], fixed: [heading(2, 'Tide tables')] },
   'alt-repeated': {
@@ -189,6 +196,16 @@ export const LINT_EXAMPLES = {
     fails: [para('High water on 25/12/2026 is at six.')],
     fixed: [para('High water on 2026-12-25 is at six.')],
   },
+  'literal-markdown': {
+    fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
+    fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
+  },
+  'emphasis-overuse': {
+    options: { maxShare: 0.34 },
+    config: { lint: { maxShare: 0.34 } },
+    fails: [para({ type: 'strong', children: [text('Check the tide tables and the weather before you sail')] }, ' out of the harbour at dawn.')],
+    fixed: [para('Check the ', { type: 'strong', children: [text('tide tables')] }, ' and the weather before you sail out of the harbour at dawn.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -231,6 +248,14 @@ function rulesOf(checks) {
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
   if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
+  if (checks.includes('image-size')) {
+    out.push({ check: 'image-size', rule: 'image-ratio', short: 'An image\'s declared width and height have another shape than its file', help: 'Run portable-doc images --fix, or set the height to keep the file\'s ratio.' });
+    out.push({ check: 'image-size', rule: 'image-upscaled', short: 'An image is declared more than twice as wide as its file', help: 'Use a larger file, or declare a smaller width.' });
+  }
+  if (checks.includes('vars')) {
+    out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
+    out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

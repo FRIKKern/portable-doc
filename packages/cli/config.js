@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // portable-doc.json: a team's lint choices and folders to skip, read once from the nearest file
-// between the working folder and the git root, so they need not be typed on every run.
+// between the working folder and the git root, with each file above it layered under it, so they need not be typed on every run.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROFILES, withSources } from './config-extends.js';
+import { PROFILES, mergeUnder, withSources } from './config-extends.js';
 import { parseConfig as parseWith } from './config-parse.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { limitsOf } from './lint-table-image.js';
@@ -12,14 +12,18 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES } from './config-parse.js';
+export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
-export function findConfig(from = process.cwd()) {
+export const findConfig = (from = process.cwd()) => findConfigs(from)[0] ?? null;
+
+/** Every portable-doc.json from `from` up to the git root (the file system's root outside git), nearest first. */
+export function findConfigs(from = process.cwd()) {
+  const found = [];
   for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
     const file = path.join(dir, CONFIG_FILE);
-    if (fs.existsSync(file) && fs.statSync(file).isFile()) return file;
-    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return null;
+    if (fs.existsSync(file) && fs.statSync(file).isFile()) found.push(file);
+    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return found;
   }
 }
 
@@ -48,14 +52,19 @@ export function globRegex(glob) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. versions is
+ * { folders, latest }, the version folders from the file's folder (each must be one), oldest first, null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * Each portable-doc.json above the nearest, up to the git root or one saying "root": true, is layered under it (layered).
  * `choice`, a run's --config and --config-profile: `file` read in place of the nearest file, `profile` (strict, relaxed
  * or a shared file's path) merged under the end of its extends chain; with a profile and no file, the profile alone.
  */
 export function readConfig(from = process.cwd(), choice = {}) {
   return readConfigSources(from, choice)?.config ?? null;
 }
+
+/** The vars of the portable-doc.json found from `file`'s folder (stdin, "-": the working folder), or null; output commands fill a doc's {{name}}s with them (vars.js). */
+export const varsFor = (file) => readConfig(file === '-' ? process.cwd() : path.dirname(path.resolve(file)))?.vars ?? null;
 
 /** The flags every command reading portable-doc.json takes, parsed one way: configOf reads what they ask for. */
 export const CONFIG_FLAGS = { '--no-config': 'noConfig', '--config': 'configFile=', '--config-profile': 'configProfile=' };
@@ -78,7 +87,8 @@ export function configOf(opts, from = process.cwd()) {
  * or profile:relaxed. null when there is no file.
  */
 export function readConfigSources(from = process.cwd(), { file: given, profile } = {}) {
-  const file = given === undefined ? findConfig(from) : givenFile('--config', given);
+  const found = given === undefined ? findConfigs(from) : [givenFile('--config', given)];
+  const file = found[0] ?? null;
   if (!file && profile === undefined) return null;
   const name = file ? shown(path.relative(process.cwd(), file) || file) : '--config-profile';
   let data = {};
@@ -92,12 +102,95 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   const dir = real ? path.dirname(real) : fs.existsSync(from) ? fs.realpathSync(from) : path.resolve(from);
   const load = sharedConfig(repoRoot(dir), dir);
   const base = profile === undefined ? null : Object.hasOwn(PROFILES, profile) ? { file: `profile:${profile}`, name: profile, data: PROFILES[profile].config } : load.read(givenFile('--config-profile', profile, ` is neither ${Object.keys(PROFILES).join(' nor ')} nor a file it can read`));
-  const merged = withSources(data, real, name, load, base);
+  // The files above the nearest layer under it, up to the git root or one saying "root": true; not under --config.
+  const above = data?.root === true ? [] : found.slice(1);
+  const merged = above.length ? layered(real, above, dir, load, base) : withSources(data, real, name, load, base);
+  const layers = merged.layers ?? [];
   const parsed = parseConfig(merged.data, name, file);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
   const at = (p) => (p === null ? null : path.resolve(file ? path.dirname(file) : dir, p));
-  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }) };
+  for (const folder of parsed.versions?.folders ?? []) {
+    let stat = null;
+    try {
+      stat = fs.statSync(at(folder));
+    } catch {
+      /* not there */
+    }
+    if (!stat?.isDirectory()) throw Object.assign(new UsageError(`${name}: versions.folders names ${shown(folder)}, which is not a folder`), { at: ['versions', 'folders'] });
+  }
+  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }), layers };
   return { config, sources };
+}
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** `data` with `under` merged under it as extends merges: maps key by key; a file's own lint.ignore or lint.only replaces both lists under it. */
+function mergeBelow(data, under) {
+  if (isMap(data.lint) && isMap(under.lint) && ('ignore' in data.lint || 'only' in data.lint)) under = { ...under, lint: Object.fromEntries(Object.entries(under.lint).filter(([key]) => key !== 'ignore' && key !== 'only')) };
+  const out = mergeUnder(data, under, false).config;
+  // A farther file's exclude globs add to the nearer's; a doc kind is the nearer file's whole.
+  if (Array.isArray(data.exclude) && Array.isArray(under.exclude)) out.exclude = [...new Set([...data.exclude, ...under.exclude])];
+  if (isMap(data.kinds) && isMap(under.kinds)) out.kinds = { ...under.kinds, ...data.kinds };
+  return out;
+}
+
+/** `glob`, from a folder, as from its subfolder `parts` (["api"]) below it: `whole` when it takes all of that subfolder, null when it takes nothing there. */
+export function globBelow(glob, parts, whole = '**') {
+  const names = glob.replace(/^\.\//, '').replace(/\/+$/, '').split('/');
+  for (const [i, part] of parts.entries()) {
+    if (names[i] === '**') return names.slice(i).join('/');
+    if (i >= names.length || !globRegex(names[i]).test(part)) return null;
+  }
+  return names.length > parts.length ? names.slice(parts.length).join('/') : whole;
+}
+
+/** A farther file's merged `data`, its exclude, kinds' match and budget.paths globs moved from its folder `from` to the nearer `dir`. */
+function movedDown(data, from, dir) {
+  const parts = path.relative(from, dir).split(path.sep);
+  const globs = (list) => [list].flat().map((g) => globBelow(g, parts)).filter((g) => g !== null);
+  const out = { ...data };
+  if (Array.isArray(out.exclude)) out.exclude = globs(out.exclude);
+  if (isMap(out.kinds)) {
+    out.kinds = Object.fromEntries(Object.entries(out.kinds).map(([name, kind]) => {
+      if (!isMap(kind) || kind.match === undefined) return [name, kind];
+      const { match, ...rest } = kind;
+      const moved = globs(match);
+      return [name, moved.length ? { ...rest, match: moved } : rest];
+    }));
+  }
+  if (isMap(out.budget) && isMap(out.budget.paths)) {
+    const paths = Object.entries(out.budget.paths).map(([key, limits]) => [globBelow(key, parts, '.'), limits]).filter(([key]) => key !== null);
+    out.budget = { ...out.budget, paths: Object.fromEntries(paths) };
+  }
+  return out;
+}
+
+/**
+ * The nearest portable-doc.json (`real`) with the files `above` it, nearest first, layered under it: each file's
+ * extends merged first, its paths from its own folder moved to `dir`, its lint.terms as words. Stops after a file
+ * saying "root": true. `base`, a run's --config-profile, goes under them all. withSources' { data, sources } and `layers`, the files merged under.
+ */
+function layered(real, above, dir, load, base) {
+  const own = load.read(real);
+  let { data, sources } = withSources(own.data, real, own.name, load);
+  const layers = [];
+  const add = (chain) => {
+    for (const [key, from] of chain.sources) if (!sources.has(key)) sources.set(key, from);
+  };
+  for (const file of above) {
+    const layer = load.read(fs.realpathSync(file));
+    const chain = withSources(layer.data, layer.file, layer.name, load);
+    data = mergeBelow(data, movedDown(chain.data, path.dirname(layer.file), dir));
+    add(chain);
+    layers.push(layer.file);
+    if (layer.data.root === true) break;
+  }
+  if (base) {
+    const chain = withSources(base.data, base.file, base.name, load);
+    data = mergeUnder(data, chain.data, false).config;
+    add(chain);
+  }
+  return { data, sources, layers };
 }
 
 /**
@@ -184,7 +277,7 @@ function sharedConfig(root, dir) {
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, translations }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {

@@ -45,7 +45,9 @@ function samples({ git = false } = {}) {
 // How each command runs for the check; a function gets the samples folder. `call` runs it in place of
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
+  accessibility: { args: (d) => ['accessibility', d, '--json'] },
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
@@ -70,6 +72,8 @@ const RUNS = {
   outline: { args: (d) => ['outline', d, '--json'] },
   redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
+  // A copy of b.json beside it, so the shape checks a real group.
+  duplicates: { args: (d) => (fs.copyFileSync(`${d}/b.json`, `${d}/c.json`), ['duplicates', d, '--json', '--min-words', '3']) },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },
@@ -80,10 +84,20 @@ const RUNS = {
   tags: { args: (d) => ['tags', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
   terms: { args: (d) => ['terms', '--suggest', d, '--json'] },
+  // b.nb.json lacks b.json's section and a.json has no nb: an incomplete and a missing problem.
+  translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  // With a portable-doc.json beside the samples, so the rows are real ones.
+  vars: { args: (d) => (fs.writeFileSync(path.join(d, 'portable-doc.json'), '{ "vars": { "place": "Harbour" } }\n'), ['vars', d, '--json']) },
+  versions: { args: (d) => {
+    for (const v of ['v1', 'v2']) fs.mkdirSync(path.join(d, v)), fs.copyFileSync(path.join(d, 'a.json'), path.join(d, v, 'a.json'));
+    fs.copyFileSync(path.join(d, 'b.json'), path.join(d, 'v1', 'b.json'));
+    fs.writeFileSync(path.join(d, 'portable-doc.json'), JSON.stringify({ versions: { folders: ['v1', 'v2'] } }));
+    return ['versions', d, '--json'];
+  } },
   watch: { call: (d, io) => watchFolder(d, { json: true, noConfig: true }, io, { watch: () => ({ close() {}, on() {} }), stopped: Promise.resolve() }), lines: true },
   words: { args: (d) => ['words', d, '--json'] },
 };

@@ -4,8 +4,8 @@
 // when it was opened or last saved; while the doc is edited, a heading at the same place whose anchor changed, and
 // whose old anchor names nothing in the doc now, gets an Information diagnostic counting the links that still point
 // to it: #old in the doc and ./doc.json#old in every other doc under the workspace folder (at most MAX_LINK_DOCS
-// docs read, each at most MAX_DOC_BYTES). Two quick fixes: Update links rewrites each one with relink's rewrite
-// (moved, commands/relink.js), and Keep the old anchor sets it as the heading's id.
+// docs read, each at most MAX_DOC_BYTES), and [[Doc#heading]] wikilinks and toc items to it too. Two quick fixes:
+// Update links rewrites each one with heading-relink.js, as anchors --rename does, and Keep the old anchor sets it as the heading's id.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,11 +16,9 @@ import { jsonFiles } from './check.js';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig } from './config.js';
 import { anchorsOf, outline } from './doc-anchors.js';
-import { addresses } from './link-list.js';
-import { moved } from './commands/relink.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { isRenderable, jsonSafe } from './shared.js';
-import { textEdits } from './lsp-rename-file.js';
+import { headingLinkEdits, pageKeys } from './heading-relink.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, rangeAt, valueEnd } from './lsp-text.js';
 
 export const MAX_LINK_DOCS = 5000;
@@ -52,25 +50,6 @@ const noIdAnchors = (text) => {
   return r && new Map(r.heads.flatMap((h, i) => (h.id === null ? [[h.path, r.names[i]]] : [])));
 };
 
-/** The addresses a doc in `dir` links `file`#`target` by: #target in the doc itself (dir null), else its relative path, with ./ and without. */
-function linkForms(dir, file, target) {
-  if (dir === null) return [`#${target}`];
-  const rel = path.relative(dir, file).split(path.sep).join('/');
-  return rel.startsWith('../') ? [`${rel}#${target}`] : [`./${rel}#${target}`, `${rel}#${target}`];
-}
-
-/** `doc` (changed in place) with each address in `forms` moved to the same form of `to`, by relink's rewrite; the count moved. */
-function relink(doc, forms, toForms) {
-  let n = 0;
-  for (const a of addresses(blocksOf(doc))) {
-    const to = forms.map((f, i) => moved(a.href, f, toForms[i])).find((t) => t !== null);
-    if (to === undefined) continue;
-    n++;
-    for (const set of a.sets) set(to);
-  }
-  return n;
-}
-
 /**
  * Reworded headings for each open doc. `roots()` gives the workspace folders, `openText(uri)` an open doc's text.
  * opened and saved remember a doc's anchors; diagnostics and actions answer for its current text.
@@ -89,7 +68,7 @@ export function headingRenames(roots, openText) {
     }
   };
   // Every other doc under the workspace folder (at most MAX_LINK_DOCS) with a link to `file`#`old`: their uris.
-  const others = (uri, file, old) => {
+  const others = (uri, file, old, keys) => {
     const key = `${uri}\n${old}`;
     if (linking.has(key)) return linking.get(key);
     const root = roots().find((r) => under(r, file));
@@ -99,19 +78,16 @@ export function headingRenames(roots, openText) {
     } catch {
       list = [];
     }
-    const hits = list.map((f) => pathToFileURL(f).href).filter((u) => linksIn(u, file, old, null).count > 0);
+    const hits = list.map((f) => pathToFileURL(f).href).filter((u) => linksIn(u, file, old, null, keys).count > 0);
     linking.set(key, hits);
     return hits;
   };
-  // The links in doc `u` to `file`#`old`, and with `to` its text edits moving them to #`to`.
-  const linksIn = (u, file, old, to) => {
+  // The links in doc `u` to `file`#`old` (a doc `keys` names), and with `to` its text edits moving them to #`to`.
+  const linksIn = (u, file, old, to, keys) => {
     const f = fileOf(u);
     const text = f && docText(u, f);
-    const r = text !== undefined && text !== null && Buffer.byteLength(text, 'utf8') <= MAX_DOC_BYTES ? read(text) : null;
-    if (!r) return { count: 0, edits: [] };
-    const dir = f === file ? null : path.dirname(f);
-    const count = relink(r.doc, linkForms(dir, file, old), linkForms(dir, file, to ?? old));
-    return { count, edits: to === null || !count ? [] : textEdits(text, r.doc) };
+    const found = text !== undefined && text !== null && Buffer.byteLength(text, 'utf8') <= MAX_DOC_BYTES ? headingLinkEdits(text, f === file ? null : path.dirname(f), file, old, to, keys) : null;
+    return found ?? { count: 0, edits: [] };
   };
   // Each heading of `text` reworded since `uri` was opened or saved whose old anchor still has links.
   const renames = (uri, text) => {
@@ -125,12 +101,13 @@ export function headingRenames(roots, openText) {
     if (!r) return [];
     const there = anchorsOf(r.doc);
     const at = pointerOffsets(r.body);
+    const keys = pageKeys(file, r.doc.title);
     const out = [];
     for (const [i, h] of r.heads.entries()) {
       const old = before.get(h.path);
       const start = at.get(docPointer(r.doc, h.path));
       if (h.id !== null || old === undefined || old === r.names[i] || there.has(old) || start === undefined) continue;
-      const counts = [uri, ...others(uri, file, old)].map((u) => [u, linksIn(u, file, old, null).count]).filter(([, n]) => n > 0);
+      const counts = [uri, ...others(uri, file, old, keys)].map((u) => [u, linksIn(u, file, old, null, keys).count]).filter(([, n]) => n > 0);
       const count = counts.reduce((sum, [, n]) => sum + n, 0);
       if (!count) continue;
       let block;
@@ -138,7 +115,7 @@ export function headingRenames(roots, openText) {
         if (!block && p === h.path) block = b;
       });
       const typeAt = Object.hasOwn(block ?? {}, 'id') ? undefined : at.get(`${docPointer(r.doc, h.path)}/type`);
-      out.push({ old, to: r.names[i], count, linking: counts.map(([u]) => u), start: start + r.shift, end: valueEnd(r.body, start) + r.shift, idAt: typeAt === undefined ? undefined : valueEnd(r.body, typeAt) + r.shift });
+      out.push({ old, to: r.names[i], keys, count, linking: counts.map(([u]) => u), start: start + r.shift, end: valueEnd(r.body, start) + r.shift, idAt: typeAt === undefined ? undefined : valueEnd(r.body, typeAt) + r.shift });
     }
     return out;
   };
@@ -177,7 +154,7 @@ export function headingRenames(roots, openText) {
         .flatMap((x) => {
           const changes = {};
           for (const u of x.linking) {
-            const { edits } = linksIn(u, file, x.old, x.to);
+            const { edits } = linksIn(u, file, x.old, x.to, x.keys);
             if (edits.length) changes[u] = edits;
           }
           const diagnostics = [diagnostic(text, x)];

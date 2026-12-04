@@ -16,7 +16,7 @@ export { FEED_ROOT, dokuPage, htmlDoc, markdownDoc } from './import-kit.js';
  * import tool's format name, and convert's --from name unless `from` says another), `name`, `ends`
  * (lowercase, no dot; the first is the row's own, shared only with a row that has a root rule),
  * `text` when import tells it by the name alone (TEXT_ENDINGS), and one of:
- * - `read(text, { name, wholePage, allCells, outliner, images, limits })`, giving { doc, notices } (a
+ * - `read(text, { name, wholePage, allCells, outliner, images, limits, beside })`, giving { doc, notices } (a
  *   notebook's with `images`) or { failure }; `browser` says it needs no Node, so the playground opens it;
  * - `module`, `is` and `run`: the file in packages/cli and its two functions, for a file Node must read
  *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
