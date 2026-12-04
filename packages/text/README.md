@@ -281,6 +281,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `typst` | Typst markup for papers and reports, to compile with typst compile | `.typ` | `writers/typst.js` | no | yes |
 | `dita` | a DITA topic for DITA-OT and other DITA publishing tools | `.dita` | `writers/dita.js` | no | yes |
 | `textile` | Textile for Redmine issues and wikis and other Textile wikis | `.textile` | `writers/textile.js` | no | yes |
+| `dokuwiki` | DokuWiki markup, the text of a DokuWiki page | `.txt` | `writers/dokuwiki.js` | no | yes |
 | `creole` | WikiCreole 1.0, the common markup many wikis take | `.creole` | `writers/creole.js` | no | yes |
 | `bbcode` | BBCode for phpBB, vBulletin, Steam and game forums | `.txt` | `writers/bbcode.js` | no | yes |
 | `rtf` | Rich Text Format for WordPad, TextEdit and any word processor | `.rtf` | `writers/rtf.js` | no | yes |
