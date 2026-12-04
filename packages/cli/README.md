@@ -64,6 +64,7 @@ published before `@portable-doc/cli`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`formats [--json] [--reads] [--writes]`](#formats) | list every format import reads and render writes, with its endings, and whether it round-trips |
+| [`bundle <file> [-o out.pdoc.zip] [--with-linked]`](#bundle) | pack a doc and every local file it uses into one .pdoc.zip that import unpacks |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
@@ -373,6 +374,18 @@ source's title. `--keep-text` keeps paragraphs, and callout and checklist
 words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
+A team's best runbook or RFC becomes its next template with
+`--save-template rfc --from docs/rfc-12.json`: it writes `rfc.json` into the
+templates folder `portable-doc.json` names (a usage error when none is set),
+for `--template rfc`. Each heading keeps its words; every other block keeps its
+type, its words replaced by a hint (`[Write the problem here]` under a
+Problem heading when `meta.lang` is `en`, else nothing) unless
+`--keep-words`; links to other docs stay. Block ids, `meta.date`,
+`meta.author` and checklist ticks go. `--placeholders title,owner` writes
+`{{title}}` and `{{owner}}` where the doc's title and `meta.owner` appear in
+the title, meta and headings, for `--set` to fill. It prints one line of what
+was kept and removed, and refuses a template that exists unless `--force`.
 
 ```console
 $ npx portable-doc new --daily --date 2026-12-03
@@ -1771,6 +1784,24 @@ format's id is the name `convert --from` takes, a written one's the
 `--json` prints `[{ id, name, ends, reads, writes, binary, browser }]`
 for scripts; the MCP `formats` tool gives the same list.
 
+## Bundle
+
+```console
+$ npx portable-doc bundle guide.json -o guide.pdoc.zip
+guide.pdoc.zip: guide.json and no other file
+```
+
+Sending a doc means sending its images and attachments too. `bundle` packs
+the doc at `doc.json` and every local file it references (an image, a file
+link, an embed's file) at its path relative to the doc, into one `.pdoc.zip`
+with a `manifest.json` listing each entry's sha256. `--with-linked` also
+packs the docs it links to inside its folder, and the docs those link to, with
+their files. An address that leaves the doc's folder, is absolute or names a
+missing file is left out with a notice, never read. The zip is the same bytes
+for the same files: fixed times, entries sorted. `import guide.pdoc.zip -o
+guide` unpacks it, checking every entry against its sha256 and refusing any
+named outside the folder.
+
 ## Outline
 
 ```console
@@ -2826,6 +2857,23 @@ doc the rewrite would make invalid, is not written. `--dry-run` prints `would
 fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
 `lint --fix`.
+
+```console
+$ npx portable-doc links --suggest docs
+docs/guide.json: /blocks/3: "Rate limits" -> ./api.json#rate-limits
+```
+
+`--suggest` finds where a doc names another doc in plain words ("see the Rate
+limits section") without linking it, so readers can follow and backlinks see it.
+It indexes each doc's title, `meta.aliases` and level 1 and 2 headings (with
+their anchors), then reads every other doc's text once: whole words, case
+ignored, the longest name first, a name being two words or more or one
+capitalised word of four letters or more. Headings, code and existing links are
+skipped, and so is a name held by more than one doc or one of the doc's own
+headings. Each line is the first mention of an address in a doc; `--json`
+prints `[{ file, path, words, target }]`. `--suggest --apply` links those
+mentions in place, keeping their marks and ids, and writes each doc as
+`format` does.
 
 ```console
 $ npx portable-doc links --create-missing docs

@@ -83,7 +83,7 @@
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
       "--external": { "none": "network" }, "--timeout": { "none": "network" }, "--fix-redirects": { "none": "network" },
-      "--by-domain": "by_domain", "--fold-www": "fold_www", "--top": { "none": "gap" },
+      "--by-domain": "by_domain", "--fold-www": "fold_www", "--top": { "none": "gap" }, "--suggest": "suggest", "--apply": { "none": "file" },
       "--create-missing": { "none": "file" }, "--template": { "none": "file" } } },
     "lint": { "tool": "lint", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix", "--fix-footnotes": "fix_footnotes",
@@ -95,7 +95,8 @@
       "--title": { "none": "gap" }, "--headings": { "none": "gap" }, "--level": { "none": "gap" }, "--nest": { "none": "gap" }, "--title-page": { "none": "gap" },
       "--toc": { "none": "tool" }, "--depth": { "none": "tool" }, "--keep-links": { "none": "gap" } } },
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": "like", "--keep-text": "keep_text", "--list": { "none": "gap" }, "--set": "set", "--keep-placeholders": { "none": "gap" },
-      "--daily": { "none": "file" }, "--date": { "none": "file" }, "--dir": { "none": "file" }, "--no-carry": { "none": "file" } } },
+      "--daily": { "none": "file" }, "--date": { "none": "file" }, "--dir": { "none": "file" }, "--no-carry": { "none": "file" },
+      "--save-template": { "none": "file" }, "--keep-words": { "none": "file" }, "--placeholders": { "none": "file" } } },
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": "markdown", "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
     "redact": { "tool": "redact", "flags": { "-o": { "none": "file" }, "--check": { "none": "format" }, "--keep": "keep", "--json": { "none": "format" } } },

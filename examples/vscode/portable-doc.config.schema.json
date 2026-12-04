@@ -114,6 +114,7 @@
               "table-wide",
               "image-heavy",
               "date-format",
+              "literal-markdown",
               "alt-long",
               "terms"
             ]
@@ -466,6 +467,7 @@
           "table-wide",
           "image-heavy",
           "date-format",
+          "literal-markdown",
           "alt-long",
           "terms"
         ]

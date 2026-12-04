@@ -14,6 +14,7 @@ import { csvByAddress, csvRows } from '../links-csv.js';
 import { byDomain, domainLine } from '../links-domains.js';
 import { fixRun } from '../links-fix.js';
 import { createMissing } from '../links-create-missing.js';
+import { suggestRun } from '../links-suggest.js';
 import { UsageError, closest, jsonText, load, number, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
@@ -21,7 +22,7 @@ import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]] [--suggest [--apply]]
              [--create-missing [--template <name>] [--dry-run]]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
@@ -81,11 +82,19 @@ A note is read as import reads it, so block paths in the output are its imported
            Prints 'created <file>' for each. Not with --check, --json, --csv, --by-address or --by-domain.
   --template <name>  with --create-missing, also give each stub a template's blocks, filled as new --template fills them.
   --dry-run  with --create-missing, print 'would create <file>' for each and write nothing.
+  --suggest  across the .json docs given, find plain words naming another doc's title, an entry of its meta.aliases
+           or one of its level 1 or 2 headings (two words or more, or one capitalised word of 4 letters or more;
+           whole words, case ignored, the longest name first) in text runs outside headings, code and links,
+           and print '<file>: <block path>: "<words>" -> <address>' for the first mention of each address in each doc,
+           such as ./api.json#rate-limits. A name held by more than one other doc, or one of the doc's own
+           headings, is left. With --json: [{ file, path, words, target }]. Not with --check, --csv or --by-*.
+  --apply  with --suggest, link each of those mentions in place, its marks and ids kept, written as format writes;
+           print '<file>: linked ...' for each. A doc that would no longer validate is not written.
 ${PICK_USAGE}
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', '--create-missing': 'createMissing', '--template': 'template=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', '--suggest': 'suggest', '--apply': 'apply', '--create-missing': 'createMissing', '--template': 'template=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -261,13 +270,16 @@ export async function run(args, io) {
   if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
   if (opts.fixRedirects && !opts.external) throw new UsageError('--fix-redirects works only with --check --external');
   if (opts.fixRedirects && opts.json) throw new UsageError('--fix-redirects and --json cannot be used together');
-  const other = ['json', 'csv', 'check', 'byAddress', 'byDomain'].find((o) => opts[o]);
-  if (opts.createMissing && other) throw new UsageError(`--create-missing writes stub docs, so it cannot go with --${other.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+  const clash = ['json', 'csv', 'check', 'byAddress', 'byDomain', 'suggest'].find((o) => opts[o]);
+  if (opts.createMissing && clash) throw new UsageError(`--create-missing writes stub docs, so it cannot go with --${clash.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
   if (opts.template !== undefined && !opts.createMissing) throw new UsageError('--template works only with --create-missing');
   if (opts.dryRun && !opts.fix && !opts.fixRedirects && !opts.createMissing) throw new UsageError('--dry-run works only with --fix, --fix-redirects or --create-missing');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
   const timeout = number('--timeout', opts.timeout, { min: 0.1, max: 600, integer: false, fallback: 10 });
+  if (opts.apply && !opts.suggest) throw new UsageError('--apply works only with --suggest');
+  const other = opts.suggest && ['check', 'csv', 'byAddress', 'byDomain'].find((k) => opts[k]);
+  if (other) throw new UsageError(`--suggest and --${other.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} cannot be used together`);
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -280,6 +292,8 @@ export async function run(args, io) {
     const folders = new Map();
     return createMissing(roots, io, { dryRun: opts.dryRun, template: opts.template, nearby: (file) => folderPages(file, folders) });
   }
+  if (opts.suggest && (!files.length || inputs.includes('-'))) throw new UsageError('--suggest compares docs with each other, so it needs files, not stdin');
+  if (opts.suggest) return suggestRun(inputs, io, { json: opts.json, apply: opts.apply });
   if (opts.fixRedirects) return redirectRun(inputs, io, { dryRun: opts.dryRun, timeout });
   if (opts.fix) return fixRun(inputs, io, { json: opts.json, root: opts.root, dryRun: opts.dryRun });
   if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, domains);
@@ -432,6 +446,23 @@ doc the rewrite would make invalid, is not written. \`--dry-run\` prints \`would
 fix\` lines and writes nothing. \`--json\` prints \`{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }\`. \`check --fix\` runs it too, after
 \`lint --fix\`.
+
+\`\`\`console
+$ npx portable-doc links --suggest docs
+docs/guide.json: /blocks/3: "Rate limits" -> ./api.json#rate-limits
+\`\`\`
+
+\`--suggest\` finds where a doc names another doc in plain words ("see the Rate
+limits section") without linking it, so readers can follow and backlinks see it.
+It indexes each doc's title, \`meta.aliases\` and level 1 and 2 headings (with
+their anchors), then reads every other doc's text once: whole words, case
+ignored, the longest name first, a name being two words or more or one
+capitalised word of four letters or more. Headings, code and existing links are
+skipped, and so is a name held by more than one doc or one of the doc's own
+headings. Each line is the first mention of an address in a doc; \`--json\`
+prints \`[{ file, path, words, target }]\`. \`--suggest --apply\` links those
+mentions in place, keeping their marks and ids, and writes each doc as
+\`format\` does.
 
 \`\`\`console
 $ npx portable-doc links --create-missing docs
