@@ -1,0 +1,6 @@
+h1. Packing
+
+Pack *water* before _noon_; see "the map":https://example.com/map.
+
+* tent
+** pegs
