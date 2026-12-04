@@ -42,6 +42,7 @@ const ROWS = [
   ['outline', '--depth', [file], { max: 6 }],
   ['preview', '--port', [file], { min: 0, max: 65535, long: true }],
   ['related', '--top', [dir], { max: 10 }],
+  ['keywords', '--top', [dir], { max: 30 }],
   ['render', '--width', [file, '--format', 'text'], { min: 20, max: 1000 }],
   ['render', '--heading-level', [file, '--format', 'slides'], { max: 6 }],
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],

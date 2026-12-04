@@ -95,6 +95,7 @@ export const EXAMPLES = {
   render: { doc: MOORINGS, format: 'markdown' },
   replace: { doc: MOORINGS, old: 'north', new: 'south' },
   related: { docs: DOCS, top: 2 },
+  keywords: { docs: DOCS, top: 3 },
   report: { docs: DOCS },
   search: { docs: DOCS, query: 'pier' },
   section: { doc: TIDES, id: 'berths' },

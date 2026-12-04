@@ -68,3 +68,16 @@ export function socialTags(doc, { title, base, output } = {}) {
     .map(([attr, key, value]) => `<meta ${attr}="${key}" content="${esc(value)}">`)
     .join('\n');
 }
+
+/** A doc's meta.keywords: its non-blank strings (a list, or one comma-separated string), trimmed, each once. */
+export function keywordsOf(doc) {
+  const value = isMap(doc) && isMap(doc.meta) ? doc.meta.keywords : undefined;
+  const list = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((k) => typeof k === 'string') : [];
+  return [...new Set(list.map((k) => k.trim()).filter(Boolean))];
+}
+
+/** The <meta name="keywords"> line for `doc`'s meta.keywords, attribute-escaped; '' when it has none. */
+export function keywordsTag(doc) {
+  const keywords = keywordsOf(doc);
+  return keywords.length ? `<meta name="keywords" content="${esc(keywords.join(', '))}">` : '';
+}

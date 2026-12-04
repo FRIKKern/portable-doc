@@ -72,6 +72,7 @@ published before `@portable-doc/cli`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
+| [`keywords <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#keywords) | list each doc's most distinctive words and phrases by TF-IDF, or keep them in meta.keywords |
 | [`redact <file or folder> [-o <out>] [--check] [--keep <kinds>] [--json]`](#redact) | take out emails, phone numbers, keys and tokens, internal hosts and private blocks before a doc goes out |
 | [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
@@ -818,7 +819,8 @@ $ cat notes.json | npx portable-doc render --format text
   `summary_large_image` with an image, else `summary`. `--base-url
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
-  left out. A value the doc has not is not written.
+  left out. A value the doc has not is not written. `meta.keywords` (as
+  `keywords --write` sets it) goes in `<meta name="keywords">`.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
@@ -2103,6 +2105,33 @@ adding another, and does not count it as words or links. Exit 0 listed or
 written, 1 when a doc would not validate with its section and is left as it is,
 2 for a usage error or a doc that cannot be read or written.
 
+## Keywords
+
+```console
+$ npx portable-doc keywords docs --top 3
+docs/guide.json
+  4.83  harbour
+  3.22  fuel dock
+  1.61  diesel
+docs/notes.json
+  3.22  tide table
+```
+
+Each doc's most distinctive terms, for search pages, feeds and tag ideas that
+writers rarely fill in. Every word and two-word phrase is scored by TF-IDF over
+the docs read, from the words `search` indexes (folded, a heading word counted
+three times, common words left out): its count times the log of the number of
+docs over the docs that hold it, so a term in every doc scores nothing. A phrase
+counts when it is written twice or in a heading; numbers, ids and words the doc
+writes in code are left out, and a plural merges into its singular. No network,
+no model. `--top 5` lists five for each (1 to 30, default 8),
+`--doc docs/guide.json` only that doc's, and `--json` prints
+`[{ doc, keywords: [{ term, score }] }]`. `--write` sets each doc's
+`meta.keywords` to its terms, unless `meta.keywordsManual` is true;
+`render --standalone` writes them as `<meta name="keywords">` and `feed`
+as each entry's categories. Exit 0 listed or written, 1 when a doc would not
+validate with them, 2 for a usage error or a doc that cannot be read or written.
+
 ## Redact
 
 ```console
@@ -2401,8 +2430,8 @@ A blog or changelog kept as docs gets a feed readers can follow. Each `.json`
 doc under the folder is one entry, newest first and then by path: its title
 (else its first heading, else its file name), `meta.date` or
 `meta.published` (an ISO date, a bare day being midnight UTC) as published,
-`meta.updated` as when it changed, a 160-character `toExcerpt` summary and a
-link to its path under `--base-url`, `.json` replaced by `--ext` (`.html`
+`meta.updated` as when it changed, a 160-character `toExcerpt` summary,
+`meta.keywords` as its categories (`tags` in JSON Feed) and a link to its path under `--base-url`, `.json` replaced by `--ext` (`.html`
 by default, or `/` for folder-style addresses). Its id is a `tag:` URI from
 the host, the published day and the path, so it holds from one build to the
 next. A doc with `meta.draft` true is left out; so is a doc with no date,

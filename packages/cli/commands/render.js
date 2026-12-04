@@ -14,7 +14,7 @@ import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
-import { baseUrl, socialTags } from '../social-meta.js';
+import { baseUrl, keywordsTag, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -242,7 +242,7 @@ export async function run(args, io) {
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
-      const head = socialTags(doc, { title, base: opts.baseUrl, output });
+      const head = [socialTags(doc, { title, base: opts.baseUrl, output }), keywordsTag(doc)].filter(Boolean).join('\n');
       const parts = search === null ? {} : { top: search.top, end: search.end, script: search.script };
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: search === null ? head : [head, search.style].filter(Boolean).join('\n'), print, ...parts, theme, team });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme });
@@ -609,7 +609,8 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`summary_large_image\` with an image, else \`summary\`. \`--base-url
   https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
   name) and makes a relative image src whole; without it such an image is
-  left out. A value the doc has not is not written.
+  left out. A value the doc has not is not written. \`meta.keywords\` (as
+  \`keywords --write\` sets it) goes in \`<meta name="keywords">\`.
 - \`--standalone --print\` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, \`meta.author\` and \`meta.date\`. Each h1 and h2 starts a

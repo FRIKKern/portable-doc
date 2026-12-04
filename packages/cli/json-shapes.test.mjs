@@ -70,6 +70,7 @@ const RUNS = {
   outline: { args: (d) => ['outline', d, '--json'] },
   redact: { args: (d) => ['redact', d, '--json'] },
   related: { args: (d) => ['related', d, '--json'] },
+  keywords: { args: (d) => ['keywords', d, '--json'] },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },

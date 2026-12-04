@@ -146,6 +146,7 @@ const SAMPLES = {
   },
   redact: { args: { allow: [['press@example.com']] } },
   related: { base: { docs: NAMED } },
+  keywords: { base: { docs: NAMED } },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },

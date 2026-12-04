@@ -1,0 +1,14 @@
+{
+  "description": "keywords <folder> --json: each doc with its most distinctive terms, best first", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["doc", "keywords"],
+    "properties": {
+      "doc": {"type": "string"},
+      "keywords": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["term", "score"], "properties": {"term": {"type": "string"}, "score": {"type": "number"}}}
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ import { anchors, slug } from '../anchors.js';
 import { isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, isRenderable, jsonText, load, number, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
+import { keywordsOf } from '../social-meta.js';
 import { shown } from '../words.js';
 
 export const order = 7.67;
@@ -120,7 +121,7 @@ function atom(feed) {
     <published>${e.published}</published>
     <updated>${e.updated}</updated>
     <summary>${xml(e.summary)}</summary>
-${e.html === undefined ? '' : `    <content type="html">${xml(e.html)}</content>\n`}  </entry>
+${e.keywords.map((k) => `    <category term="${xml(k)}"/>\n`).join('')}${e.html === undefined ? '' : `    <content type="html">${xml(e.html)}</content>\n`}  </entry>
 `,
   );
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -143,6 +144,7 @@ function jsonFeed(feed) {
     ...(e.html === undefined ? { content_text: e.summary } : { content_html: e.html }),
     date_published: e.published,
     ...(e.changed ? { date_modified: e.updated } : {}),
+    ...(e.keywords.length ? { tags: e.keywords } : {}),
   }));
   return jsonText({ version: 'https://jsonfeed.org/version/1.1', title: feed.title, home_page_url: feed.home, authors: [{ name: feed.author }], items });
 }
@@ -159,7 +161,7 @@ export function feedEntry(doc, rel, root, ext) {
   const href = rel.replace(/\.json$/i, ext === '/' ? '' : ext) + (ext === '/' ? '/' : '');
   const url = new URL(href.split('/').map(encodeURIComponent).join('/'), root);
   const changed = isoOf(meta.updated);
-  const entry = { rel, doc, title: titleOf(doc, rel), url: url.href, id: `tag:${url.hostname},${published.slice(0, 10)}:${url.pathname}`, published, updated: changed ?? published, changed: Boolean(changed), summary: toExcerpt(doc, { chars: 160 }) };
+  const entry = { rel, doc, title: titleOf(doc, rel), url: url.href, id: `tag:${url.hostname},${published.slice(0, 10)}:${url.pathname}`, published, updated: changed ?? published, changed: Boolean(changed), summary: toExcerpt(doc, { chars: 160 }), keywords: keywordsOf(doc) };
   return { entry };
 }
 
@@ -265,8 +267,8 @@ A blog or changelog kept as docs gets a feed readers can follow. Each \`.json\`
 doc under the folder is one entry, newest first and then by path: its title
 (else its first heading, else its file name), \`meta.date\` or
 \`meta.published\` (an ISO date, a bare day being midnight UTC) as published,
-\`meta.updated\` as when it changed, a 160-character \`toExcerpt\` summary and a
-link to its path under \`--base-url\`, \`.json\` replaced by \`--ext\` (\`.html\`
+\`meta.updated\` as when it changed, a 160-character \`toExcerpt\` summary,
+\`meta.keywords\` as its categories (\`tags\` in JSON Feed) and a link to its path under \`--base-url\`, \`.json\` replaced by \`--ext\` (\`.html\`
 by default, or \`/\` for folder-style addresses). Its id is a \`tag:\` URI from
 the host, the published day and the path, so it holds from one build to the
 next. A doc with \`meta.draft\` true is left out; so is a doc with no date,
