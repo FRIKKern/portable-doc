@@ -29,6 +29,7 @@ import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
 import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
+import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
 
@@ -89,8 +90,13 @@ starlight: src/content/docs/<name>.mdx).
                             changed (its last git commit, else its file's time), and robots.txt naming it (one there
                             is kept unless --force), where the site serves its top: docs/ (mkdocs), static/ (docusaurus,
                             hugo) or the site folder (docsify); a doc with meta.draft or meta.noindex true is left out
-  --base-url <url>          with --sitemap: the http or https address the pages live under
-  --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
+  --search                  with --base-url (mkdocs, docusaurus, hugo or docsify): also write search-index.json, as index
+                            writes it, and search.html beside it, where --sitemap writes, a page with a search box that
+                            ranks every section as search does (up to 20, each with its heading, page link and snippet)
+                            from that file, no server; each page opens with a Search link to search.html?q= (not with
+                            --watch); a doc with meta.draft or meta.noindex true is left out; an index over 20 MB, exit 2
+  --base-url <url>          with --sitemap or --search: the http or https address the pages live under
+  --ext <e>                 with --sitemap or --search: what replaces .json in each address: .html (the default), another .ext or /
   --tag-pages               also publish tags/<tag> for each tag, linking the docs that carry it, and tags/index, as
                             tags --index writes them (not with --watch); a doc there with meta.generated true is replaced
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
@@ -108,7 +114,7 @@ doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -595,11 +601,13 @@ export async function run(args, io, hooks = {}) {
   const name = opts.name ?? (docsify ? path.basename(folder) : path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
   if (docsify && (name.trim() === '' || /[\n\r]/.test(name))) throw new UsageError('--name is one line of words');
   if (!docsify && !/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
-  if (!opts.sitemap && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap');
+  if (!opts.sitemap && !opts.search && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap or --search');
+  if (opts.search && (SITEMAP_DIR[opts.to] === undefined || opts.watch)) throw new UsageError('--search is for mkdocs, docusaurus, hugo or docsify, and indexes every doc, so it does not go with --watch');
+  if (opts.search && opts.baseUrl === undefined) throw new UsageError('--search needs --base-url, the address the pages live under');
   if (opts.sitemap && SITEMAP_DIR[opts.to] === undefined) throw new UsageError('--sitemap is for mkdocs, docusaurus, hugo or docsify: an Antora component, a GitHub wiki, an Obsidian vault or a Notion import is not served as it is');
   if (opts.sitemap && opts.baseUrl === undefined) throw new UsageError('--sitemap needs --base-url, the address the pages live under');
-  const siteRoot = opts.sitemap ? feedRoot(opts.baseUrl) : null;
-  if (opts.sitemap && siteRoot === null) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
+  const siteRoot = opts.sitemap || opts.search ? feedRoot(opts.baseUrl) : null;
+  if (siteRoot === null && opts.baseUrl !== undefined) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
   const ext = opts.ext ?? '.html';
   if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   if (opts.latest && (LATEST_DIR[opts.to] === undefined || opts.watch)) throw new UsageError('--latest is for mkdocs, docusaurus, hugo or docsify, and does not go with --watch');
@@ -620,6 +628,9 @@ export async function run(args, io, hooks = {}) {
   if (opts.tagPages && withTagPages(docs, folder, files[0], io)) return 1;
   if (latest && docs.some((d) => d.id.startsWith(`${latest.latest}/`))) throw new UsageError(`--latest writes ${shown(latest.latest)}, a folder that holds docs already`);
   if (latest) addNotices(docs, latest);
+  const search = opts.search ? searchFiles(docs, siteRoot, ext) : null;
+  if (typeof search === 'string') return io.stderr(search), 2;
+  if (search) addSearchLinks(docs, siteRoot);
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
   // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
   const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
@@ -628,10 +639,11 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext }, latest };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
   const planned = withLatest(site, withSitemap(site, docs, siteFiles(site, docs, pages, io)));
   if (typeof planned === 'number') return planned;
+  for (const [name, text] of search ?? []) planned.planned.set(SITEMAP_DIR[opts.to] + name, { data: text });
   const code = zipped ? writeNotionZip(site, planned.planned, io) : writeSite(site, planned, io).code;
   if (code !== 0 || opts.dryRun) return code;
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
@@ -756,6 +768,13 @@ $ npx portable-doc publish content --to starlight -o site
   kept unless \`--force\`), where the site serves its top: \`docs/\` for
   MkDocs, \`static/\` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with \`meta.noindex\` are left out.
+- \`--search --base-url <url>\` also writes \`search-index.json\`, as
+  [\`index\`](#index) writes it, and \`search.html\` beside it, where
+  \`--sitemap\` writes: a page with a labelled search box that ranks every
+  section as \`search\` does, up to 20, each with its heading, page link and
+  snippet, read from that file with the reader inline, no server. Each page
+  opens with a Search link to \`search.html?q=\`. Drafts and docs with
+  \`meta.noindex\` are left out; an index over 20 MB is refused (exit 2).
 - \`--latest\` (MkDocs, Docusaurus, Hugo, Docsify) reads
   [\`versions\`](#versions) from \`portable-doc.json\`: it also writes the
   newest version's pages under the latest folder (default \`latest/\`), and
