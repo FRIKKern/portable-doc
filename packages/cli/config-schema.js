@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
+import { DEBOUNCE_MAX, FORMAT_KEYS, GOAL_KEYS, GOAL_WORDS_MAX, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
@@ -98,6 +98,17 @@ export function configSchema() {
       index: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the index file search reads as --index: one portable-doc index wrote.' },
       references: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them.' },
       journal: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, new --daily writes the day\'s note into, as YYYY-MM-DD.json.' },
+      goals: {
+        type: 'array',
+        items: { required: ['path', 'words'], ...object(GOAL_KEYS, {
+          path: { type: 'string', minLength: 1, description: 'The doc, from this file\'s folder and inside it, such as "guides/install.json".' },
+          section: { type: 'string', minLength: 1, description: 'One top-level section of the doc, as its heading\'s text or its block path such as "/blocks/4": only its words count.' },
+          words: range(1, GOAL_WORDS_MAX, 'The words the doc or section should hold.'),
+          due: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The day the words are due, as YYYY-MM-DD.' },
+          owner: { type: 'string', minLength: 1, description: 'Who writes it, shown as written.' },
+        }, 'One writing target.') },
+        description: 'Writing targets goals, stats --goals and report show progress toward.',
+      },
       extends: { type: 'string', minLength: 1, description: 'A profile, "strict" or "relaxed", or the path, from this file\'s folder and under the git root, of a shared portable-doc.json: its keys are merged under this file\'s own (objects key by key, lists replaced).' },
       kinds: {
         type: 'object',

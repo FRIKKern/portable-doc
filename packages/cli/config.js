@@ -12,7 +12,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config-parse.js';
+export { DEBOUNCE_MAX, FORMAT_KEYS, GOAL_KEYS, GOAL_WORDS_MAX, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -48,7 +48,8 @@ export function globRegex(glob) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. goals is the writing
+ * targets goals reads ([{ path, section?, words, due?, owner? }], each path from the file's folder), null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  * `choice`, a run's --config and --config-profile: `file` read in place of the nearest file, `profile` (strict, relaxed
  * or a shared file's path) merged under the end of its extends chain; with a profile and no file, the profile alone.
@@ -184,7 +185,7 @@ function sharedConfig(root, dir) {
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, goals }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {

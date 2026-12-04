@@ -14,7 +14,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'goals'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -25,6 +25,9 @@ export const LSP_KEYS = ['onSave', 'overdue', 'debounceMs', 'maxProblems'];
 export const OVERDUE_SETTINGS = ['warning', 'off'];
 // lsp.debounceMs's largest value: ten seconds.
 export const DEBOUNCE_MAX = 10000;
+// One goal's keys, and the most words a goal may ask for.
+export const GOAL_KEYS = ['path', 'section', 'words', 'due', 'owner'];
+export const GOAL_WORDS_MAX = 1000000;
 
 /** `rows` ({ rule, ... }) with a lint rule's severity from lint.severity (`severity`, none: as they are) as `severity`, on the rules it lists. */
 export const withSeverity = (rows, severity) => (severity ? rows.map((p) => (severity[p.rule] ? { ...p, severity: severity[p.rule] } : p)) : rows);
@@ -39,10 +42,14 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const DOMAIN = /^(?:\*\.)?[^\s/:*@?#]+$/;
 // One lint.allowHosts entry: a name (*. for its subdomains too), an IPv4 address or a bracketed IPv6 one; no port.
 const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
+// A goal's path: relative, with no .. part, so it stays inside this file's folder.
+const insidePath = (p) => typeof p === 'string' && p !== '' && !/^([/\\]|[a-z]:)/i.test(p) && !p.split(/[/\\]/).includes('..');
+// A real calendar day, YYYY-MM-DD.
+const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, goals },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -136,5 +143,16 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   const kinds = data.kinds ?? null;
   const kindsBad = kinds === null ? null : kindsWrong(kinds);
   if (kindsBad) throw bad(shown(kindsBad.what), ['kinds', ...kindsBad.at], kindsBad.near);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds };
+  const goals = data.goals ?? null;
+  if (goals !== null && !Array.isArray(goals)) throw bad('"goals" must be a list of writing targets, such as [{ "path": "guides/install.json", "words": 1500, "due": "2026-12-11" }]', ['goals']);
+  for (const [i, goal] of (goals ?? []).entries()) {
+    const at = (key) => ['goals', i, ...(key ? [key] : [])];
+    if (!isMap(goal)) throw bad(`"goals[${i}]" must be an object such as { "path": "guides/install.json", "words": 1500 }`, at());
+    for (const key of Object.keys(goal)) if (!GOAL_KEYS.includes(key)) throw bad(`unknown key "goals[${i}].${shown(key)}"; the goal keys: ${GOAL_KEYS.join(', ')}`, at(key), closest(key, GOAL_KEYS));
+    if (!insidePath(goal.path)) throw bad(`"goals[${i}].path" must be a doc's path inside this file's folder, such as "guides/install.json"`, at('path'));
+    if (!(Number.isInteger(goal.words) && goal.words >= 1 && goal.words <= GOAL_WORDS_MAX)) throw bad(`"goals[${i}].words" must be a whole number from 1 to ${GOAL_WORDS_MAX}`, at('words'));
+    if (goal.due !== undefined && !isDay(goal.due)) throw bad(`"goals[${i}].due" must be a day as YYYY-MM-DD, such as "2026-12-11"`, at('due'));
+    for (const key of ['section', 'owner']) if (goal[key] !== undefined && !(typeof goal[key] === 'string' && goal[key].trim() !== '')) throw bad(`"goals[${i}].${key}" must be text`, at(key));
+  }
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, goals };
 }

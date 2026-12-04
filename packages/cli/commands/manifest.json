@@ -24,6 +24,7 @@
   {"name":"toc","order":7.1,"synopsis":"<file...> [--check] [--write] [--staged] [--since <ref>]","summary":"write or refresh a doc's toc block from its headings"},
   {"name":"tree","order":7.2,"synopsis":"[file]","summary":"list every block, nested ones too, with its block path"},
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
+  {"name":"goals","order":7.505,"synopsis":"[folder]","summary":"list the writing targets in portable-doc.json with the words written, days left and state"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
   {"name":"related","order":7.612,"synopsis":"<folder or file...> [--top <n>] [--doc <file>] [--write] [--json]","summary":"name the docs most like each doc by shared words, tags and links, or write a Related section"},

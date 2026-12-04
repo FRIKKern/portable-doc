@@ -27,6 +27,7 @@ const every = {
   index: 'search.json',
   references: 'references.json',
   journal: 'journal',
+  goals: [{ path: 'guides/install.json', section: 'Setup', words: 1500, due: '2026-12-11', owner: '@ana' }],
   extends: 'strict',
   kinds: { rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem', level: 2, aliases: ['Background'], optional: false, minWords: 1 }] } },
 };
