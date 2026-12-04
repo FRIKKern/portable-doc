@@ -5,10 +5,12 @@
 import { CODES } from '@portable-doc/validate';
 import { BUDGET_RULES } from './budget.js';
 import { closest } from './closest.js';
+import { IMAGE_SIZE_RULES } from './image-size-check.js';
 import { STRUCTURE_RULES } from './kinds.js';
 import { RULES } from './lint-core.js';
+import { VARS_RULES } from './vars.js';
 
-/** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too), budget's limits and structure's. */
+/** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too), budget's limits, structure's and image-size's. */
 export const RULE_CHECK = new Map([
   ...CODES.map((c) => [c, 'validate']),
   ...RULES.map((r) => [r, 'lint']),
@@ -16,11 +18,13 @@ export const RULE_CHECK = new Map([
   ['dead-link', 'links'],
   ...Object.values(BUDGET_RULES).map((r) => [r, 'budget']),
   ...STRUCTURE_RULES.map((r) => [r, 'structure']),
+  ...IMAGE_SIZE_RULES.map((r) => [r, 'image-size']),
+  ...VARS_RULES.map((r) => [r, 'vars']),
 ]);
 /** Every name --rule takes. */
 export const CLI_RULE_NAMES = [...RULE_CHECK.keys()];
-/** Every name MCP check's rule takes: not structure's, as MCP check has no kinds. */
-export const RULE_NAMES = CLI_RULE_NAMES.filter((r) => RULE_CHECK.get(r) !== 'structure');
+/** Every name MCP check's rule takes: not structure's, as MCP check has no kinds, nor image-size's, as it reads no files, nor vars', as it has no vars. */
+export const RULE_NAMES = CLI_RULE_NAMES.filter((r) => !['structure', 'image-size', 'vars'].includes(RULE_CHECK.get(r)));
 
 /** ". Did you mean x?" for the name in `names` closest to `name`, or nothing. */
 export const near = (name, names) => {

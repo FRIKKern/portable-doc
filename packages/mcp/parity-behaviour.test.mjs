@@ -69,6 +69,8 @@ const paperDocs = [{ name: 'a.json', doc: cites('knuth1984') }, { name: 'b.json'
 for (const { name, doc } of paperDocs) write(papers, name, doc);
 const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => ({ id, type: 'paragraph', text: id })) };
 const REFS = write(tmp, 'refs.json', refs);
+const office = { title: 'Office', blocks: [{ type: 'paragraph', content: words('Mail office@harbour.example or call +47 912 34 567; the board is at http://build.internal/.') }] };
+const OFFICE = write(tmp, 'office.json', office);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -138,6 +140,7 @@ const PAIRS = {
   lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool gives each row its severity and its rule\'s uri'], cli_: fileless, tool_: (r) => unrated(r.problems) },
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
+  redact: { cli: [OFFICE, '--json'], tool: { doc: office }, shape: ['file', 'extra: the tool gives the redacted doc'], cli_: fileless, tool_: (r) => r.findings },
   related: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
     cli_: (r) => r.map((d) => ({ doc: base(d.doc), related: d.related.map((m) => ({ ...m, doc: base(m.doc) })) })), tool_: (r) => r.related },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],

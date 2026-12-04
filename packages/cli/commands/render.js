@@ -18,11 +18,14 @@ import { baseUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
+import { varsFor } from '../config.js';
+import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
 import { citeError, citeFor } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
+import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -45,7 +48,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -59,6 +62,11 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
   --social              with --template: write the og: and twitter: tags into <head> when the
                         template has no {{social}}
+  --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
+                        properties: auto (the default) follows the reader's light or dark setting,
+                        light or dark forces one, print uses the print rules on screen too
+  --css <file>          with --standalone or --template: a stylesheet inside the doc's folder or the
+                        working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
@@ -105,11 +113,12 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
-references doc, an unreadable --template or a {{name}} in it the doc has no value for, a --search
-index over 2 MB, or an output that cannot be written, 3 rendered with --round-trip but some blocks
-not kept, or with --read-back but some blocks changed (listed on stderr).`;
+references doc, an unreadable --template or a {{name}} in it the doc has no value for, an unreadable
+--css file or one holding </style>, a --search index over 2 MB, or an output that cannot be written,
+3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
+(listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -127,6 +136,8 @@ export async function run(args, io) {
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
   if (opts.social && opts.template === undefined) throw new UsageError('--social is for --template');
+  const themeProblem = themeError(opts, format);
+  if (themeProblem) throw new UsageError(themeProblem);
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
@@ -167,6 +178,14 @@ export async function run(args, io) {
       if (template === null) return io.stderr(`${shown(opts.template)}: --social needs a </head> to write the tags before, or a {{social}}\n`), 2;
     }
   }
+  let team = '';
+  if (opts.css !== undefined) {
+    const read = teamCss(opts.css, files[0] ?? '-');
+    if (read.usage) throw new UsageError(read.usage);
+    if (read.failure) return io.stderr(`${read.failure}\n`), 2;
+    team = read.css;
+  }
+  const theme = themeCss(opts.theme ?? 'auto', breakAt);
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const result = validate(input.doc);
@@ -174,7 +193,8 @@ export async function run(args, io) {
     io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more));
     if (!opts.force) return io.stderr(`${input.name}: not rendered, the doc is invalid (--force renders it anyway)\n`), 1;
   }
-  let doc = input.doc;
+  // portable-doc.json's vars filled in the output, never in the file; convert names the file it read (io.varsFrom).
+  let doc = fillVars(input.doc, varsFor(io.varsFrom ?? files[0] ?? '-')).doc;
   if (opts.section !== undefined) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;
@@ -227,8 +247,8 @@ export async function run(args, io) {
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
       const parts = search === null ? {} : { top: search.top, end: search.end, script: search.script };
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: search === null ? head : [head, search.style].filter(Boolean).join('\n'), print, ...parts });
-    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: search === null ? head : [head, search.style].filter(Boolean).join('\n'), print, ...parts, theme, team });
+    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme });
   } else if (format === 'slides') {
     const missing = htmlMissing();
     if (missing) return io.stderr(`portable-doc render: ${missing.replace(/^html/, 'slides')}\n`), 2;
@@ -613,15 +633,28 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   hidden. Headings get ids, as with \`--heading-ids\`. An index over 2 MB is
   refused (exit 2), naming its size:
   \`npx portable-doc render notes.json --format html --standalone --search -o notes.html\`.
+- \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
+  spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
+  \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
+  light and a dark set, and code blocks, callouts, tables and a contents list
+  read only those, each text on its background at a contrast of 4.5:1 or
+  more. \`auto\`, the default, follows the reader's light or dark setting;
+  \`light\` and \`dark\` force one; \`print\` uses the print rules
+  (as \`--print\` writes them) on screen too. \`--css team.css\` inlines a
+  stylesheet of your own after the built-in one, so it can set any property;
+  it must be inside the doc's folder or the working folder (else exit 2), and
+  one holding \`</style>\` is refused (exit 2), since a page cannot hold it.
+  With \`--template\`, both go into \`{{themeCss}}\`.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
   \`{{dir}}\` (as \`--standalone\` reads them), \`{{description}}\` (the
   doc's first 160 characters), \`{{date}}\` (\`meta.date\`),
   \`{{social}}\` (the tags \`--standalone\` writes; \`--social\` puts them
-  before \`</head>\` in a template with no \`{{social}}\`) and
+  before \`</head>\` in a template with no \`{{social}}\`), \`{{themeCss}}\`
+  (the \`--theme\` sheet and \`--css\` file, for a \`<style>\`) and
   \`{{meta.key}}\` for each string meta value. Every value but body,
-  contents and social is HTML-escaped. A \`{{name}}\` the doc has no value for exits 2 and
+  contents, social and themeCss is HTML-escaped. A \`{{name}}\` the doc has no value for exits 2 and
   lists the names there are. It works with \`--section\` and \`-o\`, not with
   \`--standalone\`; [templates/page.html](templates/page.html) is a start.
 - \`--format html --heading-ids\` (with or without \`--standalone\`) gives each

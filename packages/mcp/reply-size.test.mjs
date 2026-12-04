@@ -131,6 +131,7 @@ const CASES = [
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.
   ['related', 'related', { docs: DOCS.slice(0, 20), top: 10 }],
+  ['redact', 'redact', { doc: DOC }],
   ['history', 'history', { versions: [{ label: 'before', doc: REVERSED }, { label: 'after', doc: DOC }] }],
   ['table', 'table', { doc: TABLED, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }],
   ['replace doc', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(3000), type: 'heading' }],

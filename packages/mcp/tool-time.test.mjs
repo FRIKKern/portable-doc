@@ -170,6 +170,7 @@ const ROWS = {
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   related: (at) => ({ docs: at.list('docs'), top: 10 }),
+  redact: (at) => ({ doc: at.doc }),
   history: (at) => ({ versions: at.list('versions') }),
   blame: (at) => ({ versions: at.list('versions'), deep: true }),
   config: () => ({ config: { extends: 'strict', lint: { maxWords: 120 } } }),
