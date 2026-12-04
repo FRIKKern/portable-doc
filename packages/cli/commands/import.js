@@ -181,6 +181,8 @@ check resolves [@key] against it (portable-doc.json's references); doi and url k
 A BBCode forum post (.bbcode, .bb; phpBB, vBulletin, Steam) imports too: [h1] and bold [size] lines as headings, marks,
 [url] links, [list] and [olist], [quote="name"] with the name as cite, [code=lang], [table], [img] (never fetched),
 [spoiler] as an expandable and [hr]; [color], [font] and other tags dropped keeping their words, with a notice.
+A DITA topic, concept, task or reference (.dita, from DITA-OT) imports too: sections as headings, steps as a numbered
+list, notes as callouts, codeblocks, simple and CALS tables, xrefs as links, images (never read); conrefs noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a

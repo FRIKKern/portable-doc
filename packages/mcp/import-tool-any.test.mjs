@@ -46,6 +46,7 @@ const SAMPLES = {
   rtf: '{\\rtf1\\ansi {\\info{\\title Notes}}Pack {\\b water} before noon.\\par}',
   bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
   bbcode: '[size=150][b]Notes[/b][/size]\n\nPack [i]water[/i] before [color=red]noon[/color].\n',
+  dita: '<topic id="n"><title>Notes</title><body><p>Pack <b>water</b> before noon.</p></body></topic>',
 };
 
 const call = (args) => callTool({}, 'import', args);

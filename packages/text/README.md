@@ -1543,6 +1543,22 @@ Every tag and run of text is charged its length times the open tags on the impor
 cell more; where it runs out the rest keeps its words as one paragraph, with the `budget` notice.
 `import post.bbcode` reads it.
 
+## From DITA
+
+`fromDita(xml)` reads a DITA topic, concept, task or reference, as DITA-OT reads it, into
+`{ doc, notices }`. `<title>` is the doc's `title`; `xml:lang` and the `<prolog>`'s `author`, `created`
+and last `revised` dates are `meta.lang`, `meta.author`, `meta.date` and `meta.modified`. `shortdesc`
+is the first paragraph; `section`, `example` and a nested topic are headings one level down (h2 first),
+each `id` the heading's id. `p`, `b`, `i`, `codeph`, `uicontrol` and their kin are paragraphs and marks;
+`ul`, `ol`, `sl`, `dl` and `steps` (each step's `cmd`, then its `info`) are lists; `note type` a callout
+of its tone; `codeblock` code in its `outputclass="language-x"`; `simpletable` and CALS tables have their
+`thead` or `sthead` row as the head. An `xref href` is a link (`#topic/id` as `#id`, `file.dita#id` as
+`./file.dita#id`); an `image href` an image kept only as a web address or a relative one inside the
+folder, never read. A `conref` is never resolved, one notice; any other element keeps its words, one
+`markup_kept_as_text` notice per name. The parse is `fromDocBook`'s: a DOCTYPE is never read and no
+entity but the five XML ones is expanded. A table is charged its whole grid on the import's meter before
+it is built. What `toDita` writes reads back with its words. `import topic.dita` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
