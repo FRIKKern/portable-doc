@@ -21,6 +21,7 @@ import { blockFormats, blockFormatsCss } from './lib/docs-block-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { writeRecipes } from './lib/docs-recipes.mjs';
+import { writeManual } from './lib/docs-manual.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -145,7 +146,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   h1 { font-size: clamp(2rem, 5vw, 4.5rem); line-height: .98; letter-spacing: -.05em; max-width: 850px; } h2 { margin-top: 42px; }
   img { width: 100%; height: auto; border-radius: 8px; border: 1px solid #d5e0dd; }
   }
-  body > header, body > main { width: min(1120px, calc(100% - 32px)); margin: auto; }
+  body > header, body > main, body > footer { width: min(1120px, calc(100% - 32px)); margin: auto; } body > footer { padding: 0 0 32px; font-size: .9rem; } @media print { body > footer { display: none; } }
   body > header { padding: 28px 0 14px; display: flex; gap: 20px; align-items: baseline; flex-wrap: wrap; }
   body > header a { font-weight: 750; text-decoration: none; } nav { display: flex; gap: 14px; flex-wrap: wrap; } body > main { padding: 12px 0 64px; }
   .lede { max-width: 760px; font-size: 1.16rem; line-height: 1.6; } .stamp { overflow-wrap: anywhere; font-size: .86rem; color: #536b65; }
@@ -165,6 +166,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 <body>
   <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}formats.html">Formats</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
+  <footer><a href="${base}manual.html">The whole manual on one page</a>, to read offline or print</footer>
 </body>
 </html>\n`;
 }
@@ -480,7 +482,7 @@ export function generateDocsSite(output = defaultOutput) {
     const fixtureCards = variants.map(([id, label]) => `<article class="card"><h3>${escapeHtml(label)}</h3><p>Exact synced HTML snapshot. Barkpark-local assets are inventoried in the build manifest.</p><a href="fixtures/${id}.html" download>Download HTML snapshot</a></article>`).join('\n');
     const blockPages = writeBlockPages(staging, stamp);
     const playground = writePlayground(staging, { page, stamp });
-    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
+    const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="lede"><a href="manual.html">The whole manual on one page</a>: the spec, command line, MCP server, lint rules, formats and recipes in order under one contents list, to read offline or print to PDF.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
@@ -515,6 +517,9 @@ export function generateDocsSite(output = defaultOutput) {
       recipes: writeRecipes(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
+    // From the pages written above, so it never drifts from them; block types in the index's order (tier, then name).
+    const tiers = [...new Set(blockPages.pages.map((entry) => entry.tier ?? 'none'))].sort();
+    writeManual(staging, page, stamp, tiers.flatMap((tier) => blockPages.pages.filter((entry) => (entry.tier ?? 'none') === tier).map((entry) => entry.type)));
     // Last, from one list: every page written above (sitePages), so a new page is searchable with no edit
     // here. Each page's title, headings and all its prose are indexed in full; its code listings at low weight,
     // as their distinct words only (docs-search.mjs CODE_CHARS), which keeps search.json under its budget.

@@ -5,14 +5,15 @@
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
 // team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
-// mark, its marks kept; a heading with no id that links reach gets
-// the anchor they reach as its id. Asked for (--fix-footnotes), a note no
+// mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a heading
+// with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them.
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
+import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { links } from './link-list.js';
@@ -143,6 +144,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     for (const fix of found) words.push(fix);
   }
   if (words.length) keepAnchors(blocks, before);
+  // After the word fixes, so their paths into the list's item are the doc's as given; the paragraph keeps the list's path.
+  const lists = skip.has('list-single-item') ? [] : fixSingleItemLists(blocks);
   const headings = [];
   const empty = [];
   eachBlock(blocks, (b, path) => {
@@ -164,6 +167,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     for (const fix of removed.reverse()) fixes.push(fix);
   }
   for (const fix of words) fixes.push(fix);
+  for (const fix of lists) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   return { blocks, fixes };
 }

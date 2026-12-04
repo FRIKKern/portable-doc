@@ -1,0 +1,112 @@
+// toCreole writes a doc as WikiCreole 1.0 for wikis that take it: = headings, ** // {{{ }}} marks,
+// [[address|words]] links and [[page]] for another doc, {{src|alt}} images, * and # lists nested by
+// repeat, |= head cells, {{{ }}} code blocks, a callout as its bold label line, and the notes as a
+// numbered list at the end. Text Creole would read as markup gets its ~ escape, and a line of code
+// opening with }}} one space in, so no word becomes markup and no code ends its block early.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { toCreole } from './creole.js';
+import { writer } from './writers/creole.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const h = (level, value) => ({ type: 'heading', level, content: [t(value)] });
+const p = (...content) => ({ type: 'paragraph', content });
+const link = (href) => [{ type: 'link', attrs: { href } }];
+
+const GUIDE = {
+  title: 'Field guide',
+  blocks: [
+    h(2, 'Setup'),
+    p(t('Bring '), t('water', ['bold']), t(', '), t('not', ['italic']), t(' '), t('old', ['strike']), t(' maps; '), t('under', ['underline']), t(' read '), t('the wiki', link('https://example.com/wiki')), t(', see '), t('the trail', link('./trail.json')), t(', '), t('bad', link('javascript:alert(1)')), t(' and run '), t('pd go', ['code']), t('.')),
+    h(4, 'Packing'),
+    { type: 'list', items: [{ content: [t('Food')], children: [{ type: 'list', ordered: true, items: [[t('bread')], [t('cheese')]] }] }, [t('Tent')]] },
+    { type: 'list', task: true, items: [{ content: [t('Boots')], checked: true }, { content: [t('Map')] }] },
+    { type: 'table', head: [[t('Item')], [t('Weight')]], rows: [[[t('Tent')], [t('2 kg')]], [[t('Stove')], [t('=1 kg')]]] },
+    { type: 'code', lang: 'sh', value: 'echo "{{{"\n}}}\n  }}} done\n' },
+    { type: 'callout', tone: 'warning', title: 'Storms', content: [t('Turn back early')] },
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The ranger' },
+    { type: 'image', src: 'https://example.com/map.png', alt: 'The map' },
+    { type: 'divider' },
+    p(t('Open since 1999[1].')),
+    { type: 'footnote', notes: [{ text: 'Closed in winter.' }] },
+  ],
+};
+
+test('a guide with headings, marks, links, a nested list, a checklist, a table, code holding }}}, a callout, a quote, an image and a footnote writes the expected Creole', () => {
+  assert.equal(
+    toCreole(GUIDE),
+    [
+      '**Field guide**',
+      '== Setup',
+      'Bring **water**, //not// old maps; __under__ read [[https://example.com/wiki|the wiki]], see [[trail|the trail]], bad and run {{{pd go}}}.',
+      '==== Packing',
+      '* Food\n*# bread\n*# cheese\n* Tent',
+      '* ☒ Boots\n* ☐ Map',
+      '|=Item|=Weight|\n|Tent|2 kg|\n|Stove|~=1 kg|',
+      // A line opening with }}} gets one space more, which Creole takes away: the block ends only at the last line.
+      '{{{\necho "{{{"\n }}}\n   }}} done\n}}}',
+      '**Warning — Storms**\n\nTurn back early',
+      '“Leave no trace.”\\\\\n— The ranger',
+      '{{https://example.com/map.png|The map}}',
+      '----',
+      'Open since 1999[1].',
+      '# Closed in winter.',
+    ].join('\n\n') + '\n',
+  );
+  // A doc whose first heading says its title writes no lead line; a link to another doc with no words of its own is [[page]].
+  assert.equal(toCreole({ title: 'Setup', blocks: [h(1, 'Setup'), p(t('trail', link('trail.json#top')))] }), '= Setup\n\n[[trail]]\n');
+  assert.equal(toCreole([{ type: 'equation', tex: 'x^2', display: true }, { type: 'equation', tex: 'x_{i}' }]), '{{{\nx^2\n}}}\n\n{{{x_{i}}}}\n');
+  assert.equal(toCreole([p(t('a'), { type: 'hardBreak' }, t('b'))]), 'a\\\\\nb\n');
+  assert.equal(toCreole([]), '');
+  // render --format creole and MCP render write it through its writer file.
+  assert.equal(writer.format.write(GUIDE), toCreole(GUIDE));
+});
+
+test('text holding ** // [[ {{ {{{ ~ | and \\\\ is escaped with ~, as is a line that would open a block, and an unsafe address is its words alone', () => {
+  const out = toCreole([
+    p(t('**not bold** //not em// [[not a link]] {{not an image}} {{{not code}}} ~ a|b back\\slash x\\\\y')),
+    p(t('* not a list\n# not numbered\n= not a heading\n| not a table\n---- not a rule')),
+    h(2, 'Ends with ='),
+    p(t('click', link('javascript:alert(1)')), t(' '), t('top', link('#setup'))),
+    p(t('a }}} b', ['code'])),
+    { type: 'image', src: 'javascript:alert(2)', alt: 'Unsafe {{x}}' },
+    { type: 'image', src: 'maps/a b|c.png', alt: 'Local | map' },
+    p(t('see https://example.com/a//b and x'), t('*', ['bold'])),
+  ]);
+  assert.deepEqual(out.trimEnd().split('\n\n'), [
+    '~*~*not bold~*~* ~/~/not em~/~/ ~[~[not a link~]~] ~{~{not an image~}~} ~{~{~{not code~}~}~} ~~ a~|b back~\\slash x~\\~\\y',
+    '~* not a list\\\\\n~# not numbered\\\\\n~= not a heading\\\\\n~| not a table\\\\\n~---- not a rule',
+    '== Ends with ~=',
+    // Creole has no anchors: a link to a section of the doc is its words, as an unsafe one is.
+    'click top',
+    // Inline code holding }}}, which would end it early, is escaped text.
+    'a ~}~}~} b',
+    'Unsafe ~{~{x~}~}',
+    '{{maps/a%20b%7Cc.png|Local ~| map}}',
+    // A web address in text stays as written, so the wiki links it; a * beside bold is escaped.
+    'see https://example.com/a//b and x**~***',
+  ]);
+  assert.ok(!out.includes('javascript:'), 'no unsafe address');
+  // A heading's words opening or ending with = would move its level or close it: each such = is escaped.
+  assert.equal(toCreole([h(3, '= x =')]), '=== ~= x ~=\n');
+});
+
+test('a 1 MB doc of Creole markup as words, headings, lists and code is written in under 1 s of CPU, every mark the words made escaped', () => {
+  const evil = '**b** //i// [[javascript:x|y]] {{z.png|q}} {{{c}}} }}} ~ | \\\\ = * # ---- ';
+  const blocks = [];
+  for (let i = 0, size = 0; size < 1e6; i++, size += 330) {
+    blocks.push(h((i % 6) + 1, `${evil}${i}`), p(t(`${evil.repeat(2)} w${i}[1]`)), { type: 'list', items: [[t(`${evil}${i}`)]] }, { type: 'code', value: `}}}\n${evil}${i}` });
+  }
+  blocks.push({ type: 'footnote', notes: [{ text: evil }] });
+  const out = underBudget(1000, () => toCreole(blocks));
+  const n = (blocks.length - 1) / 4;
+  assert.equal(out.match(/^\{\{\{$/gm).length, n, 'one {{{ a code block');
+  assert.equal(out.match(/^\}\}\}$/gm).length, n, 'one }}} a code block, none from the code');
+  // Outside code, with each ~ escape taken out: no mark the words made.
+  const read = out.replace(/^\{\{\{\n[\s\S]*?\n\}\}\}$/gm, '').replace(/~./g, '');
+  assert.deepEqual(read.match(/\*\*|\/\/|\[\[|\]\]|\{\{|\}\}|\\\\|\|/g), null, 'no mark from the words');
+  assert.equal(read.match(/^=+ /gm).length, n, 'one heading line a heading');
+  assert.equal(read.match(/^[*#]+ /gm).length, n + 1, 'one line an item and the note');
+  assert.equal(read.match(/w\d+\[1\]/g).length, n, 'each footnote marker kept as typed');
+});
