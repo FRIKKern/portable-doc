@@ -60,9 +60,9 @@ export async function linkedByFile(files, io) {
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
  * `linkedAnchors` as fixDoc takes it; `tags` the allowed tags (lint.tags), each other one with a clear closest renamed to it;
- * `dateFormat` lint.dateFormat, each date that reads one way only written in it.
+ * `dateFormat` lint.dateFormat, each date that reads one way only written in it; `quotes` and `dash` lint.quotes and lint.dash (typography).
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash } = {}) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -73,7 +73,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   const before = target.diff ? structuredClone(input.doc) : undefined;
   // Tags first: a rename moves no block, so both keep the paths of the doc as read.
   const fixes = fixTags(input.doc, tags, skip);
-  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang };
+  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash };
   for (const f of fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates).fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));

@@ -114,7 +114,7 @@ export function lintFix(args, linkedAnchors, fileName) {
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

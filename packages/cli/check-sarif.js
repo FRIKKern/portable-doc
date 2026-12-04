@@ -42,6 +42,10 @@ export const LINT_OPTIONS = {
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
+  typography: [
+    { key: 'quotes', type: '"any", "curly" or "straight"', default: 'unset: the rule is off', meaning: 'The quotes the team writes: curly in the doc\'s meta.lang (\u201c \u201d for en, \u00ab \u00bb for nb and fr, \u201e \u201c for de), straight, or any to run the spacing and dash checks only.', example: 'curly' },
+    { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -57,7 +61,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'typography', 'terms']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -195,6 +199,12 @@ export const LINT_EXAMPLES = {
   'literal-markdown': {
     fails: [para('**Note** check the [tide tables](https://example.com/tides) before you sail.')],
     fixed: [para({ type: 'strong', children: [text('Note')] }, ' check the ', link(tides, 'tide tables'), ' before you sail.')],
+  },
+  typography: {
+    options: { quotes: 'curly' },
+    config: { lint: { quotes: 'curly' } },
+    fails: [para('Check the "tide tables" before you sail.')],
+    fixed: [para('Check the \u201ctide tables\u201d before you sail.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

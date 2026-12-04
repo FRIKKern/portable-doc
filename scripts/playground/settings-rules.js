@@ -5,6 +5,7 @@
 import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
+import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
@@ -24,6 +25,7 @@ export const RULE_OPTIONS = {
   'table-wide': [{ key: 'maxColumns', kind: 'number' }, { key: 'maxCellWords', kind: 'number' }],
   'image-heavy': [{ key: 'maxKB', kind: 'number' }],
   'date-format': [{ key: 'dateFormat', kind: 'choice', choices: Object.keys(DATE_FORMATS) }],
+  typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
