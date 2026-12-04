@@ -61,6 +61,7 @@ const SAMPLES = {
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
   check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]], kinds: [{ rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem' }] } }], name: ['rfcs/0001.json'] } },
   cite: { base: { docs: NAMED } },
+  translations: { base: { docs: NAMED }, args: { source: ['en', 'pt-BR'] } },
   config: { base: { config: { extends: './shared.json', lint: { maxWords: 120 } } }, args: { files: [{ 'shared.json': { extends: 'strict' } }] } },
   concat: { base: { docs: [DOC, DOC] }, args: { tag: ['billing'] }, with: { tag: { docs: [NAMED[0], { name: 'b.json', doc: DOC }] } } },
   convert: {
@@ -152,7 +153,7 @@ const SAMPLES = {
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },
   validate: { base: { doc: DOC } },
-  words: { base: { doc: DOC }, args: { docs: [NAMED], skip_types: [['code']], known: [['water']] }, with: { docs: { doc: undefined } } },
+  words: { base: { doc: DOC }, args: { docs: [NAMED], skip_types: [['code']], known: [['water']] }, with: { docs: { doc: undefined }, bigrams: { top: 10 } } },
 };
 
 const isDoc = (prop) => Array.isArray(prop.type) && prop.type.includes('object') && prop.type.includes('array');
