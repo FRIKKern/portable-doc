@@ -115,6 +115,7 @@
               "image-heavy",
               "date-format",
               "literal-markdown",
+              "emphasis-overuse",
               "alt-long",
               "terms"
             ]
@@ -189,6 +190,12 @@
           "minimum": 50,
           "maximum": 20000,
           "description": "The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc's folder, or a data: image in MCP and the playground."
+        },
+        "maxShare": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "description": "The most of a paragraph's words (from 12 words) that may be bold before emphasis-overuse warns, such as 0.34; it also names more than three paragraphs in a row opening in bold. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -487,6 +494,7 @@
           "image-heavy",
           "date-format",
           "literal-markdown",
+          "emphasis-overuse",
           "alt-long",
           "terms"
         ]
