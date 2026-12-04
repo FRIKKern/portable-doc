@@ -7,20 +7,20 @@
 // a #tag node's name or a meta.tags entry: every use of the tag, or of the part under the cursor (ops in
 // ops/oncall), nested tags too. Anywhere else, nothing.
 
+import { pointerOffsets } from './check-sarif.js';
 import { citedKeys, citations } from './citations.js';
 import { outline } from './doc-anchors.js';
 import { footnoteSites, unitOffsets } from './lsp-footnotes.js';
 import { model, resolve, siteAt } from './lsp-navigate.js';
 import { tagAt } from './lsp-rename-tag.js';
-import { docPointer, offsetAt, positionAt, valueEnd } from './lsp-text.js';
+import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } from './lsp-text.js';
 import { tagsOf } from './tags-core.js';
 
 export const TEXT = 1;
 export const READ = 2;
 
 /** On a marker or a note: note n (Text) and each [n] marker (Read); null off both, or with no footnote block. */
-function footnoteHighlights(text, position) {
-  const f = footnoteSites(text);
+function footnoteHighlights(text, position, f) {
   if (!f) return null;
   const offset = offsetAt(text, f.starts, position);
   const inside = (s) => offset >= s.start && offset <= s.end;
@@ -32,8 +32,16 @@ function footnoteHighlights(text, position) {
   return [...(note ? [mark(note, TEXT)] : []), ...f.markers.filter((x) => x.n === n).map((x) => mark(x, READ))];
 }
 
-/** On a cited @key: every @key citing it (Read); else null. */
-function citationHighlights(m, offset, mark) {
+// Per model, read once: the doc's citation sites and its headings.
+const citeSites = new WeakMap();
+const headsOf = new WeakMap();
+const once = (cache, m, make) => {
+  if (!cache.has(m)) cache.set(m, make());
+  return cache.get(m);
+};
+
+/** Each @key a citation in `m` names: { key, start, end }, from the @ to the key's end. */
+function citationSites(m) {
   const sites = [];
   let last;
   for (const { at } of citations(m.doc)) {
@@ -47,13 +55,19 @@ function citationHighlights(m, offset, mark) {
     // From the @ before the key to its end.
     for (const { key, index } of citedKeys(value)) sites.push({ key, start: units[index - 1] + m.shift, end: units[index + key.length] + m.shift });
   }
+  return sites;
+}
+
+/** On a cited @key: every @key citing it (Read); else null. */
+function citationHighlights(m, offset, mark) {
+  const sites = once(citeSites, m, () => citationSites(m));
   const hit = sites.find((s) => offset >= s.start && offset <= s.end);
   return hit ? sites.filter((s) => s.key === hit.key).map((s) => mark(s, READ)) : null;
 }
 
 /** On a tag: each use of it, or of a tag nested under it, the tag's own part only (Read); else null. */
 function tagHighlights(text, position, m, mark) {
-  const t = tagAt(text, position);
+  const t = tagAt(text, position, m);
   if (!t) return null;
   const out = [];
   for (const u of tagsOf(m.doc)) {
@@ -74,7 +88,7 @@ function anchorHighlights(m, text, position, offset, mark) {
     const s = m.at.get(docPointer(m.doc, pointer));
     return s === undefined ? null : { start: s + m.shift, end: valueEnd(m.body, s) + m.shift };
   };
-  const heads = outline(m.blocks);
+  const heads = once(headsOf, m, () => outline(m.blocks));
   const site = siteAt(m, text, position);
   let path = site?.path;
   if (!site) {
@@ -94,11 +108,23 @@ function anchorHighlights(m, text, position, offset, mark) {
   return [...[head, id].filter(Boolean).map((s) => mark(s, TEXT)), ...m.links.filter((l) => l.file === null && resolve(m, l.anchor, l.wiki) === path).map((l) => mark(l, READ))];
 }
 
+// The last text read, with its footnotes and model. The editor asks again on each cursor move, mostly in a doc
+// that has not changed, and reading a 5,000-block doc (parse, offsets, model) cost more than finding the highlights.
+let lastRead = { text: null };
+function readOf(text) {
+  if (lastRead.text === text) return lastRead;
+  const read = parseText(text);
+  // One read for the footnote, tag and anchor paths: each parsed the text and found its offsets on its own.
+  const parsed = read && { ...read, at: pointerOffsets(read.body), starts: lineStarts(text) };
+  lastRead = { text, notes: parsed && footnoteSites(text, parsed), m: parsed && model(text, parsed) };
+  return lastRead;
+}
+
 /** The DocumentHighlights at `position` in a doc's text: its target (Text) and every reference to it (Read); [] for none. */
 export function documentHighlights(text, position) {
-  const notes = footnoteHighlights(text, position);
+  const { notes: f, m } = readOf(text);
+  const notes = footnoteHighlights(text, position, f);
   if (notes) return notes;
-  const m = model(text);
   if (!m) return [];
   const offset = offsetAt(text, m.starts, position);
   const mark = (s, kind) => ({ range: m.range(s.start, s.end), kind });

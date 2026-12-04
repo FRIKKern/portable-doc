@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { READ, TEXT, documentHighlights } from './lsp-highlight.js';
 
 const LINES = [
@@ -82,7 +82,7 @@ test('on plain text, a key or bad JSON: nothing', () => {
   assert.deepEqual(documentHighlights('{ "blocks": [', { line: 0, character: 3 }), []);
 });
 
-test('a 5,000-block doc answers within the budget', () => {
+test('a 5,000-block doc answers within the budget', (t) => {
   const blocks = [];
   for (let i = 0; i < 1250; i++) {
     blocks.push(
@@ -96,13 +96,17 @@ test('a 5,000-block doc answers within the budget', () => {
   const rows = blocks.map((b) => JSON.stringify(b));
   const text = `{"blocks": [\n${rows.join(',\n')}\n]}\n`;
   const on = (row, needle, after) => ({ line: row + 1, character: rows[row].indexOf(needle) + after });
-  const found = underBudget(2000, () => [
+  const started = process.cpuUsage();
+  const found = [
     documentHighlights(text, on(1, '#setup', 2)),
     documentHighlights(text, on(2, '[1]', 1)),
     documentHighlights(text, on(2, '"ops"', 2)),
     documentHighlights(text, on(3, 'smith', 1)),
     documentHighlights(text, on(5000, 'Setup', 1)),
-  ]);
+  ];
+  const { user, system } = process.cpuUsage(started);
+  t.diagnostic(`5 calls on 5,000 blocks: ${Math.round((user + system) / 1000)} ms of CPU`);
+  withinBudget(1000, user + system, '5 calls on 5,000 blocks');
   assert.deepEqual(
     found.map((f) => f.length),
     [1251, 418, 1250, 1250, 1251],
