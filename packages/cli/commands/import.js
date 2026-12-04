@@ -185,6 +185,9 @@ A Typst file (.typ) imports without running any of its code: headings with their
 checklists, term lists and #table as tables, raw blocks, maths as its source, figures, footnotes and #set document.
 Jira wiki markup (.jira, an issue's or comment's text; convert --from jira) imports too: h1. headings, marks, [links],
 nested * and # lists, || tables, {code}, {quote}, panels as callouts and !images! (never fetched); other macros noticed.
+A Gemini gemtext page (.gmi, .gemini; convert --from gemtext) imports too: # headings (a first-line # the title), * lists,
+quotes, \`\`\` blocks as code, and => links on the paragraph above when it holds their words, else a list; an image
+address an image; nothing is fetched.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
