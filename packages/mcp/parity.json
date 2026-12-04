@@ -54,7 +54,7 @@
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--per-tag": "per_tag", "--tags": "tags" } },
     "find": { "tool": "find", "flags": { "--type": "type", "--regex": "regex", "--json": { "none": "format" }, "--files": { "none": "file" } } },
     "format": { "tool": "format", "flags": {
-      "--canonical": "canonical", "--indent": "indent", "--headings": "headings", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
+      "--canonical": "canonical", "--indent": "indent", "--headings": "headings", "--sort-sections": "sort_sections", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
       "--staged": { "none": "git" }, "--since": { "none": "git" }, "--stdin-filename": { "none": "file" } } },
     "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": "format" } },
     "graph": { "tool": "graph", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },

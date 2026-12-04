@@ -31,6 +31,7 @@ const ROWS = [
   ['excerpt', '--chars', [file], { min: 20, max: 1000 }],
   ['explain', '--max-errors', [file], { max: 1000 }],
   ['format', '--headings', [file, '--check'], { max: 6 }],
+  ['format', '--sort-sections', [file, '--check'], { max: 6 }],
   ['feed', '--limit', [dir, '--base-url', 'https://example.org/', '-o', path.join(dir, 'feed.xml')], {}],
   ['graph', '--max-depth', [dir, '--from', 'boats.json'], {}],
   ['history', '--limit', [file], {}],
