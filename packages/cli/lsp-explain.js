@@ -23,7 +23,7 @@ export function docsHref(code) {
   if (CODES.includes(code)) return `${DOCS_SITE}codes.html#${encodeURIComponent(code)}`;
   if (RULES.includes(code)) return `${DOCS_SITE}lint-rules.html#${encodeURIComponent(code)}`;
   if (code === 'dead-link') return `${DOCS_SITE}cli.html#links`;
-  if (code === 'overdue') return `${DOCS_SITE}cli.html#tasks`;
+  if (code === 'overdue' || code === 'bad-due') return `${DOCS_SITE}cli.html#tasks`;
   if (code === 'stale-toc') return `${DOCS_SITE}cli.html#toc`;
   if (code === 'citation-missing') return `${DOCS_SITE}cli.html#lsp`;
   if (isBudget(code) || code === 'unknown-var' || code === 'unsafe-var') return `${DOCS_SITE}cli.html#check`;

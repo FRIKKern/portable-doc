@@ -45,6 +45,7 @@ function samples({ git = false } = {}) {
 // How each command runs for the check; a function gets the samples folder. `call` runs it in place of
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
+  accessibility: { args: (d) => ['accessibility', d, '--json'] },
   anchors: { args: (d) => ['anchors', d, '--json'] },
   append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
@@ -83,6 +84,8 @@ const RUNS = {
   tags: { args: (d) => ['tags', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
   terms: { args: (d) => ['terms', '--suggest', d, '--json'] },
+  // b.nb.json lacks b.json's section and a.json has no nb: an incomplete and a missing problem.
+  translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },

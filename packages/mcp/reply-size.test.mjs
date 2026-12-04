@@ -145,6 +145,8 @@ const CASES = [
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
+  ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],
@@ -153,6 +155,8 @@ const CASES = [
   ['config', 'config', { config: { extends: 'strict', lint: { maxWords: 120 } } }],
   // No arguments: one row per format of the two tables, a few kilobytes.
   ['formats', 'formats', {}],
+  // The 2 MiB doc and an empty translation of it: every heading is a section the translation lacks.
+  ['translations', 'translations', { docs: [{ name: 'doc.json', doc: DOC }, { name: 'doc.nb.json', doc: { blocks: [] } }] }],
   ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
 ];
 

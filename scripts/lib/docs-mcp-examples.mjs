@@ -52,6 +52,7 @@ const NOTEBOOK = {
 
 /** Each tool's example arguments, by tool name; a row may instead be { reason } when a tool cannot show a call. */
 export const EXAMPLES = {
+  accessibility: { docs: DOCS },
   anchors: { doc: MOORINGS, before: { ...MOORINGS, blocks: [{ type: 'heading', level: 2, text: 'Mooring' }, para('south-pier', 'Tie up at the south pier.')] } },
   assets: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }, { id: 'logo', type: 'image', src: '../shared/logo.png', alt: 'Harbour office' }] }, name: 'harbour/tides.json' },
   apply_ops: { doc: MOORINGS, ops: [{ op: 'patch-block', id: 'north-pier', patch: { text: 'Tie up at the south pier.' } }] },
@@ -66,6 +67,7 @@ export const EXAMPLES = {
   concat: { docs: [TIDES, MOORINGS] },
   config: { config: { extends: './team.json', lint: { maxWords: 120 } }, files: { 'team.json': { extends: 'strict', exclude: ['drafts/**'] } } },
   formats: {},
+  translations: { docs: [{ name: 'tides.json', doc: TIDES }, { name: 'moorings.json', doc: MOORINGS }, { name: 'tides.nb.json', doc: { ...TIDES, blocks: TIDES.blocks.slice(0, 1) } }] },
   convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
   excerpt: { doc: TIDES, words: 8 },

@@ -1,10 +1,12 @@
 {
-  "description": "stats <folder> --json: each doc's counts and the total; with --since, since names the ref and each doc has then, now and delta; with --by folder, folders in place of docs", "type": "object",
+  "description": "stats <folder> --json: each doc's counts and the total; with --since, since names the ref and each doc has then, now and delta; with --by folder, folders in place of docs; with --by tag, kind or owner, groups and overlap", "type": "object",
   "additionalProperties": false, "required": ["total"],
   "properties": {
     "since": {"type": "string"},
     "by": {"type": "string"}, "depth": {"type": "number"},
     "folders": {"type": "array", "items": {"type": "object", "required": ["folder"], "properties": {"folder": {"type": "string"}}}},
+    "groups": {"type": "array", "items": {"type": "object", "required": ["group", "docs", "words", "minutes"], "properties": {"group": {"type": "string"}, "docs": {"type": "number"}, "words": {"type": "number"}, "minutes": {"type": "number"}}}},
+    "overlap": {"type": "boolean"},
     "docs": {
       "type": "array",
       "items": {

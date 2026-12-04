@@ -23,7 +23,7 @@ export const DOMAINS = Symbol('domains');
 export const HEADING_MAX_WORDS = Symbol('headingMaxWords');
 /** Where withConfig puts config's lint.allowHosts, the hosts link-local leaves alone: a symbol, as only the config argument gives them. */
 export const ALLOW_HOSTS = Symbol('allowHosts');
-/** Where withConfig puts config's lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits): a symbol, as only the config argument gives them. */
+/** Where withConfig puts config's lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits) and lint.maxShare (emphasis-overuse's): a symbol, as only the config argument gives them. */
 export const LIMITS = Symbol('limits');
 /** Where withConfig puts config's lint.dateFormat, the form date-format holds dates to: a symbol, the same. */
 export const DATE_FORMAT = Symbol('dateFormat');
@@ -37,7 +37,7 @@ export function configSchema(budget) {
     type: 'object',
     description:
       'a portable-doc.json as an object, such as { "lint": { "ignore": ["long-paragraph"], "terms": { "e-mail": "email" } } }, applied as the CLI applies the file: ' +
-      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out), lint.tags (the allowed tags: tag-unknown names each other tag with the closest, and fix renames a clear one), lint.domains (the hosts links may go to: link-domain names each other http or https host with the closest), lint.headingMaxWords (the most words heading-long lets a heading hold, 3 to 50, default 12), lint.allowHosts (the team's own hosts link-local leaves alone), lint.dateFormat (iso, long, us-long, dmy, dmy-dot or mdy: date-format names each date in another form, and fix rewrites one that reads one way only), lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits; image-heavy weighs data: images, as there are no files)${budget ? ', and budget' : ''}; ` +
+      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out), lint.tags (the allowed tags: tag-unknown names each other tag with the closest, and fix renames a clear one), lint.domains (the hosts links may go to: link-domain names each other http or https host with the closest), lint.headingMaxWords (the most words heading-long lets a heading hold, 3 to 50, default 12), lint.allowHosts (the team's own hosts link-local leaves alone), lint.dateFormat (iso, long, us-long, dmy, dmy-dot or mdy: date-format names each date in another form, and fix rewrites one that reads one way only), lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits; image-heavy weighs data: images, as there are no files), lint.maxShare (the most of a paragraph's words emphasis-overuse lets be bold, 0.1 to 0.9; off when unset)${budget ? ', and budget' : ''}; ` +
       `exclude and format are checked and left alone${budget ? ', and so is budget.paths, as one doc has no folder' : ', and so is budget'}. ` +
       'An unknown key or a wrong value is InvalidParams with the reader\'s own message. A separate argument given beside it wins: ignore or only replaces both of its rule lists',
   };

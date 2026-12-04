@@ -343,6 +343,21 @@ export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.so
 const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
 
 /**
+ * For a file read from disk, whether a plain file `name` (no folder part, not a link) sits in its folder;
+ * nothing is opened. A man page's SEE ALSO links to a page beside it by this. Undefined for stdin.
+ */
+const besideOf = (file) =>
+  typeof file !== 'string' || file === '' || file === '-'
+    ? undefined
+    : (name) => {
+        try {
+          return /^[\w+-][\w.+-]*$/.test(name) && fs.lstatSync(path.join(path.dirname(file), name)).isFile();
+        } catch {
+          return false;
+        }
+      };
+
+/**
  * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
  * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
  * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
@@ -351,7 +366,7 @@ const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
  */
 export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images, thread, row: given } = {}, rows = TEXT_READS) {
   const row = given ?? formatOf(file, text, rows) ?? MARKDOWN;
-  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread });
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images, thread, beside: besideOf(file) });
   if (out.failure) return out;
   const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
   return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
