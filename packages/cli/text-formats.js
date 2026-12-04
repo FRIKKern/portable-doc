@@ -8,4 +8,4 @@ import { WRITER_FILES } from '#text-writer-files';
 import { formatTable } from './writer-rows.js';
 
 /** The text tabs, as formats.js describes them, in their writers' order. */
-export const TEXT_FORMATS = Object.freeze(formatTable(WRITER_FILES).filter((row) => row.label));
+export const TEXT_FORMATS = formatTable(WRITER_FILES).filter((row) => row.label);

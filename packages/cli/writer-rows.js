@@ -61,7 +61,7 @@ export function writerFiles(files) {
 const byOrder = (a, b) => a.order - b.order || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 /** The render formats of `writers`, in each writer's `order` (then by name): formats.js's table. */
-export const formatTable = (writers) => Object.freeze(writers.filter((w) => w.format).map((w) => ({ order: w.order, key: w.format.name, row: w.format })).sort(byOrder).map((x) => x.row));
+export const formatTable = (writers) => writers.filter((w) => w.format).map((w) => ({ order: w.order, key: w.format.name, row: w.format })).sort(byOrder).map((x) => x.row);
 
 /** The registry's writers of `writers`, in each one's `order` (then by name), without their order. */
 export const registryTable = (writers) =>
