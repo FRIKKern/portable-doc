@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { meterFor } from '@portable-doc/text';
 import { isFolder } from './check.js';
+import { textInside } from './import-file.js';
 import { markdownDoc } from './import-kit.js';
 import { withIds } from './import-ids.js';
 import { dotRelative } from './import-url.js';
@@ -118,10 +119,9 @@ export function importWiki(folder, out, { ids = false, limits } = {}) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
   if (meter.over) notices.push({ code: meter.limits.notice, path: '', fix: `pages past the import's work budget of ${meter.limits.budget} left out` });
-  const read = (page) => {
-    if (fs.statSync(path.join(folder, page)).size > meter.limits.budget) throw new Error(`the page is over the import's work budget of ${meter.limits.budget}`);
-    return fs.readFileSync(path.join(folder, page), 'utf8');
-  };
+  // Each page, the sidebar too, through fileInside (import-file.js): the folder's own regular file, one name, no FIFO.
+  let root;
+  const read = (page) => textInside((root ??= fs.realpathSync(folder)), page, meter.limits.budget);
   const pages = all.filter((p) => !LEFT_OUT.test(p));
   const indexName = pages.some((p) => key(p) === 'index') ? 'wiki-index.json' : 'index.json';
   for (const p of all) if (LEFT_OUT.test(p)) notices.push({ code: 'wiki_page_left_out', path: p, fix: `the sidebar and footer are the wiki's navigation; the sidebar is ${indexName}, its order each page's meta.order` });
