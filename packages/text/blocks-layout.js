@@ -3,7 +3,7 @@
 // notes, pipelines, tables of contents, file trees, diffs, embeds.
 
 import { stringOf } from './number-text.js';
-import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
+import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, safeUrl, str, tableOut } from './util.js';
 import { body, bodyOf, codeSource, linked } from './blocks-prose.js';
 import { fileOfDiff } from './fence-types-import.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -264,6 +264,8 @@ function diff(b, ctx) {
 
 /** At most this many embeds expand in one render; the rest show their target. */
 const MAX_EMBEDS = 100;
+// An embed's target that is a web address, written as a link.
+const WEB_TARGET = /^https?:\/\/[^/\s]/i;
 
 function embed(b, ctx) {
   const target = str(b.target);
@@ -274,7 +276,12 @@ function embed(b, ctx) {
   const doc = Object.hasOwn(embeds, target) ? embeds[target] : undefined;
   const blocks = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : null;
   const { state } = ctx;
-  if (!blocks || state.open.includes(target) || state.expanded >= MAX_EMBEDS) return ctx.line(`↪ ${target}`);
+  if (!blocks || state.open.includes(target) || state.expanded >= MAX_EMBEDS) {
+    // A web address (a video, a map, a form) is a link a reader can follow; a doc's name, or any
+    // other address (javascript:, data:, file:), is its words alone.
+    const url = WEB_TARGET.test(target) ? safeUrl(target) : null;
+    return url ? ctx.start(`↪ ${ctx.link('', url)}`) : ctx.line(`↪ ${target}`);
+  }
   state.expanded++;
   state.open.push(target);
   try {

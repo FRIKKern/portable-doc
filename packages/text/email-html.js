@@ -35,6 +35,9 @@ const S = {
   td: `border-bottom:1px solid ${RULE};padding:10px 12px;vertical-align:top`,
   callout: `border:1px solid ${RULE};border-radius:12px;padding:18px 22px 20px;color:${INK};margin:20px 0`,
   calloutHead: `font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED};margin:0 0 6px`,
+  details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
+  summary: 'cursor:pointer;font-weight:bold',
+  detailsBody: 'margin-top:8px',
 };
 const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
 
@@ -154,6 +157,14 @@ function callout(b, depth) {
   return tag('div', S.callout, head + (text ? tag('p', S.p, text) : '') + rest);
 }
 
+// A fold as goldens/email.html writes it: a mail app with no <details> shows the summary, then the body.
+function expandable(b, depth) {
+  const summary = escapeHtml(nonblank(b.summary).replace(/\s+/g, ' '));
+  const rest = blocks(asList(fieldOf(b, 'blocks')), depth + 1);
+  if (summary === '' && rest === '') return '';
+  return tag('details', S.details, tag('summary', S.summary, summary) + tag('div', S.detailsBody, rest), b.open === true ? ' open' : '');
+}
+
 function code(b) {
   const source = codeSource(b).replace(/\n+$/, '');
   return source.trim() === '' ? '' : tag('pre', S.pre, `<code>${escapeHtml(source)}</code>`);
@@ -192,6 +203,7 @@ function block(b, depth) {
   switch (type) {
     case 'quote': case 'blockquote': case 'pullquote': return quote(b);
     case 'callout': return callout(b, depth);
+    case 'expandable': return expandable(b, depth);
     case 'code': return code(b);
     // A mail app shows no math: an equation is its own paragraph, as plain text writes it (E = mc²).
     case 'equation': return str(b.tex).trim() === '' ? '' : tag('p', S.p, escapeHtml(texText(str(b.tex).trim())));

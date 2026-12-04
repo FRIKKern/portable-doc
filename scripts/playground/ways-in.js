@@ -16,16 +16,18 @@ const pretty = (value) => JSON.stringify(value, null, 2);
 
 /**
  * An imported doc ({ text, blocks, notices } or { error }) as a way in gives it: in the status how many
- * blocks it made `from`, how many notices the import gave and where the first one is.
+ * blocks it made `from`, how many notices the import gave and where the first one is; in `notes` the
+ * notices with the `source` text they were read from and its `name`, for the Import notices panel.
  */
-function imported(made, from) {
+function imported(made, from, source, name = from) {
   if (made.error) return { error: made.error };
   const said = `Made a doc of ${made.blocks} ${made.blocks === 1 ? 'block' : 'blocks'} from ${from}.`;
+  const notes = { name, source, notices: made.notices };
   const [first] = made.notices;
-  if (!first) return { text: made.text, status: said };
+  if (!first) return { text: made.text, status: said, notes };
   const count = made.notices.length;
   const where = `${first.cell ? ` in cell ${first.cell}` : ''}${first.line ? ` at line ${first.line}` : ''}`;
-  return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${where}.` };
+  return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${where}.`, notes };
 }
 
 /**
@@ -36,12 +38,12 @@ export const WAYS_IN = Object.freeze({
   /** JSON typed or pasted into the editor, or the editor's own JSON formatted. Going in clears any message. */
   typed: (text) => (overCap(text) ? { error: `The doc is too big for the editor (over ${MB} MB)` } : { text, status: '' }),
   /** Markdown pasted in the Markdown box: its doc's JSON, and in the status how many notices the import gave and the first one's code. */
-  markdown: (markdown) => imported(docFromMarkdown(markdown), 'the Markdown'),
+  markdown: (markdown) => imported(docFromMarkdown(markdown), 'the Markdown', markdown),
   /**
    * HTML pasted from a web page or Google Docs into the Markdown box or an empty editor, read by the
    * HTML import (paste-html.js): its doc's JSON, each block a fresh id, and the import's notices as the Markdown way says them.
    */
-  html: (html) => imported(docFromHtml(html), 'the pasted page'),
+  html: (html) => imported(docFromHtml(html), 'the pasted page', html),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
    * text()), by its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is; any
@@ -64,12 +66,12 @@ export const WAYS_IN = Object.freeze({
     const json = type ? !type.read : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
     if (!type) {
-      const made = WAYS_IN.markdown(text);
-      return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+      const made = imported(docFromMarkdown(text), 'the Markdown', text, file.name);
+      return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
     }
     const read = type.read(text, file.name);
-    const made = imported(read, read.from ?? type.from);
-    return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+    const made = imported(read, read.from ?? type.from, text, file.name);
+    return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}`, notes: made.notes };
   },
   /** A share link in the page's hash, on load and on hashchange. */
   link: async (hash) => {
@@ -91,10 +93,11 @@ export const WAYS_IN = Object.freeze({
 const settle = (taken, current) =>
   taken.error
     ? { text: current, entered: false, error: taken.error, status: `${taken.error}. The editor still holds your doc.` }
-    : { text: taken.text ?? current, entered: taken.text !== undefined, status: taken.status };
+    : { text: taken.text ?? current, entered: taken.text !== undefined, status: taken.status, notes: taken.notes ?? null };
 
 /**
- * What the editor holds once `input` comes in by `way`: { text, entered, status, error }.
+ * What the editor holds once `input` comes in by `way`: { text, entered, status, error, notes }, `notes`
+ * an import's { name, source, notices } (null for a way that imports nothing).
  * A refused input leaves `current`, the editor's text, as it was. Synchronous for a
  * synchronous way, so typing never waits.
  */
@@ -115,8 +118,9 @@ const DEBOUNCE_MS = 200;
  * replaced (one level); the next typed text, the Undo itself too, clears it.
  * `base` is the text the doc was opened with, by any way but typing (null for a restored draft),
  * for the Changes tab; typing back the text a replace threw out (the Undo) puts back its base too.
+ * `onNotes(notes)` hears each doc that comes in by a way other than typing: its import's notes, or null.
  */
-export function useEditorDoc(initial) {
+export function useEditorDoc(initial, onNotes) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
@@ -138,6 +142,7 @@ export function useEditorDoc(initial) {
   const apply = (way, before, next, now) => {
     if (next.status !== undefined) say(next.status);
     if (!next.entered) return false;
+    if (way !== 'typed') onNotes?.(next.notes);
     const offer = way === 'typed' ? null : replaced(before, next.text);
     if (offer) saveReplaced(pageStorage(), offer.undo);
     // Typing ends the offer; the same doc coming in again leaves the one already made.
