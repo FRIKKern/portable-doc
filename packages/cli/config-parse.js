@@ -4,6 +4,7 @@
 
 import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
+import { kindsWrong } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { LIMITS } from './lint-table-image.js';
@@ -13,7 +14,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -41,7 +42,7 @@ const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -131,5 +132,9 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (data.extends !== undefined && !(typeof data.extends === 'string' && data.extends !== '')) throw bad('"extends" must be "strict", "relaxed" or the path, from this file\'s folder, of a shared portable-doc.json', ['extends']);
   const journal = data.journal ?? null;
   if (journal !== null && !(typeof journal === 'string' && journal !== '')) throw bad('"journal" must be the folder, from this file\'s folder, new --daily writes the day\'s note into, such as "journal"', ['journal']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal };
+  // kinds: each doc kind's required sections, which check's structure check holds its docs to (kinds.js).
+  const kinds = data.kinds ?? null;
+  const kindsBad = kinds === null ? null : kindsWrong(kinds);
+  if (kindsBad) throw bad(shown(kindsBad.what), ['kinds', ...kindsBad.at], kindsBad.near);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds };
 }
