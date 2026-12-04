@@ -2,8 +2,8 @@
 // The find MCP tool. tools.js lists this file as the tool find, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { MAX_MATCHES, SNIPPET, find } from '../find.js';
-import { clip } from '../section.js';
+import { MAX_MATCHES, SNIPPET, find } from '../../cli/find.js';
+import { clip } from '../../cli/section.js';
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
 import { MATCH_TIME_MS, MAX_PATTERN, withinTime } from '../time-limit.js';

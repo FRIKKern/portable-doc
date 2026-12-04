@@ -7,7 +7,7 @@ import { TOOLS, callTool } from './tools.js';
 
 export { TOOLS } from './tools.js';
 export { PROMPTS } from './prompts.js';
-export { applyOp, applyOps } from './ops/apply.js';
+export { applyOp, applyOps } from '../cli/ops/apply.js';
 
 const ToolCall = CallToolRequestSchema.pick({ method: true }).loose();
 

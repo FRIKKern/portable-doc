@@ -8,7 +8,7 @@ import { closest } from '../../cli/shared.js';
 import { validate } from '@portable-doc/validate';
 import { PLACEHOLDER_NAME, TEMPLATES, fillTemplate } from '../../cli/templates.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 
 export const order = 260;
 export const help = 'start a doc from the guide, changelog or meeting starter, or shaped like a doc, titled';

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Table edits of `portable-doc lsp` on the cell under the cursor, of kind refactor.rewrite.table: Add row
 // below, Add column right, Delete this row, Delete this column and Sort by this column (ascending, then
-// descending once it is sorted). The shape changes are apply_ops' table ops (packages/mcp/ops/table.js):
+// descending once it is sorted). The shape changes are apply_ops' table ops (ops/table.js):
 // their new row or column is moved into place, cell marks and the head row are kept, and cols stays in
 // step with the columns. A num or delta column sorts by number, the rest by text; the head row stays on
 // top. The table is laid out as format writes it; an action is offered only when the doc it gives
@@ -13,16 +13,11 @@ import { eachBlock } from './block-walk.js';
 import { pointerOffsets } from './check-sarif.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { lossyAt } from './json.js';
+import * as ops from './ops/table.js';
 import { isRenderable, jsonSafe } from './shared.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } from './lsp-text.js';
 
 const KIND = 'refactor.rewrite.table';
-// The ops are loaded here, not imported: a copy of the cli without packages/mcp beside it (the command
-// folder tests copy cli/ alone) still loads `lsp`, and offers no table edits.
-const ops = await import('../mcp/ops/table.js').catch((e) => {
-  if (e?.code === 'ERR_MODULE_NOT_FOUND') return null;
-  throw e;
-});
 const project = (table) => ops.project(table);
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const cellsOf = (row) => (Array.isArray(row) ? row : row.cells);
@@ -106,7 +101,7 @@ function cellAt(doc, body, shift, offset) {
 /** The table edits for `params` (an LSP codeAction request's) over `text`; [] when params.context.only leaves them out. */
 export function tableActions(text, params) {
   const only = params.context?.only;
-  if (!ops || (only && !only.some((k) => KIND === k || KIND.startsWith(`${k}.`)))) return [];
+  if (only && !only.some((k) => KIND === k || KIND.startsWith(`${k}.`))) return [];
   if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return [];
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc) || lossyAt(parsed.body)) return [];

@@ -1,4 +1,4 @@
-import { closest } from '../../cli/shared.js';
+import { closest } from '../shared.js';
 import { lowerEditorOp } from './intents.js';
 import { applyPatch, foldBatch } from './patch.js';
 import { withDecodeMemo } from './persist.js';

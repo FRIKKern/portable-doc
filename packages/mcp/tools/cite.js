@@ -4,7 +4,7 @@
 
 import { blockIds } from '../../cli/citations.js';
 import { citeReport } from '../../cli/commands/cite.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_CITE_DOCS = 500;

@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_NODES, measure } from './limits.js';
-import { clip } from './section.js';
+import { clip } from '../cli/section.js';
 import { bad } from './tool-kit.js';
 
 export { MAX_REPLY_BYTES } from './tool-kit.js';

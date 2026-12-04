@@ -466,6 +466,9 @@ export function footnoteBlock(blocks: unknown): { block: { type: 'footnote'; not
 /** Writes each [n] marker in a text node of `blocks` whose n `renumber` maps as [renumber.get(n)], in place; footnote blocks and code left alone. */
 export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, number>): void;
 
+/** `href` cleaned when the writers keep it as a link (http(s), mailto, tel, /path, #anchor, ?query, ./ or ../), else null. */
+export function safeUrl(href: unknown): string | null;
+
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts

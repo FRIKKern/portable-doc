@@ -6,7 +6,7 @@ import { validate } from '@portable-doc/validate';
 import { getBlock } from '../../cli/commands/get.js';
 import { replaceBlock } from '../../cli/commands/set.js';
 import { Refused, editTable } from '../../cli/commands/table.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const OPS = ['sort', 'transpose', 'add_column', 'remove_column', 'drop_empty_rows'];

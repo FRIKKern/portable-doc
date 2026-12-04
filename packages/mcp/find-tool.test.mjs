@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { MAX_MATCHES } from './find.js';
+import { MAX_MATCHES } from '../cli/find.js';
 import { TOOLS, callTool } from './tools.js';
 
 const para = (value, id) => ({ ...(id ? { id } : {}), type: 'paragraph', content: [{ type: 'text', value }] });

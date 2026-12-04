@@ -2,7 +2,7 @@
 // problem in one list, filtered by words in any order, folded as Find folds them (the same fold()).
 // The rows come from what the page already works out: the Outline's headingsOf, the Blocks tab's
 // treeOf and the Check tab's checkTabOf rows. No browser needed: tests call these.
-import { fold } from '../../packages/mcp/find.js';
+import { fold } from '../../packages/cli/find.js';
 import { anchors } from '../../packages/cli/anchors.js';
 import { prettyBytes } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';

@@ -7,7 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { rewriteLinks } from '../../cli/commands/rename.js';
 import { retitle } from '../../cli/rename-title.js';
 import { isName, named } from '../graph.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MIN_RENAME_DOCS = 2;

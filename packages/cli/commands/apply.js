@@ -97,8 +97,8 @@ export async function run(args, io) {
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
 
-  // Imported here, not at the top: the ops live in the MCP package, and only this command needs them.
-  const { applyOps } = await import('../../mcp/ops/apply.js');
+  // Imported here, not at the top: only this command needs the ops.
+  const { applyOps } = await import('../ops/apply.js');
   const applied = applyOps(input.doc, ops);
   if (!applied.ok) {
     if (opts.json) return io.stdout(jsonText({ ok: false, op: applied.index, error: applied.error })), 1;

@@ -4,7 +4,7 @@
 
 import { listTypes, typeDetail } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from '../catalog.js';
 import { LOCAL, bad, result } from '../tool-kit.js';
 

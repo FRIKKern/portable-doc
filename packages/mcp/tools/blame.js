@@ -4,7 +4,7 @@
 
 import { blameRows } from '../../cli/blame-walk.js';
 import { asDoc } from '../../cli/diff-core.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_BLAME_VERSIONS = 200;

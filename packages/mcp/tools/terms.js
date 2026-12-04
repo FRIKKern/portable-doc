@@ -3,7 +3,7 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { suggest } from '../../cli/commands/terms.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_TERMS_DOCS = 200;

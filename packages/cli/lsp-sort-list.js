@@ -10,6 +10,7 @@ import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from './block-walk.js';
 import { pointerOffsets } from './check-sarif.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
+import { fold as findFold } from './find.js';
 import { laidWith } from './format-indent.js';
 import { lossyAt } from './json.js';
 import { isRenderable } from './shared.js';
@@ -18,13 +19,7 @@ import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } fro
 // Its own sub-kind, so a client asking for refactors gets them and the other list refactors stay apart.
 const KIND = 'refactor.rewrite.list';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-// find's fold is loaded here, not imported: a copy of the cli without packages/mcp beside it (the command
-// folder tests copy cli/ alone) still loads `lsp`, and folds accents only.
-const find = await import('../mcp/find.js').catch((e) => {
-  if (e?.code === 'ERR_MODULE_NOT_FOUND') return null;
-  throw e;
-});
-const fold = (s) => (find ? find.fold(s).folded : s.normalize('NFKD').replace(/\p{M}/gu, ''));
+const fold = (s) => findFold(s).folded;
 
 /** A list item's own words: a string or number, an inline array, or { content | text }. */
 function itemText(item) {

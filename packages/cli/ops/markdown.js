@@ -5,8 +5,8 @@
 // does; replace-section swaps the blocks of the section that tool cuts, keeping the heading unless
 // keep_heading is false. The edit lands as the doc's new block list, so the batch's checks still hold.
 import { IMPORT_WORK, readMarkdown } from '@portable-doc/text';
-import { eachBlock } from '../../cli/block-walk.js';
-import { fillIds } from '../../cli/commands/ids.js';
+import { eachBlock } from '../block-walk.js';
+import { fillIds } from '../commands/ids.js';
 import { place, pointerOf, section } from '../section.js';
 import { SPLICED } from './patch.js';
 import { isMap, isString, refusal } from './terms.js';

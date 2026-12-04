@@ -11,7 +11,7 @@ import { addresses } from '../../cli/link-list.js';
 import { closest } from '../../cli/shared.js';
 import { pathHref } from '../../cli/wikilink-links.js';
 import { isName, named } from '../graph.js';
-import { clip, missed, place, pointerOf, section } from '../section.js';
+import { clip, missed, place, pointerOf, section } from '../../cli/section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MIN_MOVE_DOCS = 1;

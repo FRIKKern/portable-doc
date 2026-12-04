@@ -2,7 +2,7 @@
 // The get MCP tool. tools.js lists this file as the tool get, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { getBlock } from '../../cli/commands/get.js';
 import { anchorKeys, byAnchor } from '../../cli/anchor-key.js';
 import { closest } from '../../cli/shared.js';

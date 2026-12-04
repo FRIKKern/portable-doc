@@ -1,6 +1,6 @@
 // The find tool: each block, nested ones too, whose plain text holds some words.
 import { toPlainText } from '@portable-doc/text';
-import { eachBlock } from '../cli/block-walk.js';
+import { eachBlock } from './block-walk.js';
 import { headingsAbove } from './heading-above.js';
 import { nearWords } from './near-words.js';
 

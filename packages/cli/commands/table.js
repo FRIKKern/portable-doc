@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc table`: sort, transpose, add or remove a column of, or drop the empty rows from one
 // table block, by its id or block path. Cells move whole, so their marks, links and align go with them;
-// the column edits are MCP apply_ops' own table actions (packages/mcp/ops/table.js).
+// the column edits are MCP apply_ops' own table actions (packages/cli/ops/table.js).
 
 import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
@@ -53,7 +53,7 @@ const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'd
  * Throws Refused for a column it has not or a table these edits cannot change. The MCP table tool runs this too.
  */
 export async function editTable(block, action, word, opts) {
-  return editTableWith(await import('../../mcp/ops/table.js'), block, action, word, opts);
+  return editTableWith(await import('../ops/table.js'), block, action, word, opts);
 }
 
 export async function run(args, io) {

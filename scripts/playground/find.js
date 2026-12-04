@@ -1,7 +1,7 @@
 // The playground's Find pane: each block, nested ones too, whose plain text holds some words,
 // with a snippet and the JSON pointer of the block, as the MCP find tool lists them (the same find()),
 // and its Replace row, which rewrites words as portable-doc replace does (the same places() walk).
-import { find } from '../../packages/mcp/find.js';
+import { find } from '../../packages/cli/find.js';
 import { expand, patternOf, places } from '../../packages/cli/replace-core.js';
 import { blocksOf, prettyBytes } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';

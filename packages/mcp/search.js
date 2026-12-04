@@ -3,8 +3,8 @@
 
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { createIndex, fold, queryWords, sectionsOf } from '../cli/search-index.js';
-import { clip } from './section.js';
-import { MAX_NEAR, nearWords } from './near-words.js';
+import { clip } from '../cli/section.js';
+import { MAX_NEAR, nearWords } from '../cli/near-words.js';
 
 export const MAX_SEARCH_DOCS = 20;
 export const MAX_RESULTS = 50;

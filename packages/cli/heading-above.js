@@ -1,6 +1,6 @@
 // The top-level heading each top-level block sits under, as find names it, so an agent goes from a hit to its section.
 import { toPlainText } from '@portable-doc/text';
-import { isHeading } from '../cli/block-walk.js';
+import { isHeading } from './block-walk.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 

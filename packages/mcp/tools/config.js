@@ -8,7 +8,7 @@ import { withSources } from '../../cli/config-extends.js';
 import { parseConfig } from '../../cli/config-parse.js';
 import { shown } from '../../cli/shown.js';
 import { UsageError } from '../../cli/usage-error.js';
-import { clip } from '../section.js';
+import { clip } from '../../cli/section.js';
 import { LOCAL, bad, isMap, result } from '../tool-kit.js';
 
 export const order = 430;
