@@ -80,7 +80,7 @@ test('in one doc a #anchor link counts; a heading with an id, with no link, or w
 test('MCP lint with both docs sent gives the same problem, and fix: true the same id', async () => {
   const docs = [{ name: 'b.json', doc: b }, { name: 'a.json', doc: a }];
   const reply = (await callTool({}, 'lint', { docs })).structuredContent;
-  assert.deepEqual(reply.docs, [{ name: 'a.json', problems: [{ rule: 'linked-heading-id', path: '/blocks/0', message: MESSAGE, severity: 'warning' }] }, { name: 'b.json', problems: [] }]);
+  assert.deepEqual(reply.docs, [{ name: 'a.json', problems: [{ rule: 'linked-heading-id', path: '/blocks/0', message: MESSAGE, severity: 'warning', uri: 'portable-doc://rules/linked-heading-id' }] }, { name: 'b.json', problems: [] }]);
   assert.deepEqual(reply.summary, { by_rule: { 'linked-heading-id': 1 }, docs_with_problems: 1 });
   const one = (await callTool({}, 'lint', { doc: a })).structuredContent;
   assert.deepEqual(one.problems, []);
