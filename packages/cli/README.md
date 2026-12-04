@@ -2735,6 +2735,23 @@ fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
 `lint --fix`.
 
+```console
+$ npx portable-doc links --suggest docs
+docs/guide.json: /blocks/3: "Rate limits" -> ./api.json#rate-limits
+```
+
+`--suggest` finds where a doc names another doc in plain words ("see the Rate
+limits section") without linking it, so readers can follow and backlinks see it.
+It indexes each doc's title, `meta.aliases` and level 1 and 2 headings (with
+their anchors), then reads every other doc's text once: whole words, case
+ignored, the longest name first, a name being two words or more or one
+capitalised word of four letters or more. Headings, code and existing links are
+skipped, and so is a name held by more than one doc or one of the doc's own
+headings. Each line is the first mention of an address in a doc; `--json`
+prints `[{ file, path, words, target }]`. `--suggest --apply` links those
+mentions in place, keeping their marks and ids, and writes each doc as
+`format` does.
+
 ## Graph
 
 ```console
