@@ -54,13 +54,12 @@ function wikiAnchor(target) {
 }
 
 /** A doc's text read for anchors: its block ids, links and wikilink targets, each with the offsets of its JSON string; null for bad JSON or a file that is not a doc. */
-export function model(text) {
-  const parsed = parseText(text);
+export function model(text, parsed = parseText(text)) {
   if (!parsed || !isRenderable(parsed.doc)) return null;
   const { body, shift, doc } = parsed;
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const at = pointerOffsets(body);
-  const starts = lineStarts(text);
+  const at = parsed.at ?? pointerOffsets(body);
+  const starts = parsed.starts ?? lineStarts(text);
   const token = (start) => ({ start: start + shift, end: valueEnd(body, start) + shift });
   const ids = [];
   eachBlock(blocks, (b, path) => {
@@ -74,6 +73,8 @@ export function model(text) {
     if (!pointer.startsWith(under)) continue;
     const cut = pointer.lastIndexOf('/');
     const key = unescape(pointer.slice(cut + 1));
+    // Only an address field or a wikilink's target holds a link: the rest skip the walk to their parent.
+    if (!ADDRESS.has(key) && key !== 'target') continue;
     const parent = valueAt(doc, pointer.slice(0, cut));
     const v = isMap(parent) ? parent[key] : undefined;
     if (typeof v !== 'string') continue;

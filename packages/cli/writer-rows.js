@@ -56,7 +56,7 @@ export function writerFiles(files) {
       const names = new Set((w.registry ?? []).map((entry) => entry.name));
       for (const [name, topics] of Object.entries(keeps)) {
         if (!names.has(name)) fail(`keeps names ${name}, which is no registry writer of this file`);
-        if (!topics || typeof topics !== 'object' || Object.values(topics).some((k) => !k || typeof k !== 'object' || Array.isArray(k))) fail(`keeps['${name}'] holds, by writers-keep test, an object of what that test reads of it`);
+        if (!topics || typeof topics !== 'object' || Array.isArray(topics) || Object.values(topics).some((k) => !k || typeof k !== 'object' || Array.isArray(k))) fail(`keeps['${name}'] holds, by writers-keep test, an object of what that test reads of it`);
       }
     }
     return { id, ...w, ...(keeps === undefined ? {} : { keeps }) };
@@ -77,7 +77,7 @@ export const formatTable = (writers) => writers.filter((w) => w.format).map((w) 
 /** The registry's writers of `writers`, in each one's `order` (then by name), without their order, each with its file's `keeps` for it. */
 export const registryTable = (writers) =>
   writers
-    .flatMap((w) => (w.registry ?? []).map((entry) => (w.keeps?.[entry.name] === undefined ? entry : { ...entry, keeps: w.keeps[entry.name] })))
+    .flatMap((w) => (w.registry ?? []).map((entry) => (w.keeps && Object.hasOwn(w.keeps, entry.name) ? { ...entry, keeps: w.keeps[entry.name] } : entry)))
     .map(({ order, ...entry }) => ({ order, key: entry.name, entry }))
     .sort(byOrder)
     .map((x) => x.entry);

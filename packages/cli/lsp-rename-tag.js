@@ -34,11 +34,10 @@ const under = (folder, file) => {
 };
 
 /** The tag at `position`: { doc, tag, start, end, starts }, start and end the offsets of the part renamed; else null. */
-export function tagAt(text, position) {
-  const parsed = parseText(text);
+export function tagAt(text, position, parsed = parseText(text)) {
   if (!parsed || (!isMap(parsed.doc) && !Array.isArray(parsed.doc))) return null;
-  const at = pointerOffsets(parsed.body);
-  const starts = lineStarts(text);
+  const at = parsed.at ?? pointerOffsets(parsed.body);
+  const starts = parsed.starts ?? lineStarts(text);
   const offset = offsetAt(text, starts, position) - parsed.shift;
   for (const t of tagsOf(parsed.doc)) {
     const pointer = t.meta ? `${t.at}/${t.index}` : `${t.at}/${typeof t.node.name === 'string' ? 'name' : 'attrs/name'}`;
