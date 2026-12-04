@@ -4,6 +4,7 @@
 
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
+import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 
@@ -96,6 +97,28 @@ export function configSchema() {
       references: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them.' },
       journal: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, new --daily writes the day\'s note into, as YYYY-MM-DD.json.' },
       extends: { type: 'string', minLength: 1, description: 'A profile, "strict" or "relaxed", or the path, from this file\'s folder and under the git root, of a shared portable-doc.json: its keys are merged under this file\'s own (objects key by key, lists replaced).' },
+      kinds: {
+        type: 'object',
+        additionalProperties: {
+          ...object(KIND_KEYS, {
+            match: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } }], description: 'Globs, from this file\'s folder, of the docs of this kind, such as "rfcs/**"; a doc whose meta.kind names it is one too.' },
+            sections: {
+              type: 'array',
+              minItems: 1,
+              items: object(SECTION_KEYS, {
+                heading: { type: 'string', minLength: 1, description: 'The heading, matched case-insensitively.' },
+                level: range(1, 6, 'The level the heading must be at; any without it.'),
+                aliases: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Other headings that count as this section.' },
+                optional: { type: 'boolean', description: 'Not reported when missing; still held to its order and minWords.' },
+                minWords: whole(1, 'The fewest words the section may hold, up to the next heading as deep or shallower.'),
+              }, 'A section the doc has, in the order listed.'),
+              description: 'The sections a doc of this kind has, in order.',
+            },
+          }, 'A kind of doc and its sections.'),
+          required: ['sections'],
+        },
+        description: 'Doc kinds, such as "rfc", to the sections their docs need: check\'s structure check names each doc missing one, misordering them or under a minWords.',
+      },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

@@ -202,6 +202,14 @@ export const BUDGET_SHORT = {
   'section-minutes': 'A top-level section takes more minutes to read than portable-doc.json budget.sectionMinutes',
 };
 
+/** Each structure rule: what it flags. */
+export const STRUCTURE_SHORT = {
+  'missing-section': 'A doc lacks a section its kind in portable-doc.json requires',
+  'section-order': 'A doc has its kind\'s sections out of order',
+  'short-section': 'A section has fewer words than its kind\'s minWords',
+  'unknown-kind': 'A doc\'s meta.kind names no kind portable-doc.json defines',
+};
+
 /** The fix check --sarif gives each budget rule. */
 export const BUDGET_HELP = 'Cut it, or split it into more docs or sections.';
 
@@ -215,6 +223,7 @@ function rulesOf(checks) {
   if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT_RULES[rule]?.[0] ?? rule, help: LINT_RULES[rule]?.[1] ?? rule });
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
+  if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

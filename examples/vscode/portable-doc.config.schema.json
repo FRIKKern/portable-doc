@@ -305,6 +305,77 @@
       "type": "string",
       "minLength": 1,
       "description": "A profile, \"strict\" or \"relaxed\", or the path, from this file's folder and under the git root, of a shared portable-doc.json: its keys are merged under this file's own (objects key by key, lists replaced)."
+    },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A kind of doc and its sections.",
+        "properties": {
+          "match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ],
+            "description": "Globs, from this file's folder, of the docs of this kind, such as \"rfcs/**\"; a doc whose meta.kind names it is one too."
+          },
+          "sections": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "description": "A section the doc has, in the order listed.",
+              "properties": {
+                "heading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The heading, matched case-insensitively."
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6,
+                  "description": "The level the heading must be at; any without it."
+                },
+                "aliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Other headings that count as this section."
+                },
+                "optional": {
+                  "type": "boolean",
+                  "description": "Not reported when missing; still held to its order and minWords."
+                },
+                "minWords": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The fewest words the section may hold, up to the next heading as deep or shallower."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "The sections a doc of this kind has, in order."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "sections"
+        ]
+      },
+      "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
     }
   },
   "additionalProperties": false,
