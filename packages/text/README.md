@@ -317,8 +317,9 @@ those keys as `\cite{key}` and ends with `\bibliography{name}`.
 `toLatex(doc)` writes the doc as a LaTeX article for `pdflatex`: the article
 class with utf8, amsmath, graphicx, booktabs, listings, framed, ulem and
 hyperref, babel in the language of `meta.lang` when babel names it, the doc's
-title as `\maketitle` (not when its first block is a heading that says it),
-then its blocks. `toLatex(doc, { body: true })` writes the blocks alone, to
+title as `\maketitle` (not when its first block is a heading that says it)
+with `meta.author` as `\author` (a list joined by `\and`) and `meta.date` as
+`\date`, then its blocks. `toLatex(doc, { body: true })` writes the blocks alone, to
 place in a document of your own.
 Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
 level; lists itemize and enumerate (the start kept, a checklist with boxes);

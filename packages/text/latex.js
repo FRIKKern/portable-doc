@@ -421,8 +421,9 @@ const babelOf = (doc) => {
 
 /**
  * The document as a LaTeX article: a preamble (with babel in the language of meta.lang, when babel
- * names it), the doc's title (when it has one) and its blocks. \maketitle shows the title unless
- * the first block is a heading that says it already, so the title is shown once.
+ * names it), the doc's title (when it has one) with meta.author and meta.date, and its blocks.
+ * \maketitle shows the title unless the first block is a heading that says it already, so the
+ * title is shown once.
  * With `{ bibliography: { name, keys } }` each [@key] citation whose keys are all in `keys` is \cite{key},
  * and \bibliographystyle{plain} with \bibliography{name} (a name not of letters, digits, _ and -: references) end it.
  * With `{ body: true }`, the blocks alone, to place in a document of your own. Throws a TypeError
@@ -441,7 +442,11 @@ export function toLatex(doc, options) {
   const out = parasOf([...all.map((b) => block(b, c)), bib ? `\\bibliographystyle{plain}\n\\bibliography{${bib.name}}` : '']);
   if (bodyOnly) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) ? oneLine(esc(doc.title)) : '';
-  const top = title ? `\\title{${title}}\n\\date{}\n` : '';
+  // \maketitle shows meta.author (one name, or a list joined by \and) and meta.date as the doc gives
+  // them; with no date, \date{} keeps the clock's day off the page.
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
+  const authors = (Array.isArray(meta.author) ? meta.author : [meta.author]).map((a) => oneLine(esc(isMap(a) ? a.name : a))).filter(Boolean);
+  const top = title ? `\\title{${title}}\n${authors.length ? `\\author{${authors.join(' \\and ')}}\n` : ''}\\date{${oneLine(esc(meta.date))}}\n` : '';
   const said = isMap(all[0]) && /^(heading|h[1-6])$/.test(str(all[0].type)) && toPlainText([all[0]]).trim() === nonblank(doc.title);
   const babel = babelOf(doc);
   const preamble = babel ? [...PREAMBLE.slice(0, 3), `\\usepackage[${babel}]{babel}`, ...PREAMBLE.slice(3)] : PREAMBLE;
