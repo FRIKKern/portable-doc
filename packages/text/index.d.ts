@@ -857,6 +857,18 @@ export function fromGemtext(text: string, limits?: Partial<ImportLimits> | WorkM
 };
 
 /**
+ * A Zim desktop wiki page (a notebook's .txt led by Content-Type: text/x-zim-wiki) as a doc: its Creation-Date header
+ * meta.date, ====== to == headings (the first level 1 the title), marks, [[Page:Sub|words]] and [[+Child]] links to the
+ * docs beside it (`page`, the page's file name, holds its children), {{./image.png?width=200}} images never read, lists
+ * nested by tab and [ ] [*] [x] [>] checklists, ''' and {{{code: objects as code, tab-indented runs as quotes, @tags as
+ * tags and meta.tags. Every line and inline run is charged to the import's work meter. Never throws.
+ */
+export function fromZim(text: string, limits?: Partial<ImportLimits> | WorkMeter, options?: { page?: string }): {
+  doc: { title?: string; meta?: { date?: string; tags?: string[] }; blocks: Block[] };
+  notices: ({ code: 'markup_kept_as_text'; importer: 'zim'; path: string; line: number; kind: string; fix: string } | ImportWorkNotice)[];
+};
+
+/**
  * A Typst document as a doc, read and never run: = headings with their <label> ids, marks, links, lists and
  * ☐ ☒ checklists, term lists and #table as tables, raw blocks as code, maths as its Typst source, figures,
  * footnotes, and #set document's title and author. Other code keeps the words of its content with a notice per
