@@ -5,7 +5,7 @@
 // kept in localStorage. Plain functions: the tests run them without a browser.
 import { BUDGET_KEYS, overBudget } from '../../packages/cli/budget.js';
 import { withExtends } from '../../packages/cli/config-extends.js';
-import { parseConfig } from '../../packages/cli/config-parse.js';
+import { offRules, parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES } from '../../packages/cli/lint-core.js';
 import { errorOffset, lineColumn } from './parse.js';
 import { overCap } from './share.js';
@@ -53,11 +53,11 @@ export function readSettings(text, files = {}) {
   }
 }
 
-/** lint's options from a config (null: the defaults): { skip, maxWords, maxSentenceWords, terms, headingCase, tags, domains }, skip the rules left out. */
+/** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, tags, domains }, skip the rules left out (lint.severity's off ones too). */
 export function lintOptionsOf(config) {
   const lint = config?.lint ?? {};
-  const skip = lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []);
-  return { skip, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, tags: lint.tags, domains: lint.domains };
+  const skip = offRules(lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []), lint.severity);
+  return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, tags: lint.tags, domains: lint.domains };
 }
 
 /** `doc`'s budget problems under a config, { rule, path, message } as check lists them; budget.paths is left out, as a pasted doc has no folder. */
