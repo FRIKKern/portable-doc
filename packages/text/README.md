@@ -1547,6 +1547,21 @@ Every tag and run of text is charged its length times the open tags on the impor
 cell more; where it runs out the rest keeps its words as one paragraph, with the `budget` notice.
 `import post.bbcode` reads it.
 
+## From Jira
+
+`fromJira(text)` reads Jira wiki markup, the text of a Jira issue or comment, into `{ doc, notices }`,
+and reads back what `toJira` writes with its words. `h1.` to `h6.` are headings; `*bold*`, `_italic_`,
+`-strike-`, `+underline+` and `{{monospace}}` are marks, `^sup^` and `~sub~` text marked `sup` or `sub`;
+`[words|url]`, `[url]` and bare addresses are links when `safeUrl` keeps them, else their words; `*` and
+`#` lines are lists, nested by repeating the marker (`**`, `#*`); `||head||` and `|cell|` rows are a table,
+a first row of head cells its head; `{code:lang}` and `{noformat}` are code, `{quote}` and `bq.`
+blockquotes, `{info}` `{tip}` `{note}` `{warning}` and `{panel:title=…}` callouts with their tone and
+title; `!url!` and `!url|alt=…!` are images, kept as their address and never fetched (a `..` path is its
+words); `----` is a divider and `\x` and `&#n;` the character. Any other `{macro}` is dropped and its
+words kept, one `markup_kept_as_text` notice per name. Every line, inline run, table cell, macro body
+and closer search is charged on the import's meter; where it runs out the rest is one paragraph, with
+the `budget` notice. `import issue.jira` and `convert --from jira` read it.
+
 ## From Typst
 
 `fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
@@ -1600,7 +1615,7 @@ is stale or an importer emits a code not in it.
 | `import_fell_back` | the whole text is kept as one code block | markdown |
 | `nesting_kept_as_text` | blocks nested past the limits keep their words in the block above | markdown, html, confluence, latex |
 | `nesting_flattened` | elements or outlines nested past the limit are read one level up; every word is kept | docbook, opml |
-| `markup_kept_as_text` | a command, environment, macro or element with no doc form keeps its words | latex, confluence, docbook, bbcode |
+| `markup_kept_as_text` | a command, environment, macro or element with no doc form keeps its words | latex, confluence, docbook, bbcode, jira |
 | `include_not_followed` | an include is kept as written; the file it names is never read | markdown, latex, org |
 | `list_item_split` | a list item's text is split into a new item | markdown |
 | `old_name_dropped` | a field under an old name is dropped for its current name | markdown |

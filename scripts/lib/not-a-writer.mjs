@@ -61,6 +61,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromOutliner': 'reads a Logseq or Roam page into blocks and notices',
   '@portable-doc/text fromPlainText': 'reads a plain text note into a doc and notices',
   '@portable-doc/text fromQuarto': 'reads a Quarto document into a doc and notices',
+  '@portable-doc/text fromJira': 'reads Jira wiki markup into a doc and notices',
   '@portable-doc/text fromRtf': 'reads an RTF file into a doc and notices',
   '@portable-doc/text fromTypst': 'reads a Typst document into a doc and notices, running none of its code',
   '@portable-doc/text fromRst': 'reads a reStructuredText file into blocks and notices',
