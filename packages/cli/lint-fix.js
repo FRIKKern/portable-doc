@@ -7,6 +7,7 @@ import path from 'node:path';
 import { resolved } from './commands/links.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
+import { docTitle, headingTitles } from './lint-link-vague.js';
 import { fixTags } from './lint-tags.js';
 import { anchorLinks } from './lint-linked.js';
 import { UsageError, isRenderable, jsonText, load, parseDoc, read, sameFile, writeWords } from './shared.js';
@@ -57,6 +58,21 @@ export async function linkedByFile(files, io) {
 }
 
 /**
+ * The title a relative link from `file` opens, for link-vague's fix: `name`'s heading in the doc `to` names,
+ * else that doc's title; '' when it does not read as a doc. Stdin has no folder, so it reads none.
+ */
+const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), to), 'utf8'));
+  } catch {
+    return '';
+  }
+  if (!isRenderable(doc)) return '';
+  return name ? (headingTitles(Array.isArray(doc) ? doc : doc.blocks).get(name) ?? '') : docTitle(doc);
+});
+
+/**
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
  * `linkedAnchors` as fixDoc takes it; `tags` the allowed tags (lint.tags), each other one with a clear closest renamed to it;
@@ -74,12 +90,12 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   // Tags first: a rename moves no block, so both keep the paths of the doc as read.
   const fixes = fixTags(input.doc, tags, skip);
   const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang };
-  const { fixes: more, left } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates);
-  for (const f of more) fixes.push(f);
+  const fixed = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates, titleFrom(file));
+  for (const f of fixed.fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
-  // A problem the fix chose to leave (a code block whose language is unclear), with why.
-  io.stderr(left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
+  // A problem the fix chose to leave (a code block whose language is unclear, an external vague link), with why.
+  io.stderr(fixed.left.map((f) => `${input.name}: left ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
     if (!target.write) io.stdout(jsonText(input.doc));
