@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 79 changes · lint flags a heading of more than lint.headingMaxWords words (heading-long, 12 by default, 3 to 50) in the CLI, check, lsp, MCP lint and the playground ([#2120](https://github.com/FRIKKern/portable-doc/pull/2120))
+- **Today** · 80 changes · Every import sample is claimed by exactly its own format: a test fails by name on a row with no sample or two rows that claim one ([#2119](https://github.com/FRIKKern/portable-doc/pull/2119))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
