@@ -56,6 +56,7 @@ import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
+import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
@@ -411,6 +412,16 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const lintOptions = useMemo(() => lintOptionsOf(settings.config), [settings]);
   useEffect(() => storeSettings(pageStorage(), settingsText), [settingsText]);
   // The Markdown tab's flavour: from the link, else from the last visit; kept per browser and put in share links.
+  // The theme: System follows prefers-color-scheme; a Light or Dark pick is kept per browser.
+  const [theme, setTheme] = useState(() => storedTheme(pageStorage()));
+  useEffect(() => {
+    storeTheme(pageStorage(), theme);
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => applyTheme(document.documentElement, theme, dark.matches);
+    apply();
+    dark.addEventListener('change', apply);
+    return () => dark.removeEventListener('change', apply);
+  }, [theme]);
   const [flavor, setFlavor] = useState(startFlavor);
   useEffect(() => storeFlavor(pageStorage(), flavor), [flavor]);
   // Citations: the style from the link, else the last visit; the references doc pasted in the Settings, if any.
@@ -1216,6 +1227,14 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
         <button type="button" aria-pressed={syncOn} title="Scroll the JSON and the Render preview together, and outline the block the caret is in" onClick={toggleSync}>Scroll sync</button>
         <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
+        <label className="pg-pick">
+          <span>Theme</span>
+          <select value={theme} title="Follow the system's light or dark setting, or pick one; kept in this browser" onChange={(event) => setTheme(event.target.value)}>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
@@ -1438,17 +1457,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   );
 }
 
-function followTheme() {
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const apply = () => {
-    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
-  };
-  apply();
-  dark.addEventListener('change', apply);
-}
-
 async function start() {
-  followTheme();
+  applyTheme(document.documentElement, storedTheme(pageStorage()), matchMedia('(prefers-color-scheme: dark)').matches);
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
   const { hash: linkHash, slide } = splitSlide(location.hash);
   const { hash: rest, flavor } = splitFlavor(linkHash);
