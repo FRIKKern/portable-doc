@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { clusterList } from '../graph-clusters.js';
 import { MAX_DOCS, graphPage } from '../graph-html.js';
 import { label, mapDoc, mermaid } from '../graph-map.js';
@@ -53,10 +54,11 @@ A note is read as import reads it, so block paths in the output are its imported
                     (with --to the backlinks, with --orphans the orphan files, with --from
                     { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files;
                     with --clusters { root, clusters: [{ main, files, bridge: { from, to, words } | null }] })
+${PICK_USAGE}
 Exit: 0 listed, 1 --orphans found one or --check a doc too deep, unreachable or in a second cluster, 2 usage error, a file that
 is not a doc, a --to or --from doc not in the graph, or over the --html limit.`;
 
-export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check', '--clusters': 'clusters' };
+export const flags = { ...PICK_FLAGS, '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check', '--clusters': 'clusters' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);

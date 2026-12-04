@@ -9,6 +9,7 @@ import { limitsFor } from '../budget-paths.js';
 import { applyBaseline, readBaseline } from '../check-baseline.js';
 import { fingerprints } from '../check-gitlab.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
 import { changedFiles } from '../changed-docs.js';
@@ -50,10 +51,11 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
+${PICK_USAGE}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
 an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;

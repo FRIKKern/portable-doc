@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { fragment, isRelative, links, target } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
@@ -72,10 +73,11 @@ A note is read as import reads it, so block paths in the output are its imported
            each with dead). Not with --by-address, --csv, --fix or --fix-redirects, nor --check without --external.
   --fold-www  with --by-domain, count www.example.org as example.org.
   --top N  with --by-domain, only the N domains with the most links.
+${PICK_USAGE}
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';

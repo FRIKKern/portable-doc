@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { docsAndNotes, isFolder } from '../check.js';
+import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { readConfig } from '../config.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
@@ -30,10 +31,11 @@ A note is read as import reads it, so block paths in the output are its imported
                     portable-doc.json gives it too) while it is current: each doc's size and time, or
                     else its bytes, as stamped there. Stale, missing or not an index: every doc is read
   --update-index    rewrite that file when it is stale, as index writes it, keeping its page addresses
+${PICK_USAGE}
 Exit: 0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON, a file that is not a doc
 or an index that cannot be rewritten.`;
 
-export const flags = { '--json': 'json', '--limit': 'limit=', '--index': 'index=', '--update-index': 'updateIndex' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--limit': 'limit=', '--index': 'index=', '--update-index': 'updateIndex' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const target = (r) => (r.anchor === null ? r.file : `${r.file}#${r.anchor}`);
