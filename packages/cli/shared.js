@@ -258,8 +258,9 @@ export const standalonePolicy = policyOf([themeScript]);
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
+ * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '' }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -274,7 +275,7 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-${print ? `<style>\n${print.style}\n</style>\n` : ''}<script>${themeScript}</script>
+${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
 ${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>

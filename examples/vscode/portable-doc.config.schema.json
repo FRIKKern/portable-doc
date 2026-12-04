@@ -114,6 +114,7 @@
               "table-wide",
               "image-heavy",
               "date-format",
+              "literal-markdown",
               "alt-long",
               "terms"
             ]
@@ -388,6 +389,21 @@
         ]
       },
       "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
+    },
+    "redact": {
+      "type": "object",
+      "description": "What portable-doc redact keeps.",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Strings portable-doc redact never takes out, such as a published \"press@example.com\"."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -429,6 +445,7 @@
           "table-wide",
           "image-heavy",
           "date-format",
+          "literal-markdown",
           "alt-long",
           "terms"
         ]

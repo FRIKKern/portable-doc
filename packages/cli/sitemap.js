@@ -90,8 +90,44 @@ export function sitemapFiles(pages, root) {
 /** robots.txt letting every crawler in and naming the sitemap under `root`. */
 export const robotsTxt = (root) => `User-agent: *\nAllow: /\n\nSitemap: ${new URL('sitemap.xml', root).href}\n`;
 
-/** index --sitemap: the sitemap files of `pages` into `dir`, and robots.txt when none is there (or `force`). Returns an exit code. */
+// A line inside a sitemap file sitemapFiles writes: an entry's tags, or its loc, lastmod or priority.
+const LINE = /^(?: {2}<\/?(?:url|sitemap)>| {4}<(loc|lastmod|priority)>[^<]*<\/\1>)$/;
+
+/** Whether `text` is a sitemap file sitemapFiles writes: our head, a urlset or sitemapindex of the sitemaps.org namespace, and only the lines it writes. */
+export function isOurSitemap(text) {
+  // A checkout may have turned our \n into \r\n (git autocrlf) or an editor added a byte order mark: still ours.
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const top = /^<(urlset|sitemapindex) xmlns="([^"]*)">$/.exec(lines[1] ?? '');
+  return `${lines[0]}\n` === HEAD && top !== null && top[2] === NS && lines.at(-1) === '' && lines.at(-2) === `</${top[1]}>` && lines.slice(2, -2).every((l) => LINE.test(l));
+}
+
+/** Whether the file at `file` may be written over without --force: there is none, or it is a sitemap sitemapFiles wrote. */
+function ours(file) {
+  try {
+    return isOurSitemap(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
+/**
+ * Why index --sitemap writes nothing into `dir` for `pages` (one stderr line), or null: a sitemap file it would
+ * write is there and is not one it wrote, and not `force`. index asks before it writes the index itself.
+ */
+export function sitemapRefusal(dir, pages, root, force) {
+  const kept = force ? [] : [...sitemapFiles(pages, root).keys()].filter((name) => !ours(path.join(dir, name)));
+  if (!kept.length) return null;
+  const one = kept.length === 1;
+  return `${kept.map((name) => shown(path.join(dir, name))).join(', ')}: ${one ? 'is' : 'are'} there and not a sitemap index --sitemap wrote; kept as ${one ? 'it is' : 'they are'} and nothing written (--force writes over ${one ? 'it' : 'them'})\n`;
+}
+
+/**
+ * index --sitemap: the sitemap files of `pages` into `dir`, and robots.txt when none is there (or `force`). A sitemap
+ * file there that is not one it wrote is kept and nothing is written (exit 2), unless `force`. Returns an exit code.
+ */
 export function writeSitemap(dir, pages, root, force, io) {
+  const refused = sitemapRefusal(dir, pages, root, force);
+  if (refused) return io.stderr(refused), 2;
   const files = sitemapFiles(pages, root);
   if (force || !fs.existsSync(path.join(dir, 'robots.txt'))) files.set('robots.txt', robotsTxt(root));
   for (const [name, text] of files) {
