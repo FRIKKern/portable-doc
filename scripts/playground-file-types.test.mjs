@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromBBCode, fromBibtex, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromTypst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -51,6 +51,7 @@ const FILES = [
   { name: 'post.bbcode', from: 'the BBCode forum post', text: '[b]Sales[/b]\n\nSome [i]words[/i] in [color=red]red[/color].\n', cli: (t) => convertOrg(t, false, fromBBCode), first: 'markup_kept_as_text at line 3' },
   { name: 'post.bb', from: 'the BBCode forum post', text: '[quote="Ana"]Some words.[/quote]\n', cli: (t) => convertOrg(t, false, fromBBCode) },
   { name: 'refs.bib', from: 'the BibTeX references', text: '@article{lamport1986, author = {Leslie Lamport}, title = {LaTeX}, journal = {Notes}, year = 1986}\n', cli: (t) => convertOrg(t, false, fromBibtex) },
+  { name: 'paper.typ', from: 'the Typst document', text: '= Sales\n\nSome _words_.\n', cli: (t) => convertOrg(t, false, fromTypst) },
 ];
 
 // The status the file way gives, as the Markdown way words it.
