@@ -329,6 +329,19 @@ template needs (`set: owner, service`). `--set` also fills a `--like`
 doc's `{{name}}`s, such as one kept by `--keep-text`. The filled doc must
 pass `validate`.
 
+`--save-template rfc --from rfc-12.json` turns a doc a team got right into
+`rfc.json` in that templates folder, so the next one starts from its shape
+without stray words or old ids: every heading kept with its words, every
+other block kept as its type with its words a hint (`[Write the problem
+here]`, from the heading above it, when `meta.lang` is `en`, else empty),
+table cells emptied and checklist items unchecked. Block ids, `meta.date`
+and `meta.author` are removed; links to other docs stay. `--keep-words`
+keeps the words. `--placeholders title,owner` writes `{{title}}` where
+the title appeared and `{{owner}}` where `meta.owner`'s value did, in the
+title, meta and headings, for `--set` to fill. It prints one line of what it
+kept and removed. With no templates folder set it is a usage error, and a
+template that exists is kept unless `--force`.
+
 ```console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
 ```

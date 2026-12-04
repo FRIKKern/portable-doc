@@ -5,12 +5,14 @@
 // headings with empty sections (skeleton.js), or with --like its outline, toc, callouts and checklists (like.js).
 // --set name=value fills a template's {{name}}s (templates.js fillTemplate). --daily writes the day's note
 // into a journal folder, linking the latest earlier note and carrying its open checklist items (daily.js).
+// --save-template NAME --from DOC turns a doc into a team template in the templates folder (save-template.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, jsonText, load, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
 import { readConfig } from '../config.js';
+import { placeholderValues, savedLine, toTemplate } from '../save-template.js';
 import { NOTE, dailyStarter, dailyTitle, openItems, previousDay, withPrevious } from '../daily.js';
 import { isDay } from './tasks.js';
 import { like } from '../like.js';
@@ -66,16 +68,29 @@ callout, to the file, or to stdout for no file or "-". The doc passes validate.
   --date <day>         with --daily: the day, YYYY-MM-DD (default today, local time)
   --dir <folder>       with --daily: the journal folder, winning over portable-doc.json's
   --no-carry           with --daily: copy no open items
+  --save-template <NAME>
+                       with --from DOC (and only --keep-words, --placeholders and
+                       --force): save DOC as NAME.json in the templates folder
+                       portable-doc.json names, for --template NAME: headings kept,
+                       every other block's words a hint ([Write the problem here]
+                       when meta.lang is en, else empty), block ids, meta.date,
+                       meta.author and checked marks removed; prints one line of
+                       what was kept and removed; an existing template only with --force
+  --keep-words         with --save-template: keep the blocks' words
+  --placeholders <a,b> with --save-template: write {{a}} where the title (for title)
+                       or meta.a appeared, in the title, meta and headings
 Exit: 0 written (or the day's note exists), 2 usage error, unknown template (with the
 closest name), a template {{NAME}} no --set fills, a doc --set leaves failing validate, a template
 file that cannot be read, is over 32 MiB or does not validate once filled, a templates
 folder that cannot be read or holds over 200 templates, a --from or
 --like doc that cannot be read or has no headings, the file exists (without --force) or
-cannot be written, a previous note that cannot be read (give --no-carry).`;
+cannot be written, a previous note that cannot be read (give --no-carry), --save-template with
+no templates folder set, a placeholder the doc has no value for, or a template that exists (without --force).`;
 
 export const flags = {
   '--title': 'title=', '--template': 'template=', '--from': 'from=', '--like': 'like=', '--keep-text': 'keepText', '--list': 'list', '--force': 'force',
   '--set': 'set=', '--keep-placeholders': 'keepPlaceholders', '--daily': 'daily', '--date': 'date=', '--dir': 'dir=', '--no-carry': 'noCarry',
+  '--save-template': 'saveTemplate=', '--keep-words': 'keepWords', '--placeholders': 'placeholders=',
 };
 
 const text = (value) => [{ type: 'text', value }];
@@ -184,10 +199,45 @@ function daily(opts, io) {
   return io.stdout(`${relative(file)}\n`), 0;
 }
 
+/** new --save-template NAME --from DOC: DOC as a team template, NAME.json in the templates folder. */
+async function saveTemplate(name, opts, io) {
+  if (!PLACEHOLDER_NAME.test(name) || name === 'list') throw new UsageError(`--save-template takes a name of letters, digits, _ or -, not ${shown(name)}`);
+  const folder = readConfig()?.templates;
+  if (!folder) throw new UsageError('--save-template needs a templates folder: set "templates" in portable-doc.json');
+  const names = opts.placeholders === undefined ? [] : opts.placeholders.split(',').map((n) => n.trim());
+  const bad = names.find((n) => !PLACEHOLDER_NAME.test(n));
+  if (bad !== undefined) throw new UsageError(`--placeholders takes names split by commas, each a letter or _ then letters, digits, _ or -; got ${shown(bad)}`);
+  const input = await load(opts.from, io);
+  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+  const found = placeholderValues(input.doc, names);
+  if (found.missing !== undefined) throw new UsageError(`--placeholders ${found.missing}: ${input.name} has no ${found.missing === 'title' ? 'title' : `meta.${found.missing}`} to replace`);
+  const lang = input.doc?.meta?.lang;
+  const made = toTemplate(input.doc, { keepWords: opts.keepWords === true, placeholders: found.values, english: typeof lang === 'string' && /^en(-|$)/i.test(lang) });
+  const result = validate(made.doc);
+  if (!result.ok) return io.stderr(`${errorLine(input.name, result.errors[0])}\n${input.name}: the template does not pass validate; nothing written\n`), 2;
+  const file = path.join(folder, `${name}.json`);
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(file, jsonText(made.doc), { flag: opts.force ? 'w' : 'wx' });
+  } catch (error) {
+    if (error?.code === 'EEXIST') return io.stderr(`${relative(file)}: the template already exists; give --force to overwrite it\n`), 2;
+    return io.stderr(`${relative(file)}: cannot write: ${writeWords(error)}\n`), 2;
+  }
+  return io.stdout(savedLine(relative(file), made, { keepWords: opts.keepWords === true, names })), 0;
+}
+
 export async function run(args, io) {
   const taken = takeSets(args);
   const set = Object.fromEntries(taken.sets);
   const { files, opts } = parseArgs(flags, taken.rest);
+  if ((opts.keepWords || opts.placeholders !== undefined) && opts.saveTemplate === undefined) throw new UsageError(`--${opts.keepWords ? 'keep-words' : 'placeholders'} is for --save-template`);
+  if (opts.saveTemplate !== undefined) {
+    if (opts.from === undefined) throw new UsageError('--save-template needs --from DOC, the doc to save as a template');
+    if (files.length || taken.sets.size || opts.keepPlaceholders || opts.title !== undefined || opts.template !== undefined || opts.like !== undefined || opts.keepText || opts.list || opts.daily || opts.date !== undefined || opts.dir !== undefined || opts.noCarry) {
+      throw new UsageError('--save-template takes only --from, --keep-words, --placeholders and --force');
+    }
+    return saveTemplate(opts.saveTemplate, opts, io);
+  }
   const dailyOnly = ['date', 'dir', 'noCarry'].find((name) => opts[name] !== undefined);
   if (dailyOnly !== undefined && !opts.daily) throw new UsageError(`--${dailyOnly === 'noCarry' ? 'no-carry' : dailyOnly} is for --daily`);
   if (opts.daily) {
@@ -298,6 +348,19 @@ each one and the template, and nothing is written, unless
 template needs (\`set: owner, service\`). \`--set\` also fills a \`--like\`
 doc's \`{{name}}\`s, such as one kept by \`--keep-text\`. The filled doc must
 pass \`validate\`.
+
+\`--save-template rfc --from rfc-12.json\` turns a doc a team got right into
+\`rfc.json\` in that templates folder, so the next one starts from its shape
+without stray words or old ids: every heading kept with its words, every
+other block kept as its type with its words a hint (\`[Write the problem
+here]\`, from the heading above it, when \`meta.lang\` is \`en\`, else empty),
+table cells emptied and checklist items unchecked. Block ids, \`meta.date\`
+and \`meta.author\` are removed; links to other docs stay. \`--keep-words\`
+keeps the words. \`--placeholders title,owner\` writes \`{{title}}\` where
+the title appeared and \`{{owner}}\` where \`meta.owner\`'s value did, in the
+title, meta and headings, for \`--set\` to fill. It prints one line of what it
+kept and removed. With no templates folder set it is a usage error, and a
+template that exists is kept unless \`--force\`.
 
 \`\`\`console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
