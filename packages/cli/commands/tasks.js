@@ -66,7 +66,8 @@ function inlineOf(item) {
   return typeof item.text === 'string' ? words(item.text) : [];
 }
 
-const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
+/** A list item's own words, as plain text on one line. */
+export const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DUE = /(?:^|\s)due:(\d{4}-\d{2}-\d{2}|today|tomorrow)(?=\s|$)/i;
