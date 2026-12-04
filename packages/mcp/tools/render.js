@@ -50,7 +50,7 @@ export const schema = {
 export async function handler(args, size, config) {
   checkDoc(args.doc, size);
   const format = Object.hasOwn(args, 'format') ? args.format : 'html';
-  if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`);
+  if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`, 'unknown_format');
   const row = formatRow(format);
   const mode = Object.hasOwn(args, 'mode') ? args.mode : 'readable';
   if (!MODES.includes(mode)) throw bad(`mode must be one of ${MODES.join(', ')}`);

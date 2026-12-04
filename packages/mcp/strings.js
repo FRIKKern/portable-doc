@@ -48,7 +48,7 @@ function exportWords(args) {
   only(args, 'export', ['file', 'lang']);
   const to = langOf(args.to, 'to');
   const format = Object.hasOwn(args, 'format') ? args.format : 'xliff';
-  if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`);
+  if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`, 'unknown_format');
   const name = Object.hasOwn(args, 'name') ? args.name : NAME;
   if (typeof name !== 'string' || name === '') throw bad('name must be a file name such as guide.json');
   if (format !== 'xliff' && Object.hasOwn(args, 'name')) throw bad('name applies only to format xliff');

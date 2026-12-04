@@ -4,7 +4,7 @@
 
 import { splitReply, splitTool } from '../split.js';
 import { budgetOf, sizedReply, withSize } from '../split-size.js';
-import { DOC, LOCAL, checkDoc, result } from '../tool-kit.js';
+import { DOC, LOCAL, checkDoc, result, toolError } from '../tool-kit.js';
 
 export const order = 210;
 export const help = 'cut a doc into one doc per top-level heading, links pointed at their part';
@@ -20,5 +20,5 @@ export function handler(args, size) {
   const reply = result(value, false, 'split');
   if (!reply.isError) return reply;
   // Refused whole, never cut: the error says how many parts there were.
-  return result({ error: `${reply.structuredContent.error}; the split has ${value.parts.length} parts, so cut at another level or send part of the doc` }, true, 'split');
+  return toolError('too_large', `${reply.structuredContent.error.message}; the split has ${value.parts.length} parts, so cut at another level or send part of the doc`);
 }
