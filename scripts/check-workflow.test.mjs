@@ -123,6 +123,19 @@ test('a shard that is not I/N with 1 <= I <= N is refused, before anything runs'
   }
 });
 
+test('TEST_CONCURRENCY must be a whole number from 1 up, and is refused before anything runs', () => {
+  for (const bad of ['0', '-1', '1.5', 'six', ' 6', '6 ']) {
+    const r = spawnSync(process.execPath, ['scripts/test-files.mjs'], { cwd: root, encoding: 'utf8', env: { ...process.env, TEST_CONCURRENCY: bad } });
+    assert.equal(r.status, 1, bad);
+    assert.equal(r.stderr, `test-files: TEST_CONCURRENCY=${bad} is not a whole number from 1 up\n`, bad);
+    assert.equal(r.stdout, '', bad);
+  }
+  for (const good of ['1', '6', '']) {
+    const r = spawnSync(process.execPath, ['scripts/test-files.mjs', '--shard=1/2'], { cwd: root, encoding: 'utf8', env: { ...process.env, TEST_CONCURRENCY: good } });
+    assert.equal(r.status, 0, `${JSON.stringify(good)}: ${r.stderr}`);
+  }
+});
+
 test('every slow file test-files.mjs weighs is a test file it lists', () => {
   const src = fs.readFileSync(new URL('scripts/test-files.mjs', root), 'utf8');
   const named = [...src.slice(src.indexOf('const SLOW = {')).split('};')[0].matchAll(/'([^']+\.test\.mjs)'/g)].map((m) => m[1]);
