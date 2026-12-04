@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // toDocBook: a PortableDoc document as a DocBook 5 article, the XML technical publishing chains
-// (DocBook XSL, Oxygen) take. Headings open nested <section>s, lists, tables, code, callouts,
+// (DocBook XSL, Oxygen) take. Headings open nested <section>s, lists, steps, tables, code, callouts,
 // figures, footnotes and equations have their DocBook form; any other block is its plain text
 // (toPlainText), escaped, with an equation inside it kept as its TeX. Each field is read as
 // toConfluence reads it, so the word test (writers-keep-words.test.mjs) holds this writer to the
@@ -163,6 +163,17 @@ function callout(b, c) {
   return `<${tag}>${title && `<title>${title}</title>`}${inner || '<para/>'}</${tag}>`;
 }
 
+// Steps: a <procedure>, each <step> its title over its blocks, as React numbers them; a step with
+// neither a title nor blocks is left out, and a step must hold a block, so a bare title gets <para/>.
+function steps(b, c) {
+  const kept = asList(b.steps).filter(isMap).filter((s) => str(s.title) !== '' || asList(itemOf(s, 'steps.steps[]', 'blocks')).length);
+  const step = (s) => {
+    const title = esc(oneLine(str(s.title)));
+    return `<step>${title && `<title>${title}</title>`}${blocks(asList(itemOf(s, 'steps.steps[]', 'blocks')), c) || '<para/>'}</step>`;
+  };
+  return kept.length ? `<procedure>${kept.map(step).join('')}</procedure>` : '';
+}
+
 // <programlisting language> of the source as written; a carriage return as &#13;, which a parser keeps.
 function code(source, lang) {
   const src = str(source).replace(/\n+$/, '');
@@ -238,6 +249,7 @@ const HANDLERS = {
   pullquote: (b, c) => quote(b, c, ''),
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
+  steps,
   code: (b) => code(codeSource(b), fieldOf(b, 'lang')),
   // Each code tab its label in bold over its code; a diff its file and language over its own.
   'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), code(str(itemOf(t, 'code-tabs.tabs[]', 'value')), t.language)]))),
