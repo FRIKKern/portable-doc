@@ -50,6 +50,7 @@ const ROWS = [
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],
   ['render', '--max-words', [file, '--format', 'chunks'], { max: 100000 }],
   ['search', '--limit', ['boat', dir], {}],
+  ['search', '--port', [dir, '--serve'], { min: 0, max: 65535, long: true }],
   ['split', '--level', [file, '-o', out, '--dry-run'], { max: 6 }],
   ['split', '--max-words', [file, '-o', out, '--dry-run'], { max: 999999999 }],
   ['split', '--max-minutes', [file, '-o', out, '--dry-run'], { max: 999999999 }],

@@ -2142,6 +2142,15 @@ a doc was added, removed or edited since, every doc is read as without it, and
 holds a word, 1 when none does, 2 for an unreadable file, bad JSON, a file that
 is not a doc or an index that cannot be rewritten.
 
+`--serve` keeps one folder's search open on `127.0.0.1` for an editor plugin, a
+script or a local docs site: it builds the index once, prints its address (`--port`
+picks the port; the default 0 takes a free one) and answers `GET /search?q=<words>&n=<limit>`
+with the list `--json` prints, and `GET /health` with `{ docs, built }`. Each saved
+doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
+`127.0.0.1` or `localhost` (403 otherwise, so a page that points its own name at this
+machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
+`n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
+
 ## Related
 
 ```console
