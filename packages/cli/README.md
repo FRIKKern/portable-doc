@@ -104,7 +104,8 @@ published before `@portable-doc/cli`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file] [--by-tag tag] [--all-tags]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
+| [`merge-file <base> <ours> <theirs> [-o file] [--marker-size n]`](#merge-file) | merge two edits of one doc block by block, as a git merge driver |
+| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -3991,6 +3992,41 @@ opening paragraph. `--all-tags` writes such a page for every tag, to
 `topics/<tag>.json` (or the `-o` folder); the page or folder written is
 never read as a part. Exit 1 when no doc carries the `--by-tag` tag.
 
+## Merge-file
+
+Two people who edit different sections of one doc on two branches get a git
+conflict whenever their edits touch nearby JSON lines, and a conflict fixed by
+hand often leaves JSON that does not parse. `merge-file` is a merge driver
+that merges the doc by block instead. Tell git to use it for docs, in
+`.gitattributes`:
+
+```text
+*.json merge=portable-doc
+```
+
+and in the repo's git config (`npx portable-doc hook install --merge-driver`
+writes these two lines for you):
+
+```text
+git config merge.portable-doc.name "portable-doc block merge"
+git config merge.portable-doc.driver "npx portable-doc merge-file %O %A %B --marker-size %L"
+```
+
+Blocks are matched across base, ours and theirs as `diff` matches them (by id,
+else by content). A block changed on one side takes that change; a block added
+on one side keeps its place after its neighbour, ours first when both sides add
+at one place; a block removed on one side and unchanged on the other is
+removed. A block both sides changed differently becomes a `callout` with tone
+`warning`, titled `Merge conflict`, holding ours then theirs (its ids left
+out, so none repeats), and merge-file exits 1 so git marks the file conflicted;
+the doc still parses, and the callout is what to resolve. The doc's own keys
+(`title`, `meta`) merge the same way; one changed differently on both sides
+keeps ours, with a line on stderr. The result is validated before it is
+written: a side that is not a doc, or a result that would not validate (both
+sides adding a block with one id), exits 1 and leaves ours as it was, so git
+shows its normal conflict. `-o` writes the result elsewhere instead of to
+ours.
+
 ## Hook
 
 ```console
@@ -4046,6 +4082,11 @@ there lets the commit through. `hook status` prints `installed (new-only)` for
 such a hook. When the `portable-doc.json` at the top of the checkout sets a
 baseline, `install` says so on stderr and writes the hook without
 `--new-only`, running `check`, so the baseline keeps doing that work.
+
+`hook install --merge-driver` writes no hook: it sets `merge.portable-doc.name`
+and `merge.portable-doc.driver` (`npx portable-doc merge-file %O %A %B
+--marker-size %L`) in the repo's git config, so a doc `.gitattributes` marks
+`merge=portable-doc` merges block by block (see [Merge-file](#merge-file)).
 
 ```console
 $ npx portable-doc hook status
