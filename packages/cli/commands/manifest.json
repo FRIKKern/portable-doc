@@ -3,6 +3,7 @@
   {"name":"init","order":1.1,"synopsis":"[folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]","summary":"set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc"},
   {"name":"doctor","order":1.2,"synopsis":"[folder] [--docs <folder>] [--json]","summary":"check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs"},
   {"name":"new","order":1.2,"synopsis":"[file] [--title T] [--template NAME] [--list] [--force]","summary":"write a starter doc that validates, to try the other commands on"},
+  {"name":"config","order":1.3,"synopsis":"[folder] [--json] [--key <dotted.key>]","summary":"print every setting in effect for a folder, with the file, extends, profile or default it came from"},
   {"name":"format","order":1.5,"synopsis":"[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]","summary":"lay a doc's JSON out one way, or list the files that are not"},
   {"name":"explain","order":2,"synopsis":"[file...]","summary":"the same, with each error explained in full"},
   {"name":"codes","order":2.1,"synopsis":"[code]","summary":"list the reason codes validate gives, or explain one with an example and the fix"},

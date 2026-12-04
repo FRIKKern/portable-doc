@@ -40,6 +40,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
+| [`config [folder] [--json] [--key <dotted.key>]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -363,6 +364,26 @@ under its Tasks heading after a `Carried from` line; `--no-carry` copies none,
 and a previous note that cannot be read exits 2. It prints the note's path. A
 note for that day that exists is never overwritten: its path is printed and
 it exits 0.
+
+## Config
+
+```console
+$ npx portable-doc config
+lint.severity.heading-jump = "error"  (profile:strict)
+...
+lint.headingCase = "title"  (shared/docs.json)
+...
+$ npx portable-doc config --key lint.severity.long-paragraph
+lint.severity.long-paragraph = "error"  (portable-doc.json)
+```
+
+When a rule seems on or off for no reason, `config` says what set it: every
+setting the nearest `portable-doc.json` gives the folder, `extends` merged in,
+as `key = value  (source)`, the source being that file, a shared file it
+extends, `profile:strict`, `profile:relaxed` or `default`. `--json` prints
+`{ file, settings: [{ key, value, source }] }`; `--key` prints one setting and
+exits 1 when it is unset. With no `portable-doc.json` it prints the defaults
+after a note; a file its reader refuses exits 2.
 
 ## Format
 

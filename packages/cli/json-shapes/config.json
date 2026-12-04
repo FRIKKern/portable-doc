@@ -1,0 +1,20 @@
+{
+  "description": "config [folder] --json: the portable-doc.json read (null with none) and every setting in effect, with the file, shared file, profile or default that set it",
+  "type": "object", "additionalProperties": false,
+  "required": ["file", "settings"],
+  "properties": {
+    "file": {"type": ["string", "null"]},
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["key", "value", "source"],
+        "properties": {
+          "key": {"type": "string"},
+          "value": {"description": "the setting's value: a string, number, boolean, list, object or null"},
+          "source": {"type": "string"}
+        }
+      }
+    }
+  }
+}
