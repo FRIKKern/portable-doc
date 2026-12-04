@@ -1575,6 +1575,26 @@ keeps it. No address is fetched and no file read. Every line and link search is 
 meter; where it runs out the rest is one paragraph, with the `budget` notice. `import capsule.gmi` and
 `convert --from gemtext` read it.
 
+## From Slack
+
+`fromSlackExport(json, { name, users, thread, limits })` reads one day of a channel from a Slack export
+(`<channel>/<date>.json`, an array of message objects) into `{ doc, notices }`, so a question settled in
+Slack is kept. Each message, in `ts` order, is a paragraph of its author (`user_profile.real_name`, else
+`users`, the export's `users.json`, else the user id) and its time as UTC ISO 8601, then its text read as
+mrkdwn: `*bold*`, `_italic_`, `~strike~` and `` `code` `` marks, ```` ``` ```` blocks as code, `>` lines (and
+everything after `>>>`) a blockquote, `<url|words>` and `<url>` links when `safeUrl` keeps them, with a token
+in the address dropped, `<@U1>` as `@name`, `<#C1|name>` as `#name`, and `:emoji:` kept as written. A
+thread's replies (`thread_ts`) are blockquotes under their parent, in order; a reply whose parent is not
+there, or is a reply itself, is a message of its own. Files are links to their `permalink` by their name,
+never fetched, and `url_private` is never read; attachments are callouts of their title and text. Bot
+messages and joins or leaves are left out, one `slack_message_left_out` notice per kind. The channel
+folder of a day file `name` (`<channel>/<YYYY-MM-DD>.json`) is the title, else the first message's first
+words; `thread`, a `ts`, keeps that message and its replies. The JSON text, every message, reply and
+scan of a text is charged on the import's meter;
+where it runs out the rest are one paragraph of `author: text` lines, with the `budget` notice. A text
+that is not a JSON array gives `{ failure }`. `import general/2024-04-05.json`, `import --thread <ts>` and
+`convert --from slack` read it.
+
 ## From Typst
 
 `fromTypst(text)` reads a Typst paper or report into `{ doc, notices }`, reading the markup and running
