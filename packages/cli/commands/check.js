@@ -21,6 +21,7 @@ import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
+import { problemSummary, summaryText } from '../lint-summary.js';
 import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
 import { atRev } from '../diff-rev.js';
@@ -46,7 +47,7 @@ export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --format markdown | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config] [--stdin-filename <path>]
-             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]] [--docs-url <url>] [--blob-url <url>]
+             [--config <file>] [--config-profile <profile>] [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]] [--docs-url <url>] [--blob-url <url>] [--summary | --summary-only]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
@@ -130,6 +131,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            of its bytes and one of the config, lint flags and version, and check again only the docs that changed;
            links again when any doc's anchors changed. Cannot go with --staged or --since
   --cache-file <file>  with --cache, keep the cache in this file instead, for a CI cache step
+  --summary  after the problems, print a table of each check/rule with its severity, problems and the docs
+           it is in, most problems first, then the 10 docs with the most problems and the totals, in 80 columns,
+           counting only the problems reported (a baseline's and --new-since's old ones left out); with --json,
+           a summary field: { rules: [{ check, rule, severity, problems, docs }], top: [{ doc, problems }], totals }
+  --summary-only   print the summary and the counts, without the problems (with --json, no problems field)
   --profile  after the output, print where the time went: each check's total, the 10 slowest docs with their
            time per check and the 10 slowest lint rules (on stdout, or stderr when stdout is a report; with
            --json, as a profile field: { problems, profile })
@@ -142,7 +148,7 @@ ${CONFIG_HELP}
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars) and stubs (a note, no problems). */
@@ -302,6 +308,9 @@ export async function run(args, given) {
   const urls = { docsUrl: opts.docsUrl === undefined ? undefined : baseUrl(opts.docsUrl, '--docs-url'), blobUrl: opts.blobUrl === undefined ? undefined : baseUrl(opts.blobUrl, '--blob-url') };
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.dryRun && (forms.length || compact || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
+  const summed = opts.summary || opts.summaryOnly ? (opts.summaryOnly ? '--summary-only' : '--summary') : null;
+  if (opts.summary && opts.summaryOnly) throw new UsageError('give --summary or --summary-only, not both');
+  if (summed && (forms.some((f) => f !== 'json') || compact || opts.dryRun)) throw new UsageError(`${summed} prints as lines or in --json, so it cannot go with ${compact ? '--format' : opts.dryRun ? '--dry-run' : `--${forms[0]}`}`);
   if (opts.output !== undefined && !report && !markdown) throw new UsageError('-o goes with --sarif, --junit, --gitlab or --format markdown');
   if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
   const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip, CHECK_NAMES);
@@ -500,6 +509,8 @@ export async function run(args, given) {
   }
   if (old !== null) counts.push(`new-since ${shown(opts.newSince)}: ${old} old problem${old === 1 ? '' : 's'} left`);
   const tail = held || old !== null; // a last count line, on stderr beside a report
+  // --summary counts the problems as reported, after --rule, a baseline and --new-since.
+  const tally = summed ? problemSummary(problems, inputs.length) : null;
   const fixedLines = held ? held.fixed.map(fixedLine).join('') : '';
   // --profile: after the output, on stdout unless stdout is a report or annotations; in --json's object.
   const timed = profile ? profile.result() : null;
@@ -519,7 +530,9 @@ export async function run(args, given) {
   } else if (compact) {
     if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     io.stdout(compactLines(problems, sources));
-  } else if (opts.json) io.stdout(jsonText(tail || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
+  } else if (opts.json) {
+    io.stdout(jsonText(tail || timed || tally ? { ...(opts.summaryOnly ? {} : { problems }), ...(tally ? { summary: tally } : {}), ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
+  }
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
     const env = io.env ?? process.env;
@@ -529,7 +542,10 @@ export async function run(args, given) {
       io.stderr(`GITHUB_STEP_SUMMARY ${shown(env.GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
       return 2;
     }
-  } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join('') + timedLines);
+  } else {
+    const listed = (opts.summaryOnly ? '' : problems.map(line).join('')) + fixedLines;
+    io.stdout(listed + (tally ? (listed ? '\n' : '') + summaryText(tally) : '') + counts.map((c) => `${c}\n`).join('') + timedLines);
+  }
   if (timedLines && (report || compact || opts.github)) io.stderr(timedLines);
   return failed ? 2 : problems.some(fails) ? 1 : 0;
 }

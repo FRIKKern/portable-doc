@@ -119,8 +119,9 @@ const DEBOUNCE_MS = 200;
  * `base` is the text the doc was opened with, by any way but typing (null for a restored draft),
  * for the Changes tab; typing back the text a replace threw out (the Undo) puts back its base too.
  * `onNotes(notes)` hears each doc that comes in by a way other than typing: its import's notes, or null.
+ * `onEnter(way, text)` hears every text that goes in, typed too, before it renders.
  */
-export function useEditorDoc(initial, onNotes) {
+export function useEditorDoc(initial, onNotes, onEnter) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
@@ -142,6 +143,7 @@ export function useEditorDoc(initial, onNotes) {
   const apply = (way, before, next, now) => {
     if (next.status !== undefined) say(next.status);
     if (!next.entered) return false;
+    onEnter?.(way, next.text);
     if (way !== 'typed') onNotes?.(next.notes);
     const offer = way === 'typed' ? null : replaced(before, next.text);
     if (offer) saveReplaced(pageStorage(), offer.undo);
