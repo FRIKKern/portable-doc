@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc config`: every setting portable-doc.json gives a folder, extends and profiles merged in,
+// each with where it came from: the file, a shared file it extends, profile:strict or profile:relaxed, or default.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { CONFIG_FILE, readConfigSources } from '../config.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from '../lint-core.js';
+import { DEBOUNCE_MS, MAX_PROBLEMS } from '../lsp-limits.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { shown } from '../words.js';
+
+export const order = 1.3;
+export const synopsis = '[folder] [--json] [--key <dotted.key>]';
+export const summary = 'print every setting in effect for a folder, with the file, extends, profile or default it came from';
+export const usage = `Usage: portable-doc config [folder] [--json] [--key <dotted.key>]
+
+Prints every setting the nearest portable-doc.json gives the folder (default the working one), its
+extends chain merged in: each lint rule's severity, the other lint keys, exclude, format, budget,
+lsp, baseline, templates, index, references and journal. One line each, key = value (source), the
+source being the portable-doc.json that set it (from the working folder), a shared file it extends,
+profile:strict, profile:relaxed or default. It writes nothing.
+  --json               print { file, settings: [{ key, value, source }] }, file null with no portable-doc.json
+  --key <dotted.key>   print one setting, such as lint.severity.long-paragraph
+Exit: 0 listed (with no portable-doc.json, the defaults), 1 the --key setting is unset, 2 usage error
+or a portable-doc.json its reader refuses.`;
+
+export const flags = { '--json': 'json', '--key': 'key=' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Each setting's value when nothing sets it; null is unset. */
+const DEFAULTS = {
+  lint: {
+    severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
+    ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
+    dictionaries: null, words: null, tags: null, domains: null,
+  },
+  exclude: [],
+  format: { canonical: false },
+  budget: null,
+  lsp: { onSave: [], overdue: 'warning', debounceMs: DEBOUNCE_MS, maxProblems: MAX_PROBLEMS },
+  baseline: null, templates: null, index: null, references: null, journal: null,
+};
+// Objects shown as one value: lint.terms is the team's words, not settings of their own.
+const WHOLE = ['lint.terms'];
+// readConfig resolves these to absolute paths; they are shown from the working folder.
+const RESOLVED = ['templates', 'index', 'references', 'journal'];
+
+const fromHere = (file) => shown(path.relative(process.cwd(), file) || file);
+const label = (from) => (from.startsWith('profile:') ? from : fromHere(from));
+
+/** The settings of `config` (readConfig's, or null) as [{ key, value, source }], `sources` mapping a dotted key to where it was set. */
+export function settingsOf(config, sources = new Map()) {
+  const own = config === null ? {} : { ...config };
+  for (const key of RESOLVED) if (typeof own[key] === 'string') own[key] = path.relative(process.cwd(), own[key]) || '.';
+  const sourceOf = (key) => sources.get(key) ?? [...sources].find(([k]) => k.startsWith(`${key}.`))?.[1];
+  const rows = [];
+  const walk = (def, val, at) => {
+    const keys = [...new Set([...Object.keys(isMap(def) ? def : {}), ...Object.keys(isMap(val) ? val : {})])];
+    for (const k of keys) {
+      const key = `${at}${k}`;
+      const d = isMap(def) ? def[k] : undefined;
+      const v = isMap(val) ? val[k] : undefined;
+      if ((isMap(d) || isMap(v)) && !WHOLE.includes(key)) walk(d, v, `${key}.`);
+      else {
+        const from = v === undefined || v === null ? undefined : sourceOf(key);
+        rows.push({ key, value: from === undefined ? (d ?? null) : v, source: from === undefined ? 'default' : label(from) });
+      }
+    }
+  };
+  walk(DEFAULTS, Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, own[key]])), '');
+  return rows;
+}
+
+const line = (row) => `${row.key} = ${shown(JSON.stringify(row.value))}  (${row.source})\n`;
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (files.length > 1) throw new UsageError('config takes one folder');
+  if (files[0] === '-') throw new UsageError('config reads a folder; it does not read stdin');
+  const dir = path.resolve(files[0] ?? '.');
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError(`${shown(files[0])} is not a folder`);
+  const read = readConfigSources(dir);
+  const settings = settingsOf(read?.config ?? null, read?.sources);
+  const file = read ? fromHere(read.config.file) : null;
+  if (opts.key !== undefined) {
+    const row = settings.find((r) => r.key === opts.key);
+    if (!row || row.value === null) return io.stderr(`${shown(opts.key)} is unset${file ? ` in ${file}` : ''}\n`), 1;
+    io.stdout(opts.json ? jsonText({ file, settings: [row] }) : line(row));
+    return 0;
+  }
+  if (opts.json) return io.stdout(jsonText({ file, settings })), 0;
+  if (!read) io.stdout(`no ${CONFIG_FILE} in ${shown(files[0] ?? '.')} or above it; the defaults:\n`);
+  io.stdout(settings.map(line).join(''));
+  return 0;
+}
+
+export const readme = `## Config
+
+\`\`\`console
+$ npx portable-doc config
+lint.severity.heading-jump = "error"  (profile:strict)
+...
+lint.headingCase = "title"  (shared/docs.json)
+...
+$ npx portable-doc config --key lint.severity.long-paragraph
+lint.severity.long-paragraph = "error"  (portable-doc.json)
+\`\`\`
+
+When a rule seems on or off for no reason, \`config\` says what set it: every
+setting the nearest \`portable-doc.json\` gives the folder, \`extends\` merged in,
+as \`key = value  (source)\`, the source being that file, a shared file it
+extends, \`profile:strict\`, \`profile:relaxed\` or \`default\`. \`--json\` prints
+\`{ file, settings: [{ key, value, source }] }\`; \`--key\` prints one setting and
+exits 1 when it is unset. With no \`portable-doc.json\` it prints the defaults
+after a note; a file its reader refuses exits 2.`;

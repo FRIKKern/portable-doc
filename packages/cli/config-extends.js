@@ -60,10 +60,25 @@ const without = (data) => Object.fromEntries(Object.entries(data).filter(([key])
  * same file) or throws; without `load` only the profiles are taken. A chain past EXTENDS_MAX configs, or one
  * reaching a file again, is a UsageError naming the chain.
  */
-export function withExtends(data, file, name, load = null) {
-  if (!isMap(data) || data.extends === undefined) return data;
+export const withExtends = (data, file, name, load = null) => withSources(data, file, name, load).data;
+
+/**
+ * withExtends' merge as { data, sources }: sources maps each dotted key of `data` holding a value (a list or
+ * a value, not an object) to the `file` of the config that set it, `profile:strict` or `profile:relaxed` for a profile.
+ */
+export function withSources(data, file, name, load = null) {
+  const sources = new Map();
+  const mark = (value, from, at = '') => {
+    for (const [key, v] of Object.entries(value)) {
+      if (isMap(v) && Object.keys(v).length) mark(v, from, `${at}${key}.`);
+      else if (!sources.has(`${at}${key}`)) sources.set(`${at}${key}`, from);
+    }
+  };
+  if (!isMap(data)) return { data, sources };
+  if (data.extends === undefined) return mark(data, file), { data, sources };
   const chain = [{ file, name, data }];
   let merged = without(data);
+  mark(merged, file);
   for (let at = data; at.extends !== undefined; ) {
     const value = at.extends;
     const here = chain.at(-1);
@@ -80,7 +95,8 @@ export function withExtends(data, file, name, load = null) {
     let under = without(next.data);
     if (isMap(merged.lint) && isMap(under.lint) && ('ignore' in merged.lint || 'only' in merged.lint)) under = { ...under, lint: Object.fromEntries(Object.entries(under.lint).filter(([key]) => key !== 'ignore' && key !== 'only')) };
     merged = mergeUnder(merged, under, false).config;
+    mark(merged, next.file);
     at = next.data;
   }
-  return merged;
+  return { data: merged, sources };
 }
