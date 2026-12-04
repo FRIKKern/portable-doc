@@ -1,8 +1,8 @@
-// housekeeping.yml pushes to main. Builder code (packages/mcp/tools/*.js and what it imports) runs when the
-// MCP tool table is generated, so it must never run in a job that holds a write token: a job with any write
-// permission runs no node, npm or npx and sets up no Node; every generator runs in a contents: read job, and
-// a failing one fails the run. The push job takes exactly the files the generate job uploads, and every
-// action is pinned to a commit.
+// housekeeping.yml pushes to main. Builder code (packages/mcp/tools/*.js, the import format files and what
+// they import) runs when the MCP tool table and the import formats table are generated, so it must never run
+// in a job that holds a write token: a job with any write permission runs no node, npm or npx and sets up no
+// Node; every generator runs in a contents: read job, and a failing one fails the run. The push job takes
+// exactly the files the generate job uploads, and every action is pinned to a commit.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -51,7 +51,7 @@ test('every generator runs in the read-only job, and a failing one fails it', ()
   const { generate } = jobs();
   assert.match(generate, /^ {6}contents: read$/m);
   assert.ok(!writes(generate));
-  for (const cmd of ['scripts/readme-timeline.mjs', 'scripts/generate-roadmap.mjs', 'scripts/generate-heatmap.mjs', 'scripts/check-docs.mjs --timeline-from-job', 'packages/mcp/readme.mjs']) {
+  for (const cmd of ['scripts/readme-timeline.mjs', 'scripts/generate-roadmap.mjs', 'scripts/generate-heatmap.mjs', 'scripts/check-docs.mjs --timeline-from-job', 'packages/mcp/readme.mjs', 'packages/cli/import-formats-readme.mjs']) {
     assert.match(generate, new RegExp(`^ +node ${cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), cmd);
   }
   assert.match(generate, /set -euo pipefail/);

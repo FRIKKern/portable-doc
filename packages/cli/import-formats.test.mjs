@@ -2,7 +2,7 @@
 // Import's one table of input formats (import-formats.js): every importer on main has a row, each of
 // the four surfaces that read the table (import, convert, MCP import and the playground) takes every
 // row it should, a .xml file goes to a feed, Confluence or DocBook by its root, and a row added to the
-// table shows up in all four with no other edit.
+// table (a format file) shows up in all four with no other edit.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -11,11 +11,12 @@ import { fileTypeOf, fileTypes } from '../../scripts/playground/file-types.js';
 import { FORMATS, formatsOf } from '../mcp/tools/import.js';
 import { fromFormats, usage as convertUsage } from './commands/convert.js';
 import { importText } from './commands/import.js';
+import { formatFiles } from './import-format-files.js';
 import { INPUT_FORMATS, TEXT_READS, formatOf } from './import-formats.js';
 
 const here = (file) => new URL(file, import.meta.url);
 const FILES = INPUT_FORMATS.filter((row) => !row.folder);
-// A text each row with a root rule takes under its own ending; every other row takes any text there.
+// A text each row with a root rule takes under its own ending (these, else the row's own `sample`); every other row takes any text there.
 const ROOTED = { confluence: '<p>Hi</p><ac:structured-macro ac:name="info"/>', zim: 'Content-Type: text/x-zim-wiki\n\n====== Hi ======\n' };
 const XML = {
   feed: '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>\n',
@@ -24,7 +25,8 @@ const XML = {
 };
 
 test('every importer @portable-doc/text exports is read by a row of the table', () => {
-  const source = fs.readFileSync(here('./import-formats.js'), 'utf8').replace(/^import [^\n]*\n/gm, '');
+  // The rows are the format files (import-format-files.js), and the Markdown and HTML rows read through import-kit.js.
+  const source = [...formatFiles(), here('./import-kit.js')].map((file) => fs.readFileSync(file, 'utf8')).join('\n').replace(/^import [^\n]*\n/gm, '');
   // fromMarkdown and fromHtml are the blocks-only forms of readMarkdown and readHtml, which the table reads by.
   const same = { fromMarkdown: 'readMarkdown', fromHtml: 'readHtml' };
   const importers = Object.keys(text).filter((name) => /^(?:from|read)[A-Z]/.test(name) && typeof text[name] === 'function');
@@ -65,17 +67,17 @@ test('import reads every text row by its endings, convert takes every file row, 
   for (const row of TEXT_READS) {
     for (const end of row.ends) {
       if (end === 'xml') continue;
-      assert.equal(formatOf(`doc.${end}`, ROOTED[row.id] ?? '', TEXT_READS), row, `import: .${end}`);
+      assert.equal(formatOf(`doc.${end}`, ROOTED[row.id] ?? row.sample ?? '', TEXT_READS), row, `import: .${end}`);
     }
   }
   const from = fromFormats();
-  const named = /--from ([a-z|]+)\]/.exec(convertUsage)?.[1].split('|');
+  const named = /--from ([a-z0-9|-]+)\]/.exec(convertUsage)?.[1].split('|');
   for (const row of FILES) {
     assert.deepEqual(from[row.from ?? row.id], row.ends.map((end) => `.${end}`), `convert: ${row.id}`);
     assert.ok(named.includes(row.from ?? row.id), `convert --help: ${row.id}`);
   }
   assert.deepEqual(Object.keys(FORMATS), TEXT_READS.map((row) => row.id));
-  for (const row of TEXT_READS) assert.equal(formatOf(`doc.${FORMATS[row.id].ext}`, ROOTED[row.id] ?? '', TEXT_READS), row, `MCP: ${row.id}`);
+  for (const row of TEXT_READS) assert.equal(formatOf(`doc.${FORMATS[row.id].ext}`, ROOTED[row.id] ?? row.sample ?? '', TEXT_READS), row, `MCP: ${row.id}`);
 });
 
 test('the playground reads every browser-safe row by each of its endings and names the command for the others', () => {
