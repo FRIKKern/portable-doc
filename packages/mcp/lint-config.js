@@ -4,6 +4,7 @@
 // arguments those tools take. A separate argument given beside it wins, as a CLI flag wins over the file.
 
 import { BUDGET_KEYS } from '../cli/budget.js';
+import { withExtends } from '../cli/config-extends.js';
 import { parseConfig } from '../cli/config.js';
 import { spellingSet } from '../cli/lint-spelling.js';
 import { UsageError } from '../cli/shared.js';
@@ -41,7 +42,7 @@ export function withConfig(args, budget = false) {
   if (!Object.hasOwn(args, 'config')) return args;
   let config;
   try {
-    config = parseConfig(args.config, 'config');
+    config = parseConfig(withExtends(args.config, 'config', 'config'), 'config');
   } catch (error) {
     if (error instanceof UsageError) throw bad(error.message);
     throw error;

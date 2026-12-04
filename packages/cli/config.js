@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { withExtends } from './config-extends.js';
 import { parseConfig as parseWith } from './config-parse.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { UsageError } from './shared.js';
@@ -46,7 +47,8 @@ function globRegex(glob) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
+ * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -58,8 +60,57 @@ export function readConfig(from = process.cwd()) {
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
-  const parsed = parseConfig(data, name, file);
+  const real = fs.realpathSync(file);
+  const parsed = parseConfig(withExtends(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real))), name, file);
   return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
+}
+
+/** The folder at or above `dir` holding .git, the repo's root; `dir` itself outside git. */
+function repoRoot(dir) {
+  let root = dir;
+  while (!fs.existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
+  return fs.existsSync(path.join(root, '.git')) ? root : dir;
+}
+
+// The keys holding a path from their file's folder: a shared config's are moved to the folder of the file extending it.
+const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal'];
+
+/**
+ * extends' loader for withExtends: a relative path, from the naming file's folder, to a portable-doc.json under
+ * `root`, read and checked strictly. Nothing is fetched. Its paths come back from `dir` (the repo config's folder)
+ * and its lint.terms as the words.
+ */
+function sharedConfig(root, dir) {
+  const nameOf = (file) => shown(path.relative(process.cwd(), file) || file);
+  return (value, from) => {
+    const refuse = (why) => new UsageError(`${nameOf(from)}: extends ${shown(value)} ${why}`);
+    if (path.isAbsolute(value) || /^[a-z][a-z\d+.-]*:/i.test(value)) throw refuse('must be "strict", "relaxed" or a path from this file\'s folder; nothing is fetched');
+    let real;
+    try {
+      real = fs.realpathSync(path.resolve(path.dirname(from), value));
+    } catch (error) {
+      throw refuse(`cannot be read (${error.code ?? error.message})`);
+    }
+    const rel = path.relative(root, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw refuse('is outside the repo');
+    if (!fs.statSync(real).isFile()) throw refuse('is not a file');
+    const name = nameOf(real);
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(real, 'utf8'));
+    } catch (error) {
+      throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
+    }
+    const { lint } = parseConfig(data, name, real);
+    const moved = (p) => path.relative(dir, path.resolve(path.dirname(real), p)) || '.';
+    const out = { ...data };
+    for (const key of PATH_KEYS) if (typeof out[key] === 'string') out[key] = moved(out[key]);
+    if (out.lint?.terms !== undefined || out.lint?.dictionaries !== undefined) {
+      out.lint = { ...out.lint, ...(lint.terms === undefined ? {} : { terms: lint.terms }) };
+      if (out.lint.dictionaries) out.lint.dictionaries = out.lint.dictionaries.map((d) => (typeof d === 'string' ? moved(d) : d));
+    }
+    return { file: real, name, data: out };
+  };
 }
 
 /**
@@ -107,9 +158,7 @@ let loaded = { key: null, dictionary: null };
  */
 export function dictionaryOf(config) {
   const name = shown(path.relative(process.cwd(), config.file) || config.file);
-  let root = config.dir;
-  while (!fs.existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
-  if (!fs.existsSync(path.join(root, '.git'))) root = config.dir;
+  const root = repoRoot(config.dir);
   const files = config.lint.dictionaries.map((d) => {
     if (typeof d !== 'string') return null;
     let real;
