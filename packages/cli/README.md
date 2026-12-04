@@ -902,6 +902,17 @@ $ cat notes.json | npx portable-doc render --format text
   neither shows. Headings get ids, as with `--heading-ids`. `meta.progress`
   set to `true` in a doc turns it on for that doc:
   `npx portable-doc render notes.json --format html --standalone --progress -o notes.html`.
+- `--format html --standalone` on a long doc, over 3,000 words, remembers
+  where each reader stopped: as the reader scrolls, at most once a second,
+  the id of the last heading passed is kept in that reader's browser storage
+  under the page's path. A later visit without a `#` anchor shows a small
+  bar, "Continue where you left off:" and that section's heading as a link,
+  with a Dismiss button that forgets the place. Only a heading id is stored;
+  nothing is sent anywhere, no cookie is set, the inline script holds no doc
+  text (it reads the heading off the page) and its Content-Security-Policy
+  allows it by its hash. With storage blocked the page works as before; in
+  print the bar is hidden. Headings get ids, as with `--heading-ids`.
+  `meta.resume` set to `true` turns it on for a shorter doc, `false` off.
 - `--standalone --table-tools` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
