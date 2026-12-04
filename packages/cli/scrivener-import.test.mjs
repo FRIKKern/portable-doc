@@ -131,3 +131,17 @@ test(`a binder of 10,000 nested folders is cut at ${FOLDER_CAP} deep under 1 s, 
   );
   assert.equal(readScrivener(long).docs.length, 51);
 });
+
+test('a binder hard-linked to a file outside the project is refused by name; a content.rtf that is a FIFO is left out without waiting', { skip: process.platform === 'win32' }, () => {
+  const outside = path.join(tmp, 'outside.scrivx');
+  fs.writeFileSync(outside, BINDER);
+  const dir = path.join(tmp, 'hard.scriv');
+  fs.mkdirSync(dir);
+  fs.linkSync(outside, path.join(dir, 'hard.scrivx'));
+  assert.deepEqual(readScrivener(dir), { error: { kind: 'read', message: 'hard.scrivx is a hard link, which can be a file from outside the export, so it is not read' } });
+  const fifo = project('fifo', BINDER, [['A-1', undefined, undefined], ['B-2', rtf('Morning.'), undefined]]);
+  assert.equal(spawnSync('mkfifo', [path.join(fifo, 'Files', 'Data', 'A-1', 'content.rtf')]).status, 0);
+  const got = underBudget(1000, () => readScrivener(fifo));
+  assert.deepEqual(got.docs.map((d) => d.doc.title), ['Chapter One', 'Chapter Two', 'Manuscript']);
+  assert.match(JSON.stringify(got.docs[1].doc), /Morning\./);
+});

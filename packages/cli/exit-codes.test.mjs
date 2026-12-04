@@ -85,6 +85,7 @@ const CASES = [
   ...read('excerpt'),
   ...read('tasks'),
   ...read('tags'),
+  ...read('related'),
   ['tasks', 'open item', ['--check', open], /item is open/],
   ...read('cite'),
   ['cite', 'missing citation', ['--check', cites, '--references', clean], /citation is missing/],
