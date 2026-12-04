@@ -256,7 +256,8 @@ export function problemsAt(base, docs, checks, options) {
     const old = atRev(d.file, base);
     const input = old.error || old.missing ? null : parseDoc(d.name, old.text.replace(/^\uFEFF/, ''));
     if (!input || input.failure) continue;
-    for (const check of checks) for (const p of RUN[check](d.file, input.doc, options)) then.push({ file: d.name, check, rule: p.rule, path: p.path });
+    const own = d.options ? { ...d.options, mark: options.mark } : options;
+    for (const check of checks) for (const p of RUN[check](d.file, input.doc, own)) then.push({ file: d.name, check, rule: p.rule, path: p.path });
   }
   return then;
 }
@@ -310,8 +311,22 @@ export async function run(args, given) {
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
-  const lintIgnore = wanted && !opts.cache ? new Set([...lintOptions.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lintOptions.ignore;
-  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), vars: config?.vars ?? null, citeKeys: skip.has('links') ? null : citeKeysOf(config) };
+  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, citeKeys: skip.has('links') ? null : citeKeysOf(c) });
+  const options = optionsOf(config, lintOptions);
+  // A doc in a folder whose own portable-doc.json layers over the run's is checked with that one, read once a folder;
+  // --config, --no-config and stdin give every doc the run's, and so does a folder with no file at all.
+  const folders = new Map(); // a folder to its own { config, options, excluded }, null for the run's
+  const byFile = new Map(); // the same by the nearest file, which fixes the files layered under it
+  const ownOf = (file) => {
+    if (file === '-' || opts.noConfig || opts.configFile !== undefined) return null;
+    const dir = path.dirname(path.resolve(file));
+    if (!folders.has(dir)) {
+      const c = configOf(opts, dir);
+      if (c && c.file !== (config?.file ?? null) && !byFile.has(c.file)) byFile.set(c.file, { config: c, options: optionsOf(c), excluded: excluder(c) });
+      folders.set(dir, c ? byFile.get(c.file) ?? null : null);
+    }
+    return folders.get(dir);
+  };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // --new-since holds the problems against the docs at a ref instead of a baseline.
@@ -359,7 +374,7 @@ export async function run(args, given) {
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])) : ['-'];
+  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter((d) => !ownOf(d)?.excluded(d)) : [f])) : ['-'];
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   // A baseline kept in a checked folder is not a doc.
   if (baselineFile !== undefined && inputs.some((f) => sameFile(f, baselineFile))) {
@@ -395,22 +410,27 @@ export async function run(args, given) {
       if (opts.github) summaryRead.push(row);
       else if (opts.json || report || compact) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
-    } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc, text: raw?.text });
+    } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc, text: raw?.text, options: ownOf(file)?.options ?? options });
   }
   let problems = unread;
   // image-size runs (and prints its count) only when a doc declares a local image's size, or --only or --rule names it.
   const asked = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('image-size'));
   if (!asked && !docs.some((d) => declaresLocalSize(d.doc))) checks = checks.filter((c) => c !== 'image-size');
   const profile = opts.profile ? openProfile(checks) : null;
-  if (profile) options.mark = profile.mark;
+  const own = [...byFile.values()];
+  if (profile) for (const o of [options, ...own.map((f) => f.options)]) o.mark = profile.mark;
   // --cache: a doc's problems are reused while its bytes, the settings and (for links) every doc's anchors stay the same.
-  const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsOf(config, { ...lintOptions, citeKeys: options.citeKeys }), docs, checks.includes('links'), io);
+  const settingsAll = () => {
+    const each = [config, ...own.map((f) => f.config)].map((c, i) => settingsOf(c, i ? own[i - 1].options : { ...lintOptions, citeKeys: options.citeKeys }));
+    return each.length === 1 ? each[0] : JSON.stringify(each);
+  };
+  const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
   for (const check of checks) {
     for (const d of docs) {
-      const fresh = () => RUN[check](d.file, d.doc, options);
+      const fresh = () => RUN[check](d.file, d.doc, d.options);
       // image-size reads the image files, whose bytes the cache does not key on.
       const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
-      for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && options.severity?.[p.rule] ? { severity: options.severity[p.rule] } : {}) });
+      for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) });
     }
   }
   // A var no checked doc uses is a note, not a problem: it fails nothing.
