@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromZim reads a Zim desktop wiki page (zim-import.js): the header, headings, marks, links to the docs beside
+// it, images, nested lists, checklists, code and @tags import as their blocks; only a .txt with the Zim header
+// is taken by import's row; no address is fetched; and hostile pages stop on the import's work meter under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { importText } from '../cli/commands/import.js';
+import { formatOf } from '../cli/import-formats.js';
+import { IMPORT_WORK } from './import-work.js';
+import { fromZim } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+const HEAD = 'Content-Type: text/x-zim-wiki\nWiki-Format: zim 0.6\n';
+
+// Runs `read` with a fetch that records every call, and fails when there was one.
+function noFetch(read) {
+  const was = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url) => {
+    asked.push(String(url));
+    return Promise.reject(new Error('fetched'));
+  };
+  try {
+    return read();
+  } finally {
+    globalThis.fetch = was;
+    assert.deepEqual(asked, []);
+  }
+}
+
+test('a Zim page with its header, headings, every mark, links, an image, lists, a checklist, code and @tags imports as those blocks', () => {
+  const page = [
+    'Content-Type: text/x-zim-wiki',
+    'Wiki-Format: zim 0.6',
+    'Creation-Date: 2024-01-05T10:00:00+01:00',
+    '',
+    '====== Trip plan ======',
+    'Created Friday 05 January 2024',
+    '',
+    '===== Gear =====',
+    "Pack **boots**, //socks//, __maps__, ~~tent~~, ''rope'', m^{2} and H_{2}O. @hiking @summer",
+    'See [[Places:Coast|the coast]], [[+Packing]] and [[https://example.com/tides|tides]].',
+    '{{./shore.png?width=200}}',
+    '',
+    '==== Lists ====',
+    '* water',
+    '\t* bottle',
+    '\t* filter',
+    '1. leave',
+    '2. walk',
+    '[ ] book hut',
+    '[*] buy map',
+    '[x] rent car',
+    '[>] call ranger',
+    '',
+    '{{{code: lang="python3" linenumbers="True"',
+    'print("low tide")',
+    '}}}',
+    '\tKeep to the path.',
+  ].join('\r\n');
+  const { doc, notices } = noFetch(() => fromZim(page, undefined, { page: 'Trip_plan' }));
+  assert.deepEqual(doc, {
+    title: 'Trip plan',
+    meta: { date: '2024-01-05T10:00:00+01:00', tags: ['hiking', 'summer'] },
+    blocks: [
+      { type: 'paragraph', content: [t('Created Friday 05 January 2024')] },
+      { type: 'heading', level: 2, content: [t('Gear')] },
+      {
+        type: 'paragraph',
+        content: [
+          t('Pack '), { type: 'strong', children: [t('boots')] }, t(', '), { type: 'em', children: [t('socks')] }, t(', '),
+          { type: 'text', value: 'maps', marks: ['highlight'] }, t(', '), { type: 'strike', children: [t('tent')] }, t(', '),
+          { type: 'code', value: 'rope' }, t(', m'), { type: 'text', value: '2', marks: ['sup'] }, t(' and H'), { type: 'text', value: '2', marks: ['sub'] },
+          t('O. '), { type: 'tag', name: 'hiking' }, t(' '), { type: 'tag', name: 'summer' },
+          t('\nSee '), { type: 'link', href: './Places/Coast.json', children: [t('the coast')] }, t(', '),
+          { type: 'link', href: './Trip_plan/Packing.json', children: [t('+Packing')] }, t(' and '),
+          { type: 'link', href: 'https://example.com/tides', children: [t('tides')] }, t('.'),
+        ],
+      },
+      { type: 'image', src: './shore.png', width: 200 },
+      { type: 'heading', level: 3, content: [t('Lists')] },
+      { type: 'list', ordered: false, items: [{ content: [t('water')], children: [{ type: 'list', ordered: false, items: [[t('bottle')], [t('filter')]] }] }] },
+      { type: 'list', ordered: true, items: [[t('leave')], [t('walk')]] },
+      {
+        type: 'list',
+        ordered: false,
+        task: true,
+        items: [
+          { content: [t('book hut')], checked: false },
+          { content: [t('buy map')], checked: true },
+          { content: [{ type: 'strike', children: [t('rent car')] }], checked: false },
+          { content: [t('call ranger')], checked: false },
+        ],
+      },
+      { type: 'code', value: 'print("low tide")', lang: 'python3' },
+      { type: 'blockquote', content: [t('Keep to the path.')] },
+    ],
+  });
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices, [{ code: 'markup_kept_as_text', importer: 'zim', path: '/blocks/7', line: 22, kind: 'moved', fix: 'a [>] moved item has no doc form; it is kept unchecked' }]);
+  // import Trip_plan.txt reads it the same way, the page's name from the file's.
+  assert.deepEqual(importText('notebook/Trip_plan.txt', page), { doc, notices });
+});
+
+test('a .txt without the Zim header is not claimed by the row, and stays a plain text note', () => {
+  assert.equal(formatOf('Home.txt', `${HEAD}\nHi\n`)?.id, 'zim');
+  for (const body of ['Pack water.\n', `Notes\n${HEAD}`, 'Content-Type: text/plain\n\nHi\n', '====== Hi ======\n']) assert.equal(formatOf('Home.txt', body)?.id, 'text', body);
+});
+
+test('unknown objects keep their words with one notice per kind; paths out of the folder and unsafe addresses keep only their words', () => {
+  const page = `${HEAD}\n{{{equation: type="latex"\nE = mc^2\n}}}\n\n{{{equation:\na + b\n}}}\n\n[[../../etc/passwd|secrets]] [[javascript:alert(1)|click]] {{../up.png}} {{/etc/x.png}} {{~/x.png}} [[mailto:a@example.com|mail]] [[#part]]\n`;
+  const { doc, notices } = noFetch(() => fromZim(page));
+  assert.deepEqual(doc.blocks.slice(0, 2), [{ type: 'paragraph', content: [t('E = mc^2')] }, { type: 'paragraph', content: [t('a + b')] }]);
+  const words = doc.blocks[2].content;
+  assert.deepEqual(words.slice(0, 2), [t('secrets '), { type: 'link', href: './javascript/alert(1).json', children: [t('click')] }]);
+  assert.deepEqual(words[2], t(' ../up.png /etc/x.png ~/x.png '));
+  assert.equal(words[3].href, 'mailto:a@example.com');
+  assert.equal(words.at(-1).href, '#part');
+  assert.deepEqual(notices.map((n) => [n.kind, n.line, n.path]), [['equation', 4, '/blocks/0']]);
+  assert.ok(validate(doc).ok);
+});
+
+test('hostile pages end on the work meter under 1 s: 60,000 tab-nested list items, an unclosed \'\'\' of 4 MB, 100,000 unclosed ** runs', () => {
+  const budgetEnd = (read) => {
+    assert.ok(validate(read.doc).ok);
+    assert.equal(read.notices.at(-1).code, IMPORT_WORK.notice);
+    assert.equal(read.notices.at(-1).rule, 'budget');
+    return read;
+  };
+  const items = `${HEAD}\n${Array.from({ length: 60_000 }, (_, i) => `${'\t'.repeat(i % 64)}* item ${i}`).join('\n')}\n`;
+  budgetEnd(noFetch(() => underBudget(1000, () => fromZim(items, { budget: 1_000_000 }))));
+  underBudget(1000, () => fromZim(items));
+  const code = `${HEAD}\n'''\n${'x = 1\n'.repeat(700_000)}`;
+  assert.ok(code.length > 4_000_000);
+  budgetEnd(underBudget(1000, () => fromZim(code, { budget: 1_000_000 })));
+  // On the whole budget the unclosed ''' is a paragraph, every line kept.
+  const whole = underBudget(1000, () => fromZim(code));
+  assert.deepEqual(whole.notices, []);
+  assert.equal(whole.doc.blocks.length, 1);
+  assert.ok(whole.doc.blocks[0].content[0].value.startsWith("'''\nx = 1\n"));
+  const stars = `${HEAD}\n${'**open\n\n'.repeat(100_000)}`;
+  const cut = budgetEnd(underBudget(1000, () => fromZim(stars, { budget: 200_000 })));
+  assert.equal(cut.doc.blocks[0].content[0].value, '**open');
+  underBudget(1000, () => fromZim(stars));
+});
