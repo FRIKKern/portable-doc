@@ -28,7 +28,7 @@ import { ndjsonWriter } from '../ndjson.js';
 import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
-import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, globRegex, withLint } from '../config.js';
+import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, kindsOf, withLint } from '../config.js';
 import { structureProblems } from '../kinds.js';
 import { varUses, varsProblems } from '../vars.js';
 import { offRules } from '../config-parse.js';
@@ -185,23 +185,6 @@ export const RUN = {
 
 /** Whether `doc` declares the size of a local image, the only docs image-size has anything to measure in. */
 const declaresLocalSize = (doc) => sizedImages(blocksOf(doc)).some((r) => isRelative(r.src));
-
-/** The kinds of portable-doc.json (`config`) for RUN.structure: { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
-function kindsOf(config) {
-  if (!config?.kinds) return null;
-  const globs = Object.entries(config.kinds).map(([name, k]) => [name, [k.match ?? []].flat().map((g) => globRegex(g.replace(/^\.\//, '')))]);
-  const of = (file) => {
-    if (file === undefined || file === '-') return undefined;
-    // As limitsFor reads it: the folder resolved, else (one it cannot resolve) the path as given.
-    let at = path.resolve(file);
-    try {
-      at = path.join(fs.realpathSync(path.dirname(at)), path.basename(at));
-    } catch {}
-    const rel = path.relative(config.dir, at).split(path.sep).join('/');
-    return globs.find(([, res]) => res.some((re) => re.test(rel)))?.[0];
-  };
-  return { kinds: config.kinds, of };
-}
 
 /** The block ids of portable-doc.json's references doc, null when it names none; a doc it cannot read is a usage error. */
 function citeKeysOf(config) {
