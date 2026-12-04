@@ -54,11 +54,11 @@ export function readSettings(text, files = {}) {
   }
 }
 
-/** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, dictionary, tags, domains, headingMaxWords, allowHosts }, skip the rules left out (lint.severity's off ones too), dictionary the Set of lint.dictionaries' word lists and lint.words. */
+/** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, dictionary, tags, domains, headingMaxWords, allowHosts, maxColumns, maxCellWords, maxKB }, skip the rules left out (lint.severity's off ones too), dictionary the Set of lint.dictionaries' word lists and lint.words. */
 export function lintOptionsOf(config) {
   const lint = config?.lint ?? {};
   const skip = offRules(lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []), lint.severity);
-  return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, dictionary: lint.dictionaries ? spellingSet(lint.dictionaries, lint.words) : undefined, tags: lint.tags, domains: lint.domains, headingMaxWords: lint.headingMaxWords, allowHosts: lint.allowHosts };
+  return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, dictionary: lint.dictionaries ? spellingSet(lint.dictionaries, lint.words) : undefined, tags: lint.tags, domains: lint.domains, headingMaxWords: lint.headingMaxWords, allowHosts: lint.allowHosts, maxColumns: lint.maxColumns, maxCellWords: lint.maxCellWords, maxKB: lint.maxKB };
 }
 
 /** `doc`'s budget problems under a config, { rule, path, message } as check lists them; budget.paths is left out, as a pasted doc has no folder. */
