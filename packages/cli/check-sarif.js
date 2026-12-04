@@ -57,7 +57,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'terms', 'link-vague']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -94,7 +94,10 @@ export const LINT_EXAMPLES = {
     fixed: [para('The harbour opens at six. Boats leave on the morning tide.'), para('Fuel is sold at the north dock. Keep the slipway clear for the lifeboat at all times.')],
   },
   'alt-filename': { fails: [{ type: 'image', src: 'harbour.jpg', alt: 'IMG_1234.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
-  'link-vague': { fails: [para('For high water, ', link(tides, 'click here'), '.')], fixed: [para('For high water, see the ', link(tides, 'tide tables'), '.')] },
+  'link-vague': {
+    fails: [heading(2, 'Harbour'), para('For high water, ', link('#tides', 'click here'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+    fixed: [heading(2, 'Harbour'), para('For high water, see ', link('#tides', 'Tide tables'), '.'), { ...heading(2, 'Tide tables'), id: 'tides' }],
+  },
   'table-head': {
     fails: [{ type: 'table', rows: [['Tide', 'Time'], ['High', '06:12'], ['Low', '12:30']] }],
     fixed: [{ type: 'table', head: ['Tide', 'Time'], rows: [['High', '06:12'], ['Low', '12:30']] }],

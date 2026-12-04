@@ -13,7 +13,7 @@ export const LINT_RULES = {
   'bare-url': ['A link shows its address as its words', 'Give the link words that say where it goes.'],
   'long-paragraph': ['A paragraph holds more words than --max-words', 'Split the paragraph.'],
   'alt-filename': ['Alt text is a file name', 'Say in alt what the image shows.'],
-  'link-vague': ['A link says only "click here", "read more" or the like', 'Give the link words that say where it goes.'],
+  'link-vague': ['A link says only "click here", "read more" or the like', 'Give the link words that say where it goes; lint --fix gives an internal one the words of the heading or doc it opens ("For setup, see Setup."), and leaves an external one to you.'],
   'table-head': ['A table of more than one row has no head row, so screen readers name no columns', 'Give the table a head row.'],
   'long-sentence': ['A sentence of prose holds more words than --max-sentence-words (35 by default)', 'Split the sentence.'],
   'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
