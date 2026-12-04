@@ -128,6 +128,7 @@ export function configSchema() {
         folders: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', minLength: 1 }, description: 'The product\'s version folders, from this file\'s folder, oldest first, such as ["v1", "v2"]: portable-doc versions checks links across them and pages the newest lacks.' },
         latest: { type: 'string', minLength: 1, description: 'The folder name publish --latest writes the newest version\'s pages under (default "latest").' },
       }, 'Docs kept per product version.'),
+      editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },
