@@ -54,6 +54,7 @@ const NOTEBOOK = {
 export const EXAMPLES = {
   anchors: { doc: MOORINGS, before: { ...MOORINGS, blocks: [{ type: 'heading', level: 2, text: 'Mooring' }, para('south-pier', 'Tie up at the south pier.')] } },
   apply_ops: { doc: MOORINGS, ops: [{ op: 'patch-block', id: 'north-pier', patch: { text: 'Tie up at the south pier.' } }] },
+  blame: { versions: [{ label: 'turn 1', doc: MOORINGS }, { label: 'turn 2', doc: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } }] },
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
   check: { doc: TIDES },

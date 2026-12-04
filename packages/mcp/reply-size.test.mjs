@@ -143,6 +143,8 @@ const CASES = [
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],
+  // The 2 MiB doc twice, as diff sends it, the second reversed: a row per block, every block matched by id.
+  ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
 ];
 
 /** 'complete' for a reply under the cap whose content is the whole JSON, 'refused' for a size-naming refusal; anything else fails, naming the call. */
