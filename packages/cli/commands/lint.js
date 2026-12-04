@@ -22,13 +22,14 @@ import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename } from '../shared.js';
 import { shown } from '../words.js';
+import { problemSummary, summaryText } from '../problem-summary.js';
 
 export { RULES };
 
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--summary | --summary-only] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -77,6 +78,10 @@ A note is read as import reads it, so block paths in the output are its imported
   --json     print the problems as a JSON list of { rule, path, message, severity? }; more than one doc as a list of { file, problems }
   --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
+  --summary  after the problems, print a table of each rule with its severity, problems and docs, most first,
+             the 10 docs with the most problems, then totals, in 80 columns; with --json, a summary field:
+             { problems, summary: { rules: [{ rule, severity, problems, docs }], top: [{ doc, problems }], totals } }
+  --summary-only  print just the summary (with --json, just { summary }); not with --format or --dry-run
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
@@ -120,7 +125,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.allowHosts` as lint.allowHosts, `options.dateFormat` as lint.dateFormat. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -168,6 +173,9 @@ export async function run(args, given) {
   const compact = formatOf(opts.format);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
+  const summed = opts.summary || opts.summaryOnly;
+  if (opts.summary && opts.summaryOnly) throw new UsageError('give --summary or --summary-only, not both');
+  if (summed && (compact || opts.dryRun)) throw new UsageError(`--summary counts the problems listed, so it cannot go with ${compact ? '--format' : '--dry-run'}`);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
@@ -214,10 +222,15 @@ export async function run(args, given) {
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
     say(compactLines(rows, new Map(placed.map((f) => [shown(f), f]))));
   }
-  // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
-  else if (one && failed) say(opts.json ? jsonText(docs) : '');
-  else if (one) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
-  else say(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join(''));
+  else {
+    // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
+    const listed = one && !failed ? docs[0].problems : docs;
+    const lines = one && failed ? '' : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join('');
+    // --summary counts exactly the problems listed, at the severity each was listed with.
+    const sum = summed ? problemSummary(docs.filter((d) => !d.error).flatMap((d) => d.problems.map((p) => ({ doc: d.file, rule: p.rule, severity: p.severity ?? 'warning' })))) : null;
+    if (opts.json) say(jsonText(sum ? { ...(opts.summaryOnly ? {} : { problems: listed }), summary: sum } : listed));
+    else say((opts.summaryOnly ? '' : lines) + (sum ? (lines && !opts.summaryOnly ? '\n' : '') + summaryText(sum) : ''));
+  }
   return failed ? 2 : found ? 1 : 0;
 }
 
