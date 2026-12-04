@@ -3,6 +3,7 @@
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
@@ -72,8 +73,10 @@ function wrapText(text, m) {
   return out;
 }
 
+// An inline tree counts a level for each list and each node, as validate counts a value's against
+// MAX_VALUE_DEPTH, so no valid doc reaches the cap: the blocks' MAX_DEPTH cut a deep link's words.
 function inline(nodes, m = {}, depth = 0) {
-  if (depth >= MAX_DEPTH) return '';
+  if (depth >= MAX_VALUE_DEPTH) return '';
   if (typeof nodes === 'string' || typeof nodes === 'number') return wrapText(str(nodes), m);
   if (Array.isArray(nodes)) return nodes.map((n) => inline(n, m, depth + 1)).join('');
   if (!isMap(nodes)) return '';
