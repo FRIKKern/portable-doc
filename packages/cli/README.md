@@ -832,6 +832,13 @@ $ cat notes.json | npx portable-doc render --format text
   The doc's title and meta, when strings (meta also lists of strings, true,
   false or numbers), open the Markdown as front matter (`---` lines), so `import` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (`/title`, `/meta/<key>`).
+- `--read-back` shows what a trip through the format costs, for each format
+  `import` reads back (`--format rst`, `asciidoc`, `org`, `latex` and the
+  rest; another is a usage error naming them). The output is written as
+  always, then read back in memory as `import` reads that format, its blocks
+  matched as `diff` matches them, and each top-level block that came back
+  another type, lost words or was not found is listed on stderr as
+  `/blocks/2: tabs -> paragraph, 0 words lost`; the exit is then 3.
 - `--section install` (or `#install`) renders only the top-level heading
   whose `id`, slug of its text or anchor (as `--heading-ids` writes it,
   `setup-2` for a second Setup) is `install`, and the blocks
