@@ -60,8 +60,9 @@ if (!files.length) {
   process.exit(1);
 }
 let picked = files;
-const shardArg = process.argv.find((a) => a.startsWith('--shard'));
-if (shardArg !== undefined) {
+const shardArgs = process.argv.filter((a) => a.startsWith('--shard'));
+if (shardArgs.length) {
+  const shardArg = shardArgs.join(' ');
   const m = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(shardArg);
   if (!m || Number(m[1]) > Number(m[2])) {
     console.error(`test-files: ${shardArg} is not --shard=I/N with 1 <= I <= N`);

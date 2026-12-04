@@ -24,32 +24,59 @@ function jobs() {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.join('\n')]));
 }
 
+// Each job is pinned whole (comment lines aside): a step-level if:, an `|| true` or an `exit 0` could make a
+// job report success without running what it should. A deliberate change to the workflow updates these too.
+const STEPS = [
+  '    steps:',
+  '      - uses: actions/checkout@v5',
+  '        with:',
+  '          fetch-depth: 0',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@v5',
+  '        with: { node-version: 22 }',
+  '      - run: npm ci',
+];
+
 test('npm run check is check:fast and then the root tests, the two parts the workflow runs', () => {
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
-  const { fast, test: shards } = jobs();
-  assert.match(fast, /^ {6}- run: npm run check:fast$/m);
-  assert.match(shards, /^ {6}- run: npm run react:build\n {6}- run: node scripts\/test-files\.mjs --run --shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/m);
+  assert.equal(jobs().fast, ['    runs-on: ubuntu-latest', ...STEPS, '      - run: npm run check:fast'].join('\n'));
 });
 
-test('the test job runs shards 1 to N of N, and one red shard does not cancel the others', () => {
-  const body = jobs().test;
-  const n = Number(body.match(/--shard=\$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1]);
-  const shards = body.match(/^ {8}shard: \[([\d, ]+)\]$/m)[1].split(',').map(Number);
-  assert.deepEqual(shards, Array.from({ length: n }, (_, i) => i + 1));
-  assert.match(body, /^ {4}name: test \$\{\{ matrix\.shard \}\}\/(\d+)$/m);
-  assert.equal(Number(body.match(/^ {4}name: test \$\{\{ matrix\.shard \}\}\/(\d+)$/m)[1]), n);
-  assert.match(body, /^ {6}fail-fast: false$/m);
+test('the test job runs shards 1 to 4 of 4, and one red shard does not cancel the others', () => {
+  assert.equal(
+    jobs().test,
+    [
+      '    name: test ${{ matrix.shard }}/4',
+      '    runs-on: ubuntu-latest',
+      '    strategy:',
+      '      fail-fast: false',
+      '      matrix:',
+      '        shard: [1, 2, 3, 4]',
+      ...STEPS,
+      '      - run: npm run react:build',
+      '      - run: node scripts/test-files.mjs --run --shard=${{ matrix.shard }}/4',
+    ].join('\n'),
+  );
 });
 
-test('the job named check needs every other job, always runs, and is green only when all of them succeeded', () => {
+test('the job named check needs every other job, always runs, runs no repo code, and is green only when all of them succeeded', () => {
   const all = jobs();
-  const { check } = all;
-  assert.ok(check, 'a job named check');
-  assert.deepEqual(check.match(/^ {4}needs: \[(.*)\]$/m)[1].split(/,\s*/).sort(), Object.keys(all).filter((k) => k !== 'check').sort());
-  assert.match(check, /^ {4}if: always\(\)$/m);
-  assert.match(check, /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
-  assert.match(check, /jq -e 'length > 0 and all\(\.\[\]; \.result == "success"\)'/);
-  assert.doesNotMatch(check, /continue-on-error|actions\/checkout|setup-node|\bnpm\b|\bnode\b/);
+  assert.deepEqual(Object.keys(all), ['fast', 'test', 'check']);
+  assert.equal(
+    all.check,
+    [
+      '    if: always()',
+      '    needs: [fast, test]',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - env:',
+      '          NEEDS: ${{ toJSON(needs) }}',
+      '        run: |',
+      `          echo "$NEEDS" | jq -r 'to_entries[] | "\\(.key): \\(.value.result)"'`,
+      `          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success")' > /dev/null`,
+      '',
+    ].join('\n'),
+  );
   assert.doesNotMatch(text, /continue-on-error/);
 });
 
@@ -72,8 +99,8 @@ test('the shards together list every test file exactly once', () => {
 });
 
 test('a shard that is not I/N with 1 <= I <= N is refused, before anything runs', () => {
-  for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=1/0', '--shard=a/b', '--shard=2', '--shard', '--shard=1/4/2']) {
-    const r = list(arg);
+  for (const arg of ['--shard=0/4', '--shard=5/4', '--shard=1/0', '--shard=a/b', '--shard=2', '--shard', '--shard=1/4/2', '--shard=1/4 --shard=2/4']) {
+    const r = list(...arg.split(' '));
     assert.equal(r.status, 1, arg);
     assert.equal(r.stderr, `test-files: ${arg} is not --shard=I/N with 1 <= I <= N\n`, arg);
     assert.equal(r.stdout, '', arg);
