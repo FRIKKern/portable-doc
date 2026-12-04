@@ -152,8 +152,8 @@ function skipTypes(value) {
 
 const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r.places[0].path)}\n`;
 
-/** --top's rows for `docs` ([{ file, blocks }]): one list, or with `perDoc` [{ file, words }]. */
-function topOf(docs, skip, { top, min, bigrams, perDoc }) {
+/** --top's rows for `docs` ([{ file, blocks }]): one list, or with `perDoc` [{ file, words }]. The MCP words tool's top gives these too. */
+export function topOf(docs, skip, { top, min, bigrams, perDoc }) {
   const all = new Set(CODE_TYPES);
   for (const type of skip) all.add(type);
   const each = docs.map((d) => ({ file: d.file, counted: countTop(proseText(d.blocks, all), { bigrams }) }));

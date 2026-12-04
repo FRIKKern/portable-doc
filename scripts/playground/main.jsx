@@ -34,7 +34,7 @@ import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
-import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
+import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
@@ -52,12 +52,16 @@ import { VersionsPane } from './versions-pane.jsx';
 import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { linkEdit, linkTargets } from './link-picker.js';
+import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
+import { ImagesPane } from './images-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
+import { moveInList, wireReorder } from './reorder.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -110,6 +114,24 @@ function viewOf(text, previous, citing = { style: '', references: null }, vars =
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
+// where they start in the block's text as shown; null for no selection there.
+function previewWords() {
+  const selection = window.getSelection?.();
+  const panel = document.getElementById('pg-panel-render');
+  if (!selection || selection.isCollapsed || !selection.rangeCount || !panel || panel.hidden) return null;
+  const range = selection.getRangeAt(0);
+  const markOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(`[${BLOCK_ATTR}]`) ?? null;
+  const marked = markOf(range.startContainer);
+  if (!marked || marked !== markOf(range.endContainer) || !panel.contains(marked)) return null;
+  const before = document.createRange();
+  before.setStart(marked, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  const words = raw.trim();
+  return words ? { block: Number(marked.getAttribute(BLOCK_ATTR)), words, offset: before.toString().length + raw.length - raw.trimStart().length } : null;
 }
 
 function dropHash() {
@@ -446,6 +468,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
+  const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -568,6 +592,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'goto') {
         event.preventDefault();
         return setShowGoto(true);
+      }
+      // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
+      if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
+        event.preventDefault();
+        const words = previewWords();
+        return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
       }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
@@ -951,6 +981,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     return linesKept.current.blocks;
   };
   const renderPanel = () => document.getElementById('pg-panel-render');
+  const refocus = useRef(null);
   const topsIn = (panel) => {
     const base = panel.getBoundingClientRect().top - panel.scrollTop;
     return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
@@ -1012,6 +1043,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
     setPicked(index);
   };
+  // The link picker's pick: the selected words linked through the browser's own edit, so one Undo takes it back.
+  const linkWords = (href) => {
+    const area = editor.current;
+    const at = linking;
+    setLinking(null);
+    if (!at || !area || editingMarkdown) return setStatus('Cannot link while editing as Markdown: switch to Edit as JSON first.');
+    const made = linkEdit(area.value, { ...at, href });
+    if (made.error) return setStatus(`Cannot link: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
     saveSync(pageStorage(), !syncOn);
     setSyncOn(!syncOn);
@@ -1128,6 +1171,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // The Images pane's pick: the image selected in the JSON and, with scroll sync on, its block outlined in the preview.
+  const pickImage = (path) => {
+    jump(path);
+    const area = editor.current;
+    if (syncOn && area) setPicked(blockAtOffset(linesNow(area), area.selectionStart));
+  };
   // The table grid's change: the whole block from `change(block)`, written back the same way.
   const changeBlock = (path, change, what) => {
     const area = editor.current;
@@ -1179,6 +1228,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setMarkdownMode(null);
   };
   const editingMarkdown = markdownMode !== null && !markdownMode.asking;
+  // Move handles on the Render preview's list items and table rows (reorder.js): each move one edit
+  // through the browser's own, as the Outline's section moves, so Undo takes it back. An error, or null.
+  const moveEntry = (list, from, to) => {
+    const area = editor.current;
+    const moved = area ? moveInList(area.value, list, from, to) : { error: 'the editor is not ready' };
+    if (moved.error) return `Cannot move that: ${moved.error}.`;
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    refocus.current = moved.path;
+    return null;
+  };
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel || editingMarkdown || view.stale || view.doc === undefined) return undefined;
+    const focus = refocus.current;
+    refocus.current = null;
+    return wireReorder(panel, view.doc, { onMove: moveEntry, say: setStatus, focus, mac: MAC });
+  }, [view.html, view.doc, editingMarkdown]);
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -1245,6 +1311,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
@@ -1437,6 +1504,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
             <Links links={(folderLinkView && folderLinkView.docs[folder.open]) ?? view.links ?? { list: [], more: 0 }} onJump={jump} folderDead={folderLinkView ? folderLinkView.dead : null} open={folder ? folder.open : null} onFollow={editingMarkdown ? undefined : followLink} />
+          </section>
+          <section className="pg-pane pg-images-pane" aria-labelledby="pg-images">
+            <h2 id="pg-images">Images</h2>
+            <ImagesPane doc={view.doc} options={lintHere} onSetAlt={editingMarkdown ? undefined : (path, alt) => setBlockField(path, 'alt', alt)} onPick={pickImage} />
           </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>

@@ -164,6 +164,7 @@ const PANES = [
   { pane: 'FindPane', props: { doc: DOC, onJump: nothing, onReplace: () => ({ replaced: 0 }) } },
   { pane: 'ShortcutsPanel', props: { onClose: nothing } },
   { pane: 'GotoPalette', props: { view, onJump: nothing, onClose: nothing } },
+  { pane: 'LinkPicker', props: { targets: [{ kind: 'heading', label: 'Tides', detail: '#tides', href: '#tides' }, { kind: 'doc', label: 'Ports', detail: './ports.json', href: './ports.json' }], words: 'tide', onPick: nothing, onClose: nothing } },
   { pane: 'ImportNotices', props: { notes: { name: 'harbour.html', source: '<p>one</p>\n<blink>two</blink>\n', notices: [{ code: 'dropped', path: '/blocks/0', line: 2 }, { code: 'dropped', path: '/blocks/1' }] }, onJump: nothing } },
   { pane: 'SettingsPane', props: { text: SETTINGS_TEXT, settings: readSettings(SETTINGS_TEXT), onText: nothing, say: nothing } },
   { pane: 'SettingsPane', as: 'not read', props: { text: BAD_SETTINGS, settings: readSettings(BAD_SETTINGS), onText: nothing, say: nothing }, page: false },
@@ -172,6 +173,7 @@ const PANES = [
   { pane: 'ReadAloud', props: { doc: DOC, headings: [{ text: 'Tides', path: '/blocks/1' }], onBlock: nothing } },
   { pane: 'VersionsPane', props: { versions: { list: [{ title: 'Harbour', at: 1_700_000_000_000, why: 'download', json: JSON_TEXT }] }, title: 'Harbour', onCompare: nothing, onRestore: nothing } },
   { pane: 'RecentPane', props: { recent: [{ id: 2, at: 1_700_000_000_000, title: 'Harbour', excerpt: 'The harbour, tide by tide.', text: JSON_TEXT }, { id: 1, at: 1_600_000_000_000, title: 'Tides', excerpt: '', path: 'notes/tides.md' }], note: 'Not added to Recent: the doc is over 2 MB.', onOpen: nothing, onRemove: nothing, onClear: nothing } },
+  { pane: 'ImagesPane', props: { doc: { blocks: [{ type: 'image', src: 'https://example.com/harbour.png', alt: 'IMG_01.png', width: 640, height: 480 }, { type: 'figure', caption: 'The harbour at noon', child: { type: 'image', src: 'pics/boats.png' } }] }, onSetAlt: nothing, onPick: nothing } },
   { pane: 'BlockForm', props: { doc: DOC, path: '/blocks/4', onSet: nothing, onChange: nothing, onJump: nothing } },
   { pane: 'TableGrid', props: { block: DOC.blocks[4], path: '/blocks/4', onChange: nothing, onJump: nothing }, page: false },
 ];
