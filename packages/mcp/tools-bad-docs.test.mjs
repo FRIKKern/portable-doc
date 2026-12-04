@@ -22,6 +22,7 @@ const named = (count) => Array.from({ length: count }, (_, i) => ({ name: `${Str
 const BASE = {
   apply_ops: { doc: DOC, ops: [] },
   cite: { docs: named(1) },
+  glossary: { docs: named(1), glossary: DOC },
   concat: { docs: [DOC, DOC] },
   diff: { a: DOC, b: DOC },
   digest: { docs: named(1), since: '2026-11-01', base_url: 'https://example.com/' },

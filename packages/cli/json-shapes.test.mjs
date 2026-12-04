@@ -50,6 +50,7 @@ const RUNS = {
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
   cite: { args: (d) => ['cite', d, '--references', `${d}/b.json`, '--json'] },
+  glossary: { args: (d) => ['glossary', d, '--glossary', `${d}/b.json`, '--json'] },
   codes: { args: () => ['codes', '--json'] },
   config: { args: (d) => ['config', d, '--json'] },
   convert: { args: (d) => ['convert', `${d}/a.json`, `${d}/a.md`, '--report', '--json'] },
