@@ -88,7 +88,6 @@ published before `@portable-doc/cli`.
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
-| [`append <doc> [--from <file>] [--under <heading>]`](#append) | add Markdown, HTML or text from stdin or a file to a doc, at its end or under a named heading |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`table <file> <id-or-path> <action>`](#table) | sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
@@ -2621,33 +2620,6 @@ get fresh ids, never one the doc has, each named on stderr with the import's
 notices. A result that does not validate is refused, exit 1, and nothing is
 written. The new doc goes to stdout, to `-o`, or back to the file with
 `--write`.
-
-## Append
-
-```console
-$ npx portable-doc append guide.json --from notes.md --under '#install' --write
-guide.json: new block id high-water
-guide.json: new block id paragraph-1
-guide.json: appended 2 blocks under #install
-$ cat notes.md | npx portable-doc append guide.json --position start --json
-```
-
-Adding a meeting's action items, a changelog entry or a bot's report to a doc
-should not mean importing it to a scratch doc and merging by hand. `append`
-reads Markdown from stdin or `--from` (`--format html` or `text` for the
-others; a `.html` or `.txt` file is read as its ending says) with the reader
-and notices `import` uses, and adds its blocks at the end of the doc, or at
-the end of the section `--under` names: a top-level heading's id, its
-`#anchor` as `section` names it, or its words. `--position start` puts them
-first instead, just after the heading. A heading the doc has not exits 2 and
-names the closest. The doc's title and meta stay as they were; nothing is
-fetched, and image addresses are kept as written.
-
-When the doc gives its blocks ids, each new block gets one as `ids` gives
-them, and a new id the doc already has takes the first free `-2`, each named
-on stderr. The new doc is validated first: one that does not validate exits 1
-and nothing is written. It goes to stdout, to `-o`, or back to the file with
-`--write`; `--json` prints `{ ok, doc, added, notices }`.
 
 ## Set
 
