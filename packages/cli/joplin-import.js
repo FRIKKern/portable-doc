@@ -35,7 +35,8 @@ const LINK = /:\/([0-9a-f]{32})/g;
 // The item .md files directly in `folder` (a symlink is not one), sorted, each listed on `meter`.
 const itemFiles = (folder, meter) => fs.readdirSync(folder, { withFileTypes: true }).filter((e) => meter.spend(ENTRY_WORK) && e.isFile() && /\.md$/i.test(e.name)).map((e) => e.name).sort();
 const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is over the import's work budget of ${meter.limits.budget}` } });
-// File `rel` under the export `folder`: undefined when there is none, { left: why } when it is not read, else
+// File `rel` under the export at real path `root` (resolved once per import, so swapping the folder itself for a
+// link part way through moves nothing): undefined when there is none, { left: why } when it is not read, else
 // { size, data, copy(to) }, its bytes held only when size <= max. Only a file whose real path is inside the folder's real
 // path is read, so a link anywhere on the way (resources/ itself, or the file) cannot reach a file outside the
 // export; the real path is then opened without following a link and without waiting (a FIFO would block), checked
@@ -43,19 +44,17 @@ const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is 
 // path is resolved again after the open and must still name that same file, inside: a folder on the way swapped for
 // a link between the two is then refused. One swapped and swapped back in that moment is not caught; that needs
 // someone writing in the export while it is imported, who could read the file anyway.
-function inside(folder, rel, max) {
-  let root;
+function inside(root, rel, max) {
   const real = () => {
-    const at = fs.realpathSync(path.join(folder, rel));
+    const at = fs.realpathSync(path.join(root, rel));
     const under = path.relative(root, at);
     return !under || under === '..' || under.startsWith(`..${path.sep}`) || path.isAbsolute(under) ? undefined : at;
   };
   let at;
   try {
-    root = fs.realpathSync(folder);
     at = real();
-  } catch {
-    return undefined;
+  } catch (error) {
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR' ? undefined : { left: readWords(error) };
   }
   if (!at) return { left: 'it leads outside the export, so it is not read' };
   let fd;
@@ -74,8 +73,8 @@ function inside(folder, rel, max) {
     for (let n = 1; n && got < stat.size; got += n) n = fs.readSync(fd, data, got, stat.size - got, got);
     const bytes = data.subarray(0, got);
     return { size: stat.size, data: bytes, copy: (to) => fs.writeFileSync(to, bytes) };
-  } catch {
-    return undefined;
+  } catch (error) {
+    return { left: readWords(error) };
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
@@ -86,9 +85,11 @@ function inside(folder, rel, max) {
 // through the same guard as a resource, since it can be swapped for a link after the listing or be a hard link.
 function source(folder, entries) {
   if (!entries) {
+    let root;
+    const real = () => (root ??= fs.realpathSync(folder));
     return {
-      names: (meter) => itemFiles(folder, meter),
-      file: (rel, max) => inside(folder, rel, max),
+      names: (meter) => itemFiles(real(), meter),
+      file: (rel, max) => inside(real(), rel, max),
     };
   }
   const held = new Map(entries.map((e) => [e.name, e.data]));
@@ -103,8 +104,9 @@ const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, 
 export function isJoplin(folder) {
   try {
     const meter = meterFor();
-    return itemFiles(folder, meter).slice(0, 20).some((name) => {
-      const tail = (inside(folder, name, 1 << 20)?.data?.toString('utf8') ?? '').trimEnd().slice(-4096);
+    const root = fs.realpathSync(folder);
+    return itemFiles(root, meter).slice(0, 20).some((name) => {
+      const tail = (inside(root, name, 1 << 20)?.data?.toString('utf8') ?? '').trimEnd().slice(-4096);
       return /(?:^|\n)id: [0-9a-f]{32}\n/.test(tail) && /\ntype_: \d+$/.test(tail);
     });
   } catch {

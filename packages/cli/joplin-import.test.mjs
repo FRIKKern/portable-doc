@@ -193,3 +193,17 @@ test('a folder whose only note is hard-linked from outside is not taken for a Jo
   fs.linkSync(path.join(outside, 'secret.md'), path.join(folder, `${id(9)}.md`));
   assert.equal(isJoplin(folder), false);
 });
+
+test('a note that cannot be opened is left out with the reason', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const folder = path.join(tmp, 'note-locked');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, `${PACK}.md`), `Packing list\n\n- Hat\n\nid: ${PACK}\nparent_id: \ntype_: 1`);
+  fs.writeFileSync(path.join(folder, `${id(9)}.md`), `Locked\n\nid: ${id(9)}\nparent_id: \ntype_: 1`);
+  fs.chmodSync(path.join(folder, `${id(9)}.md`), 0);
+  const got = run(['import', folder, '-o', path.join(tmp, 'note-locked-out'), '--json']);
+  fs.chmodSync(path.join(folder, `${id(9)}.md`), 0o644);
+  assert.equal(got.status, 0, got.stderr);
+  const notice = JSON.parse(got.stdout).notices.find((n) => n.path === `${id(9)}.md`);
+  assert.equal(notice?.code, 'joplin_item_unreadable');
+  assert.doesNotMatch(notice.fix, /no longer a regular file/);
+});
