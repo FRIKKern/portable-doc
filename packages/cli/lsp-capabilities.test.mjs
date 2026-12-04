@@ -106,6 +106,7 @@ const ROWS = {
   documentSymbolProvider: { method: 'textDocument/documentSymbol', params: (u) => ({ textDocument: { uri: u.main } }), shape: some(symbol) },
   definitionProvider: { method: 'textDocument/definition', params: (u) => ({ textDocument: { uri: u.main }, position: at(4, '#moorings', 2) }), shape: (v, w) => (Array.isArray(v) ? some(location)(v, w) : location(v, w)) },
   referencesProvider: { method: 'textDocument/references', params: (u) => ({ textDocument: { uri: u.main }, position: at(3, '"moorings"', 2), context: { includeDeclaration: true } }), shape: some(location) },
+  documentHighlightProvider: { method: 'textDocument/documentHighlight', params: (u) => ({ textDocument: { uri: u.main }, position: at(4, '#moorings', 2) }), shape: some(fields({ range, kind: optional((v, w) => ([1, 2, 3].includes(v) || bad(w, 'is not 1 to 3'))) })) },
   renameProvider: { method: 'textDocument/rename', params: (u) => ({ textDocument: { uri: u.main }, position: at(3, '"moorings"', 2), newName: 'berths' }), shape: workspaceEdit },
   'renameProvider.prepareProvider': { method: 'textDocument/prepareRename', params: (u) => ({ textDocument: { uri: u.main }, position: at(3, '"moorings"', 2) }), shape: (v, w) => (isObject(v) && 'start' in v ? range(v, w) : fields({ range, placeholder: string })(v, w)) },
   documentFormattingProvider: { method: 'textDocument/formatting', params: (u) => ({ textDocument: { uri: u.main }, options: { tabSize: 2, insertSpaces: true } }), shape: some(textEdit) },
