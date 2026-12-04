@@ -64,6 +64,7 @@ export function configSchema() {
             items: { type: 'string', minLength: 1 },
             description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
           },
+          maxHeadingWords: { type: 'integer', minimum: 3, maximum: 50, description: 'The most words a heading may have before heading-long warns (default 12).' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

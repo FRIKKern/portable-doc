@@ -30,6 +30,7 @@ export const LINT_RULES = {
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
   'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
+  'heading-long': ['A heading has more than 12 words (portable-doc.json lint.maxHeadingWords), so its contents entry, outline line and #anchor run long, and the anchor breaks when one word changes; an h1 that opens the doc is its title, left alone', 'Shorten it to what the section is about and say the rest in its first paragraph; if links reach its anchor, give it that anchor as its id first (linked-heading-id) so they keep working.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

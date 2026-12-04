@@ -34,6 +34,7 @@ export const LINT_OPTIONS = {
   ],
   'tag-unknown': [{ key: 'tags', type: 'list of tags', default: 'unset: the rule is off', meaning: 'The tags a doc may use.', example: ['ops', 'billing'] }],
   'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
+  'heading-long': [{ key: 'maxHeadingWords', type: 'whole number from 3 to 50', default: '12', meaning: 'The most words a heading may hold.', example: 8 }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -145,6 +146,11 @@ export const LINT_EXAMPLES = {
   'link-self': {
     fails: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#tides', 'the tide tables'), '.')],
     fixed: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link(tides, 'the tide tables'), '.')],
+  },
+  'heading-long': {
+    // Shortened, it keeps its old anchor as its id, so links to it still work.
+    fails: [heading(2, 'How to read the tide tables before you take the boat out alone')],
+    fixed: [{ ...heading(2, 'Reading the tide tables'), id: 'how-to-read-the-tide-tables-before-you-take-the-boat-out-alone' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

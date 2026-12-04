@@ -50,9 +50,10 @@ meta.tags or a #tag node outside lint.tags (tag-unknown, named with the closest 
 an http or https address on a host outside lint.domains (link-domain; nothing fetched),
 a code block or code tab with no language (code-language; text names plain text), a
 heading ending in . : ; or , (heading-punctuation; not an ellipsis, etc., e.g., i.e. or Inc.),
-one alt text on images of different sources (alt-repeated) and a link to the doc itself, its
+one alt text on images of different sources (alt-repeated), a link to the doc itself, its
 first heading or the heading of the section it sits in (link-self; toc links left alone; the
-doc's file, or the --stdin-filename one, names its own ./doc.json links).
+doc's file, or the --stdin-filename one, names its own ./doc.json links) and a heading of more
+than lint.maxHeadingWords words (heading-long, default 12; an h1 opening the doc is its title).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -65,7 +66,8 @@ A note is read as import reads it, so block paths in the output are its imported
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
-             heading-punctuation, alt-repeated, link-self, alt-long, terms
+             heading-punctuation, alt-repeated, link-self, heading-long,
+             alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -179,7 +181,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, fileName: file === '-' ? io.stdinFilename : file }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, fileName: file === '-' ? io.stdinFilename : file, maxHeadingWords: o.maxHeadingWords }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -299,6 +301,13 @@ matches its own host, and one with a leading \`*.\` its subdomains too. Every
 card or an action, is named with its host and the closest allowed one.
 Relative links, \`#anchors\` and \`mailto:\` are never flagged, nothing is
 fetched, and \`--fix\` leaves it to you.
+
+\`heading-long\` names a heading of more than \`lint.maxHeadingWords\` words
+(default 12, from 3 to 50), counted as \`stats\` counts them: it makes a long
+contents entry and outline line, and a long \`#anchor\` that breaks when one word
+changes. An \`h1\` that opens the doc is its title and is left alone. A shorter
+heading needs a person, so \`--fix\` leaves it; when links reach its anchor, give
+it that anchor as its \`id\` first (\`linked-heading-id\`) and they keep working.
 
 \`linked-heading-id\` names a heading with no \`id\` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
