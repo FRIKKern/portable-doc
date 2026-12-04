@@ -105,6 +105,8 @@
               "link-domain",
               "code-language",
               "heading-punctuation",
+              "alt-repeated",
+              "link-self",
               "alt-long",
               "terms"
             ]
@@ -296,6 +298,8 @@
           "link-domain",
           "code-language",
           "heading-punctuation",
+          "alt-repeated",
+          "link-self",
           "alt-long",
           "terms"
         ]

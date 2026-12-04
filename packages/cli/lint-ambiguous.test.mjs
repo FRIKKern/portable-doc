@@ -61,8 +61,8 @@ test('the same words to the same place give none, once an #anchor and a trailing
   // Different words to different places are fine; vague and empty words are link-vague's and link-words'.
   assert.deepEqual(lint([para(link('guide.json', 'the guide')), para(link('tides.json', 'the tide tables'))]), []);
   assert.deepEqual(rulesOf(lint([para(link('a.json', 'click here')), para(link('b.json', 'click here'))])), [['link-vague', '/blocks/0'], ['link-vague', '/blocks/1']]);
-  // Two images with the same alt are not links a reader clicks.
-  assert.deepEqual(lint([{ type: 'image', src: 'a.png', alt: 'The harbour' }, { type: 'image', src: 'b.png', alt: 'The harbour' }]), []);
+  // Two images with the same alt are not links a reader clicks (their shared alt is alt-repeated's).
+  assert.deepEqual(lint([{ type: 'image', src: 'a.png', alt: 'The harbour' }, { type: 'image', src: 'b.png', alt: 'The harbour' }]).filter((p) => p.rule !== 'alt-repeated'), []);
 });
 
 test('an empty h2 gives heading-empty; one of only whitespace too', () => {

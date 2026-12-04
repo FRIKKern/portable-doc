@@ -21,8 +21,8 @@ export function validateRows(doc) {
 }
 
 /** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains } = {}) =>
-  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains }).filter((p) => !skip.has(p.rule)), severity);
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, fileName } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, fileName }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {

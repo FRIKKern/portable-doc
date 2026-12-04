@@ -72,8 +72,8 @@ export const LINT_EXAMPLES = {
   'empty-paragraph': { fails: [para('Tides turn twice a day.'), para()], fixed: [para('Tides turn twice a day.')] },
   'duplicate-anchor': { fails: [heading(2, 'Install'), heading(2, 'Install')], fixed: [heading(2, 'Install'), heading(2, 'Install on Windows')] },
   'linked-heading-id': {
-    fails: [heading(2, 'Install'), para('Read ', link('#install', 'the install steps'), ' first.')],
-    fixed: [{ ...heading(2, 'Install'), id: 'install' }, para('Read ', link('#install', 'the install steps'), ' first.')],
+    fails: [heading(2, 'Tides'), para('Read ', link('#install', 'the install steps'), ' first.'), heading(2, 'Install')],
+    fixed: [heading(2, 'Tides'), para('Read ', link('#install', 'the install steps'), ' first.'), { ...heading(2, 'Install'), id: 'install' }],
   },
   'bare-url': { fails: [para(link(tides, tides))], fixed: [para(link(tides, 'Tide tables'))] },
   'long-paragraph': {
@@ -138,6 +138,14 @@ export const LINT_EXAMPLES = {
     fixed: [{ type: 'code', lang: 'bash', value: 'npm install portable-doc' }],
   },
   'heading-punctuation': { fails: [heading(2, 'Tide tables:')], fixed: [heading(2, 'Tide tables')] },
+  'alt-repeated': {
+    fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Boats in the harbour' }, { type: 'image', src: 'ferry.jpg', alt: 'Boats in the harbour' }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Boats in the harbour' }, { type: 'image', src: 'ferry.jpg', alt: 'The ferry leaving the quay' }],
+  },
+  'link-self': {
+    fails: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#tides', 'the tide tables'), '.')],
+    fixed: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link(tides, 'the tide tables'), '.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
