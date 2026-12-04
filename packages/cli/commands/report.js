@@ -17,23 +17,26 @@ import { stats } from '../doc-stats.js';
 import { orphansOf } from '../graph-map.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
 import { newLine, reportMarkdown } from '../report-markdown.js';
+import { PERIODS, statsTrend, trendSection } from '../stats-trend.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf, problemsAt } from './check.js';
 import { accessibilityOf } from './accessibility.js';
 import { edges } from './graph.js';
+import { isStub } from '../links-create-missing.js';
 
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems]
-                       [--new-since <ref>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
+                       [--new-since <ref>] [--trend week|month] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
 the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes, problems, accessibility, links
 in and out) sorted by a click on a column head, each row opening on its problems with their block paths, and the
-lists of dead links and orphans. With a budget in portable-doc.json, each doc's row opens on the
+lists of dead links and orphans, and of stubs (docs links --create-missing wrote, meta.stub true; JSON: stubs)
+when there are any. With a budget in portable-doc.json, each doc's row opens on the
 percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
@@ -47,6 +50,10 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          problems check --new-since calls new (its fingerprints, against the doc at the ref),
                          and the folder's problem totals at the ref and now; --markdown leads with
                          "N new problems in M docs" (JSON: summary since, new { problems, docs }, totals { then, now })
+  --trend <week|month>   add a Growth section: an SVG line chart of the docs' words and count per week or month,
+                         read from git as stats --trend reads them, with a table of the same numbers and each
+                         period's problems by check beside it (JSON: trend [{ period, docs, words, sections,
+                         problems }]); not with --markdown
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
   --baseline <file>      check --baseline's file (default: portable-doc.json's baseline): its problems are left
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
@@ -55,9 +62,9 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
 ${PICK_USAGE}
 ${CONFIG_HELP}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
-an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
+an -o file it cannot write, a baseline it cannot read, or --since, --new-since or --trend outside a git checkout or with an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=', '--trend': 'trend=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -122,7 +129,8 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
   const orphans = orphansOf(docs.map((d) => d.file), list).map((f) => nameOf.get(f));
   const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.file, path: p.path, message: p.message })));
   const summary = { docs: rows.length, problems, ...(old ? { baselined: old.length } : {}), orphans: orphans.length, deadLinks: deadLinks.length };
-  return { summary, docs: rows, deadLinks, orphans, ...(old && baseline.show ? { baselined: old } : {}) };
+  const stubs = docs.filter((d) => isStub(d.doc)).map((d) => d.name);
+  return { summary, docs: rows, deadLinks, orphans, ...(stubs.length ? { stubs } : {}), ...(old && baseline.show ? { baselined: old } : {}) };
 }
 
 /**
@@ -180,6 +188,9 @@ const CSS = `body > main { max-width: 72rem; }
 .row.bad > summary { background: color-mix(in srgb, Mark 30%, transparent); }
 .row ul { margin: .25rem 0 .5rem 2rem; }
 code { font-size: .9em; }
+.growth { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.growth svg { max-width: 100%; height: auto; }
+.trend-table td { text-align: right; padding: 0 .5rem; }
 ${COLUMNS.map(([key]) => `#by-${key}:checked ~ .rows > .row { order: var(--by-${key}); }\n#by-${key}:checked ~ .rows label[for="by-${key}"] { text-decoration: underline; }`).join('\n')}`;
 
 const percents = (b) => [b.words === null ? '' : `words ${b.words}%`, b.minutes === null ? '' : `minutes ${b.minutes}%`].filter(Boolean).join(', ');
@@ -228,7 +239,7 @@ ${rows.join('\n')}
 ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.path || '(root)')}</code>: ${esc(d.message)}</li>`), 'No dead links.')}
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
-${data.baselined ? baselinedSection(data.baselined) : ''}`;
+${data.stubs ? `<h2>Stubs</h2>\n<p>Linked to but not written yet.</p>\n${listOf(data.stubs.map((f) => `<li><code>${esc(f)}</code></li>`), '')}\n` : ''}${data.baselined ? baselinedSection(data.baselined) : ''}${data.trend ? trendSection(data.trend) : ''}`;
   return standalonePage({ title: 'Docs report', css: CSS, body, head: refresh ? `<meta http-equiv="refresh" content="${Number(refresh)}">` : '' });
 }
 
@@ -242,6 +253,8 @@ export async function run(args, io) {
   if (newSince && opts.since !== undefined) throw new UsageError('--since and --new-since cannot be used together');
   if (newSince && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError('--new-since holds the docs against the ref instead of a baseline: leave out --baseline');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
+  if (opts.trend !== undefined && !PERIODS.includes(opts.trend)) throw new UsageError(`--trend takes week or month, not ${shown(opts.trend)}`);
+  if (opts.trend !== undefined && opts.markdown) throw new UsageError('--trend draws a chart on the page or adds trend to --json, not --markdown');
   const config = configOf(opts);
   const lintOptions = lintOptionsOf({}, config);
   const baseline = newSince ? null : baselineFor(opts.baseline, config);
@@ -273,6 +286,11 @@ export async function run(args, io) {
   const all = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
   const listed = only && new Set([...files].filter(([, f]) => only.has(path.resolve(f))).map(([name]) => name));
   const data = newSince ? newSinceData(all, docs, listed, at, opts.newSince, lintOptions) : all;
+  if (opts.trend !== undefined) {
+    const trend = await statsTrend(given, { period: opts.trend, lint: lintOptions });
+    if (trend.error) return io.stderr(`${trend.error}\n`), 2;
+    data.trend = trend.rows;
+  }
   const base = output === null ? process.cwd() : path.dirname(path.resolve(output));
   const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: newSince ? null : listed }) : reportPage(data);
   if (output === null) io.stdout(out);
@@ -335,4 +353,12 @@ totals at the ref and now beside them. With \`--markdown\` the summary leads
 with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains \`since\`, \`new: { problems, docs }\` and
 \`totals: { then, now }\`. \`--fail-on problems\` then fails only on a new
-problem. It cannot go with \`--since\` or a baseline.`;
+problem. It cannot go with \`--since\` or a baseline.
+
+\`--trend week\` (or \`month\`) adds a Growth section: the docs' words and
+count per period, read from git as \`stats --trend\` reads them, drawn as
+an inline SVG line chart (words solid on the left axis, docs dashed on the
+right) with no chart library, and beside it a table of each period's docs,
+words, sections and problems by check for screen readers. In JSON the data
+gains \`trend: [{ period, docs, words, sections, problems }]\`. It cannot go
+with \`--markdown\`; outside a git repository it exits 2.`;

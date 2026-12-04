@@ -66,6 +66,7 @@ const ROWS = [
   ['validate', '--max-errors', [file], { max: 1000 }],
   ['watch', '--max-words', [dir, '--no-config'], { min: 20, long: true }],
   ['words', '--min', [dir], {}],
+  ['words', '--top', [dir], { max: 500 }],
 ].map(([command, flag, args, { min = 1, max = Infinity, integer = true, long = false }]) => ({ command, flag, args, min, max, integer, long }));
 
 // Value flags whose usage shows a number (N, <n>, n, <s>, percent) but are not numbers to range, each with why.

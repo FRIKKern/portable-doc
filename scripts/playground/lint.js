@@ -25,7 +25,7 @@ export function lintOf(doc, cap = MAX_PROBLEMS, options = {}) {
 }
 
 // A lint path (/blocks/...) as it points into `doc`: /0 for a bare array; a path outside the blocks (/meta/tags) as it is.
-const inDoc = (doc, path) => (path.startsWith('/blocks') ? (Array.isArray(doc) ? '' : '/blocks') + path.slice('/blocks'.length) : path);
+export const inDoc = (doc, path) => (path.startsWith('/blocks') ? (Array.isArray(doc) ? '' : '/blocks') + path.slice('/blocks'.length) : path);
 
 const isDoc = (doc) => Array.isArray(doc) || (typeof doc === 'object' && doc !== null && Array.isArray(doc.blocks));
 
