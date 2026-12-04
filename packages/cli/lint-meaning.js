@@ -31,6 +31,7 @@ export const LINT_RULES = {
   'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
   'heading-long': ['A heading holds more words than portable-doc.json lint.headingMaxWords (12 by default), so its contents entry, outline line and anchor run long', 'Shorten the heading and move the rest into the text below it; give it its anchor as its id first (linked-heading-id) so links to it keep working.'],
+  'link-local': ['An address goes to localhost, a private or link-local network address, a .local or .internal name or a file: path, so it works on the writer\'s machine and nowhere else', 'Link to a public address, or add a team host to portable-doc.json lint.allowHosts.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

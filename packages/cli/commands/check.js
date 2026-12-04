@@ -127,7 +127,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 /**
- * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase, tags, domains, headingMaxWords }
+ * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase, tags, domains, headingMaxWords, allowHosts }
  * (and --profile's `mark`) and budget's `budget`, the config's { budget, dir } (none: budget finds nothing); links' `citeKeys`,
  * the block ids of portable-doc.json's references doc, each [@key] citation checked against (none: not checked).
  */
@@ -136,7 +136,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, domains: o.domains, headingMaxWords: o.headingMaxWords, fileName: file === '-' ? undefined : file, mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, fileName: file === '-' ? undefined : file, mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc, o) => [
     ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
@@ -161,7 +161,7 @@ function citeKeysOf(config) {
 /** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
 export function lintOptionsOf(opts, config) {
   const o = withLint(opts, config);
-  return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, dictionaryKey: o.dictionaryKey, tags: o.tags, domains: o.domains, headingMaxWords: o.headingMaxWords };
+  return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, dictionaryKey: o.dictionaryKey, tags: o.tags, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts };
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
