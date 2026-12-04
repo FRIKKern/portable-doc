@@ -34,6 +34,7 @@ const S = {
   table: 'border-collapse:collapse;width:100%;margin:18px 0',
   th: `border-bottom:2px solid ${INK};padding:8px 12px;vertical-align:bottom;font-size:13px;letter-spacing:0.02em;color:${MUTED};text-transform:uppercase;font-weight:600`,
   td: `border-bottom:1px solid ${RULE};padding:10px 12px;vertical-align:top`,
+  label: `font-weight:600;color:${MUTED}`,
   callout: `border:1px solid ${RULE};border-radius:12px;padding:18px 22px 20px;color:${INK};margin:20px 0`,
   calloutHead: `font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED};margin:0 0 6px`,
   details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
@@ -193,11 +194,24 @@ const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : 
 const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
 const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
 
+// More columns than this and a table is written as a stack in the 600px column (no mail app gives it
+// more room): one block per body row, each cell a "Header: value" line, so a phone neither squeezes
+// the columns to a word each nor spills the layout. A head cell's link is its words there, as it repeats.
+const WIDE_COLUMNS = 4;
+
+function stacked(head, rows) {
+  const labels = head.map((c) => inline(cellInline(c)).replace(/<\/?a\b[^>]*>/g, ''));
+  const line = (c, i) => `${labels[i] ? `<span style="${S.label}">${labels[i]}</span>: ` : ''}<span>${inline(cellInline(c))}</span>`;
+  const tbody = rows.map((r) => `<tr>${tag('td', S.td, rowCells(r).map(line).join('<br>'))}</tr>`).join('');
+  return tag('table', S.table, `<tbody>${tbody}</tbody>`, ' role="presentation"');
+}
+
 function table(b) {
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
   if (!head.length && rows.length && isMap(rows[0]) && rows[0].header === true) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
   if (!head.length && !rows.length) return '';
+  if (rows.length && rows.reduce((n, r) => Math.max(n, rowCells(r).length), head.length) > WIDE_COLUMNS) return stacked(head, rows);
   const thead = head.length ? `<thead><tr>${head.map((c) => cell('th', S.th, c, ' align="left"')).join('')}</tr></thead>` : '';
   const tbody = `<tbody>${rows.map((r) => `<tr>${rowCells(r).map((c) => cell('td', S.td, c)).join('')}</tr>`).join('')}</tbody>`;
   return tag('table', S.table, thead + tbody, ' role="presentation"');

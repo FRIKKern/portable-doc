@@ -35,6 +35,16 @@ const DELTA_GLYPHS = ['\u25bc', '-', '\u25b2']
 
 const TABLE_CELL_CAP = 10_000
 
+// More columns than this and a table scrolls sideways in a region of its own: role region, named by
+// its caption (else "Table"), focusable so a keyboard can scroll it. Its head row stays at the top
+// and, for a head-column table (headCol), its first column stays at the left; CSS only. A narrower
+// table is written as before: five, as the synced goldens pin a five-column table's bytes.
+const WIDE_COLUMNS = 5
+const SCROLL = ' style="overflow:auto;max-height:80vh"'
+const PIN_TOP = ' style="position:sticky;top:0;z-index:1;background:var(--paper-bg,Canvas)"'
+const PIN_CORNER = ' style="position:sticky;top:0;left:0;z-index:2;background:var(--paper-bg,Canvas)"'
+const PIN_LEFT = ' style="position:sticky;left:0;background:var(--paper-bg,Canvas)"'
+
 function recordKeyCount(columns: unknown[]): number {
   if (!columns.length || !columns.every(isMap)) return 0
   const maps = columns as Array<Record<string, unknown>>
@@ -100,17 +110,21 @@ const table: Emit = (b, ctx) => {
     body = body.slice(1)
   }
 
+  const rows = body.map(rowCells)
+  const wide = rows.reduce((n, row) => Math.max(n, row.length), head.length) > WIDE_COLUMNS
+  const pinLeft = wide && b.headCol === true
+  const headPin = (i: number) => (!wide ? '' : pinLeft && i === 0 ? PIN_CORNER : PIN_TOP)
+
   const thead =
     head.length === 0
       ? ''
       : `<thead><tr>${head
           .map(
             (cell, i) =>
-              `<th class="${cls('bp-table__th', i)}">${renderCell(cellContent(cell))}</th>`,
+              `<th class="${cls('bp-table__th', i)}"${headPin(i)}>${renderCell(cellContent(cell))}</th>`,
           )
           .join('')}</tr></thead>`
 
-  const rows = body.map(rowCells)
   const { anchors, covered } = coverSpans(
     tableSpans(b.spans, rows.length, rows[0]?.length ?? 0),
     rows.map((row) => row.length),
@@ -122,14 +136,18 @@ const table: Emit = (b, ctx) => {
         .map((cell, i) =>
           covered.has(`${numberText(r)},${numberText(i)}`)
             ? ''
-            : `<td class="${cls('bp-table__td', i)}"${spanAttr(anchors, r, i)}>${typedCell(cell, types[i] ?? '')}</td>`,
+            : `<td class="${cls('bp-table__td', i)}"${spanAttr(anchors, r, i)}${pinLeft && i === 0 ? PIN_LEFT : ''}>${typedCell(cell, types[i] ?? '')}</td>`,
         )
         .join('')
       return `<tr>${tds}</tr>`
     })
     .join('')
 
-  return `<table role="presentation" class="bp-table">${thead}<tbody>${tbody}</tbody></table>`
+  const html = `<table role="presentation" class="bp-table">${thead}<tbody>${tbody}</tbody></table>`
+  if (!wide) return html
+  const caption = typeof b.caption === 'string' ? b.caption.trim() : ''
+  const name = escapeHtml(caption || ctx.t('Table'))
+  return `<div class="bp-table-scroll" role="region" aria-label="${name}" tabindex="0"${SCROLL}>${html}</div>`
 }
 
 // One body cell rendered per its column type. num shares the text BODY (only
