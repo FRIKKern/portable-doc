@@ -17,7 +17,7 @@ async function call(args) {
 
 // A config giving every key the reader takes (lint.only aside: it cannot stand beside lint.ignore).
 const every = {
-  lint: { ignore: ['bare-url'], maxWords: 20, maxSentenceWords: 10, terms: { 'e-mail': 'email' }, headingCase: 'sentence', dictionaries: [['harbour']], words: ['portable-doc'], severity: { 'heading-jump': 'error' }, tags: ['ops'], domains: ['example.com'] },
+  lint: { ignore: ['bare-url'], maxWords: 20, maxSentenceWords: 10, terms: { 'e-mail': 'email' }, headingCase: 'sentence', dictionaries: [['harbour']], words: ['portable-doc'], severity: { 'heading-jump': 'error' }, tags: ['ops'], domains: ['example.com'], maxColumns: 3, maxCellWords: 10, maxKB: 50 },
   exclude: ['drafts/**'],
   format: { canonical: true },
   budget: { docWords: 1, docMinutes: 1, sectionWords: 1, sectionMinutes: 1, paths: { 'reference/': { docWords: 2 } } },

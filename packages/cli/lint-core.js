@@ -15,11 +15,12 @@ import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
 import { spellingProblems } from './lint-spelling.js';
+import { imageHeavyProblems, tableWideProblems } from './lint-table-image.js';
 import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'table-wide', 'image-heavy', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -132,10 +133,12 @@ export function footnoteProblems(blocks, paths, show = String) {
  * (the doc's meta) or a #tag node named with the closest (tag-unknown, off when unset); `domains` the hosts links
  * may go to, each other http or https host named with the closest (link-domain, off when unset); `plainLanguages` the
  * plain-text names a code block may give (code-language); `headingAbbreviations` the words a heading may end in
- * (heading-punctuation); `fileName` the doc's own file, a relative link to it with no #name flagged (link-self). `mark(rule)`, when
+ * (heading-punctuation); `fileName` the doc's own file, a relative link to it with no #name flagged (link-self); `maxColumns` and
+ * `maxCellWords` a table's most columns and words in a cell (table-wide); `maxKB` the most an image may weigh, `imageBytes(src)`
+ * its size in bytes or null when not weighed, a data: image's decoded size when unset (image-heavy). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -253,6 +256,10 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('alt-repeated');
   for (const p of linkSelfProblems(heads, linked, byPath, fileName, show)) out.push(p);
   mark('link-self');
+  for (const p of tableWideProblems(byPath, maxColumns, maxCellWords)) out.push(p);
+  mark('table-wide');
+  for (const p of imageHeavyProblems(byPath, maxKB, imageBytes, show)) out.push(p);
+  mark('image-heavy');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });

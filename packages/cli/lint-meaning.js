@@ -30,6 +30,8 @@ export const LINT_RULES = {
   'heading-punctuation': ['A heading ends in . : ; or ,, so it reads as a sentence in contents and anchors', 'Take the mark off; lint --fix does, marks on the words kept.'],
   'alt-repeated': ['Two or more images with different sources share one alt text, so a screen reader says the same of different pictures', 'Say what each image shows in its own alt.'],
   'link-self': ['A link points at the doc itself, its first heading or the heading of the section it sits in, so it takes the reader nowhere (a toc block\'s links are left alone)', 'Link where the words promise, or remove the link.'],
+  'table-wide': ['A table has more columns than a phone or an email shows (more than 7), or a cell of more than 60 words, so readers scroll sideways or meet a wall of text', 'Split the table into narrower ones, or make it a list; lint.maxColumns and lint.maxCellWords set the limits.'],
+  'image-heavy': ['An image weighs more than 500 KB (a local file in the doc\'s folder, or a data: image in MCP and the playground), so every page and email that shows it loads slower', 'Shrink it, or save it as WebP or JPEG; lint.maxKB sets the limit.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

@@ -19,6 +19,7 @@ function object(keys, shapes, description) {
 }
 
 const whole = (minimum, description) => ({ type: 'integer', minimum, description });
+const range = (minimum, maximum, description) => ({ type: 'integer', minimum, maximum, description });
 const limitShapes = Object.fromEntries(BUDGET_KEYS.map((key) => [key, whole(1, `The most ${/Words$/.test(key) ? 'words' : 'reading minutes'} ${key.startsWith('doc') ? 'a doc' : 'one top-level section'} may take.`)]));
 
 /** portable-doc.json's draft-07 JSON Schema, as a plain JSON value. */
@@ -64,6 +65,9 @@ export function configSchema() {
             items: { type: 'string', minLength: 1 },
             description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
           },
+          maxColumns: range(3, 30, 'The most columns a table may have before table-wide warns (default 7).'),
+          maxCellWords: range(10, 1000, 'The most words a table cell may hold before table-wide warns (default 60).'),
+          maxKB: range(50, 20000, 'The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc\'s folder, or a data: image in MCP and the playground.'),
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

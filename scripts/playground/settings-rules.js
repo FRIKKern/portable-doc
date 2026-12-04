@@ -18,6 +18,8 @@ export const RULE_OPTIONS = {
   spelling: [{ key: 'dictionaries', kind: 'dictionary' }, { key: 'words', kind: 'list' }],
   'tag-unknown': [{ key: 'tags', kind: 'list' }],
   'link-domain': [{ key: 'domains', kind: 'list' }],
+  'table-wide': [{ key: 'maxColumns', kind: 'number' }, { key: 'maxCellWords', kind: 'number' }],
+  'image-heavy': [{ key: 'maxKB', kind: 'number' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

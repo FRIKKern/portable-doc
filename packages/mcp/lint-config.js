@@ -7,6 +7,7 @@ import { BUDGET_KEYS } from '../cli/budget.js';
 import { withExtends } from '../cli/config-extends.js';
 import { parseConfig } from '../cli/config.js';
 import { spellingSet } from '../cli/lint-spelling.js';
+import { limitsOf } from '../cli/lint-table-image.js';
 import { UsageError } from '../cli/shared.js';
 import { bad } from './tool-kit.js';
 
@@ -18,6 +19,8 @@ export const SEVERITY = Symbol('severity');
 export const TAGS = Symbol('tags');
 /** Where withConfig puts config's lint.domains, the hosts link-domain holds http and https addresses to: a symbol, as only the config argument gives them. */
 export const DOMAINS = Symbol('domains');
+/** Where withConfig puts config's lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits): a symbol, as only the config argument gives them. */
+export const LIMITS = Symbol('limits');
 
 // portable-doc.json's lint keys, each as the argument the lint tool takes.
 const ARGUMENTS = { maxWords: 'max_words', maxSentenceWords: 'max_sentence_words', terms: 'terms', headingCase: 'heading_case' };
@@ -28,7 +31,7 @@ export function configSchema(budget) {
     type: 'object',
     description:
       'a portable-doc.json as an object, such as { "lint": { "ignore": ["long-paragraph"], "terms": { "e-mail": "email" } } }, applied as the CLI applies the file: ' +
-      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out), lint.tags (the allowed tags: tag-unknown names each other tag with the closest, and fix renames a clear one), lint.domains (the hosts links may go to: link-domain names each other http or https host with the closest)${budget ? ', and budget' : ''}; ` +
+      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out), lint.tags (the allowed tags: tag-unknown names each other tag with the closest, and fix renames a clear one), lint.domains (the hosts links may go to: link-domain names each other http or https host with the closest), lint.maxColumns, lint.maxCellWords and lint.maxKB (table-wide's and image-heavy's limits; image-heavy weighs data: images, as there are no files)${budget ? ', and budget' : ''}; ` +
       `exclude and format are checked and left alone${budget ? ', and so is budget.paths, as one doc has no folder' : ', and so is budget'}. ` +
       'An unknown key or a wrong value is InvalidParams with the reader\'s own message. A separate argument given beside it wins: ignore or only replaces both of its rule lists',
   };
@@ -57,6 +60,7 @@ export function withConfig(args, budget = false) {
   if (lint.severity !== undefined) out[SEVERITY] = lint.severity;
   if (lint.tags !== undefined) out[TAGS] = lint.tags;
   if (lint.domains !== undefined) out[DOMAINS] = lint.domains;
+  out[LIMITS] = limitsOf(lint);
   for (const [key, argument] of Object.entries(ARGUMENTS)) if (lint[key] !== undefined && !Object.hasOwn(args, argument)) out[argument] = lint[key];
   if (lint.dictionaries) out[DICTIONARY] = spellingSet(lint.dictionaries, lint.words);
   if (budget && config.budget && !Object.hasOwn(args, 'budget')) out.budget = Object.fromEntries(BUDGET_KEYS.filter((k) => config.budget[k] !== undefined).map((k) => [k, config.budget[k]]));
