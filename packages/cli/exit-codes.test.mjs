@@ -124,6 +124,8 @@ const CASES = [
   ['completion', 'ok', ['bash']],
   ['completion', 'usage', ['no-such-shell']],
   ['schema', 'ok', []],
+  ['formats', 'ok', []],
+  ['formats', 'usage', ['--reads', '--writes']],
   ['config', 'ok', [tmp]],
   ['config', 'unset key', ['--key', 'lint.only', tmp], /unset/],
   ['config', 'ok', ['--check', tmp]],

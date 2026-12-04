@@ -1,0 +1,16 @@
+{
+  "description": "formats --json: every format import reads and render writes, one row per id, both tables merged",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["id", "name", "ends", "reads", "writes", "binary", "browser"],
+    "properties": {
+      "id": {"type": "string"},
+      "name": {"type": "string"},
+      "ends": {"type": "array", "items": {"type": "string"}},
+      "reads": {"type": "boolean"},
+      "writes": {"type": "boolean"},
+      "binary": {"type": "boolean"},
+      "browser": {"type": "boolean"}
+    }
+  }
+}
