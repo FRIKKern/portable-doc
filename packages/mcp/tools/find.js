@@ -55,7 +55,7 @@ function checkType(type) {
   const known = [...blocks, ...aliases].map((t) => t.type);
   if (known.includes(type)) return;
   const near = closest(type, known);
-  throw bad(`unknown block type ${JSON.stringify(clip(type))}; ${near === undefined ? 'the blocks tool lists them' : `Did you mean ${JSON.stringify(near)}?`}`);
+  throw bad(`unknown block type ${JSON.stringify(clip(type))}; ${near === undefined ? 'the blocks tool lists them' : `Did you mean ${JSON.stringify(near)}?`}`, 'unknown_name');
 }
 
 export function handler(args, size) {
@@ -77,8 +77,8 @@ export function handler(args, size) {
   // without end, such as (a+)+$, and even plain words cost the text's length times theirs.
   const said = has('regex') ? args.regex : args.text;
   const timeout = () =>
-    bad(`matching ${JSON.stringify(clip(String(said ?? '')))} took longer than ${MATCH_TIME_MS} ms, so it was stopped; ${has('regex') ? 'a pattern with a repeat inside a repeat, such as (a+)+, can take forever' : 'send fewer blocks or shorter words'}`);
-  const tooLarge = (error) => bad(`the words or pattern to find are too large (${error.message}); send shorter ones`);
+    bad(`matching ${JSON.stringify(clip(String(said ?? '')))} took longer than ${MATCH_TIME_MS} ms, so it was stopped; ${has('regex') ? 'a pattern with a repeat inside a repeat, such as (a+)+, can take forever' : 'send fewer blocks or shorter words'}`, 'time_limit');
+  const tooLarge = (error) => bad(`the words or pattern to find are too large (${error.message}); send shorter ones`, 'too_large');
   // A type alone matches nothing, so it lists every block of that type with no limit.
   return result(has('text') || has('regex') ? withinTime(MATCH_TIME_MS, work, timeout, tooLarge) : work(), false, 'find');
 }

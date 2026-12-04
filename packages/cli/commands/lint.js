@@ -53,11 +53,14 @@ heading ending in . : ; or , (heading-punctuation; not an ellipsis, etc., e.g., 
 one alt text on images of different sources (alt-repeated), a link to the doc itself, its
 first heading or the heading of the section it sits in (link-self; toc links left alone; the
 doc's file, or the --stdin-filename one, names its own ./doc.json links), a heading of more
-than portable-doc.json's lint.headingMaxWords words (heading-long; 12 by default, 3 to 50)
-and a link or image to localhost, a loopback, private or link-local address, a .local, .internal, .lan or
+than portable-doc.json's lint.headingMaxWords words (heading-long; 12 by default, 3 to 50),
+a link or image to localhost, a loopback, private or link-local address, a .local, .internal, .lan or
 .home.arpa name or a file: path (link-local; read from the address alone, so
 2130706433 and 0x7f.1 count as 127.0.0.1; nothing looked up or fetched; lint.allowHosts
-exempts the team's own hosts).
+exempts the team's own hosts), a callout or expandable whose body has no words
+(callout-empty; a title alone does not count) and a bullet or numbered list of one item
+with nothing under it (list-single-item; not a checklist, nor a list in a table, a step
+or a list item).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -71,13 +74,14 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
-             alt-long, terms
+             callout-empty, list-single-item, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
+             make a list of one item a paragraph (its marks and id kept),
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              naming each fix on stderr; print the

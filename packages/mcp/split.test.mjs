@@ -95,6 +95,7 @@ test('a reply over MAX_REPLY_BYTES is refused with the part count, not cut', asy
   const doc = { blocks: [heading('One'), para(big), heading('Two'), para(big), heading('Three'), para(big)] };
   const reply = await callTool({}, 'split', { doc });
   assert.equal(reply.isError, true);
-  assert.match(reply.structuredContent.error, /over the \d+ one reply may carry.*; the split has 3 parts,/);
+  assert.equal(reply.structuredContent.error.code, 'too_large');
+  assert.match(reply.structuredContent.error.message, /over the \d+ one reply may carry.*; the split has 3 parts,/);
   assert.equal(reply.structuredContent.parts, undefined);
 });

@@ -20,7 +20,7 @@ export function formatOf(args) {
   if (!Object.hasOwn(args, 'format')) return undefined;
   const { format } = args;
   if (typeof format === 'string' && formatRow(format) && !TEXT_NAMES.includes(format)) throw bad(`format ${format} makes a file of a whole doc, not text; the render tool writes it, with section for one section`);
-  if (!TEXT_NAMES.includes(format)) throw bad(`format must be one of ${TEXT_NAMES.join(', ')}`);
+  if (!TEXT_NAMES.includes(format)) throw bad(`format must be one of ${TEXT_NAMES.join(', ')}`, 'unknown_format');
   return format;
 }
 
