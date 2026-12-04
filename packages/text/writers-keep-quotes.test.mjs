@@ -98,6 +98,8 @@ const QUOTE = {
   'editor export': markdownQuote,
   'Slack messages': markdownQuote,
   'Discord messages': markdownQuote,
+  // Gemtext: its > lines, the source on the last one after a dash.
+  gemtext: markdownQuote,
   'round-trip Markdown': READ_BACK,
   'editor source': READ_BACK,
   // Plain text and what is written as it: the words in quotation marks, the source after a dash.

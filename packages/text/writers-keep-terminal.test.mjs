@@ -76,7 +76,27 @@ function plain(output, sources) {
   return out;
 }
 
+/** Gemtext: each preformatted block between ``` toggle lines, its alt text the language; a block holding ``` has each line led by a space, taken off. */
+function gemtext(output) {
+  const out = [];
+  let open = null;
+  let at = 0;
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('```')) {
+      if (open) open.lines.push(line);
+    } else if (!open) open = { index: at, info: line.slice(3).trim(), lines: [] };
+    else {
+      const held = open.lines.some((l) => l.includes('```'));
+      out.push({ index: open.index, end: at + line.length, source: (held ? open.lines.map((l) => l.slice(1)) : open.lines).join('\n'), info: open.info });
+      open = null;
+    }
+    at += line.length + 1;
+  }
+  return out;
+}
+
 const READERS = {
+  gemtext,
   markdown: fences,
   typst: fences,
   discord: fences,

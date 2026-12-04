@@ -673,6 +673,24 @@ notes and highlight plugins from jsDelivr. Every piece of the doc's text is
 escaped; links and images keep the MJML writer's safe addresses. Nothing is
 fetched or read. `portable-doc render --format revealjs` prints it.
 
+## Gemtext
+
+`toGemtext(doc)` writes the doc as Gemini gemtext (`.gmi`), the line-based
+format Gemini capsules are written in. It has no inline markup, so each link of
+a block moves to a `=> address words` line right after it, in order, the block
+keeping its words. Headings are `#`, `##` and `###` lines (deeper levels as
+`###`), a paragraph one line, an image `=> src alt`, list items `*` lines
+(nested ones flattened, a numbered one keeping its number in its words), quotes
+`>` lines, code, terminal and diagram blocks ``` preformatted blocks with the
+language as alt text, a table a preformatted block of aligned columns, a
+callout a `>` line of its tone's label then its body, the footnotes a list at
+the end and a divider a blank line. A line of the doc's text that would read as
+line syntax (`=>`, `#`, `*`, `>`, ```) gets a zero-width space before it; an
+address passes the safe-address check, any other is its words alone; a
+preformatted block holding ``` has each line led by a space, so it cannot close
+early. Nothing is fetched or read. `portable-doc render --format gemtext`
+prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

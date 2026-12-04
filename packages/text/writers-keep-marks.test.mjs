@@ -177,6 +177,7 @@ const NO_MARKS = ['plain text', 'search chunks'];
 const EXCUSED = [
   ...MARKS.map((m) => [NO_MARKS, m, 'plain text has no marks: a run is written as its words, and search chunks hold plain text']),
   ...MARKS.map((m) => [['OPML'], m, "an outline's text is an attribute, plain text: OPML has no inline markup"]),
+  ...MARKS.map((m) => [['gemtext'], m, 'gemtext has no inline markup: a line is its words, so a run is written as its words']),
   ...MARKS.map((m) => [['SSML'], m, 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said']),
   [['man page'], 'strike', 'roff has no struck-through font'],
   [['man page'], 'code', 'a man page writes a literal in bold, as man pages do: roff has no fixed-width font a terminal shows'],

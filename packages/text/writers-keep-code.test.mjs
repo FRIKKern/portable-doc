@@ -159,10 +159,27 @@ function readRoff(output) {
   }));
 }
 
+/** Gemtext: each preformatted block between ``` toggle lines, its alt text the language; a block holding ``` has each line led by a space, taken off. */
+function readGemtext(output) {
+  const out = [];
+  let open = null;
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('```')) {
+      if (open) open.lines.push(line);
+    } else if (!open) open = { lang: line.slice(3).trim().split(/\s/)[0], lines: [] };
+    else {
+      const held = open.lines.some((l) => l.includes('```'));
+      out.push({ source: (held ? open.lines.map((l) => l.slice(1)) : open.lines).join('\n'), lang: open.lang });
+      open = null;
+    }
+  }
+  return out;
+}
+
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, dita: readDita, roff: readRoff };
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, dita: readDita, roff: readRoff, gemtext: readGemtext };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {

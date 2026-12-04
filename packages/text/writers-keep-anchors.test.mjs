@@ -27,6 +27,7 @@ const NO_ANCHORS = {
   OPML: 'an outline holds text and notes; it has no anchors or in-page links',
   BBCode: 'forum BBCode has no anchors a post can link inside itself',
   SSML: 'speech has no anchors: it is heard, not linked into',
+  gemtext: 'gemtext has no anchors: a Gemini client shows a page as lines, with no fragment to scroll to',
   'Slack messages': 'a chat message has no anchors inside it',
   'Discord messages': 'a chat message has no anchors inside it',
 };
