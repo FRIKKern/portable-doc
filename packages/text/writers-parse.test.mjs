@@ -13,13 +13,11 @@ import { test } from 'node:test';
 // parse5 is the HTML parser inside jsdom, the repo's HTML reader; its onParseError is its strict mode.
 import { parse, parseFragment } from 'parse5';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, declared, excusedOf } from '../../scripts/lib/writers.mjs';
 import { FORMATS } from '../cli/formats.js';
 import { unzip } from '../cli/zip.js';
 import { goldenBlocks } from './golden-reads.mjs';
 
-const MARKUP_WHY = 'its grammar takes any text: a stray mark shows as a character, it never breaks the file; the keep tests read its meaning';
-const TOOLCHAIN_WHY = 'it parses only by running its own toolchain, which the test machines do not have; the keep tests read its words back';
 const none = (why) => ({ as: null, why });
 const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragment', 'json', 'jsonl', 'zip', 'rtf'].map((as) => ({ as }));
 
@@ -27,38 +25,9 @@ const [html, xml, fragment, json, jsonl, zip, rtf] = ['html', 'xml', 'xml fragme
  * How each writer's output is parsed, by registry name, and `render <name>` for a render format
  * whose writer the registry does not run. `as: null` says why that format has no parse to fail.
  */
+// Each writer's own, from its file: keeps['parse'].parse in its file's keeps.
 export const PARSE = {
-  'readable Markdown': none(MARKUP_WHY),
-  'plain text': none(MARKUP_WHY),
-  LaTeX: none(TOOLCHAIN_WHY),
-  // Confluence storage format is XML with no root element: a page body is a run of elements.
-  Confluence: fragment,
-  'man page': none(TOOLCHAIN_WHY),
-  wikitext: none(MARKUP_WHY),
-  reStructuredText: none(MARKUP_WHY),
-  Org: none(MARKUP_WHY),
-  AsciiDoc: none(MARKUP_WHY),
-  DocBook: xml,
-  OPML: xml,
-  Jira: none(MARKUP_WHY),
-  Typst: none(TOOLCHAIN_WHY),
-  DITA: xml,
-  Textile: none(MARKUP_WHY),
-  BBCode: none(MARKUP_WHY),
-  RTF: rtf,
-  SSML: xml,
-  MJML: xml,
-  // reveal.js slides are HTML inside a reveal.js page: <code data-trim> is an HTML attribute with no value.
-  'reveal.js': html,
-  'Slack messages': none(MARKUP_WHY),
-  'Discord messages': none(MARKUP_WHY),
-  'search chunks': jsonl,
-  'round-trip Markdown': none(MARKUP_WHY),
-  HTML: html,
-  'HTML page': html,
-  'HTML with field and embed blocks': html,
-  'editor export': none(MARKUP_WHY),
-  'editor source': none(MARKUP_WHY),
+  ...declared('parse', 'parse'),
   'render email': html,
   'render docx': zip,
   'render odt': zip,
@@ -72,7 +41,7 @@ export const PARSE = {
  * [writer, why, task that fixes it]: a writer whose output does not parse yet. The list only
  * shrinks: a row no output needs fails.
  */
-export const EXCUSED = [];
+export const EXCUSED = excusedOf('parse');
 
 const covered = new Set(WRITERS.map((w) => `${w.package} ${w.export}`));
 /** Every writer as { name, write(blocks) gives a string or bytes }: the registry's, then each render format it does not run. */

@@ -11,8 +11,8 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, rtfText } from '../../scripts/lib/writers.mjs';
-import { CHAT_LIMITS, fromAsciiDoc, fromConfluence, fromHtml, fromLatex, fromMarkdown, fromOrg, fromRtf, toPlainText } from './index.js';
+import { WRITERS, excusedOf, readOf, rtfText } from '../../scripts/lib/writers.mjs';
+import { fromAsciiDoc, fromConfluence, fromHtml, fromLatex, fromMarkdown, fromOrg, fromRtf, toPlainText } from './index.js';
 import { asList, isMap } from './util.js';
 
 const MARKS = ['strong', 'em', 'code', 'strike'];
@@ -175,23 +175,8 @@ const READ = {
 // What a writer may lose of a mark, each with why: [writers, mark, why, only?]. A row's `only`, when
 // there, narrows it to the runs it holds true for. This list only shrinks: each writer of each row
 // must lose that mark on a run in this run of the test.
-const nested = (run) => run.marks.length > 1 || run.link;
-const longer = (limit) => (run) => run.text.length > limit;
-const EDITOR = "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its marks are fixed there first";
-const NO_MARKS = ['plain text', 'search chunks'];
-const EXCUSED = [
-  ...MARKS.map((m) => [NO_MARKS, m, 'plain text has no marks: a run is written as its words, and search chunks hold plain text']),
-  ...MARKS.map((m) => [['OPML'], m, "an outline's text is an attribute, plain text: OPML has no inline markup"]),
-  ...MARKS.map((m) => [['SSML'], m, 'speech says a run as its words: a mark of how text looks has no sound, and <emphasis> would change how it is said']),
-  [['man page'], 'strike', 'roff has no struck-through font'],
-  [['man page'], 'code', 'a man page writes a literal in bold, as man pages do: roff has no fixed-width font a terminal shows'],
-  [['reStructuredText'], 'strike', 'reStructuredText has no strike'],
-  [['reStructuredText'], 'strong', 'reStructuredText inline markup does not nest: a run under two marks, or a mark in or over a link, keeps one', nested],
-  [['reStructuredText'], 'em', 'reStructuredText inline markup does not nest: a run under two marks, or a mark in or over a link, keeps one', nested],
-  ...Object.entries(CHAT_LIMITS).map(([flavor, limit]) => [[`${flavor[0].toUpperCase()}${flavor.slice(1)} messages`], 'code', `a code span longer than one message (${limit} characters) is cut between messages, so no message holds both its backticks`, longer(limit)]),
-  [['editor export'], 'strike', EDITOR],
-  ...['strong', 'em', 'strike'].map((m) => [['editor source'], m, EDITOR]),
-];
+// Each writer's own, from its file: keeps['marks'].excused in its file's keeps, as [mark, why, only?].
+const EXCUSED = excusedOf('marks').map(([name, ...row]) => [[name], ...row]);
 
 const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
 const p = (...content) => ({ type: 'paragraph', content });
@@ -273,9 +258,11 @@ test('every writer keeps bold, italic, code and strike on every marked run of ev
   // No skip-pass: each mark is on runs, and each hard case is read.
   for (const m of MARKS) assert.ok(runs.filter((r) => r.marks.includes(m)).length >= 5, `few runs with ${m}`);
   for (const name of Object.keys(HARD)) assert.ok(units.some((u) => u.where.startsWith(`this test: ${name} `)), name);
-  assert.deepEqual(WRITERS.filter((w) => !READ[w.name] && !EXCUSED.some(([names]) => names.includes(w.name)) && w.name !== 'round-trip Markdown' && w.name !== 'editor source').map((w) => w.name), [], 'writers with no reader and no excused row');
+  // A writer whose file says this test does not read it (keeps['marks'].unread, with why) is left out.
+  const read = readOf('marks');
+  assert.deepEqual(read.filter((w) => !READ[w.name] && !EXCUSED.some(([names]) => names.includes(w.name)) && w.name !== 'round-trip Markdown' && w.name !== 'editor source').map((w) => w.name), [], 'writers with no reader and no excused row');
   for (const [names, m, why, only] of EXCUSED) assert.ok(names.length && MARKS.includes(m) && typeof why === 'string' && why.trim().length > 20 && (only === undefined || typeof only === 'function'), `a row with no why: ${names} ${m}`);
-  const { used, wrong } = check(units, WRITERS);
+  const { used, wrong } = check(units, read);
   assert.deepEqual(wrong.slice(0, 15), [], `${wrong.length} marks lost`);
   const stale = EXCUSED.flatMap(([names, m]) => names.filter((name) => !used.has(`${name} ${m}`)).map((name) => `${name} ${m}`));
   assert.deepEqual(stale, [], 'excused rows no run needs: take them out');

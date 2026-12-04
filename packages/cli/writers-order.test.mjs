@@ -21,13 +21,14 @@ const TAB_ORDER = ['markdown', 'text', 'email', 'latex', 'confluence', 'man', 'w
 // The registry's order, which every writers-keep test walks.
 const WRITER_ORDER = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Textile', 'BBCode', 'RTF', 'SSML', 'MJML', 'reveal.js', 'Slack messages', 'Discord messages', 'search chunks', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks', 'editor export', 'editor source'];
 
-// Each format row but its functions (`write` and `print` say only whether the row has one), as JSON.
+// Each format row but its functions (`write` and `print` say only whether the row has one), as JSON. A
+// registry writer's `keeps` (what each writers-keep test reads of it) came after the move, so it is left out.
 const ROWS = {
   html: '{"name":"html","writer":"@portable-doc/react renderPortableDocument","about":"the reader\'s HTML","key":"html","ending":"html","mcp":true,"options":["standalone"],"flags":["--standalone","--template","--social","--base-url","--heading-ids","--wikilinks"],"write":false,"print":true}',
   markdown: '{"name":"markdown","writer":"@portable-doc/text toMarkdown","about":"Markdown","key":"markdown","mcp":true,"options":["mode","links","heading_offset","omit_types","callouts"],"flags":["--links","--images","--front-matter","--callouts","--flavor","--round-trip","--wikilinks"],"write":true,"label":"Markdown","file":["md","text/markdown;charset=utf-8"]}',
 };
 
-const plain = (row) => JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => !['order', 'id', 'tab', 'readme', 'sample'].includes(k)).map(([k, v]) => [k, k === 'write' || k === 'print' ? typeof v === 'function' : v])));
+const plain = (row) => JSON.stringify(Object.fromEntries(Object.entries(row).filter(([k]) => !['order', 'id', 'tab', 'readme', 'sample', 'keeps'].includes(k)).map(([k, v]) => [k, k === 'write' || k === 'print' ? typeof v === 'function' : v])));
 const legacy = (names, order) => names.filter((n) => order.includes(n));
 
 test('the formats, the text tabs and the writers are in the order they were, a writer added since anywhere among them', () => {
