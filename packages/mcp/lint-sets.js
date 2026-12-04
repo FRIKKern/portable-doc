@@ -34,6 +34,6 @@ export function lintSets(docs, size, args) {
   const fix = fixing(args);
   const at = (from, href) => path.posix.normalize(path.posix.join(path.posix.dirname(from), target(href)));
   const linked = anchorLinks(sorted.map(({ name, doc }) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks })), at);
-  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name)) : { problems: lintProblems({ ...args, doc }, linked.get(name)) }) }));
+  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name), name) : { problems: lintProblems({ ...args, doc }, linked.get(name), name) }) }));
   return { docs: rows, summary: summary(rows) };
 }

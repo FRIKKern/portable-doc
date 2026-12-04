@@ -67,7 +67,7 @@ test('check --github escapes a comma in the file and a comma and a newline in th
 });
 
 test('check --github on a clean folder prints only the notice and exits 0', async () => {
-  const dir = folder('clean', { 'a.json': { blocks: [linked('the fuel dock', './a.json')] } });
+  const dir = folder('clean', { 'a.json': { blocks: [linked('the fuel dock', './b.json')] }, 'b.json': { blocks: [linked('the harbour', './a.json')] } });
   const r = await call(['check', '--github', dir]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(r.stdout, '::notice title=check::validate: 0 problems; lint: 0 problems; links: 0 problems\n');
