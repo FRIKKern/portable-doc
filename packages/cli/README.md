@@ -934,6 +934,14 @@ $ cat notes.json | npx portable-doc render --format text
   doc text, adds the buttons, so with scripts off the table is unchanged;
   print shows the current order, every row, and no controls:
   `npx portable-doc render notes.json --format html --standalone --table-tools -o notes.html`.
+- `--standalone` pages open with a "Print or save as PDF" button at the top
+  right, for readers who do not know the browser prints to PDF: a click
+  opens the browser's print dialog, so the page prints with its print rules
+  (and `--print`'s cover and page breaks when given). The button's words
+  are its name and its printer icon is hidden from screen readers. One fixed
+  line of the page's script, which holds no doc text, shows it, so with
+  scripts off there is no button; print hides it, and nothing is stored or
+  sent. `--no-print-button` leaves it out.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
@@ -2201,6 +2209,15 @@ folder's docs, words, headings, links and images are given then and now with
 the difference, `--json` as `folders: [{ folder, then, now, delta }]`
 beside `since` and `total`. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top`, `--near` or `--authors`, nor read stdin.
+`--by tag`, `--by kind` and `--by owner` print the same lines per tag
+(`meta.tags` and `#tags`), doc kind (`meta.kind`, else the
+`portable-doc.json` kind whose `match` takes the doc) or owner
+(`meta.owner`), counted as stats counts each doc; a doc with none goes
+under `(none)`, and one with several tags counts under each, with a note
+that the groups add up to more than the total. `--json` prints `{ by,
+groups: [{ group, docs, words, headings, links, images, minutes }], total,
+overlap }` and `--markdown` heads the first column Tag, Kind or Owner.
+They take no `--depth` and no `--since`.
 `--trend week` (or `month`) says whether the docs are growing, shrinking
 or rotting: at the end of each week (UTC, from Monday) or month it reads the
 last commit before that end from git, git run without a shell, and counts the

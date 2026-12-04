@@ -12,6 +12,7 @@ import { LINT_KEYS, parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
+import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { shown } from '../../packages/cli/words.js';
 
@@ -43,6 +44,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   const fixing = clone(example.fails);
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
+  for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
   for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
