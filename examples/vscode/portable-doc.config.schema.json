@@ -388,6 +388,20 @@
         ]
       },
       "description": "Doc kinds, such as \"rfc\", to the sections their docs need: check's structure check names each doc missing one, misordering them or under a minWords."
+    },
+    "translations": {
+      "type": "object",
+      "description": "How translations reads a docs folder kept in several languages.",
+      "properties": {
+        "layout": {
+          "enum": [
+            "suffix",
+            "folders"
+          ],
+          "description": "How the docs are kept in several languages: \"suffix\", guide.nb.json beside guide.json, or \"folders\", top-level en/ and nb/ folders; guessed when unset."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
