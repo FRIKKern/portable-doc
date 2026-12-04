@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromDita reads a DITA topic, concept, task or reference; what toDita writes reads back with its words; a
+// conref and a DOCTYPE's entities are never resolved; hostile inputs end on the work meter in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
+import { importText } from '../cli/commands/import.js';
+import { fromDita, toDita } from './index.js';
+
+const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+const find = (doc, type) => doc.blocks.filter((b) => b.type === type);
+
+const TASK = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="plant" xml:lang="en-US">
+  <title>Plant the <i>beds</i></title>
+  <shortdesc>How to plant beans in spring.</shortdesc>
+  <prolog><author>Ada Field</author><critdates><created date="2024-03-01"/><revised modified="2024-04-02"/></critdates></prolog>
+  <taskbody>
+    <context><p>Read <xref href="soil.dita#soil/ph">the soil topic</xref> and <xref href="https://example.com/beans" scope="external">the guide</xref>.</p></context>
+    <section id="tools"><title>Tools</title><p>A <b>spade</b>.</p></section>
+    <steps>
+      <step><cmd>Dig the <uicontrol>Bed</uicontrol>.</cmd><info><p>Use <codeph>spade -d</codeph>.</p></info></step>
+      <step><cmd>Water it.</cmd></step>
+    </steps>
+    <result>
+      <note type="warning"><p>Cover the beds.</p></note>
+      <codeblock outputclass="language-python">plant("bean", rows=4)</codeblock>
+      <table><tgroup cols="2"><thead><row><entry>Bed</entry><entry>Rows</entry></row></thead><tbody><row><entry>Bean</entry><entry>4</entry></row></tbody></tgroup></table>
+      <image href="img/beds.png" placement="break"><alt>The beds</alt></image>
+    </result>
+  </taskbody>
+</task>
+`;
+
+test('a task topic imports its title, prolog, shortdesc, a section, steps with info, a warning, code, a CALS table, xrefs and an image', () => {
+  const { doc, notices } = fromDita(TASK);
+  assert.ok(validate(doc).ok, JSON.stringify(validate(doc)));
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Plant the beds');
+  assert.deepEqual(doc.meta, { lang: 'en-US', author: 'Ada Field', date: '2024-03-01', modified: '2024-04-02' });
+  assert.deepEqual(doc.blocks[0], { type: 'paragraph', content: [{ type: 'text', value: 'How to plant beans in spring.' }] });
+  const links = JSON.stringify(doc.blocks[1]);
+  assert.match(links, /"type":"link","href":"\.\/soil\.dita#soil\/ph"/);
+  assert.match(links, /"type":"link","href":"https:\/\/example\.com\/beans"/);
+  assert.deepEqual(find(doc, 'heading'), [{ type: 'heading', level: 2, id: 'tools', content: [{ type: 'text', value: 'Tools' }] }]);
+  const [steps] = find(doc, 'list');
+  assert.equal(steps.ordered, true);
+  assert.equal(steps.items.length, 2);
+  assert.match(JSON.stringify(steps.items[0]), /"type":"strong","children":\[\{"type":"text","value":"Bed"\}\].*Use .*"type":"code","value":"spade -d"/);
+  const [warning] = find(doc, 'callout');
+  assert.equal(warning.tone, 'warning');
+  assert.match(JSON.stringify(warning), /Cover the beds\./);
+  assert.deepEqual(find(doc, 'code'), [{ type: 'code', value: 'plant("bean", rows=4)', lang: 'python' }]);
+  const [table] = find(doc, 'table');
+  assert.deepEqual(table.head, [[{ type: 'text', value: 'Bed' }], [{ type: 'text', value: 'Rows' }]]);
+  assert.deepEqual(table.rows, [[[{ type: 'text', value: 'Bean' }], [{ type: 'text', value: '4' }]]]);
+  assert.deepEqual(find(doc, 'image'), [{ type: 'image', src: './img/beds.png', alt: 'The beds' }]);
+});
+
+test('import reads a .dita file; a .dita file with another root fails', () => {
+  assert.equal(importText('plant.dita', TASK).doc.title, 'Plant the beds');
+  assert.deepEqual(importText('notes.dita', '<html/>').failure, { kind: 'dita', message: 'not a DITA topic: its root element is <html>, not topic, concept, task or reference' });
+  const concept = fromDita('<concept id="c"><title>Soil</title><conbody><simpletable><sthead><stentry>pH</stentry></sthead><strow><stentry>6.5</stentry></strow></simpletable><sl><sli>Loam</sli></sl></conbody></concept>');
+  assert.equal(concept.doc.title, 'Soil');
+  assert.deepEqual(find(concept.doc, 'table')[0].head, [[{ type: 'text', value: 'pH' }]]);
+  assert.equal(find(concept.doc, 'list').length, 1);
+});
+
+test('a conref and DOCTYPE entities are never resolved; an unknown element keeps its words; unsafe addresses are words', () => {
+  const xml = `<?xml version="1.0"?>
+<!DOCTYPE topic [
+  <!ENTITY secret SYSTEM "file:///etc/passwd">
+  <!ENTITY name "Expanded">
+]>
+<topic id="t"><title>T</title><body><p conref="common.dita#c/warn"/><p>A &secret; and &name; and &#65;&lt; <gadget>odd</gadget></p>
+<p><xref href="javascript:alert(1)">bad</xref></p><image href="../up.png" alt="up"/><image href="/etc/x.png"/></body></topic>`;
+  const { doc, notices } = fromDita(xml);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'text', value: 'A &secret; and &name; and A< odd' }] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'bad' }] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'up' }] },
+  ]);
+  assert.deepEqual(notices.map((n) => [n.code, n.ref ?? n.element]), [
+    ['dita_conref_kept', 'common.dita#c/warn'],
+    ['markup_kept_as_text', 'gadget'],
+    ['dita_image_dropped', undefined],
+    ['dita_image_dropped', undefined],
+    ['dita_entity_kept', undefined],
+  ]);
+});
+
+test('every shared case written by toDita imports back with every word its text holds', async () => {
+  let seen = 0;
+  for (const { name, blocks } of await fixtureCases()) {
+    seen++;
+    const out = toDita({ blocks });
+    const written = new Set(wordsIn(out.replace(/<[^<>]*>/g, ' ')));
+    const { doc, failure } = fromDita(out);
+    assert.equal(failure, undefined, name);
+    assert.equal(validate(doc).ok, true, name);
+    const back = new Set(wordsIn(strings(doc).join(' ')));
+    const lost = [...new Set(wordsIn(strings(blocks).join(' ')))].filter((w) => written.has(w) && !back.has(w));
+    assert.deepEqual(lost, [], name);
+  }
+  assert.ok(seen > 100, 'no shared cases');
+});
+
+test('hostile DITA ends in under 1 s: a billion laughs kept as written, 50,000 nested sections and a 10,000 by 10,000 table on the budget notice', () => {
+  const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
+  const laughs = underBudget(1000, () => fromDita(`<!DOCTYPE topic [\n${ents}\n]>\n<topic><title>L</title><body><p>&lol9;</p></body></topic>`));
+  assert.deepEqual(laughs.doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: '&lol9;' }] }]);
+  assert.deepEqual(laughs.notices.map((n) => n.code), ['dita_entity_kept']);
+
+  const hostile = [
+    ['50,000 nested sections', `<topic><title>D</title><body>${'<section><title>s</title><p>x'.repeat(50_000)}${'</p></section>'.repeat(50_000)}</body></topic>`, 'x'],
+    ['a 10,000 by 10,000 table', `<topic><title>W</title><body><p>before</p><table><tgroup cols="10000"><thead><row>${'<entry>h</entry>'.repeat(10_000)}</row></thead><tbody>${'<row><entry>c</entry></row>'.repeat(10_000)}</tbody></tgroup></table></body></topic>`, 'c'],
+  ];
+  for (const [what, input, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromDita(input));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(wordsIn(strings(doc.blocks.at(-1)).join(' ')).includes(word), what);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc or a failure', () => {
+  for (const s of [undefined, '', '<', '<topic', '<topic>', '<topic><title>', '<task><taskbody><steps><step/></steps>', '<topic><body><table><tgroup/></table><note/><codeblock/><fig/><lq/><image/><xref/><fn/></body></topic>', '<topic><body><p>&#0;&#xD800;</p></body></topic>']) {
+    const { doc, failure } = fromDita(s);
+    assert.ok(failure || validate(doc).ok, JSON.stringify(s) ?? 'undefined');
+  }
+});

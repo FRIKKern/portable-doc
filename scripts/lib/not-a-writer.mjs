@@ -49,6 +49,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text footnoteMarkers': "lists the [n] footnote markers in a doc's text for lint; writes no text",
   '@portable-doc/text fromAsciiDoc': 'reads an AsciiDoc file into blocks and notices',
   '@portable-doc/text fromBibtex': 'reads a BibTeX file into a References doc and notices',
+  '@portable-doc/text fromDita': 'reads a DITA topic into a doc and notices',
   '@portable-doc/text fromConfluence': 'reads Confluence storage format into blocks and notices',
   '@portable-doc/text fromDocBook': 'reads a DocBook file into a doc and notices',
   '@portable-doc/text fromDokuWiki': 'reads a DokuWiki page into a doc and notices',
