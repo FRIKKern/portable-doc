@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { withSources } from './config-extends.js';
+import { PROFILES, withSources } from './config-extends.js';
 import { parseConfig as parseWith } from './config-parse.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { UsageError } from './shared.js';
@@ -49,9 +49,26 @@ function globRegex(glob) {
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
  * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * `choice`, a run's --config and --config-profile: `file` read in place of the nearest file, `profile` (strict, relaxed
+ * or a shared file's path) merged under the end of its extends chain; with a profile and no file, the profile alone.
  */
-export function readConfig(from = process.cwd()) {
-  return readConfigSources(from)?.config ?? null;
+export function readConfig(from = process.cwd(), choice = {}) {
+  return readConfigSources(from, choice)?.config ?? null;
+}
+
+/** The flags every command reading portable-doc.json takes, parsed one way: configOf reads what they ask for. */
+export const CONFIG_FLAGS = { '--no-config': 'noConfig', '--config': 'configFile=', '--config-profile': 'configProfile=' };
+
+/** --config's and --config-profile's two option lines, the same in each command's usage. */
+export const CONFIG_HELP = `  --config <file>  for this run, read this portable-doc.json in place of the one found above the docs: its extends followed, its paths from its own folder
+  --config-profile <profile>  for this run, strict, relaxed or a shared portable-doc.json merged under the config as an extends at the end of its chain: the config's own keys win`;
+
+/** The config a command's `opts` ask for from `from` (readConfig's): null under --no-config, which --config and --config-profile cannot go with. */
+export function configOf(opts, from = process.cwd()) {
+  const given = opts.configFile !== undefined ? '--config' : opts.configProfile !== undefined ? '--config-profile' : null;
+  if (!opts.noConfig) return readConfig(from, { file: opts.configFile, profile: opts.configProfile });
+  if (given) throw new UsageError(`${given} cannot go with --no-config, which leaves portable-doc.json out`);
+  return null;
 }
 
 /**
@@ -59,22 +76,39 @@ export function readConfig(from = process.cwd()) {
  * chain set (lint.severity.heading-jump) to where: the file read, a shared file's real path, or profile:strict
  * or profile:relaxed. null when there is no file.
  */
-export function readConfigSources(from = process.cwd()) {
-  const file = findConfig(from);
-  if (!file) return null;
-  const name = shown(path.relative(process.cwd(), file) || file);
-  let data;
+export function readConfigSources(from = process.cwd(), { file: given, profile } = {}) {
+  const file = given === undefined ? findConfig(from) : givenFile('--config', given);
+  if (!file && profile === undefined) return null;
+  const name = file ? shown(path.relative(process.cwd(), file) || file) : '--config-profile';
+  let data = {};
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (file) data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
-  const real = fs.realpathSync(file);
-  const merged = withSources(data, real, name, sharedConfig(repoRoot(path.dirname(real)), path.dirname(real)));
+  // With no file, a --config-profile alone is the config, its paths from the folder it is read from.
+  const real = file ? fs.realpathSync(file) : null;
+  const dir = real ? path.dirname(real) : fs.existsSync(from) ? fs.realpathSync(from) : path.resolve(from);
+  const load = sharedConfig(repoRoot(dir), dir);
+  const base = profile === undefined ? null : Object.hasOwn(PROFILES, profile) ? { file: `profile:${profile}`, name: profile, data: PROFILES[profile].config } : load.read(givenFile('--config-profile', profile, ` is neither ${Object.keys(PROFILES).join(' nor ')} nor a file it can read`));
+  const merged = withSources(data, real, name, load, base);
   const parsed = parseConfig(merged.data, name, file);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
-  const config = { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
+  const at = (p) => (p === null ? null : path.resolve(file ? path.dirname(file) : dir, p));
+  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }) };
   return { config, sources };
+}
+
+/** The real path of the file `value` names for `flag`, from the working folder, or a UsageError saying why it cannot be read. */
+function givenFile(flag, value, why = ' cannot be read') {
+  let real;
+  try {
+    real = fs.realpathSync(path.resolve(value));
+  } catch (error) {
+    throw new UsageError(`${flag} ${shown(value)}${why} (${error.code ?? error.message})`);
+  }
+  if (!fs.statSync(real).isFile()) throw new UsageError(`${flag} ${shown(value)} is not a file`);
+  return real;
 }
 
 /** Whether `rel`, a path.relative from the repo root, leaves it: ..team.json is a file inside. */
@@ -97,7 +131,7 @@ const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal'];
  */
 function sharedConfig(root, dir) {
   const nameOf = (file) => shown(path.relative(process.cwd(), file) || file);
-  return (value, from) => {
+  const load = (value, from) => {
     const refuse = (why) => new UsageError(`${nameOf(from)}: extends ${shown(value)} ${why}`);
     if (path.isAbsolute(value) || /^[a-z][a-z\d+.-]*:/i.test(value)) throw refuse('must be "strict", "relaxed" or a path from this file\'s folder; nothing is fetched');
     let real;
@@ -109,6 +143,10 @@ function sharedConfig(root, dir) {
     const rel = path.relative(root, real);
     if (outside(rel)) throw refuse('is outside the repo');
     if (!fs.statSync(real).isFile()) throw refuse('is not a file');
+    return load.read(real);
+  };
+  // A shared file already found (`real`), read and checked, its paths moved to `dir`: also --config-profile's file.
+  load.read = (real) => {
     const name = nameOf(real);
     let data;
     try {
@@ -126,6 +164,7 @@ function sharedConfig(root, dir) {
     }
     return { file: real, name, data: out };
   };
+  return load;
 }
 
 /**
@@ -172,7 +211,7 @@ let loaded = { key: null, dictionary: null };
  * reads the files once: the last Set is kept while the files, their sizes and times are the same.
  */
 export function dictionaryOf(config) {
-  const name = shown(path.relative(process.cwd(), config.file) || config.file);
+  const name = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : '--config-profile';
   const root = repoRoot(config.dir);
   const files = config.lint.dictionaries.map((d) => {
     if (typeof d !== 'string') return null;
