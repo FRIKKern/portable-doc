@@ -46,6 +46,7 @@ function samples({ git = false } = {}) {
 // main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
