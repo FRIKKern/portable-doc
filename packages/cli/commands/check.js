@@ -182,7 +182,7 @@ export const RUN = {
 const declaresLocalSize = (doc) => sizedImages(blocksOf(doc)).some((r) => isRelative(r.src));
 
 /** The block ids of portable-doc.json's references doc, null when it names none; a doc it cannot read is a usage error. */
-function citeKeysOf(config) {
+export function citeKeysOf(config) {
   if (!config?.references) return null;
   let text;
   try {

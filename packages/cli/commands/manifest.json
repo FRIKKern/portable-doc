@@ -61,6 +61,7 @@
   {"name":"accessibility","order":8.75,"synopsis":"<file or folder...> [--min <score>] [--json]","summary":"score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most"},
   {"name":"check","order":8.8,"synopsis":"<file...>","summary":"run validate, lint, links --check and size budgets over docs with one exit code"},
   {"name":"report","order":8.82,"synopsis":"<folder or file...>","summary":"write one HTML page of a docs folder's problems, sizes, links and orphans"},
+  {"name":"inventory","order":8.83,"synopsis":"<folder or file...> [-o <file>] [--format csv or json] [--columns <list>]","summary":"write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON"},
   {"name":"watch","order":8.85,"synopsis":"[folder]","summary":"run check over a folder, then recheck each doc as it is saved"},
   {"name":"lsp","order":8.9,"synopsis":"[--stdio]","summary":"a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor"},
   {"name":"upgrade","order":9,"synopsis":"[file...] [--write] [--check] [--names]","summary":"move fields stored under old names to their current names"},
