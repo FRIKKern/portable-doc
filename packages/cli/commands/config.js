@@ -42,7 +42,7 @@ const DEFAULTS = {
   format: { canonical: false },
   budget: null,
   lsp: { onSave: [], overdue: 'warning', debounceMs: DEBOUNCE_MS, maxProblems: MAX_PROBLEMS },
-  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null, versions: null, editUrl: null,
+  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null, versions: null, editUrl: null, issueUrl: null,
   translations: { layout: null },
 };
 // Objects shown as one value: lint.terms is the team's words, not settings of their own.

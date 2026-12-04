@@ -38,10 +38,10 @@ async function rendered(doc, format, file) {
     const css = stylesheet();
     if (css === null) return { refused: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
     const title = titleOf(doc, file);
-    // The footer render gives the saved doc; a portable-doc.json its reader refuses leaves the Edit link out.
+    // The footer render gives the saved doc; a portable-doc.json its reader refuses leaves its links out.
     let footer;
     try {
-      footer = footerFor(doc, file ?? '-');
+      footer = footerFor(doc, file ?? '-', { title });
     } catch {
       footer = pageFooter(doc, file);
     }

@@ -15,7 +15,7 @@ import { pageLang } from '../page-lang.js';
 import { footerFor } from '../page-footer.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
-import { baseUrl, socialTags } from '../social-meta.js';
+import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -83,8 +83,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
   --no-footer           with --standalone or --template: no "Last updated" date (meta.updated, else the
-                        doc's last commit, else its file's time) and no Edit this page link (editUrl in
-                        portable-doc.json); a template's {{updated}} and {{editUrl}} are then empty
+                        doc's last commit, else its file's time), no Edit this page link (editUrl in
+                        portable-doc.json) and no Report a problem link (its issueUrl); a template's
+                        {{updated}} and {{editUrl}} are then empty
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -269,7 +270,7 @@ export async function run(args, io) {
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
     out = zoomed.html;
-    const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-');
+    const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-', { title: titleOf(doc, files[0]), url: pageUrl(opts.baseUrl, output) ?? '' });
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
@@ -742,6 +743,12 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   holding \`{path}\` such as \`"https://forge.example.com/edit/main/{path}"\`,
   an Edit this page link follows, \`{path}\` the doc's path from the repo's root,
   URL-encoded. A doc from stdin gets a date only from \`meta.updated\`.
+  With \`issueUrl\`, an http or https address such as
+  \`"https://forge.example.com/issues/new?title={title}&body={url}"\`, a
+  Report a problem with this page link follows, \`{title}\` the doc's title,
+  \`{path}\` its path as above and \`{url}\` the page's address from
+  \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
+  nothing is sent.
   \`--no-footer\` leaves the footer out.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
