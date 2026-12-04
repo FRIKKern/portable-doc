@@ -38,6 +38,7 @@ import { localImageBytes, localImageSize } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { isRelative, missingLinks } from './links.js';
+import { isStub } from '../links-create-missing.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -55,6 +56,8 @@ limit, counted as stats and stats --sections count them; and structure when it s
 of a kind missing a section the kind requires, with them out of order, or one under its minWords.
 And image-size when a doc sets the width of a local image: each image or figure whose file, inside
 the doc's folder, has a ratio over 2% off the declared one or is under half its declared width.
+And a stubs note when a doc is a stub links --create-missing wrote (meta.stub true): a last line
+naming them, never a problem, so stubs do not hide.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
 for a rule portable-doc.json's lint.severity sets); then one line per check with its count.
@@ -79,7 +82,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, stubs
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -130,8 +133,8 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists) and image-size. */
-export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size and stubs (a note, no problems). */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'stubs'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -385,6 +388,9 @@ export async function run(args, given) {
   // image-size runs (and prints its count) only when a doc declares a local image's size, or --only or --rule names it.
   const asked = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('image-size'));
   if (!asked && !docs.some((d) => declaresLocalSize(d.doc))) checks = checks.filter((c) => c !== 'image-size');
+  // stubs finds no problems: it is a last line naming the stub docs, printed only when there are some.
+  const stubs = checks.includes('stubs') ? docs.filter((d) => isStub(d.doc)).map((d) => d.name) : [];
+  checks = checks.filter((c) => c !== 'stubs');
   const profile = opts.profile ? openProfile(checks) : null;
   if (profile) options.mark = profile.mark;
   // --cache: a doc's problems are reused while its bytes, the settings and (for links) every doc's anchors stay the same.
@@ -439,6 +445,7 @@ export async function run(args, given) {
     problems = held.kept;
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
+  if (stubs.length) counts.push(`stubs: ${stubs.length} stub doc${stubs.length === 1 ? '' : 's'} not written yet: ${stubs.join(', ')}`);
   // With a baseline, a last line: how many it hid, and how many of its entries are fixed (and pruned).
   if (held) {
     const fixed = held.fixed.length ? `, ${held.fixed.length} fixed${opts.pruneBaseline ? ' and pruned' : ''}` : '';

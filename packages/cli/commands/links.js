@@ -13,6 +13,7 @@ import { redirectRun } from '../links-redirects.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { byDomain, domainLine } from '../links-domains.js';
 import { fixRun } from '../links-fix.js';
+import { createMissing } from '../links-create-missing.js';
 import { UsageError, closest, jsonText, load, number, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
@@ -21,6 +22,7 @@ export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
 export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]]
+             [--create-missing [--template <name>] [--dry-run]]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -73,11 +75,17 @@ A note is read as import reads it, so block paths in the output are its imported
            each with dead). Not with --by-address, --csv, --fix or --fix-redirects, nor --check without --external.
   --fold-www  with --by-domain, count www.example.org as example.org.
   --top N  with --by-domain, only the N domains with the most links.
+  --create-missing  write a stub doc (title, meta.stub true, a paragraph linking the docs linking to it) for each [[target]]
+           naming no doc ([[Rate Limits]] is rate-limits.json beside the linking doc) and each missing relative .json
+           address, at its path; once each, only inside the folder given (a file's own folder), never over a file.
+           Prints 'created <file>' for each. Not with --check, --json, --csv, --by-address or --by-domain.
+  --template <name>  with --create-missing, also give each stub a template's blocks, filled as new --template fills them.
+  --dry-run  with --create-missing, print 'would create <file>' for each and write nothing.
 ${PICK_USAGE}
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', '--create-missing': 'createMissing', '--template': 'template=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -253,7 +261,10 @@ export async function run(args, io) {
   if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
   if (opts.fixRedirects && !opts.external) throw new UsageError('--fix-redirects works only with --check --external');
   if (opts.fixRedirects && opts.json) throw new UsageError('--fix-redirects and --json cannot be used together');
-  if (opts.dryRun && !opts.fix && !opts.fixRedirects) throw new UsageError('--dry-run works only with --fix or --fix-redirects');
+  const other = ['json', 'csv', 'check', 'byAddress', 'byDomain'].find((o) => opts[o]);
+  if (opts.createMissing && other) throw new UsageError(`--create-missing writes stub docs, so it cannot go with --${other.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`);
+  if (opts.template !== undefined && !opts.createMissing) throw new UsageError('--template works only with --create-missing');
+  if (opts.dryRun && !opts.fix && !opts.fixRedirects && !opts.createMissing) throw new UsageError('--dry-run works only with --fix, --fix-redirects or --create-missing');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
   const timeout = number('--timeout', opts.timeout, { min: 0.1, max: 600, integer: false, fallback: 10 });
@@ -263,6 +274,12 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (opts.fix && (!files.length || inputs.includes('-'))) throw new UsageError('--fix rewrites files, so it needs files, not stdin');
   if (opts.fixRedirects && (!files.length || inputs.includes('-'))) throw new UsageError('--fix-redirects rewrites files, so it needs files, not stdin');
+  if (opts.createMissing) {
+    if (!files.length || inputs.includes('-')) throw new UsageError('--create-missing writes stub docs beside the docs, so it needs a folder or files, not stdin');
+    const roots = files.flatMap((f) => (isFolder(f) ? docsAndNotes(f).map((file) => ({ file, root: f })) : [{ file: f, root: path.dirname(f) }]));
+    const folders = new Map();
+    return createMissing(roots, io, { dryRun: opts.dryRun, template: opts.template, nearby: (file) => folderPages(file, folders) });
+  }
   if (opts.fixRedirects) return redirectRun(inputs, io, { dryRun: opts.dryRun, timeout });
   if (opts.fix) return fixRun(inputs, io, { json: opts.json, root: opts.root, dryRun: opts.dryRun });
   if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, domains);
@@ -414,4 +431,18 @@ writes, keeping the \`#name\` when only the file moved, and lists the rest as
 doc the rewrite would make invalid, is not written. \`--dry-run\` prints \`would
 fix\` lines and writes nothing. \`--json\` prints \`{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }\`. \`check --fix\` runs it too, after
-\`lint --fix\`.`;
+\`lint --fix\`.
+
+\`\`\`console
+$ npx portable-doc links --create-missing docs
+created docs/rate-limits.json
+created docs/guides/setup.json
+created 2 stub docs
+\`\`\`
+
+\`--create-missing\` lets a team link first and write later, as a wiki does: a stub
+doc (title, \`meta.stub: true\`, a paragraph linking the docs that point at it) for each
+\`[[Rate Limits]]\` naming no doc, as \`rate-limits.json\` beside the linking doc, and each
+missing \`./guides/setup.json\`, once each, only inside the folder and never over a file.
+\`--template runbook\` adds that template's blocks; \`--dry-run\` writes nothing. \`check\`
+ends with a \`stubs\` note naming them and \`report\` lists them, so stubs do not hide.`;

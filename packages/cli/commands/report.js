@@ -20,6 +20,7 @@ import { newLine, reportMarkdown } from '../report-markdown.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf, problemsAt } from './check.js';
 import { edges } from './graph.js';
+import { isStub } from '../links-create-missing.js';
 
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
@@ -32,7 +33,8 @@ portable-doc.json's lint choices and exclude globs included), counts each doc as
 the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
 sorted by a click on a column head, each row opening on its problems with their block paths, and the
-lists of dead links and orphans. With a budget in portable-doc.json, each doc's row opens on the
+lists of dead links and orphans, and of stubs (docs links --create-missing wrote, meta.stub true; JSON: stubs)
+when there are any. With a budget in portable-doc.json, each doc's row opens on the
 percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
@@ -121,7 +123,8 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
   const orphans = orphansOf(docs.map((d) => d.file), list).map((f) => nameOf.get(f));
   const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.file, path: p.path, message: p.message })));
   const summary = { docs: rows.length, problems, ...(old ? { baselined: old.length } : {}), orphans: orphans.length, deadLinks: deadLinks.length };
-  return { summary, docs: rows, deadLinks, orphans, ...(old && baseline.show ? { baselined: old } : {}) };
+  const stubs = docs.filter((d) => isStub(d.doc)).map((d) => d.name);
+  return { summary, docs: rows, deadLinks, orphans, ...(stubs.length ? { stubs } : {}), ...(old && baseline.show ? { baselined: old } : {}) };
 }
 
 /**
@@ -227,7 +230,7 @@ ${rows.join('\n')}
 ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.path || '(root)')}</code>: ${esc(d.message)}</li>`), 'No dead links.')}
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
-${data.baselined ? baselinedSection(data.baselined) : ''}`;
+${data.stubs ? `<h2>Stubs</h2>\n<p>Linked to but not written yet.</p>\n${listOf(data.stubs.map((f) => `<li><code>${esc(f)}</code></li>`), '')}\n` : ''}${data.baselined ? baselinedSection(data.baselined) : ''}`;
   return standalonePage({ title: 'Docs report', css: CSS, body, head: refresh ? `<meta http-equiv="refresh" content="${Number(refresh)}">` : '' });
 }
 
