@@ -13,7 +13,7 @@ import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
 import { cachePath, openCache, settingsOf } from '../check-cache.js';
-import { RULE_NAMES, checksOf, isWanted, near, unknownOf, unreached, wantedRules } from '../check-rules.js';
+import { CLI_RULE_NAMES, checksOf, isWanted, near, unknownOf, unreached, wantedRules } from '../check-rules.js';
 import { fixFiles } from '../check-fix.js';
 import { openProfile, profileLines } from '../check-profile.js';
 import { fingerprints, gitlabIssues } from '../check-gitlab.js';
@@ -24,7 +24,8 @@ import { compactLines, formatOf } from '../compact.js';
 import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
-import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, withLint } from '../config.js';
+import { CONFIG_FILE, CONFIG_FLAGS, CONFIG_HELP, configOf, excluder, globRegex, withLint } from '../config.js';
+import { structureProblems } from '../kinds.js';
 import { offRules } from '../config-parse.js';
 import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
 import { fixedLine as linkLine } from '../links-fix.js';
@@ -48,7 +49,8 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
-limit, counted as stats and stats --sections count them.
+limit, counted as stats and stats --sections count them; and structure when it sets kinds: each doc
+of a kind missing a section the kind requires, with them out of order, or one under its minWords.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message (with the severity first, file: error lint ...,
 for a rule portable-doc.json's lint.severity sets); then one line per check with its count.
@@ -73,7 +75,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -122,8 +124,10 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
-/** The checks, in the order they run. */
+/** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
+/** check's own: those and structure, each doc against the sections its kind in portable-doc.json lists. */
+export const CHECK_NAMES = [...CHECKS, 'structure'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -144,7 +148,25 @@ export const RUN = {
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
   ],
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
+  structure: (file, doc, o) => (o.kinds ? structureProblems(doc, o.kinds.kinds, o.kinds.of(file)) : []),
 };
+
+/** The kinds of portable-doc.json (`config`) for RUN.structure: { kinds, of(file) }, of the kind whose match globs take the file's path from the config's folder; null with none. */
+function kindsOf(config) {
+  if (!config?.kinds) return null;
+  const globs = Object.entries(config.kinds).map(([name, k]) => [name, [k.match ?? []].flat().map((g) => globRegex(g.replace(/^\.\//, '')))]);
+  const of = (file) => {
+    if (file === undefined || file === '-') return undefined;
+    // As limitsFor reads it: the folder resolved, else (one it cannot resolve) the path as given.
+    let at = path.resolve(file);
+    try {
+      at = path.join(fs.realpathSync(path.dirname(at)), path.basename(at));
+    } catch {}
+    const rel = path.relative(config.dir, at).split(path.sep).join('/');
+    return globs.find(([, res]) => res.some((re) => re.test(rel)))?.[0];
+  };
+  return { kinds: config.kinds, of };
+}
 
 /** The block ids of portable-doc.json's references doc, null when it names none; a doc it cannot read is a usage error. */
 function citeKeysOf(config) {
@@ -167,26 +189,26 @@ export function lintOptionsOf(opts, config) {
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
-export function skipped(value) {
+export function skipped(value, checks = CHECKS) {
   if (value === undefined) return new Set();
   const names = value.split(',').map((n) => n.trim());
-  for (const n of names) if (!CHECKS.includes(n)) throw new UsageError(`unknown check ${shown(n)} in --skip; the checks: ${CHECKS.join(', ')}`);
+  for (const n of names) if (!checks.includes(n)) throw new UsageError(`unknown check ${shown(n)} in --skip; the checks: ${checks.join(', ')}`);
   return new Set(names);
 }
 
 /** The checks --only leaves out: every check it does not name; an unknown name is a usage error naming the closest. */
 export function onlyChecks(value) {
   const names = value.split(',').map((n) => n.trim());
-  const bad = unknownOf(names, CHECKS);
-  if (bad !== undefined) throw new UsageError(`unknown check ${shown(bad)} in --only; the checks: ${CHECKS.join(', ')}${near(bad, CHECKS)}`);
-  return new Set(CHECKS.filter((c) => !names.includes(c)));
+  const bad = unknownOf(names, CHECK_NAMES);
+  if (bad !== undefined) throw new UsageError(`unknown check ${shown(bad)} in --only; the checks: ${CHECK_NAMES.join(', ')}${near(bad, CHECK_NAMES)}`);
+  return new Set(CHECK_NAMES.filter((c) => !names.includes(c)));
 }
 
 /** The rules --rule names, as the rows name them; an unknown name is a usage error naming the closest. */
 export function ruled(value) {
   const names = value.split(',').map((n) => n.trim());
-  const bad = unknownOf(names, RULE_NAMES);
-  if (bad !== undefined) throw new UsageError(`unknown rule ${shown(bad)} in --rule${near(bad, RULE_NAMES) || `; it takes lint rules, validate reason codes, dead-link and budget rules`}`);
+  const bad = unknownOf(names, CLI_RULE_NAMES);
+  if (bad !== undefined) throw new UsageError(`unknown rule ${shown(bad)} in --rule${near(bad, CLI_RULE_NAMES) || `; it takes lint rules, validate reason codes, dead-link, budget and structure rules`}`);
   return wantedRules(names);
 }
 
@@ -254,7 +276,7 @@ export async function run(args, given) {
   if (opts.dryRun && (forms.length || compact || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
-  const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip);
+  const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip, CHECK_NAMES);
   const fails = failsOn(opts.failOn);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError(`--ignore and --max-words set lint, so they cannot go with ${opts.onlyChecks !== undefined ? '--only without lint' : '--skip lint'}`);
   const wanted = opts.rule !== undefined ? ruled(opts.rule) : null;
@@ -265,7 +287,7 @@ export async function run(args, given) {
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
   const lintIgnore = wanted && !opts.cache ? new Set([...lintOptions.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lintOptions.ignore;
-  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, citeKeys: skip.has('links') ? null : citeKeysOf(config) };
+  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), citeKeys: skip.has('links') ? null : citeKeysOf(config) };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // --new-since holds the problems against the docs at a ref instead of a baseline.
@@ -284,13 +306,14 @@ export async function run(args, given) {
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
-  // budget runs only when portable-doc.json sets one.
-  const ran = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
+  // budget and structure run only when portable-doc.json sets a budget and kinds.
+  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds' };
+  const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);
-  if (away) throw new UsageError(`--rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${away.check === 'budget' && !options.budget ? ': portable-doc.json sets no budget' : ''}`);
+  if (away) throw new UsageError(`--rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${unset[away.check] ? `: portable-doc.json sets no ${unset[away.check]}` : ''}`);
   const checks = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
-  if (opts.onlyChecks !== undefined && !checks.length) throw new UsageError('--only budget runs nothing: portable-doc.json sets no budget');
+  if (opts.onlyChecks !== undefined && !checks.length) throw new UsageError(`--only ${shown(opts.onlyChecks)} runs nothing: portable-doc.json sets no ${Object.entries(unset).filter(([c, u]) => u && !skip.has(c)).map(([, u]) => u).join(' or ')}`);
   const profile = opts.profile ? openProfile(checks) : null;
   if (profile) options.mark = profile.mark;
   let inputs;
@@ -527,6 +550,22 @@ every output form (\`budget/doc-words\` in \`--sarif\` and \`--gitlab\`).
 Without a budget the check does not run and prints no count; \`--skip budget\`
 or \`--no-config\` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP \`check\` takes the same limits as its \`budget\` argument.
+
+\`\`\`json
+{ "kinds": { "rfc": { "match": "rfcs/**", "sections": [{ "heading": "Problem" }, { "heading": "Proposal", "minWords": 50 }, { "heading": "Alternatives", "optional": true }] } } }
+\`\`\`
+
+\`kinds\` in \`portable-doc.json\` adds a check, \`structure\`: each doc of a kind
+(one its \`match\` globs take, from the config's folder, or one whose
+\`meta.kind\` names it) must have the kind's sections in the order listed. A
+section is the first heading whose text is its \`heading\` or one of its
+\`aliases\`, case-insensitive, at its \`level\` when it gives one. Its rules:
+\`missing-section\` (a section not \`optional\` is not there),
+\`section-order\`, \`short-section\` (fewer words than its \`minWords\`, up to
+the next heading as deep or shallower) and \`unknown-kind\` (a \`meta.kind\`
+the config does not define), each message naming the kind and the heading, in
+every output form. Without kinds the check does not run; \`--skip structure\`
+leaves it out.
 
 \`\`\`json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
