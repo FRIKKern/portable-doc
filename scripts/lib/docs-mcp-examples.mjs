@@ -79,6 +79,7 @@ export const EXAMPLES = {
   import_html: { html: '<article><h1>Moorings</h1><p>Tie up at the <a href="/north">north pier</a>.</p></article>', base_url: 'https://example.com/' },
   import_markdown: { markdown: '---\ntitle: Tides\n---\n\n## High water\n\nTides turn **twice** a day.\n' },
   import_notebook: { notebook: NOTEBOOK },
+  index: { docs: DOCS, base_url: 'https://example.com/harbour' },
   links: { doc: TIDES },
   lint: { doc: TIDES },
   move_section: { docs: DOCS, from: 'tides.json', section: 'berths', to: 'moorings.json' },

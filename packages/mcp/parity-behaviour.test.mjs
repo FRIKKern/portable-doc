@@ -119,6 +119,8 @@ const PAIRS = {
     cli_: (r) => r.files[0].errors.map(explained), tool_: (r) => r.explanations.map(explained) },
   feed: { cli: [site, '--base-url', 'https://example.com/', '--format', 'json', '--title', 'Harbour'], tool: { docs, base_url: 'https://example.com/', format: 'json', title: 'Harbour' }, shape: ['wrapped'],
     tool_: (r) => JSON.parse(r.feed) },
+  index: { cli: [site, '--base-url', 'https://example.com/', '--ext', '/'], tool: { docs, base_url: 'https://example.com/', ext: '/' }, shape: ['name', 'wrapped', 'extra: the CLI stamps each file it read, the tool each doc\'s canonical JSON'],
+    cli_: ({ docs: files, stamps, ...rest }) => ({ ...rest, docs: files.map(({ file, ...d }) => ({ file: base(file), ...d })) }), tool_: ({ index: { stamps, ...rest } }) => rest },
   find: { cli: ['fuel', GUIDE, '--json'], tool: { doc: guide, text: 'fuel' }, shape: ['file', 'extra: the tool lists the block holding a match too, with a longer snippet, its id and section'],
     cli_: (r) => r.map(pick(['path', 'type'])), tool_: (r) => innermost(r.matches).map(pick(['path', 'type'])) },
   format: { cli: [GUIDE, '--canonical'], text: true, tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.text },

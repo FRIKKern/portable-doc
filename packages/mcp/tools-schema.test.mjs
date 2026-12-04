@@ -85,6 +85,7 @@ const SAMPLES = {
   import_html: { base: { html: TEXTS.html }, args: { base_url: ['https://example.com/'] } },
   import_markdown: { base: { markdown: MARKDOWN } },
   import_notebook: { base: { notebook: NOTEBOOK }, args: { name: ['report'] } },
+  index: { base: { docs: NAMED }, args: { base_url: ['https://example.com/'], ext: ['.html', '/'] } },
   links: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined, check: true }, fix: { check: true } } },
   lint: { base: { doc: DOC }, with: { docs: { doc: undefined } }, args: { docs: [NAMED], terms: [{ 'e-mail': 'email' }], config: [{ lint: { ignore: ['long-paragraph'], terms: { 'e-mail': 'email' } } }] } },
   move_section: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', section: 'start', to: 'b.json' }, args: { after: ['top'] } },
