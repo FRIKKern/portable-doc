@@ -105,7 +105,8 @@ published before `@portable-doc/cli`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file] [--by-tag tag] [--all-tags]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
+| [`merge-file <base> <ours> <theirs> [-o file]`](#merge-file) | merge two edits of one doc by block, as a git merge driver |
+| [`hook <action> [--append] [--check] [--format] [--pre-push] [--new-only] [--merge-driver]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -4076,6 +4077,42 @@ links are joined as above, and `--toc` puts a contents block after the
 opening paragraph. `--all-tags` writes such a page for every tag, to
 `topics/<tag>.json` (or the `-o` folder); the page or folder written is
 never read as a part. Exit 1 when no doc carries the `--by-tag` tag.
+
+## Merge file
+
+`portable-doc merge-file <base> <ours> <theirs>` is a git merge driver for
+docs. Two branches that edit different blocks of one doc merge cleanly, even
+when their edits sit on nearby JSON lines, and the result is always a valid
+doc. Blocks are matched as `diff` matches them (by id, else by content); a
+block changed on one side takes that change, a block added on one side keeps
+its place, and a block removed on one side and unchanged on the other goes. A
+block both sides changed differently becomes a `Merge conflict` callout (tone
+`warning`) holding ours, then theirs, and the driver exits 1 so git marks the
+file as conflicted: edit the callout down to one version and commit. Title and
+meta merge the same way. When a side is not a doc, the same doc key changed
+on both sides, or the result would not validate, ours is left as it is and the
+driver exits 1, so git shows its own conflict.
+
+Set it up once per clone, then name the files it merges in `.gitattributes`:
+
+```console
+$ npx portable-doc hook install --merge-driver
+installed: merge driver portable-doc in .git/config
+```
+
+`--merge-driver` writes these two lines of git config, which can be set by hand
+instead:
+
+```sh
+git config merge.portable-doc.name "portable-doc merge by block"
+git config merge.portable-doc.driver "npx portable-doc merge-file %O %A %B --marker-size %L"
+```
+
+And `.gitattributes`, committed, sends the docs to it:
+
+```text
+*.json merge=portable-doc
+```
 
 ## Hook
 
