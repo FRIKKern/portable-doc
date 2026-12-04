@@ -1,0 +1,6 @@
+@settitle Field guide
+
+@node Camp
+@chapter Camp
+
+Pitch the @emph{tent} first.
