@@ -362,7 +362,9 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
   // A Notion export (import-notion.js) imports its databases' .csv files too, and names each doc without Notion's id.
   // A .txt note is a DokuWiki page under data/pages/ (dokuPage), its links already to the docs of the pages beside it; other .txt files are left out.
-  const doku = (note) => dokuPage(path.resolve(note));
+  // Only a data/pages/ at or below the root counts (the root may be the wiki, its data/ or its pages/): notes under an outside one stay plain.
+  const root = path.resolve(folder);
+  const doku = (note) => dokuPage(path.join(path.basename(path.dirname(root)), path.basename(root), path.relative(root, path.resolve(note))));
   const kinds = ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'];
   const { source } = hooks;
   const listed = (source ? source.list(kinds) : filesUnder(folder, kinds, 'Markdown (.md or .markdown)')).filter((n) => !n.endsWith('.txt') || doku(n));
