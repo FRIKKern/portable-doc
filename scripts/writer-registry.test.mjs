@@ -138,6 +138,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text meterFor', 'makes the work meter one import draws from; writes no text'],
   ['@portable-doc/text renumberMarkers', "renumbers [n] footnote markers in a doc in place for lint --fix; writes no text"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
+  ['@portable-doc/text safeUrl', "cleans a link's address, or refuses it, as the renderer does; writes no document"],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],
   ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],

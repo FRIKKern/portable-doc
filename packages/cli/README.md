@@ -32,6 +32,12 @@ written: `format` prints to stdout, and `--write` is a usage error. At most
 prints the version. `portable-doc help <command>` is `<command> --help`.
 After a global install, `man portable-doc` and `man portable-doc-<command>`
 show the same text as man pages, built from each usage when the package is packed.
+`npm link` and `npm i -g ./packages/cli` do not pack it, so they skip that
+step: run `npm run man` in `packages/cli` first to get the man pages.
+
+The CLI depends on `@portable-doc/validate`, `@portable-doc/text` and
+`@portable-doc/react` at their own versions in this repo, so those three are
+published before `@portable-doc/cli`.
 
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->
