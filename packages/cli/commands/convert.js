@@ -71,7 +71,8 @@ Exit: 0 converted, 1 the doc is invalid (without --force) or, with --strict, a f
 error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
 
 const endings = (table) => Object.entries(table).flatMap(([f, ends]) => ends.map((e) => `${e} (${f})`)).join(', ');
-const formatOf = (table, file) => Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase()));
+// A .json file is a doc, though a Slack export's day is one too: --from slack names it.
+const formatOf = (table, file) => (table.json?.includes(path.extname(file).toLowerCase()) ? 'json' : Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase())));
 
 /** The format of `file` on `side` ('from' or 'to'): `given`, else its ending's; a usage error naming the formats when neither. */
 function pick(side, given, file) {
@@ -106,7 +107,12 @@ async function one(input, output, from, to, args, io) {
     let doc = input;
     if (from !== 'json') {
       let source = input;
-      if (formatOf(FROM, input) !== from) fs.symlinkSync(path.resolve(input), (source = path.join(tmp, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
+      if (formatOf(FROM, input) !== from) {
+        // In a folder of the input's folder name, which an importer may title the doc by (a Slack export's channel).
+        const folder = path.join(tmp, 'in', path.basename(path.dirname(path.resolve(input))));
+        fs.mkdirSync(folder, { recursive: true });
+        fs.symlinkSync(path.resolve(input), (source = path.join(folder, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
+      }
       doc = path.join(tmp, `${stem}.json`);
       // Names under the temporary folder are said as the input, so each line on stderr names the file given.
       const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
@@ -118,7 +124,7 @@ async function one(input, output, from, to, args, io) {
     // The images import wrote beside the doc go beside the output, as import then render in one folder leaves them.
     if ((code === 0 || code === 3) && from !== 'json' && output !== '-' && to !== 'docx') {
       for (const entry of fs.readdirSync(tmp)) {
-        if (entry === path.basename(doc) || fs.lstatSync(path.join(tmp, entry)).isSymbolicLink()) continue;
+        if (entry === path.basename(doc) || entry === 'in' || fs.lstatSync(path.join(tmp, entry)).isSymbolicLink()) continue;
         fs.cpSync(path.join(tmp, entry), path.join(path.dirname(output), entry), { recursive: true });
       }
     }
@@ -183,7 +189,7 @@ async function folder(input, outFolder, opts, io, rows) {
   const { files, to, target } = plan(input, outFolder, opts);
   let worst = 0;
   for (const file of files) {
-    const from = formatOf(FROM, file);
+    const from = opts.from ?? formatOf(FROM, file);
     const args = passed(opts, from, to);
     fs.mkdirSync(path.dirname(target(file)), { recursive: true });
     const code = await converted(file, target(file), from, to, args, io, rows);

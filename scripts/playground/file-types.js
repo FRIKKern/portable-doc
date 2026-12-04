@@ -6,7 +6,7 @@
 // Plain functions, so the tests run them without a browser.
 import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
-import { INPUT_FORMATS, formatOf } from '../../packages/cli/import-formats.js';
+import { INPUT_FORMATS, formatOf, isSlack } from '../../packages/cli/import-formats.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -25,9 +25,11 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
 // The name without its last ending, as the command line titles a CSV doc.
 const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
 
-// The endings the playground words its own way.
+const SLACK = INPUT_FORMATS.filter((row) => row.id === 'slack');
+
+// The endings the playground words its own way. JSON's read takes only a Slack export's day (else undefined).
 const OWN = [
-  { ends: ['json'], from: 'JSON' },
+  { ends: ['json'], from: 'JSON', read: (text, name) => (isSlack(text) ? readRow(text, name, SLACK) : undefined) },
   { ends: ['md', 'markdown'], from: 'the Markdown', read: (text) => docFromMarkdown(text) },
   { ends: ['mdx'], from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
   {
@@ -66,8 +68,8 @@ function readRow(text, name, rows) {
  * The table for `rows` of import's table: OWN, then each other ending of theirs, read by readRow when a
  * browser-safe row has it, else `cli`. Each entry's `ends` (lowercase, no dot), `from` (what the status
  * says the doc was made from) and `read(text, name)`, which gives { text, blocks, notices } or { error }
- * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON has
- * no `read`: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
+ * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON
+ * that is no Slack export has no `read` result: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
  * offered by Open file.
  */
 export function fileTypes(rows = INPUT_FORMATS) {
