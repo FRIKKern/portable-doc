@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, readConfigSources } from '../config.js';
-import { MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from '../lint-core.js';
+import { HEADING_MAX_WORDS, MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from '../lint-core.js';
 import { DEBOUNCE_MS, MAX_PROBLEMS } from '../lsp-limits.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -35,7 +35,7 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS,
   },
   exclude: [],
   format: { canonical: false },

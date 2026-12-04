@@ -5,7 +5,7 @@
 import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
 import { HEADING_CASES } from './lint-case.js';
-import { RULES } from './lint-core.js';
+import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { termsWrong } from './lint-terms.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
@@ -13,7 +13,7 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -57,6 +57,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both', ['lint', 'only']);
   if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20', ['lint', 'maxWords']);
   if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10', ['lint', 'maxSentenceWords']);
+  const [fewest, most] = HEADING_WORDS_RANGE;
+  if (lint.headingMaxWords !== undefined && !(Number.isInteger(lint.headingMaxWords) && lint.headingMaxWords >= fewest && lint.headingMaxWords <= most)) throw bad(`"lint.headingMaxWords" must be a whole number from ${fewest} to ${most}`, ['lint', 'headingMaxWords']);
   if (lint.severity !== undefined) {
     if (!isMap(lint.severity)) throw bad('"lint.severity" must be an object such as { "heading-jump": "error" }', ['lint', 'severity']);
     for (const [rule, level] of Object.entries(lint.severity)) {
