@@ -235,6 +235,10 @@ function rulesOf(checks) {
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
   if (checks.includes('structure')) for (const [rule, short] of Object.entries(STRUCTURE_SHORT)) out.push({ check: 'structure', rule, short, help: 'Add or move the section as portable-doc.json\'s kinds list it, or fix meta.kind.' });
+  if (checks.includes('image-size')) {
+    out.push({ check: 'image-size', rule: 'image-ratio', short: 'An image\'s declared width and height have another shape than its file', help: 'Run portable-doc images --fix, or set the height to keep the file\'s ratio.' });
+    out.push({ check: 'image-size', rule: 'image-upscaled', short: 'An image is declared more than twice as wide as its file', help: 'Use a larger file, or declare a smaller width.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
