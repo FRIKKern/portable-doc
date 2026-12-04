@@ -89,13 +89,12 @@ function known(key, dictionary) {
 }
 
 /**
- * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
- * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
- * with its count and up to three suggestions. Words with a digit, single letters and words in
- * capitals (API) are left alone.
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words), outside code, maths and
+ * addresses: a Map from its folded key to { word, path, count }, the form and block path where first seen
+ * and how often it is used. Words with a digit, single letters and words in capitals (API) are left
+ * alone. `portable-doc words --unknown` lists these, so its list is this rule's.
  */
-export function spellingProblems(blocks, dictionary, show = String) {
-  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+export function unknownWords(blocks, dictionary) {
   const unknown = new Map();
   for (const { path, holder, key } of spots(blocks)) {
     for (const [w] of holder[key].replace(ADDRESS, ' ').matchAll(WORD)) {
@@ -106,6 +105,27 @@ export function spellingProblems(blocks, dictionary, show = String) {
       else if (!known(k, dictionary)) unknown.set(k, { word: w, path, count: 1 });
     }
   }
+  return unknown;
+}
+
+/** The first dictionary word one edit from folded `word` (A to Z), or undefined. */
+export function oneEditAway(word, dictionary) {
+  const all = lengths(dictionary);
+  let best;
+  for (let n = word.length - 1; n <= word.length + 1; n++) {
+    for (const w of all.get(n) ?? []) if ((best === undefined || w < best) && editsApart(word, w) <= 1) best = w;
+  }
+  return best;
+}
+
+/**
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), as
+ * unknownWords finds them: { rule: 'spelling', path, message }, once per word at its first place,
+ * with its count and up to three suggestions.
+ */
+export function spellingProblems(blocks, dictionary, show = String) {
+  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+  const unknown = unknownWords(blocks, dictionary);
   const out = [];
   let asked = 0;
   for (const [k, { word, path, count }] of unknown) {
