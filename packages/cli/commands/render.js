@@ -16,6 +16,7 @@ import { footerFor } from '../page-footer.js';
 import { printCover, printStyle } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
+import { structuredData } from '../structured-data.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -55,7 +56,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -90,6 +91,7 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         doc's last commit, else its file's time), no Edit this page link (editUrl in
                         portable-doc.json) and no Report a problem link (its issueUrl); a template's
                         {{updated}} and {{editUrl}} are then empty
+  --no-structured-data  with --standalone: no JSON-LD TechArticle and BreadcrumbList in the <head>
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --wrap <n>            with --format markdown: wrap paragraphs, list items and quotes at n columns,
@@ -141,7 +143,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -168,6 +170,7 @@ export async function run(args, io) {
   if (themeProblem) throw new UsageError(themeProblem);
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.noFooter && !opts.standalone && opts.template === undefined) throw new UsageError('--no-footer is for --standalone or --template');
+  if (opts.noStructuredData && (!opts.standalone || format !== 'html')) throw new UsageError('--no-structured-data is for --format html --standalone');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
@@ -292,7 +295,9 @@ export async function run(args, io) {
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
       const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
-      const head = socialTags(doc, { title, base: opts.baseUrl, output });
+      const social = socialTags(doc, { title, base: opts.baseUrl, output });
+      // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
+      const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
       if (backToTop) out = markSections(out);
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
       // Back to top has no script; it goes first so its anchor tops the page.
@@ -667,6 +672,18 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one \`<script type="application/ld+json">\` for search
+  engines: a TechArticle with the \`headline\` (the title), \`description\`
+  (\`meta.summary\`, else \`meta.description\`, else the excerpt),
+  \`datePublished\` (\`meta.date\`, else the doc's first commit),
+  \`dateModified\` (\`meta.updated\`, else \`meta.date\`, else the footer's
+  date), \`author\` as a Person per \`meta.author\`, \`inLanguage\` from
+  \`meta.lang\` and \`url\` with
+  \`--base-url\`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  \`index.json\` doc's title, else its own name. Every value is JSON-escaped
+  with \`<\` as \`\\u003c\`, so doc text cannot close the script; nothing is
+  fetched. \`--no-structured-data\` leaves it out.
 - \`--standalone --print\` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, \`meta.author\` and \`meta.date\`. Each h1 and h2 starts a
