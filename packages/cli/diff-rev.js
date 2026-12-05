@@ -4,6 +4,8 @@
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { approvalOf, approvalState } from './approval.js';
+import { parseJson } from './json.js';
 import { readWords, utf8Text } from './shared.js';
 import { shown } from './words.js';
 
@@ -37,6 +39,45 @@ export function atRev(file, ref) {
   }
 }
 
+// How far back --since-approval walks a doc's history.
+export const MAX_APPROVAL_COMMITS = 500;
+
+/**
+ * --since-approval: the newest version of `file`, its renames followed, whose meta.approval hash matched its
+ * content in the commit that holds it, within the doc's last MAX_APPROVAL_COMMITS commits.
+ * { text, name, commit } (name: the path at that commit plus "@" and the short hash), or { error } in plain words.
+ */
+export function atApproval(file) {
+  const dir = path.dirname(path.resolve(file));
+  if (git(['rev-parse', '--is-inside-work-tree'], dir)?.toString().trim() !== 'true') return { error: 'not in a git repository, so --since-approval has no history to read' };
+  // One "\x01<hash>" record per commit, then the path the doc had there; -z keeps odd paths as they are.
+  const log = git(['--literal-pathspecs', 'log', '--follow', '-z', '--format=%x01%H', '--name-only', '-n', String(MAX_APPROVAL_COMMITS), '--', path.basename(file)], dir);
+  if (!log) return { error: 'git cannot list its history' };
+  let commit = null;
+  let stamped = false;
+  for (const token of log.toString('utf8').split('\0')) {
+    const t = token.replace(/^\n/, '');
+    if (t.startsWith('\x01')) commit = t.slice(1);
+    else if (t && commit) {
+      const at = commit;
+      commit = null;
+      // A path at the root of the repository, read whatever folder git runs in.
+      const bytes = git(['cat-file', 'blob', `${at}:${t}`], dir);
+      let text;
+      try {
+        text = bytes && utf8Text(bytes);
+      } catch {}
+      const parsed = text ? parseJson(text.replace(/^\uFEFF/, '')) : null;
+      if (!parsed?.ok || !approvalOf(parsed.value)) continue;
+      stamped = true;
+      if (approvalState(parsed.value).state === 'approved') return { text, name: `${shown(t)}@${at.slice(0, 7)}`, commit: at };
+    }
+  }
+  const within = `in its last ${MAX_APPROVAL_COMMITS} commits`;
+  if (!stamped) return { error: `never approved ${within}, so --since-approval has no approved version to compare: portable-doc approve <file> --by <name> records one` };
+  return { error: `no commit ${within} holds it approved: each meta.approval there was stale (its content changed before it was committed)` };
+}
+
 export const readme = `### Against a commit
 
 \`\`\`console
@@ -53,4 +94,14 @@ or stdin (exit 2). git runs without a shell. A file that commit does not hold
 counts as an empty doc, so every block shows as added. A ref that is not a
 commit, or a file outside a git repository, exits 2, with \`--json\` as an
 \`errors\` entry on stdout. A note, page or notebook (\`guide.md --rev HEAD~1\`)
-is imported on both sides, as below.`;
+is imported on both sides, as below.
+
+\`--since-approval\` takes one doc and compares, instead of a ref, the newest
+version git holds of it whose \`meta.approval\` (\`portable-doc approve\`)
+matched its content in that commit, so an approver re-reading a stale doc
+reads only what changed since. The doc's history is walked with renames
+followed (at most ${MAX_APPROVAL_COMMITS} commits), and the old side is named
+\`<path then>@<short hash>\`. It goes with \`--json\`, \`--markdown\`,
+\`--stat\`, \`--text\`, \`--html\` and \`--ignore-ids\`, not with \`--rev\`,
+\`--git\`, stdin or folders (exit 2). A doc never approved in that history, or
+whose every approval was already stale when committed, exits 2 naming why.`;

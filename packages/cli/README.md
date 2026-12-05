@@ -1628,6 +1628,16 @@ commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
 is imported on both sides, as below.
 
+`--since-approval` takes one doc and compares, instead of a ref, the newest
+version git holds of it whose `meta.approval` (`portable-doc approve`)
+matched its content in that commit, so an approver re-reading a stale doc
+reads only what changed since. The doc's history is walked with renames
+followed (at most 500 commits), and the old side is named
+`<path then>@<short hash>`. It goes with `--json`, `--markdown`,
+`--stat`, `--text`, `--html` and `--ignore-ids`, not with `--rev`,
+`--git`, stdin or folders (exit 2). A doc never approved in that history, or
+whose every approval was already stale when committed, exits 2 naming why.
+
 ### Notes, pages and notebooks
 
 ```console
