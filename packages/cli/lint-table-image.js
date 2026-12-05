@@ -20,11 +20,12 @@ export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [5
 // true or false, and lint.maxCalloutShare, a fraction (its lint.maxCalloutsPerSection is one of LIMITS), and chart-caption's
 // lint.chartCaption, true or false, and list-sequence's lint.listSequence, true or false, and footnote-overuse's lint.footnoteOveruse,
 // true or false, and lint.maxNotesPerHundredWords (lint-footnote-overuse.js PER_100_WORDS_RANGE; its lint.maxNoteWords is one of LIMITS), and
-// heading-repeats-title's lint.headingRepeatsTitle, true or false, and future-tense's lint.futureTense, true or false, and latin-abbreviations'
-// lint.latinAbbreviations, true or false, and lint.latinKeep, a list, and video-captions' lint.videoCaptions, true or false.
-const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong', 'calloutOveruse', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions'];
+// heading-repeats-title's lint.headingRepeatsTitle, true or false, and future-tense's lint.futureTense, true or false, latin-abbreviations'
+// lint.latinAbbreviations, true or false, and lint.latinKeep, a list, list-lead-in's lint.listLeadIn, true or false, and video-captions'
+// lint.videoCaptions, true or false.
+const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong', 'calloutOveruse', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'listLeadIn', 'videoCaptions'];
 
-/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty, lint.codeLong, lint.calloutOveruse, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.headingRepeatsTitle, lint.futureTense, lint.latinAbbreviations, lint.latinKeep and lint.videoCaptions too. */
+/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty, lint.codeLong, lint.calloutOveruse, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.headingRepeatsTitle, lint.futureTense, lint.latinAbbreviations, lint.latinKeep, lint.listLeadIn and lint.videoCaptions too. */
 export const limitsOf = (o) => Object.fromEntries(LIMIT_KEYS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

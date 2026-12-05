@@ -14,7 +14,7 @@ async function call(args) {
   return r;
 }
 
-const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations'];
+const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params'];
 
 test('every rule in RULES has a meaning, a fix, an example that fails with exactly that rule and a fixed form that passes', () => {
   assert.deepEqual(Object.keys(LINT_RULES).sort(), [...RULES].sort());
@@ -48,6 +48,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('footnote-overuse')], /^footnote-overuse\s{3,}With portable-doc\.json lint\.footnoteOveruse true, a section .*\(off until portable-doc\.json sets lint\.footnoteOveruse\)$/);
   assert.match(lines[RULES.indexOf('heading-repeats-title')], /^heading-repeats-title\s+--fix\s+With portable-doc\.json lint\.headingRepeatsTitle true .*\(off until portable-doc\.json sets lint\.headingRepeatsTitle\)$/);
   assert.match(lines[RULES.indexOf('latin-abbreviations')], /^latin-abbreviations\s+--fix\s+With portable-doc\.json lint\.latinAbbreviations true, .*\(off until portable-doc\.json sets lint\.latinAbbreviations\)$/);
+  assert.match(lines[RULES.indexOf('list-lead-in')], /^list-lead-in\s{3,}With portable-doc\.json lint\.listLeadIn true, a list, checklist or table .*\(off until portable-doc\.json sets lint\.listLeadIn\)$/);
   assert.match(lines[RULES.indexOf('video-captions')], /^video-captions\s{3,}A video has no captions track .*\(off until portable-doc\.json sets lint\.videoCaptions\)$/);
   assert.match(lines[RULES.indexOf('emphasis-overuse')], /^emphasis-overuse\s+A paragraph .*\(off until portable-doc\.json sets lint\.maxShare\)$/);
   for (const rule of ['alt-repeated', 'link-self', 'heading-long', 'link-local', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);

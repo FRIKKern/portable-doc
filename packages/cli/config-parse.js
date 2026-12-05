@@ -27,7 +27,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'listLeadIn', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -103,6 +103,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.futureTense !== undefined && typeof lint.futureTense !== 'boolean') throw bad('"lint.futureTense" must be true or false', ['lint', 'futureTense']);
   if (lint.latinAbbreviations !== undefined && typeof lint.latinAbbreviations !== 'boolean') throw bad('"lint.latinAbbreviations" must be true or false', ['lint', 'latinAbbreviations']);
   if (lint.latinKeep !== undefined && !(Array.isArray(lint.latinKeep) && lint.latinKeep.every((k) => LATIN_NAMES.includes(k)))) throw bad(`"lint.latinKeep" must be a list of the abbreviations the team allows, of ${LATIN_NAMES.join(', ')}`, ['lint', 'latinKeep']);
+  if (lint.listLeadIn !== undefined && typeof lint.listLeadIn !== 'boolean') throw bad('"lint.listLeadIn" must be true or false', ['lint', 'listLeadIn']);
   const [lowCallouts, highCallouts] = CALLOUT_SHARE_RANGE;
   if (lint.maxCalloutShare !== undefined && !(typeof lint.maxCalloutShare === 'number' && lint.maxCalloutShare >= lowCallouts && lint.maxCalloutShare <= highCallouts)) throw bad(`"lint.maxCalloutShare" must be a number from ${lowCallouts} to ${highCallouts}`, ['lint', 'maxCalloutShare']);
   if (lint.listSequence !== undefined && typeof lint.listSequence !== 'boolean') throw bad('"lint.listSequence" must be true or false', ['lint', 'listSequence']);

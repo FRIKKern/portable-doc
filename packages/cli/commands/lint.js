@@ -114,6 +114,13 @@ With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz.
 English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
 lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
 at a sentence end), versus and compare, and leaves et al., viz. and via to you.
+With lint.listLeadIn true, a list, checklist or table straight after its heading, or straight after
+another list or table, is list-lead-in (steps, contents, callouts and meta.kind reference or glossary
+docs aside); --fix leaves it: write a sentence before it, such as "You need the following:".
+An api-endpoint block whose path has a {placeholder} no path param documents, a param marked in
+path the path does not hold, a param with no description or type, or a method other than GET,
+POST, PUT, PATCH, DELETE, HEAD or OPTIONS in capitals is api-endpoint-params; --fix makes get GET and
+adds a path param stub (type string, its description to write) for each placeholder no param names.
 With lint.videoCaptions true (the strict profile sets it), a video with no captions track, and a
 local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse, are
 video-captions; meta.silent true exempts a video with no speech; --fix leaves it.
@@ -134,8 +141,9 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, video-captions, alt-long, terms
+             code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
+             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
+             api-endpoint-params, video-captions, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
