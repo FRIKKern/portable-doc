@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -14,6 +14,7 @@ import { DATE_FORMATS } from './lint-dates.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { MAX_ID_PATTERN } from './lint-id-style.js';
 import { DASHES, QUOTES } from './lint-typography.js';
+import { CONTRACTION_STYLES } from './lint-contractions.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -90,6 +91,9 @@ export function configSchema() {
           maxLines: range(10, 2000, 'The most lines a code or terminal block may hold before code-long warns (default 60).'),
           calloutOveruse: { type: 'boolean', description: 'true to have callout-overuse warn on a section with more than lint.maxCalloutsPerSection callouts and on a doc whose callouts hold more than lint.maxCalloutShare of its words, so readers learn to skip them. Off when unset.' },
           headingRepeatsTitle: { type: 'boolean', description: 'true to have heading-repeats-title warn on a doc whose first block is a heading that only repeats its title, so pages show the same words twice; lint --fix removes it. The strict profile sets it. Off when unset.' },
+          altRedundant: { type: 'boolean', description: 'true to have alt-redundant warn on alt text that opens on "Image of", "Screenshot of" or the like, or is only "image", which screen readers already announce; lint --fix takes the phrase off. The strict profile sets it. Off when unset.' },
+          altRedundantAdd: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'More phrases alt-redundant names at the start of alt text, such as "diagram of".' },
+          altRedundantRemove: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Phrases alt-redundant leaves alone, from its list or lint.altRedundantAdd, such as "icon of".' },
           maxCalloutsPerSection: range(1, 50, 'The most callouts a section may hold before callout-overuse warns (default 2).'),
           maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           chartCaption: { type: 'boolean', description: 'true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset.' },
@@ -100,7 +104,12 @@ export function configSchema() {
           futureTense: { type: 'boolean', description: 'true to have future-tense warn on "will" before a verb in English text, such as "the command will print", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset.' },
           latinAbbreviations: { type: 'boolean', description: 'true to have latin-abbreviations warn on e.g., i.e., etc., et al., cf., viz., vs. and via in English words, which many readers and translation tools stumble on; lint --fix writes the first five as plain words. Off when unset.' },
           latinKeep: { type: 'array', items: { enum: LATIN_NAMES }, description: 'The abbreviations latin-abbreviations leaves alone, such as ["vs."].' },
+          imageFormat: { type: 'boolean', description: 'true to have image-format warn on a BMP, TIFF, HEIC or HEIF image, which many browsers and most mail apps do not show, and on a GIF over lint.maxGifKB kilobytes. Off when unset.' },
+          maxGifKB: range(100, 50000, 'The most kilobytes a GIF may weigh before image-format warns (default 1024): a local file in the doc\'s folder, or a data: GIF in MCP and the playground.'),
           listLeadIn: { type: 'boolean', description: 'true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset.' },
+          videoCaptions: { type: 'boolean', description: 'true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc\'s folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset.' },
+          contractions: { enum: CONTRACTION_STYLES, description: 'The contraction style contractions holds a doc to: use (don\'t), avoid (do not) or consistent (the doc\'s own majority); lint --fix writes it. Off when unset.' },
+          linkTargetMismatch: { type: 'boolean', description: 'true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as "see Installation" linking #configuration, a sign of a section moved or renamed. Off when unset.' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
@@ -157,6 +166,10 @@ export function configSchema() {
         folders: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', minLength: 1 }, description: 'The product\'s version folders, from this file\'s folder, oldest first, such as ["v1", "v2"]: portable-doc versions checks links across them and pages the newest lacks.' },
         latest: { type: 'string', minLength: 1, description: 'The folder name publish --latest writes the newest version\'s pages under (default "latest").' },
       }, 'Docs kept per product version.'),
+      approvals: object(APPROVALS_KEYS, {
+        required: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of the docs that need an approval, such as ["policies/**"]: check\'s approval check names each one unapproved, or changed since it was approved.' },
+        approvers: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The names portable-doc approve --by takes; another name is refused. Unset: any name.' },
+      }, 'Who approved a doc\'s exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.'),
       vars: {
         type: 'object',
         propertyNames: { pattern: '^[A-Za-z0-9-]+$' },
