@@ -6,7 +6,8 @@
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
 // team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
 // mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a bullet list that
-// reads as steps (lint.listSequence) becomes a numbered list, a leading "First, " off; a paragraph
+// reads as steps (lint.listSequence) becomes a numbered list, a leading "First, " off; a don't or do not
+// other than lint.contractions asks is written the other way, capitals and apostrophe kept; a paragraph
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
@@ -24,6 +25,7 @@ import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixApiEndpoints } from './lint-api-endpoint.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixListSequences } from './lint-list-sequence.js';
+import { fixContractions } from './lint-contractions.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
@@ -144,6 +146,7 @@ function pinLinked(blocks, counts) {
  * "will <verb>" after you, we, they or a singular subject written in the present (future-tense); lint.latinAbbreviations
  * true and lint.latinKeep: e.g., i.e., etc., vs. and cf. in English words written as plain words (latin-abbreviations);
  * `prose` { listSequence, kind }, lint.listSequence and the doc's meta.kind: each bullet list that reads as steps made numbered (list-sequence);
+ * `prose` { contractions }, lint.contractions: each contraction or written-out form written the team's way (contractions);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
  * `left` holds the vague links left, with why.
  */
@@ -181,6 +184,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
       ...(skip.has('typography') ? [] : fixTypography(blocks, prose)),
       ...(skip.has('future-tense') ? [] : fixFutureTense(blocks, { on: prose.futureTense, lang: prose.lang })),
       ...(skip.has('latin-abbreviations') ? [] : fixLatin(blocks, prose)),
+      ...(skip.has('contractions') ? [] : fixContractions(blocks, prose.contractions)),
     ];
     if (!found.length) break;
     for (const fix of found) words.push(fix);
