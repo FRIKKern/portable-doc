@@ -66,6 +66,11 @@ export const LINT_OPTIONS = {
     { key: 'maxNoteWords', type: 'whole number from 10 to 1000', default: '80', meaning: 'The most words a footnote may hold.', example: 120 },
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
+  'alt-redundant': [
+    { key: 'altRedundant', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether alt text that opens on "Image of", "Screenshot of" or the like, or is only "image", is named, and lint --fix takes the phrase off.', example: true },
+    { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
+    { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -81,7 +86,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'alt-redundant']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -297,6 +302,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { headingRepeatsTitle: true } },
     fails: [heading(1, 'Tide Tables'), para('The tide tables list high and low water for each day.')],
     fixed: [para('The tide tables list high and low water for each day.')],
+  },
+  'alt-redundant': {
+    options: { altRedundant: true },
+    config: { lint: { altRedundant: true } },
+    fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

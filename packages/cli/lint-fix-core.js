@@ -10,7 +10,8 @@
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
-// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
+// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt); alt opening on "Image of" (lint.altRedundant)
+// loses the phrase (alt-redundant). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
 // with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
 
@@ -21,6 +22,7 @@ import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixListSequences } from './lint-list-sequence.js';
+import { fixRedundantAlts } from './lint-alt-redundant.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
@@ -136,8 +138,9 @@ function pinLinked(blocks, counts) {
  * `prose` { format, lang, quotes, dash }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that
  * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography);
  * `prose` { listSequence, kind }, lint.listSequence and the doc's meta.kind: each bullet list that reads as steps made numbered (list-sequence);
+ * `prose` { altRedundant, altRedundantAdd, altRedundantRemove }: an alt's opening "Image of" taken off (alt-redundant);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
- * `left` holds the vague links left, with why.
+ * `left` holds the vague links, code blocks and alts left, with why.
  */
 export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, prose = {}, linkedTitle = undefined) {
   // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
@@ -149,6 +152,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
+  // The same: it only rewrites an alt, so it moves no block.
+  const redundant = skip.has('alt-redundant') ? { fixes: [], left: [] } : fixRedundantAlts(blocks, prose);
   // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
@@ -201,7 +206,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
+  for (const fix of redundant.fixes) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: [...vague.left, ...code.left] };
+  return { blocks, fixes, left: [...vague.left, ...code.left, ...redundant.left] };
 }
