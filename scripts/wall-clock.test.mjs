@@ -73,8 +73,8 @@ test('past its headroom, a budget grows with the runner slowdown measured then, 
 
 test('the runner slowdown stays from 1 to MAX_SLOWDOWN, so a square still fails on the slowest runner', (t) => {
   const now = referenceMs();
+  t.diagnostic(`reference work: ${now.toFixed(1)} ms of CPU (usual ${REFERENCE_MS} ms); slowdown ${Math.min(MAX_SLOWDOWN, Math.max(1, now / REFERENCE_MS)).toFixed(2)}x`);
   const slowdown = runnerSlowdown();
-  t.diagnostic(`reference work: ${now.toFixed(1)} ms of CPU (usual ${REFERENCE_MS} ms); slowdown ${slowdown.toFixed(2)}x`);
   assert.ok(slowdown >= 1 && slowdown <= MAX_SLOWDOWN, String(slowdown));
   // No runner stretches a budget past five times it: a square on a hostile input costs tens to thousands of times.
   assert.ok(HEADROOM * MAX_SLOWDOWN <= 5, `${HEADROOM * MAX_SLOWDOWN}`);

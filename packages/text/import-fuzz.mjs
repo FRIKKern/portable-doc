@@ -325,7 +325,7 @@ function timed(check, input) {
   }
   const { user, system } = process.cpuUsage(started);
   const ms = Math.round((user + system) / 1000);
-  return problem ?? (fitsBudget(INPUT_CPU_MS, user + system) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms`);
+  return problem ?? (fitsBudget(INPUT_CPU_MS, user + system) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms and the headroom this runner gets (scripts/lib/cpu-budget.mjs)`);
 }
 
 const shown = (v) => {
