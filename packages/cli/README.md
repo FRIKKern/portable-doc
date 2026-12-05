@@ -1621,6 +1621,15 @@ commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
 is imported on both sides, as below.
 
+`--since-approval` takes one doc approved with `approve` and compares the
+version an approver last approved with the one on disk, so a re-approval
+reads only what changed since: the old side is the newest commit (of the
+file's last 500, renames followed) where its `meta.approval` hash matched
+its text, named `<file>@<commit>`. It goes with the same outputs as
+`--rev` (`--markdown` for a review comment), not with `--rev`,
+`--git` or stdin. A doc with no approval, or none matching in its history,
+exits 2 naming why.
+
 ### Notes, pages and notebooks
 
 ```console
