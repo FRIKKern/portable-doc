@@ -41,6 +41,9 @@ const COMPONENTS = new Set(['callout', 'tabs', 'code-tabs', 'cards', 'steps']);
 const isCode = (m) => m === 'code' || (isMap(m) && m.type === 'code');
 // Blocks whose `content` string is words (on others, such as code or maths, it is source).
 const PROSE = new Set(['paragraph', 'heading', 'quote', 'blockquote', 'callout', 'list-item']);
+// Keys whose string is words on any block (an image's alt, a stat's body, label and unit), and arrays whose strings are (table cells).
+const WORDS = new Set(['alt', 'caption', 'body', 'label', 'unit', 'denom']);
+const WORD_LISTS = new Set(['content', 'items', 'rows', 'head', 'header', 'columns']);
 
 /**
  * A doc's page: YAML front matter (title, meta.description, sidebar.order, meta.draft), the components' import
@@ -58,12 +61,14 @@ export function starlightMdx(doc, title, order) {
 
   // The doc's words escaped and each component swapped for a placeholder paragraph.
   const walk = (node, parent) => {
-    if (Array.isArray(node)) return node.map((n) => (typeof n === 'string' && (parent === 'content' || parent === 'items') ? esc(n) : walk(n, parent)));
+    if (Array.isArray(node)) return node.map((n) => (typeof n === 'string' && WORD_LISTS.has(parent) ? esc(n) : walk(n, parent)));
     if (!isMap(node)) return node;
     if (COMPONENTS.has(node.type)) return placed(component(node));
     const out = {};
+    // A stat's figure, on a stat block or an item of stats, is words too; a code block's value is not.
+    const figure = node.type === 'stat' || (parent === 'items' && node.type === undefined);
     for (const [k, v] of Object.entries(node)) {
-      const words = (k === 'value' && node.type === 'text' && !asList(node.marks).some(isCode)) || (k === 'content' && PROSE.has(node.type));
+      const words = (k === 'value' && ((node.type === 'text' && !asList(node.marks).some(isCode)) || figure)) || (k === 'content' && PROSE.has(node.type)) || WORDS.has(k);
       out[k] = typeof v === 'string' ? (words ? esc(v) : v) : walk(v, k);
     }
     return out;

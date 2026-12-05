@@ -124,3 +124,28 @@ test('--to starlight: a nested callout takes more colons; a title and a label wi
   );
   assert.deepEqual(JSON.parse(read(dir, 'site/starlight-sidebar.json')), [{ label: 'index', link: '/' }]);
 });
+
+test('--to starlight escapes { } < > in table cells, image alt and stat fields, not only in prose', async () => {
+  const w = '{x} <b>';
+  const dir = folder({
+    'src/index.json': {
+      blocks: [
+        { type: 'table', head: [w, 'B'], rows: [[w, 'plain'], ['two', w]] },
+        { type: 'image', src: './map.png', alt: w },
+        { type: 'stat', value: '7', unit: w, label: w, body: w },
+        { type: 'stats', items: [{ value: '3', unit: w, label: w, body: w }] },
+        { type: 'code', lang: 'js', value: 'const a = {b: 1} < 2;' },
+      ],
+    },
+    'src/map.png': png,
+  });
+  const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const mdx = read(dir, 'site/src/content/docs/index.mdx');
+  const [front, code] = [mdx.split('```')[0], mdx.split('```')[1] ?? ''];
+  const body = front.replace(/^---\n[\s\S]*?\n---\n/, '');
+  // Every word is in the page, each { } < > escaped; none bare outside the code fence.
+  assert.equal(body.split('\\{x\\} \\<b\\>').length - 1, 10, body);
+  assert.doesNotMatch(body.replace(/\\[{}<>]/g, ''), /[{}<]/, body);
+  assert.match(code, /const a = \{b: 1\} < 2;/);
+});
