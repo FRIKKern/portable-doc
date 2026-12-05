@@ -6,6 +6,7 @@ import { numberText, stringOf } from './number-text.js';
 import { asList, fmtNum, isMap, maxOf, paras, str, tableOut } from './util.js';
 import { titled } from './blocks-layout.js';
 import { fieldOf, itemOf, readField, readItem } from './read-aliases.js';
+import { routeCaption, routeStats } from './route-stats.js';
 
 const get = (m, k) => (isMap(m) ? m[k] : undefined);
 
@@ -230,11 +231,17 @@ function criteriaProgress(b, ctx) {
   return ctx.list(rows.map((r) => ({ head: one(ctx, `${shown(get(r, 'label'))}: ${fmtNum(count(r, 'met'))}/${fmtNum(count(r, 'total'))}`) })));
 }
 
+// A route is its caption, then its stats: one line in plain text, a two-column table in Markdown
+// (route-stats.js). The map is dropped: its polyline is never written, nor made a link.
 function route(b, ctx) {
-  const meta = ['sport', 'distance', 'elevation', 'duration'].map((k) => shown(get(b, k))).filter(Boolean).join(' · ');
-  const caption = shown(get(b, 'caption'));
-  if (!meta && !caption) return noData('route');
-  return ctx.start([caption && ctx.bold(one(ctx, caption)), one(ctx, meta)].filter(Boolean).join(' — '));
+  const stats = routeStats(b, ctx.state?.lang);
+  const caption = routeCaption(b);
+  if (!stats.length && !caption) return noData('route');
+  const head = caption && ctx.start(ctx.md ? ctx.bold(one(ctx, caption)) : one(ctx, caption));
+  if (!stats.length) return head;
+  if (ctx.md) return paras(head, tableOut(stats[0].map((s) => one(ctx, s)), stats.slice(1).map((r) => r.map((s) => one(ctx, s))), true));
+  const line = one(ctx, stats.map(([, v]) => v).join(' · '));
+  return head ? `${head}\n${line}` : ctx.start(line);
 }
 
 /* ── tables ── */
