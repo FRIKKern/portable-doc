@@ -100,3 +100,24 @@ test('a page edited by hand since is rendered again, and --incremental does not 
   assert.match(r.stderr, /setup\.md: publish did not write it/);
   assert.equal(await main(['publish', path.join(dir, 'src'), '--to', 'mkdocs', '-o', path.join(dir, 'site'), '--incremental', '--watch'], io), 2);
 });
+
+test('a record whose paths leave the site folder or the docs folder is not followed: nothing is written or read outside', async () => {
+  const dir = folder();
+  await publish(dir, 'site');
+  fs.writeFileSync(path.join(dir, 'secret.txt'), 'SECRET outside the docs folder');
+  fs.mkdirSync(path.join(dir, 'away'));
+  fs.symlinkSync(path.join(dir, 'away'), path.join(dir, 'site', 'docs', 'out'), 'dir');
+  const at = path.join(dir, 'site', '.portable-doc-publish');
+  const record = JSON.parse(fs.readFileSync(at, 'utf8'));
+  const page = record.pages.fuel;
+  assert.ok(page, Object.keys(record.pages).join(' '));
+  // Read outside: the page's file "copied" from ../secret.txt. Write outside: a page file at ../victim.md, and one
+  // inside by text but through a symlinked folder, both copied from a doc of the folder.
+  page.files = [['docs/fuel.md', '../secret.txt'], ['../victim.md', 'fuel.json'], ['docs/out/victim.md', 'fuel.json']];
+  fs.writeFileSync(at, JSON.stringify(record));
+  const r = await publish(dir, 'site', '--incremental', '--force');
+  assert.equal(fs.existsSync(path.join(dir, 'victim.md')), false, r.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'away')), [], r.stderr);
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'site/docs/fuel.md'), 'utf8'), /SECRET/);
+  assert.match(fs.readFileSync(path.join(dir, 'site/docs/fuel.md'), 'utf8'), /Diesel on the north quay/, 'the page rendered again');
+});
