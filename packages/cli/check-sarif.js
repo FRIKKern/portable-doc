@@ -71,6 +71,7 @@ export const LINT_OPTIONS = {
     { key: 'latinAbbreviations', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether e.g., i.e., etc., et al., cf., viz., vs. and via in English words are named, and lint --fix writes the first five as plain words.', example: true },
     { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
   ],
+  'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -314,6 +315,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { latinAbbreviations: true } },
     fails: [para('Check the tide tables, e.g. the harbour office board, before you sail.')],
     fixed: [para('Check the tide tables, for example the harbour office board, before you sail.')],
+  },
+  'list-lead-in': {
+    options: { listLeadIn: true },
+    config: { lint: { listLeadIn: true } },
+    fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
+    fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
