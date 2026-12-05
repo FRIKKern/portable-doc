@@ -873,6 +873,18 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one `<script type="application/ld+json">` for search
+  engines: a TechArticle with the `headline` (the title), `description`
+  (`meta.summary`, else `meta.description`, else the excerpt),
+  `datePublished` (`meta.date`, else the doc's first commit),
+  `dateModified` (`meta.updated`, else `meta.date`, else the footer's
+  date), `author` as a Person per `meta.author`, `inLanguage` from
+  `meta.lang` and `url` with
+  `--base-url`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  `index.json` doc's title, else its own name. Every value is JSON-escaped
+  with `<` as `\u003c`, so doc text cannot close the script; nothing is
+  fetched. `--no-structured-data` leaves it out.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
