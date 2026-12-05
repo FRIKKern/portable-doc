@@ -122,6 +122,7 @@
               "code-long",
               "callout-overuse",
               "chart-caption",
+              "list-lead-in",
               "alt-long",
               "terms"
             ]
@@ -257,6 +258,10 @@
         "chartCaption": {
           "type": "boolean",
           "description": "true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset."
+        },
+        "listLeadIn": {
+          "type": "boolean",
+          "description": "true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -581,6 +586,7 @@
           "code-long",
           "callout-overuse",
           "chart-caption",
+          "list-lead-in",
           "alt-long",
           "terms"
         ]

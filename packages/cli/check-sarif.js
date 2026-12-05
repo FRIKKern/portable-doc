@@ -59,6 +59,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
   'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
+  'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -270,6 +271,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { chartCaption: true } },
     fails: [{ type: 'chart', kind: 'line', series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { points: [0.6, 0.4, 0.5] }] }],
     fixed: [{ type: 'chart', kind: 'line', caption: 'High and low water at the harbour, in metres', axes: { xLabels: ['Mon', 'Tue', 'Wed'] }, series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { label: 'Low water', points: [0.6, 0.4, 0.5] }] }],
+  },
+  'list-lead-in': {
+    options: { listLeadIn: true },
+    config: { lint: { listLeadIn: true } },
+    fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
+    fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

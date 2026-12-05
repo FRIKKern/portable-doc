@@ -90,6 +90,7 @@ export function configSchema() {
           maxCalloutsPerSection: range(1, 50, 'The most callouts a section may hold before callout-overuse warns (default 2).'),
           maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           chartCaption: { type: 'boolean', description: 'true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset.' },
+          listLeadIn: { type: 'boolean', description: 'true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset.' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
