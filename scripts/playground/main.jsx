@@ -34,7 +34,8 @@ import { moveAcross, undoMove } from './folder-move.js';
 import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
-import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
+import { FindPane, FORMAT_TABS, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
+import { splitView, tabView, topIndexOf, viewIn, viewTab, withView } from './share-view.js';
 import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
@@ -413,7 +414,7 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
   );
 }
 
-function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null }) {
+function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null, startView = null }) {
   // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
   const [importNotes, setImportNotes] = useState(null);
   // Where the editor's doc goes in Recent (recent.js): its entry id, its folder path, and `quiet`, a text
@@ -459,6 +460,11 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const sizes = useMemo(() => (view.doc ? outlineSizes(view.doc, settings.config) : null), [view.doc, settings]);
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
+  // Share's "Include my view": the open tab, the selected block and the preview's top ride in the link.
+  const [shareView, setShareView] = useState(true);
+  const outputTab = useRef(null);
+  // A link's view, put back once the doc it came with renders.
+  const linkedView = useRef(startView);
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
   // The Contents button's depth for a new toc block (1 to 4).
@@ -523,6 +529,21 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!heading) return;
     headingTo.current = null;
     heading.scrollIntoView({ block: 'start' });
+  }, [view]);
+  // A share link's view: its tab opened, its block selected and its top block at the preview's top; a path gone since is left out.
+  useEffect(() => {
+    if (!linkedView.current || !view.doc) return;
+    const here = viewIn(linkedView.current, view.doc);
+    linkedView.current = null;
+    outputTab.current?.setTab(viewTab(here));
+    if (here.block) jump(here.block);
+    if (here.top) {
+      requestAnimationFrame(() => {
+        const panel = renderPanel();
+        const top = panel && !panel.hidden ? topOfBlock(topsIn(panel), topIndexOf(here.top)) : null;
+        if (top !== null) panel.scrollTop = top;
+      });
+    }
   }, [view]);
   // A folder search hit in another doc selects its heading in the JSON once that doc is in the editor.
   useEffect(() => {
@@ -654,7 +675,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
-      const { hash: rest, flavor: linkedFlavor } = splitFlavor(splitSlide(location.hash).hash);
+      const { hash: viewless, view: linkView } = splitView(splitSlide(location.hash).hash, FORMAT_TABS);
+      const { hash: rest, flavor: linkedFlavor } = splitFlavor(viewless);
       const { hash: inner, cite: linkedCite } = splitCite(rest);
       const { hash, field } = splitSettings(inner);
       const linked = field === null ? {} : settingsFromLink(field);
@@ -663,6 +685,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         if (linked.text) setSettingsText(linked.text);
         if (linkedFlavor !== null) setFlavor(linkedFlavor);
         if (linkedCite !== null) setCite(linkedCite);
+        if (linkView !== null) linkedView.current = linkView;
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
@@ -887,11 +910,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!take('typed', laid.text)) return;
     setStatus(laid.moved ? `Reordered keys in ${laid.moved} block${laid.moved === 1 ? '' : 's'}.` : 'Reordered the title, meta and blocks keys.');
   };
+  // What the writer is looking at, for a share link: the open output tab, the selected block and the block at the preview's top.
+  const viewNow = () => {
+    const panel = renderPanel();
+    const at = panel && !panel.hidden ? blockAtTop(topsIn(panel), panel.scrollTop) : null;
+    return { ...tabView(outputTab.current?.tab, FORMAT_TABS), block: fieldsPath ?? undefined, top: at ? `/blocks/${at.index}` : undefined };
+  };
   const share = async () => {
     const parsed = parseJson(text);
     let hash;
     try {
       hash = withFlavor(withCite(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), cite), flavor);
+      hash = withView(hash, viewNow(), { formats: FORMAT_TABS, include: shareView, base: `${location.origin}${location.pathname}${location.search}`, limit: LONG_LINK });
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -1300,6 +1330,9 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         <button type="button" onClick={format}>Format JSON</button>
         <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
         <button type="button" onClick={share}>Share link</button>
+        <label className="pg-pick" title="Put the open tab, the selected block and where the preview is scrolled in the share link">
+          <input type="checkbox" checked={shareView} onChange={(event) => setShareView(event.target.checked)} /> Include my view
+        </label>
         <button type="button" title="Copy the doc as rich text (HTML and plain text) to paste formatted into Google Docs, Word or an email" onClick={() => copyAsRich()}>Copy as rich text</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
@@ -1546,7 +1579,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} tabRef={outputTab} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
       </div>
     </>
   );
@@ -1556,14 +1589,15 @@ async function start() {
   applyTheme(document.documentElement, storedTheme(pageStorage()), matchMedia('(prefers-color-scheme: dark)').matches);
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
   const { hash: linkHash, slide } = splitSlide(location.hash);
-  const { hash: rest, flavor } = splitFlavor(linkHash);
+  const { hash: viewless, view } = splitView(linkHash, FORMAT_TABS);
+  const { hash: rest, flavor } = splitFlavor(viewless);
   const { hash: inner, cite } = splitCite(rest);
   const { hash, field } = splitSettings(inner);
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} startSlide={slide} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} startSlide={slide} startView={initial.broken ? null : view} />);
 }
 
 start();
