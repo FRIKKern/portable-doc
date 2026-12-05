@@ -63,6 +63,7 @@ import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
 import { ImagesPane } from './images-pane.jsx';
+import { CompareOutputs } from './dual-view.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
@@ -1643,6 +1644,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         </div>
         <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} tabRef={outputTab} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
       </div>
+      <section className="pg-pane pg-compare-pane" aria-labelledby="pg-compare">
+        <h2 id="pg-compare">Compare outputs</h2>
+        <CompareOutputs view={view} flavor={flavor} />
+      </section>
     </>
   );
 }
