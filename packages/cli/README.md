@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or a GitBook space: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1262,6 +1262,7 @@ $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to vitepress -o site
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1357,6 +1358,20 @@ $ npx portable-doc publish content --to gitbook -o space
   `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
   order, a folder's pages nested under its index doc. `import` reads the
   pages' GitBook blocks back.
+- `--to vitepress` writes a VitePress site source (no package is installed
+  and nothing is built): each doc as `<name>.md` (an index doc as its
+  folder's page, the top one the home page), with front matter holding its
+  title and `meta.description`, led by its title as a `#` heading;
+  callouts as `::: tip`, `info`, `warning` or `danger` containers with
+  the title after, code tabs as `::: code-group` with `[label]` after each
+  fence's language, tabs as sections, expandables as `::: details`, the rest
+  as `render --format markdown` writes it; the body in a `::: v-pre`
+  container so Vue reads no `{{ }}`, each `<` of the words as `&lt;` and
+  code holding an `@include` as HTML, so VitePress imports no file; a link
+  to a doc of the folder as its clean route, `/folder/page#anchor`; each
+  local image under `public/`; and `.vitepress/sidebar.json`, the
+  `sidebar` for `.vitepress/config` in the outline's order, a folder as a
+  group (the config is not written).
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
