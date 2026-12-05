@@ -1068,6 +1068,15 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
+  With `site.feedback` in `portable-doc.json`, `{ "email": "docs@example.com" }`
+  or `{ "issueUrl": "https://forge.example.com/new?title={title}" }`
+  (http, https or mailto; `{title}`, `{path}`, `{url}` and `{answer}`, "yes"
+  or "no", each URL-encoded), the page ends, before the footer, with "Was
+  this page helpful?" in `meta.lang`'s words (en, nb, de, fr, es) and Yes and
+  No links: plain mailto: or issue links the reader's own mail client or forge
+  opens, an email's subject the title and the answer. The page sends nothing
+  and runs no script for it; print hides it, and `meta.feedback` false leaves
+  it out.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and

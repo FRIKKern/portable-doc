@@ -634,6 +634,32 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "An http or https address of a page's Report a problem with this page link, {title} the doc's title, {path} its path from the repo's root and {url} the page's --base-url address, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={url}\": render --standalone shows it beside Edit this page."
+    },
+    "site": {
+      "type": "object",
+      "description": "Settings for the pages render --standalone writes.",
+      "properties": {
+        "feedback": {
+          "type": "object",
+          "description": "render --standalone ends each page with \"Was this page helpful?\" and Yes and No links: plain links to an email address or an issue form, so the page sends nothing. meta.feedback false leaves it out.",
+          "properties": {
+            "email": {
+              "type": "string",
+              "pattern": "^[^\\s@]+@[^\\s@]+$",
+              "description": "The address Yes and No write to: a mailto: link, its subject the doc's title and the answer, its body the page's address."
+            },
+            "issueUrl": {
+              "type": "string",
+              "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)",
+              "description": "An http, https or mailto address Yes and No open, {title} the doc's title, {path} its path from the repo's root, {url} the page's --base-url address and {answer} \"yes\" or \"no\", each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={answer}\"."
+            }
+          },
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

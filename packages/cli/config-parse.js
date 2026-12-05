@@ -22,7 +22,10 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'site'];
+// site: feedback, the Was this page helpful? prompt's { email } or { issueUrl } (page-feedback.js).
+export const SITE_KEYS = ['feedback'];
+export const FEEDBACK_KEYS = ['email', 'issueUrl'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -57,10 +60,14 @@ const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 // issueUrl: an http or https address, {title}, {path} and {url} filled in (each URL-encoded) before it is parsed.
 const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && URL.canParse(v.replace(/\{(?:title|path|url)\}/g, 'x'));
+// site.feedback.issueUrl: an http, https or mailto address, {title}, {path}, {url} and {answer} filled in before it is parsed.
+const feedbackUrlOk = (v) => typeof v === 'string' && /^(?:https?:\/\/[^\s/?#]|mailto:[^\s?#])/i.test(v) && URL.canParse(v.replace(/\{(?:title|path|url|answer)\}/g, 'x'));
+// site.feedback.email: one address, nothing that would start a query or break the link.
+const EMAIL = /^[^\s@?&#%<>"/\\]+@[^\s@?&#%<>"/\\]+$/;
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, site },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -205,9 +212,18 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   // issueUrl: where a page's Report a problem link goes, {title}, {path} and {url} the page's own.
   const issueUrl = data.issueUrl ?? null;
   if (issueUrl !== null && !issueUrlOk(issueUrl)) throw bad('"issueUrl" must be an http or https address, {title}, {path} and {url} filled in, such as "https://forge.example.com/issues/new?title={title}"', ['issueUrl']);
+  const site = data.site ?? null;
+  if (site !== null && !isMap(site)) throw bad('"site" must be an object such as { "feedback": { "email": "docs@example.com" } }', ['site']);
+  for (const key of Object.keys(site ?? {})) if (!SITE_KEYS.includes(key)) throw bad(`unknown key "site.${shown(key)}"; the site keys: ${SITE_KEYS.join(', ')}`, ['site', key], closest(key, SITE_KEYS));
+  const feedback = site?.feedback;
+  if (feedback !== undefined) {
+    if (!isMap(feedback) || Object.keys(feedback).length !== 1 || !FEEDBACK_KEYS.includes(Object.keys(feedback)[0])) throw bad('"site.feedback" must be { "email": "docs@example.com" } or { "issueUrl": "https://forge.example.com/issues/new?title={title}&body={answer}" }', ['site', 'feedback']);
+    if (feedback.email !== undefined && !(typeof feedback.email === 'string' && EMAIL.test(feedback.email))) throw bad('"site.feedback.email" must be one email address, such as "docs@example.com"', ['site', 'feedback', 'email']);
+    if (feedback.issueUrl !== undefined && !feedbackUrlOk(feedback.issueUrl)) throw bad('"site.feedback.issueUrl" must be an http, https or mailto address, {title}, {path}, {url} and {answer} filled in, such as "https://forge.example.com/issues/new?title={title}&body={answer}"', ['site', 'feedback', 'issueUrl']);
+  }
   const translations = data.translations ?? {};
   if (!isMap(translations)) throw bad('"translations" must be an object such as { "layout": "folders" }', ['translations']);
   for (const key of Object.keys(translations)) if (!TRANSLATION_KEYS.includes(key)) throw bad(`unknown key "translations.${shown(key)}"; the translations keys: ${TRANSLATION_KEYS.join(', ')}`, ['translations', key], closest(key, TRANSLATION_KEYS));
   if (translations.layout !== undefined && !TRANSLATION_LAYOUTS.includes(translations.layout)) throw bad(`"translations.layout" must be ${TRANSLATION_LAYOUTS.map((l) => `"${l}"`).join(' or ')}`, ['translations', 'layout']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl };
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, site };
 }

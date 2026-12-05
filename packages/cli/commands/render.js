@@ -14,6 +14,7 @@ import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { languageParts, versionsOf } from '../page-languages.js';
 import { footerFor } from '../page-footer.js';
+import { FEEDBACK_STYLE, feedbackFor } from '../page-feedback.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
@@ -362,6 +363,8 @@ export async function run(args, io) {
       const pageParts = { title, date, header: opts.printHeader, footer: opts.printFooter };
       const print = opts.print ? { style: printStyle(breakAt, pageParts), cover: printCover(doc, title) } : undefined;
       const social = socialTags(doc, { title, base: opts.baseUrl, output });
+      // Was this page helpful? from site.feedback: plain Yes and No links before the footer; the page sends nothing.
+      const feedback = feedbackFor(doc, files[0] ?? '-', { title, url: pageUrl(opts.baseUrl, output) ?? '' });
       // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
       const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
       if (backToTop) out = markSections(out);
@@ -380,8 +383,8 @@ export async function run(args, io) {
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT, tabbed && TABS_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE].filter(Boolean).join('\n');
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
+      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE, feedback && FEEDBACK_STYLE].filter(Boolean).join('\n');
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: [feedback, footer.html].filter(Boolean).join('\n'), printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -920,6 +923,15 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   \`--no-footer\` leaves the footer out.
+  With \`site.feedback\` in \`portable-doc.json\`, \`{ "email": "docs@example.com" }\`
+  or \`{ "issueUrl": "https://forge.example.com/new?title={title}" }\`
+  (http, https or mailto; \`{title}\`, \`{path}\`, \`{url}\` and \`{answer}\`, "yes"
+  or "no", each URL-encoded), the page ends, before the footer, with "Was
+  this page helpful?" in \`meta.lang\`'s words (en, nb, de, fr, es) and Yes and
+  No links: plain mailto: or issue links the reader's own mail client or forge
+  opens, an email's subject the title and the answer. The page sends nothing
+  and runs no script for it; print hides it, and \`meta.feedback\` false leaves
+  it out.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
