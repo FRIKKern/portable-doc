@@ -19,7 +19,7 @@ import { explainText, rulesText } from '../lint-explain.js';
 import { localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
-import { fixTarget, idMoves, linkedByFile, loadFixed } from '../lint-fix.js';
+import { fixTarget, folderLinks, idMoves, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -98,6 +98,10 @@ or bars chart with no axis labels are chart-caption; --fix leaves it, as the wor
 With lint.listSequence true, a bullet list of three or more items that reads as steps in order
 (two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
 step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
+With lint.linkTargetMismatch true, a #name link whose words (see, the, section, chapter and quotes
+aside) are another heading than the one it points at ("see Installation" linking #configuration)
+is link-target-mismatch; over a folder, a doc.json#name link to another doc in it counts too.
+--fix leaves it: point the link at the heading its words name, or change its words.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -110,8 +114,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
-             heading-empty, heading-case, insecure-link, spelling, footnote-unused,
-             footnote-missing, tag-unknown, link-domain, code-language,
+             link-target-mismatch, heading-empty, heading-case, insecure-link, spelling,
+             footnote-unused, footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
@@ -244,9 +248,11 @@ export async function run(args, given) {
   const target = suggest ? null : fixTarget(opts, files, one);
   // With the fixed doc on stdout, the problems left go to stderr.
   const say = target && !target.write && target.output === null ? io.stderr : io.stdout;
-  // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
-  const linkedBy = one ? null : await linkedByFile(inputs, io);
-  const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // A folder or more than one doc: linked-heading-id counts the links of every doc, and link-target-mismatch reads
+  // the headings of the doc a relative link reaches; one doc counts its own.
+  const folder = one ? null : await folderLinks(inputs, io);
+  const linkedAnchors = (file) => (file === '-' ? undefined : folder?.linked.get(path.resolve(file)));
+  const linkTargets = (file) => (file === '-' || !folder ? undefined : folder.targets(file));
   // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
   const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
   // --format ndjson writes each doc's problems as soon as it is linted.
@@ -270,7 +276,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), linkTargets: linkTargets(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
     stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;

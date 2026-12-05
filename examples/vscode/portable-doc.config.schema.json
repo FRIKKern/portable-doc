@@ -95,6 +95,7 @@
               "long-sentence",
               "repeated-word",
               "link-ambiguous",
+              "link-target-mismatch",
               "heading-empty",
               "heading-case",
               "insecure-link",
@@ -262,6 +263,10 @@
         "listSequence": {
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on a #name or doc.json#name link whose words are another heading of the doc it reaches than the one it points at, a sign of a moved or renamed section. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -559,6 +564,7 @@
           "long-sentence",
           "repeated-word",
           "link-ambiguous",
+          "link-target-mismatch",
           "heading-empty",
           "heading-case",
           "insecure-link",

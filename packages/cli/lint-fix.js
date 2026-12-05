@@ -46,17 +46,20 @@ export function fixTarget(opts, files, one) {
 }
 
 /**
- * linked-heading-id over a run of more than one doc: each of `files`' resolved path to the Map of #name to how
- * many links of all of them reach it, relative links resolved as links --check resolves them. Notes are read as
- * import reads them; stdin and a file that does not read as a doc add no links.
+ * A run of more than one doc, read once for the rules that look across docs: `linked`, for linked-heading-id, each of
+ * `files`' resolved path to the Map of #name to how many links of all of them reach it, relative links resolved as
+ * links --check resolves them; `targets(file)`, for link-target-mismatch, a function giving the blocks of the doc a
+ * relative link of `file` reaches, undefined when it is none of them. Notes are read as import reads them; stdin and
+ * a file that does not read as a doc add no links.
  */
-export async function linkedByFile(files, io) {
+export async function folderLinks(files, io) {
   const docs = [];
   for (const file of new Set(files)) {
     const loaded = file === '-' ? null : await load(file, io, { markdown: true });
     if (loaded && !loaded.failure && isRenderable(loaded.doc)) docs.push({ name: path.resolve(file), blocks: Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks });
   }
-  return anchorLinks(docs, resolved);
+  const byName = new Map(docs.map((d) => [d.name, d.blocks]));
+  return { linked: anchorLinks(docs, resolved), targets: (file) => (href) => byName.get(resolved(path.resolve(file), href)) };
 }
 
 /**

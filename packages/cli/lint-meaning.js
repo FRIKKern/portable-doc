@@ -18,6 +18,7 @@ export const LINT_RULES = {
   'long-sentence': ['A sentence of prose holds more words than --max-sentence-words (35 by default)', 'Split the sentence.'],
   'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
   'link-ambiguous': ['Two links read the same but go to different places', 'Give each link words that say where it goes.'],
+  'link-target-mismatch': ['With portable-doc.json lint.linkTargetMismatch true, a #name or doc.json#name link\'s words (see, the, section, chapter and quotes aside) are another heading of the doc it reaches than the one it points at, such as "see Installation" linking #configuration, left from a moved or renamed section, so readers land somewhere they did not expect', 'Point the link at the heading its words name, or give it words for the heading it reaches; no fix picks for you, as only a person knows which one is meant. Over a folder, or MCP lint with docs, links to the other docs count.'],
   'heading-empty': ['A heading has no words', 'Write the heading or remove it.'],
   'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
   'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
