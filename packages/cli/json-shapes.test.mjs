@@ -47,6 +47,7 @@ function samples({ git = false } = {}) {
 const RUNS = {
   accessibility: { args: (d) => ['accessibility', d, '--json'] },
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  preflight: { args: (d) => ['preflight', d, '--json'] },
   // b.json approved, then changed: a stale row with who approved it and when.
   approve: { args: (d) => {
     const b = path.join(d, 'b.json');
