@@ -65,6 +65,7 @@ export const LINT_OPTIONS = {
     { key: 'maxNotesPerHundredWords', type: 'number from 0.1 to 20', default: '1', meaning: 'The most footnotes a section, from a heading to the next heading, may cite per 100 words of its text; a section under 100 words counts as 100.', example: 2 },
     { key: 'maxNoteWords', type: 'whole number from 10 to 1000', default: '80', meaning: 'The most words a footnote may hold.', example: 120 },
   ],
+  'video-captions': [{ key: 'videoCaptions', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a video with no captions track, or whose local .vtt or .srt captions file is missing, empty or does not parse, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -288,6 +289,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { footnoteOveruse: true } },
     fails: [para('The harbour closes at dusk.[1]'), { type: 'footnote', notes: [{ text: 'In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.' }] }],
     fixed: [para('The harbour closes at dusk. In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.')],
+  },
+  'video-captions': {
+    options: { videoCaptions: true },
+    config: { lint: { videoCaptions: true } },
+    fails: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4' }],
+    fixed: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4', captions: [{ lang: 'en', label: 'English', src: 'https://example.com/harbour-tour.vtt' }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

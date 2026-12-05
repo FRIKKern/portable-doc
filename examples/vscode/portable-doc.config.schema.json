@@ -124,6 +124,7 @@
               "chart-caption",
               "list-sequence",
               "footnote-overuse",
+              "video-captions",
               "alt-long",
               "terms"
             ]
@@ -279,6 +280,10 @@
           "minimum": 10,
           "maximum": 1000,
           "description": "The most words a footnote may hold before footnote-overuse warns (default 80)."
+        },
+        "videoCaptions": {
+          "type": "boolean",
+          "description": "true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -605,6 +610,7 @@
           "chart-caption",
           "list-sequence",
           "footnote-overuse",
+          "video-captions",
           "alt-long",
           "terms"
         ]

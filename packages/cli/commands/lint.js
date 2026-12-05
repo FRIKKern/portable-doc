@@ -16,7 +16,7 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
-import { localImageBytes } from '../lint-image-file.js';
+import { localCaptionsText, localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
 import { fixTarget, idMoves, linkedByFile, loadFixed } from '../lint-fix.js';
@@ -102,6 +102,9 @@ With lint.footnoteOveruse true, a section citing more than lint.maxNotesPerHundr
 words (default 1; under 100 words counts as 100) and a note of more than lint.maxNoteWords words
 (default 80) or longer than the block citing it are footnote-overuse; --fix leaves it: move the
 content into the text or an expandable.
+With lint.videoCaptions true (the strict profile sets it), a video with no captions track, and a
+local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse, are
+video-captions; meta.silent true exempts a video with no speech; --fix leaves it.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -120,7 +123,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, alt-long, terms
+             footnote-overuse, video-captions, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -275,7 +278,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
     stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
