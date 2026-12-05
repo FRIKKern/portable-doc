@@ -45,7 +45,7 @@ published before `@portable-doc/cli`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
@@ -69,6 +69,7 @@ published before `@portable-doc/cli`.
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
+| [`faq --from <file.csv> [-o file] [--question-col name] [--answer-col name] [--group-col name]`](#faq) | build an FAQ doc from a question and answer CSV: each row a question heading, its answer read as Markdown |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -264,6 +265,17 @@ words a top-level section, and writes the pre-commit hook in its
 `portable-doc.json` the config reader takes; an unknown key in it is a usage
 error naming the key. `--json` then adds `profile: { name, keys: [{ key,
 value, does }] }`.
+
+`--template <name>` starts a docs repo from a working shape in place of the
+starter doc: `docs-site` writes `guides/`, `reference/` and `faq/` under the
+docs folder, an `index.json` whose cards link a guide with steps, a glossary
+and an FAQ; `handbook` and `api-reference` do the same for a team handbook
+and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
+the strict profile and site settings (`index` and `root`), and
+`package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
+fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
+No prompt is asked, an existing file is kept without `--yes`, and the result
+passes `check`. An unknown name lists the templates.
 
 ## Doctor
 
@@ -2273,6 +2285,24 @@ only it: the rest of the doc, written by hand, is kept. `--depth N` lists
 docs N folders down; `--sort title` orders the cards by title, else they
 follow `meta.order`, then the path. `--check` writes nothing and exits 1
 when the block is missing or out of date, for CI.
+
+## FAQ
+
+```console
+$ npx portable-doc faq --from faq.csv -o faq.json
+faq.json: 2 questions, written
+```
+
+A support team's FAQ spreadsheet as a docs page. `--from` names a CSV inside
+the folder, read as `import` reads one (RFC 4180 quoting, its first row the
+column names, at most 5,000 rows). Each row becomes a level-2 heading, the
+question, with its answer under it read as Markdown, so links, lists and code
+in a cell come through. The doc has `meta.kind` `faq`. The columns are
+`question` and `answer`, in any case, or the ones `--question-col` and
+`--answer-col` name. With `--group-col` the questions go under a level-2
+heading per group, at level 3; rows with no group go under Other. A question
+asked twice is merged into the first, its answer added, with a note on
+stderr; a row with no answer is named on stderr and left out.
 
 ## Tree
 
@@ -4650,9 +4680,12 @@ under the workspace folder, each relative link to it (its `#anchor` kept, the pa
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as `search` folds
-them (`cafe` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (`#api`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as `search`
+folds them (`cafe` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
