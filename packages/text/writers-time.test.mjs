@@ -27,9 +27,10 @@ const EXCUSED = [];
 // Under this many ms on the bigger doc, the growth check passes: a few ms of noise is no square.
 const FLOOR_MS = 100;
 const GROWTH = 3;
-// Rounds of the growth check before it fails, the best time of each size kept: a collection pause
-// (CPU time counts the collector's threads) can slow one run, a square slows every one.
-const ROUNDS = 3;
+// Rounds of the growth check before it fails, each timing the two sizes back to back: a collection
+// pause (CPU time counts the collector's threads) or a busy runner can slow one round, a square slows
+// every one.
+const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
 const cpuMs = (work) => {
@@ -73,18 +74,20 @@ function notesDoc(n) {
 
 /**
  * Fails naming `name` when `write` on `big` takes GROWTH times or more its time on `small` (half of it),
- * once over `floor` ms: the best time of each over up to ROUNDS rounds. `bigMs`, a time already
- * measured on `big`, is its first.
+ * once over `floor` ms, in each of ROUNDS rounds. A round times `small` then `big` back to back, so a
+ * runner that slows between rounds slows both; the best times of each size over all rounds would pair
+ * a quiet run with a busy one. `bigMs`, a time already measured on `big`, is the first round's.
  */
 function nearLinear(name, write, small, big, { floor = FLOOR_MS, bigMs } = {}) {
   write(small.slice(0, 500));
-  let a = Infinity;
-  let b = bigMs ?? Infinity;
+  let closest;
   for (let round = 1; round <= ROUNDS; round++) {
-    a = Math.min(a, cpuMs(() => write(small)));
-    if (round > 1 || bigMs === undefined) b = Math.min(b, cpuMs(() => write(big)));
+    const a = cpuMs(() => write(small));
+    const b = round === 1 && bigMs !== undefined ? bigMs : cpuMs(() => write(big));
     if (b < floor || b < GROWTH * a) return;
+    if (!closest || b * closest.a < closest.b * a) closest = { a, b };
   }
+  const { a, b } = closest;
   assert.fail(`${name}: ${Math.round(a)} ms of CPU on ${small.length} blocks, ${Math.round(b)} ms on ${big.length}; doubling the doc may take under ${GROWTH} times as long`);
 }
 
