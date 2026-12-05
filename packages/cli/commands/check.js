@@ -180,6 +180,9 @@ export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'maste
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
+// lint over `doc` (its blocks, or `blocks`, part of them: check --cache's sections) with `given` as lint-core's lint takes it.
+const lintDoc = (file, doc, o, given, blocks = blocksOf(doc)) => lint(blocks, { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), captionsText: localCaptionsText(file), mark: o.mark, given }).filter((p) => !o.ignore.has(p.rule));
+
 /**
  * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase, tags, domains, headingMaxWords, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB }
  * (and --profile's `mark`) and budget's `budget`, the config's { budget, dir } (none: budget finds nothing); links' `citeKeys`,
@@ -190,7 +193,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), captionsText: localCaptionsText(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o, given) => lintDoc(file, doc, o, given),
   links: (file, doc, o) => [
     ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
@@ -507,9 +510,11 @@ export async function run(args, given) {
   };
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
   const rowsOf = (d, check) => {
-    const fresh = () => RUN[check](d.file, d.doc, d.options);
+    const fresh = (found) => RUN[check](d.file, d.doc, d.options, found);
+    // lint's section rules run on the sections the cache has no problems for (counted apart from RUN's runs).
+    const part = check === 'lint' ? (blocks) => lintDoc(d.file, d.doc, d.options, undefined, blocks) : undefined;
     // image-size reads the image files, and master the master docs, whose bytes the cache does not key on.
-    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh) : fresh());
+    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh, part) : fresh());
     return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
