@@ -39,7 +39,7 @@ test('init --docs docs writes a config the reader takes, a hook that calls porta
   const hook = read('.git/hooks/pre-commit');
   assert.match(hook, /^#!\/bin\/sh\n[\s\S]*npx portable-doc check --staged/);
   assert.ok(fs.statSync(path.join(dir, '.git/hooks/pre-commit')).mode & 0o100, 'the hook is executable');
-  assert.deepEqual(JSON.parse(read('.vscode/settings.json')), { 'json.schemas': [{ fileMatch: ['docs/**/*.json'], url: './portable-doc.schema.json' }] });
+  assert.deepEqual(JSON.parse(read('.vscode/settings.json')), { 'json.schemas': [{ fileMatch: ['docs/**/*.json'], url: './portable-doc.schema.json' }], 'files.associations': { 'portable-doc.json': 'jsonc' } });
   assert.equal(JSON.parse(read('portable-doc.schema.json')).title, 'PortableDoc document');
   const v = cli('validate', 'docs/index.json');
   assert.equal(v.status, 0, v.stdout + v.stderr);
@@ -65,7 +65,7 @@ test('an existing settings.json keeps its other keys; one that is not plain JSON
   const other = { fileMatch: ['*.foo'], url: './foo.json' };
   fs.writeFileSync(path.join(kept.dir, '.vscode/settings.json'), JSON.stringify({ 'editor.tabSize': 2, 'json.schemas': [other] }));
   assert.equal(kept.init('--docs', 'content').status, 0);
-  assert.deepEqual(JSON.parse(kept.read('.vscode/settings.json')), { 'editor.tabSize': 2, 'json.schemas': [other, { fileMatch: ['content/**/*.json'], url: './portable-doc.schema.json' }] });
+  assert.deepEqual(JSON.parse(kept.read('.vscode/settings.json')), { 'editor.tabSize': 2, 'json.schemas': [other, { fileMatch: ['content/**/*.json'], url: './portable-doc.schema.json' }], 'files.associations': { 'portable-doc.json': 'jsonc' } });
   assert.ok(fs.existsSync(path.join(kept.dir, 'content/index.json')));
 
   const jsonc = repo();

@@ -26,6 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
+import { blankJsonc } from './config-jsonc.js';
 import { offRules } from './config-parse.js';
 import { errorOffset } from './json.js';
 import { ignored, maxSentenceWords, maxWords, only } from './commands/lint.js';
@@ -161,7 +162,9 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   const config = isConfig(file);
   if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
   const starts = lineStarts(text);
-  const body = text.replace(/^﻿/, '');
+  // A portable-doc.json is JSONC: its comments and trailing commas read as spaces, so offsets stay.
+  const raw = text.replace(/^﻿/, '');
+  const body = config ? blankJsonc(raw) : raw;
   const shift = text.length - body.length;
   let doc;
   try {

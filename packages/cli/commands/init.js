@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, parseConfig } from '../config.js';
+import { hasComments, parseJsonc } from '../config-jsonc.js';
 import { PROFILES, loadProfile, mergeUnder, profileKeys } from '../profiles.js';
 import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -23,7 +24,8 @@ what it wrote, or why it skipped: already there.
   hook     the pre-commit hook "hook install --check" writes; outside git it skips
   schema   portable-doc.schema.json, what "portable-doc schema" prints
   editor   a json.schemas entry in .vscode/settings.json mapping the docs' .json files to that
-           schema, kept beside the file's other keys; a file that is not plain JSON is refused
+           schema, and portable-doc.json read as JSONC (comments allowed), kept beside the
+           file's other keys; a file that is not plain JSON is refused
   doc      a starter doc, index.json, when the docs folder is missing or empty
   --docs <folder>   the docs folder, inside the folder (default docs)
   --profile <name>  config from a profile, merged under the keys a portable-doc.json there has,
@@ -58,9 +60,12 @@ export function writeOnce(file, text, yes) {
 /** --profile's config step: the profile merged under the file's own keys (`force`: the profile's win), checked by the config reader. */
 function profileStep(file, profile, force) {
   let own = {};
+  let comments = false;
   if (fs.existsSync(file)) {
     try {
-      own = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const text = fs.readFileSync(file, 'utf8');
+      own = parseJsonc(text);
+      comments = hasComments(text);
     } catch {
       return { done: 'refused', why: 'not plain JSON; fix it, or merge the profile by hand' };
     }
@@ -74,6 +79,7 @@ function profileStep(file, profile, force) {
   }
   const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --force takes the profile's` : null;
   if (fs.existsSync(file) && JSON.stringify(config) === JSON.stringify(own)) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  if (comments) return { done: 'refused', why: 'it has comments, which merging would lose; merge the profile by hand' };
   fs.writeFileSync(file, jsonText(config));
   return { done: 'wrote', why: keptWhy };
 }
@@ -100,9 +106,14 @@ export function editorStep(file, docs) {
     if (!isMap(settings) || !(settings['json.schemas'] === undefined || Array.isArray(settings['json.schemas']))) return { done: 'refused', why: 'not an object with a json.schemas list; add the entry by hand' };
   }
   const list = settings['json.schemas'] ?? [];
-  if (list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0]))) return { done: 'skipped', why: 'already there' };
+  const mapped = list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0]));
+  // VS Code reads portable-doc.json as JSONC, so its comments are not marked as errors; an association there is kept.
+  const associations = settings['files.associations'] ?? {};
+  const jsonc = !isMap(associations) || Object.hasOwn(associations, CONFIG_FILE);
+  if (mapped && jsonc) return { done: 'skipped', why: 'already there' };
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': [...list, entry] }, null, 2)}\n`);
+  const more = jsonc ? {} : { 'files.associations': { ...associations, [CONFIG_FILE]: 'jsonc' } };
+  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': mapped ? list : [...list, entry], ...more }, null, 2)}\n`);
   return { done: 'wrote' };
 }
 
