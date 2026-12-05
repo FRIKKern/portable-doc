@@ -127,6 +127,7 @@
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "image-format",
               "alt-long",
               "terms"
             ]
@@ -312,6 +313,16 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "imageFormat": {
+          "type": "boolean",
+          "description": "true to have image-format warn on a BMP, TIFF, HEIC or HEIF image, which many browsers and mail apps cannot show, and on a GIF over lint.maxGifKB, naming the format to save it as. Off when unset."
+        },
+        "maxGifKB": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 50000,
+          "description": "The most kilobytes a GIF may weigh before image-format warns (default 1024): a local file in the doc's folder, or a data: image."
         }
       },
       "additionalProperties": false,
@@ -641,6 +652,7 @@
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "image-format",
           "alt-long",
           "terms"
         ]

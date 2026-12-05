@@ -71,6 +71,10 @@ export const LINT_OPTIONS = {
     { key: 'latinAbbreviations', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether e.g., i.e., etc., et al., cf., viz., vs. and via in English words are named, and lint --fix writes the first five as plain words.', example: true },
     { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
   ],
+  'image-format': [
+    { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a BMP, TIFF, HEIC or HEIF image and a GIF over lint.maxGifKB are named, with the format to save each as.', example: true },
+    { key: 'maxGifKB', type: 'whole number from 50 to 50000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, or a data: image.', example: 2048 },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -314,6 +318,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { latinAbbreviations: true } },
     fails: [para('Check the tide tables, e.g. the harbour office board, before you sail.')],
     fixed: [para('Check the tide tables, for example the harbour office board, before you sail.')],
+  },
+  'image-format': {
+    options: { imageFormat: true },
+    config: { lint: { imageFormat: true } },
+    fails: [{ type: 'image', src: 'tide-board.bmp', alt: 'The harbour office tide board for Monday' }],
+    fixed: [{ type: 'image', src: 'tide-board.png', alt: 'The harbour office tide board for Monday' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

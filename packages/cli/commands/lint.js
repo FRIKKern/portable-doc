@@ -114,6 +114,11 @@ With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz.
 English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
 lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
 at a sentence end), versus and compare, and leaves et al., viz. and via to you.
+With lint.imageFormat true, a BMP, TIFF, HEIC or HEIF image (by its address's ending, or a
+data: image's type), which many browsers and mail apps cannot show, is image-format, named with
+PNG for a screenshot or WebP or JPEG for a photo, and so is a GIF over lint.maxGifKB kilobytes
+(default 1024; a local file in the doc's folder or a data: image, nothing fetched): use a short
+video or a smaller image. --fix leaves it, as converting an image is up to you.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -132,7 +137,8 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, alt-long, terms
+             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, image-format,
+             alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
