@@ -937,6 +937,16 @@ $ cat notes.json | npx portable-doc render --format text
   which holds no doc text, uses the image's own `src`, so nothing more is
   fetched; with scripts off and in print the images are plain:
   `npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html`.
+- `--standalone` lets readers read a footnote in place: each `[n]` marker
+  whose note is in the notes list becomes a link to that note, and hovering
+  over it, focusing it or tapping it shows the note's text in a small
+  popover beside the marker (`role="tooltip"`, named by the marker's
+  `aria-describedby`), kept inside the window. Escape, moving away or a tap
+  elsewhere closes it; a second tap, a click or Enter follows the link to
+  the note. One small fixed script, which holds no doc text, copies the
+  note from the list when the popover opens, so the list stays at the end
+  for print, scripts off and screen readers, and print hides the popover.
+  `--no-note-popovers` leaves the markers as plain text.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules

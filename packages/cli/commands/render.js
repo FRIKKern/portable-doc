@@ -30,6 +30,7 @@ import { metaProgress, progressParts } from '../render-progress.js';
 import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
+import { NOTE_SCRIPT, NOTE_STYLE, markNotes } from '../render-note-popovers.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -53,7 +54,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -69,6 +70,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         and dates as such, and over 10 rows get a filter box; else meta.tableTools
   --image-zoom          with --standalone: every image opens full size in a dialog on a click; without
                         it only images wider than the text column do, and meta.imageZoom false stops it
+  --no-note-popovers    with --standalone: footnote markers stay plain text, with no popover showing
+                        their note in place; the notes list at the end is there either way
   --no-print-button     with --standalone: no "Print or save as PDF" button at the top of the page
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
@@ -137,7 +140,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -154,6 +157,7 @@ export async function run(args, io) {
   if (opts.progress && (!opts.standalone || format !== 'html')) throw new UsageError('--progress is for --format html --standalone');
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
   if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
+  if (opts.noNotePopovers && (!opts.standalone || format !== 'html')) throw new UsageError('--no-note-popovers is for --format html --standalone');
   if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
@@ -276,6 +280,9 @@ export async function run(args, io) {
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
     out = zoomed.html;
+    // Each [n] marker whose note is listed links to it and shows the note in a popover on hover, focus or a tap.
+    const notes = opts.standalone && !opts.noNotePopovers ? markNotes(out) : { html: out, count: 0 };
+    out = notes.html;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-', { title: titleOf(doc, files[0]), url: pageUrl(opts.baseUrl, output) ?? '' });
     if (opts.standalone) {
       const css = stylesheet();
@@ -286,9 +293,9 @@ export async function run(args, io) {
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
       const extras = [search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT].filter(Boolean);
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE].filter(Boolean).join('\n');
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -721,6 +728,16 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   which holds no doc text, uses the image's own \`src\`, so nothing more is
   fetched; with scripts off and in print the images are plain:
   \`npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html\`.
+- \`--standalone\` lets readers read a footnote in place: each \`[n]\` marker
+  whose note is in the notes list becomes a link to that note, and hovering
+  over it, focusing it or tapping it shows the note's text in a small
+  popover beside the marker (\`role="tooltip"\`, named by the marker's
+  \`aria-describedby\`), kept inside the window. Escape, moving away or a tap
+  elsewhere closes it; a second tap, a click or Enter follows the link to
+  the note. One small fixed script, which holds no doc text, copies the
+  note from the list when the popover opens, so the list stays at the end
+  for print, scripts off and screen readers, and print hides the popover.
+  \`--no-note-popovers\` leaves the markers as plain text.
 - \`--standalone\` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
