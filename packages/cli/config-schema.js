@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, PREFLIGHT_KEYS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -189,6 +189,9 @@ export function configSchema() {
         required: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of the docs that need an approval, such as ["policies/**"]: check\'s approval check names each one unapproved, or changed since it was approved.' },
         approvers: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The names portable-doc approve --by takes; another name is refused. Unset: any name.' },
       }, 'Who approved a doc\'s exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.'),
+      preflight: object(PREFLIGHT_KEYS, {
+        minA11y: range(0, 100, 'The accessibility score, 0 to 100, under which portable-doc preflight fails a doc. 80 by default.'),
+      }, 'What portable-doc preflight holds a docs release to.'),
       vars: {
         type: 'object',
         propertyNames: { pattern: '^[A-Za-z0-9-]+$' },

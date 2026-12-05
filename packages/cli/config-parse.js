@@ -24,9 +24,11 @@ import { varsWrong } from './vars.js';
 import { HEADING_FORMS } from './lint-heading-form.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'approvals'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'approvals', 'preflight'];
 // approvals: required, the doc globs check holds to an approval; approvers, the names approve takes.
 export const APPROVALS_KEYS = ['required', 'approvers'];
+// preflight: minA11y, the accessibility score under which preflight fails a doc.
+export const PREFLIGHT_KEYS = ['minA11y'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -64,7 +66,7 @@ const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, approvals },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, approvals, preflight },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -227,5 +229,11 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     for (const key of Object.keys(approvals)) if (!APPROVALS_KEYS.includes(key)) throw bad(`unknown key "approvals.${shown(key)}"; the approvals keys: ${APPROVALS_KEYS.join(', ')}`, ['approvals', key], closest(key, APPROVALS_KEYS));
     for (const key of APPROVALS_KEYS) if (approvals[key] !== undefined && !strings(approvals[key])) throw bad(`"approvals.${key}" must be a list of ${key === 'required' ? 'doc globs, such as ["policies/**"]' : 'names, such as ["Ana"]'}`, ['approvals', key]);
   }
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, approvals: approvals && { required: approvals.required ?? [], approvers: approvals.approvers ?? null } };
+  const preflight = data.preflight ?? null;
+  if (preflight !== null) {
+    if (!isMap(preflight)) throw bad('"preflight" must be an object such as { "minA11y": 80 }', ['preflight']);
+    for (const key of Object.keys(preflight)) if (!PREFLIGHT_KEYS.includes(key)) throw bad(`unknown key "preflight.${shown(key)}"; the preflight keys: ${PREFLIGHT_KEYS.join(', ')}`, ['preflight', key], closest(key, PREFLIGHT_KEYS));
+    if (preflight.minA11y !== undefined && !(Number.isInteger(preflight.minA11y) && preflight.minA11y >= 0 && preflight.minA11y <= 100)) throw bad('"preflight.minA11y" must be a whole number from 0 to 100', ['preflight', 'minA11y']);
+  }
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, approvals: approvals && { required: approvals.required ?? [], approvers: approvals.approvers ?? null }, preflight };
 }
