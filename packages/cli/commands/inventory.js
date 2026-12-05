@@ -42,8 +42,11 @@ export function lastChange(file) {
   }
 }
 
-/** The sheet's rows for `docs` ([{ file, name, doc }]), each with every column; `config` is portable-doc.json's (null for none). */
-export function inventoryRows(docs, config) {
+/**
+ * The sheet's rows for `docs` ([{ file, name, doc }]), each with every column; `config` is portable-doc.json's (null for none).
+ * `git: false` leaves last_change and last_author out; `run` is check's RUN, or a table with some checks swapped (MCP's own links check).
+ */
+export function inventoryRows(docs, config, { git = true, run = RUN } = {}) {
   const options = { ...lintOptionsOf({}, config), budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, kinds: kindsOf(config), vars: config?.vars ?? null, citeKeys: citeKeysOf(config) };
   const list = edges(docs);
   return docs.map(({ file, name, doc }) => {
@@ -62,9 +65,9 @@ export function inventoryRows(docs, config) {
       owner,
       tags: [...new Set(Array.from(tagsOf(doc), (t) => t.tag))],
       kind: text(meta.kind) || (options.kinds?.of(file) ?? ''),
-      ...lastChange(file),
+      ...(git ? lastChange(file) : {}),
       // stubs is a note in check, never a problem, and has no RUN entry.
-      problems: CHECK_NAMES.filter((c) => RUN[c]).reduce((n, check) => n + RUN[check](file, doc, options).length, 0),
+      problems: CHECK_NAMES.filter((c) => run[c]).reduce((n, check) => n + run[check](file, doc, options).length, 0),
       summary: text(meta.summary) || toExcerpt(doc, { words: 20 }),
     };
   });
