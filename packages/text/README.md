@@ -241,7 +241,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   block; fields read "Label: value". An empty data block shows the same "no
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
-  shows "no data" only when those are blank too.
+  shows "no data" only when those are blank too. A route is its caption, then
+  its stats (sport, distance, duration, elevation) as one line in plain text and
+  chat, or a two-column table in Markdown and email; a stat with no value is
+  left out. A stat written as text shows as written; a number is read as metres
+  or seconds (`10.2 km`, `52 min`, `120 m climb`), its separators those of the
+  doc's `meta.lang`. The map is dropped: the polyline is never written.
 - **Unknown block types** never throw. A block of an unknown type, as a doc
   from a newer app carries, shows the words of its `title`, `text`, `content`,
   `items` and `children`, in that order, as one paragraph, and nothing when
