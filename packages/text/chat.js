@@ -107,7 +107,7 @@ const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
 /** The blocks whose body is their words, written with their marks and links. */
-const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
+const PROSE = new Set(['paragraph', 'ingress']);
 /** A block chat has no form for: its plain text, escaped, with no line that would open a fence. */
 const asText = (f, b) => f.esc(toPlainText({ meta: { lang: f.lang }, blocks: [b] }).trim()).replace(/```/g, 'ʼʼʼ');
 /** A block nested in a list item or callout, a fence written out in place. */
@@ -190,6 +190,12 @@ function block(f, b, depth = 0) {
       const lines = tableOut(t.head, t.body, false).split('\n').map(f.raw);
       return { fence: '', lines: t.turned ? [HEAT_TURNED, '', ...lines] : lines };
     }
+    // A kicker as an italic line above the heading it introduces.
+    case 'eyebrow': {
+      const text = inline(f, body(b)).trim();
+      return text === '' ? '' : f.italic(text);
+    }
+    // Any other block as plain text writes it: a badge as "[label: tone]" and its title.
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
