@@ -91,6 +91,11 @@ const CASES = [
   ...read('vars'),
   ['approve', 'ok', [put('approve.json', { blocks: [{ type: 'paragraph', text: 'The policy.' }] }), '--by', 'Ana']],
   ...['missing', 'json', 'not a doc'].map((cause) => ['approve', cause, [{ missing, json: bad, 'not a doc': notDoc }[cause], '--by', 'Ana']]),
+  ...['lock', 'unlock'].flatMap((cmd) => [
+    [cmd, 'ok', [put(`${cmd}.json`, { blocks: [{ type: 'paragraph', text: 'The policy.' }] }), '/blocks/0']],
+    ...['missing', 'json', 'not a doc'].map((cause) => [cmd, cause, [{ missing, json: bad, 'not a doc': notDoc }[cause], '/blocks/0']]),
+  ]),
+  ['lock', 'ok', ['--list', tmp]],
   ...read('redact'),
   ...read('accessibility'),
   ...read('inventory'),
