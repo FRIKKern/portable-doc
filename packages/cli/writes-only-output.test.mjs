@@ -19,11 +19,14 @@ const ROWS = [
   ['anchors', ['anchors', 'guide.json', '--since', 'HEAD', '--redirects', 'out/map.json'], ['out/', '.git/'], { git: 'commit' }],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
+  ['approve', ['approve', 'guide.json', '--by', 'Ana'], ['guide.json']],
   ['badge', ['badge', 'guide.json', '--metric', 'problems', '-o', 'out/problems.svg'], ['out/']],
   ['badge', ['badge', 'guide.json', '--metric', 'docs,a11y', '-o', 'out/badges'], ['out/']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
   ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['cards', ['cards', '.', '-o', 'out/index.json'], ['out/']],
+  ['faq', ['faq', '--from', 'faq.csv', '-o', 'out/faq.json'], ['out/']],
+  ['meta', ['meta', 'guide.json', '--suggest-summary', '--write'], ['guide.json']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
@@ -50,6 +53,8 @@ const ROWS = [
   ['init', ['init', '.', '--yes'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['links', ['links', '--check', '--fix', 'guide.json'], ['guide.json']],
   ['lint', ['lint', 'messy.json', '--fix', '-o', 'out/lint.json'], ['out/']],
+  ['lock', ['lock', 'guide.json#install', '--section', '--reason', 'approved', '--date', '2026-12-01'], ['guide.json']],
+  ['unlock', ['unlock', 'guide.json', 'install'], ['guide.json']],
   ['merge', ['merge', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
   ['merge-file', ['merge-file', 'guide.json', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
   ['move-section', ['move-section', 'guide.json', '#install', 'notes.json', '--root', '.'], ['guide.json', 'notes.json']],
@@ -82,7 +87,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preflight', 'preview', 'stats', 'translations', 'tree', 'types', 'validate', 'vars', 'versions', 'which'];
+const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'translations', 'tree', 'types', 'validate', 'vars', 'versions', 'which'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
@@ -121,6 +126,7 @@ const FILES = {
   'page.md': `# Page\n\nHello [guide](./guide.json).\n\n![dot](data:image/png;base64,${png.toString('base64')})\n`,
   'prices.json': JSON.stringify({ blocks: [{ type: 'table', id: 'prices', head: [text('Item'), text('Price')], rows: [[text('Rope'), text('12')], [text('Buoy'), text('9')]] }] }),
   'swap.md': 'Run the river tool instead.\n',
+  'faq.csv': 'question,answer\nHow do I book a berth?,Use the [booking page](https://example.com/berths).\nWhen is the fuel dock open?,Weekdays 8 to 18.\n',
   'mail.md': 'Send an email. Read the email. Answer the email. Skip the e-mail.\n',
   'img/a.png': png,
 };
@@ -155,6 +161,11 @@ function changes(before, after) {
 
 const allowedBy = (may) => (p) => p.startsWith('work/') && may.some((m) => (m.endsWith('/') ? p === `work/${m.slice(0, -1)}` || p.startsWith(`work/${m}`) : p === `work/${m}`));
 
+// Every git run here, the row's own and the command's, with auto maintenance and auto gc off: a
+// background `git maintenance` would outlive the command and add or drop .git/objects/maintenance.lock
+// while the folder is read.
+const GIT_QUIET = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'gc.auto', GIT_CONFIG_VALUE_1: '0' };
+
 /**
  * Run `act` with the cwd in a fresh work folder holding FILES, and HOME and TMPDIR in folders beside it,
  * and return { strays, wrote, status }: the changes outside `may`, and those inside it.
@@ -170,7 +181,7 @@ async function sealed(may, act, { git = false, files = {} } = {}) {
   fs.mkdirSync(path.join(work, 'out'));
   fs.mkdirSync(path.join(base, 'home'));
   fs.mkdirSync(path.join(base, 'tmp'));
-  const env = { HOME: path.join(base, 'home'), USERPROFILE: path.join(base, 'home'), TMPDIR: path.join(base, 'tmp'), TMP: path.join(base, 'tmp'), TEMP: path.join(base, 'tmp') };
+  const env = { HOME: path.join(base, 'home'), USERPROFILE: path.join(base, 'home'), TMPDIR: path.join(base, 'tmp'), TMP: path.join(base, 'tmp'), TEMP: path.join(base, 'tmp'), ...GIT_QUIET };
   const saved = Object.fromEntries([...Object.keys(env), 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'].map((k) => [k, process.env[k]]));
   const cwd = process.cwd();
   try {
@@ -220,6 +231,18 @@ test('a file left in TMPDIR, in HOME or beside the input is named as a stray', a
   });
   assert.deepEqual(strays, ['+ home/.cache-file', '+ tmp/left.tmp', '~ work/guide.json', '+ work/img/b.png']);
   assert.deepEqual(wrote, ['+ work/out/ok.json']);
+});
+
+test('git in a sealed folder runs with auto maintenance and auto gc off, and the env is put back after', async () => {
+  const before = process.env.GIT_CONFIG_COUNT;
+  let seen;
+  await sealed(['out/'], async () => {
+    const get = (key) => spawnSync('git', ['config', '--get', key], { encoding: 'utf8' }).stdout.trim();
+    seen = { maintenance: get('maintenance.auto'), gc: get('gc.auto') };
+    return 0;
+  }, { git: 'commit' });
+  assert.deepEqual(seen, { maintenance: 'false', gc: '0' });
+  assert.equal(process.env.GIT_CONFIG_COUNT, before);
 });
 
 test('every command has a row, and none that looks like it writes is listed as read-only', async () => {

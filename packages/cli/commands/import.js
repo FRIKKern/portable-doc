@@ -19,6 +19,7 @@ import { isNotion, isNotionHtml, notionDoc, notionHtml, notionLinks, notionTarge
 import { watchNotes } from '../import-watch.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
+import { entryWriter } from '../inside-folder.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -465,8 +466,24 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes, notion ? target : undefined);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
-  // A note's doc and its images written beside it; a failure as { kind, message }.
-  const save = (note, { doc, images, pictures }) => write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note))) ?? source?.saved(note, doc);
+  // A note's doc and its images written beside it, each through one entryWriter (inside-folder.js): only inside -o,
+  // never through a symlink out of it, never one file over another's; a failure as { kind, message }.
+  const put = entryWriter(outFolder);
+  const rel = (file) => path.relative(outFolder, file).split(path.sep).join('/');
+  const save = (note, { doc, images, pictures }) => {
+    const owner = `note:${note}`;
+    try {
+      // A note's own name may start with a dot (.draft.md); hidden folders are never listed as notes.
+      const own = { hidden: true };
+      put(rel(target(note)), jsonText(doc), owner, own);
+      for (const { name, data } of images ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, owner, own);
+      // Named by their bytes, so two notes may write the same one: the same bytes pass.
+      for (const { name, data } of pictures ?? []) put(rel(path.join(path.dirname(target(note)), name)), data, 'data-image', own);
+    } catch (error) {
+      return { kind: 'write', message: `cannot write: ${writeWords(error)}` };
+    }
+    return source?.saved(note, doc, put);
+  };
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   const reports = [];

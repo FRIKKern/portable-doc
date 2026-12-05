@@ -2,9 +2,9 @@
 // `portable-doc lint --fix`: reads, fixes and writes docs; the fix itself is fixDoc in
 // lint-fix-core.js, which the playground bundles too.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { resolved } from './commands/links.js';
+import { readInside, writeFileGiven } from './inside-folder.js';
 import { pageKeys, relinkHeading } from './heading-relink.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
@@ -52,13 +52,21 @@ export function fixTarget(opts, files, one) {
  * import reads them; stdin and a file that does not read as a doc add no links.
  */
 export async function linkedByFile(files, io) {
-  const docs = [];
+  return anchorLinks([...(await blocksByFile(files, io))].map(([name, blocks]) => ({ name, blocks })), resolved);
+}
+
+/** Each of `files`' resolved path to its doc's blocks, notes read as import reads them; stdin and a file that does not read as a doc left out. */
+export async function blocksByFile(files, io) {
+  const out = new Map();
   for (const file of new Set(files)) {
     const loaded = file === '-' ? null : await load(file, io, { markdown: true });
-    if (loaded && !loaded.failure && isRenderable(loaded.doc)) docs.push({ name: path.resolve(file), blocks: Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks });
+    if (loaded && !loaded.failure && isRenderable(loaded.doc)) out.set(path.resolve(file), Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks);
   }
-  return anchorLinks(docs, resolved);
+  return out;
 }
+
+/** link-target-mismatch over a run of more than one doc: for the doc at `file`, the blocks of the doc of `byFile` (blocksByFile) a relative link goes to, as links --check resolves it. */
+export const targetDocOf = (byFile, file) => (file === '-' || !byFile ? undefined : (href) => byFile.get(resolved(path.resolve(file), href)));
 
 /**
  * id-style over a run of more than one doc: each of `files`' resolved path to { renames: [{ from, to }], keys }, the ids
@@ -97,14 +105,17 @@ function relinkIds(doc, file, moves, skip) {
 
 /**
  * The title a relative link from `file` opens, for link-vague's fix: `name`'s heading in the doc `to` names,
- * else that doc's title; '' when it does not read as a doc. Stdin has no folder, so it reads none.
+ * else that doc's title; '' when it does not read as a doc. Only a .json doc inside the doc's folder by real
+ * path is read (readInside: no ../, no symlink out, a plain file under the cap). Stdin has no folder, so it reads none.
  */
 const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
+  const unread = { why: `${to} is not a .json doc inside this doc's folder, so it is not read` };
+  if (!/\.json$/i.test(to)) return unread;
   let doc;
   try {
-    doc = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), to), 'utf8'));
-  } catch {
-    return '';
+    doc = JSON.parse(readInside(path.dirname(path.resolve(file)), to, { encoding: 'utf8' }));
+  } catch (error) {
+    return ['EOUTSIDE', 'ENOTFILE', 'ETOOBIG'].includes(error?.code) ? unread : '';
   }
   if (!isRenderable(doc)) return '';
   return name ? (headingTitles(Array.isArray(doc) ? doc : doc.blocks).get(name) ?? '') : docTitle(doc);
@@ -120,7 +131,7 @@ const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
  * only repeats the title removed unless `titleLinked` (the links of its folder), else `linkedAnchors`, else the doc's own #name links reach it; `futureTense` lint.futureTense (future-tense);
  * `latinAbbreviations` and `latinKeep` latin-abbreviations' keys; `contractions` lint.contractions (contractions).
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence, headingRepeatsTitle, titleLinked, futureTense, latinAbbreviations, latinKeep, contractions } = {}, ids = {}) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence, headingRepeatsTitle, titleLinked, futureTense, latinAbbreviations, latinKeep, contractions, altRedundant, altRedundantAdd, altRedundantRemove } = {}, ids = {}) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -134,7 +145,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   // Ids next: a rename moves no block either, and linked-heading-id below then pins the links' anchors as they are.
   for (const f of fixIdStyle(Array.isArray(input.doc) ? input.doc : input.doc.blocks, ids.style, skip).fixes) fixes.push(f);
   for (const f of relinkIds(input.doc, file, ids.moves, skip)) fixes.push(f);
-  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, futureTense, latinAbbreviations, latinKeep, listSequence, contractions, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind };
+  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, futureTense, latinAbbreviations, latinKeep, listSequence, contractions, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind, altRedundant, altRedundantAdd, altRedundantRemove };
   const fixed = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates, titleFrom(file));
   for (const f of fixed.fixes) fixes.push(f);
   // After fixDoc, so its path is the doc's as given: the heading it removes is the first block.
@@ -150,7 +161,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
     return { ...input, before };
   }
   try {
-    fs.writeFileSync(output, jsonText(input.doc));
+    writeFileGiven(output, jsonText(input.doc));
   } catch (error) {
     return { name: shown(output), failure: { kind: 'write', message: `cannot write: ${writeWords(error)}` } };
   }

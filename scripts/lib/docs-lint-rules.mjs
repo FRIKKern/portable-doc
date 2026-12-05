@@ -13,6 +13,7 @@ import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
 import { fixTitleHeading } from '../../packages/cli/lint-heading-title.js';
+import { altRedundantOptions } from '../../packages/cli/lint-alt-redundant.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { shown } from '../../packages/cli/words.js';
@@ -47,7 +48,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, listSequence: options.listSequence, contractions: options.contractions }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, listSequence: options.listSequence, contractions: options.contractions, ...altRedundantOptions(options) }).fixes) fixes.push(f);
   for (const f of fixTitleHeading(fixing, { on: options.headingRepeatsTitle, title: options.title }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
@@ -122,7 +123,7 @@ export function lintRulesBody(rules = RULES) {
       + `<h3>Fails</h3>${config}<pre class="source"><code>${escapeHtml(json(example.fails, example.title))}</code></pre><p><code>${escapeHtml(command)}</code> prints:</p><pre class="source"><code>${escapeHtml(worked.lines.join('\n'))}</code></pre>`
       + `<h3>Fixed</h3><pre class="source"><code>${escapeHtml(json(example.fixed, example.title))}</code></pre>${fix}</section>`;
   }).join('');
-  return `<h1>Lint rules</h1><p class="lede">What <code>portable-doc lint</code>, <code>check</code> and the MCP lint tool flag in a doc the schema accepts. Each rule has its own anchor, so a message can link straight to it: <code>lint-rules.html#table-head</code>. The lint lines below come from running lint on each example when this page is built, and each <code>portable-doc.json</code> snippet passes the config reader.</p><nav class="contents" aria-label="Rules"><ul>${contents}</ul></nav>`
+  return `<h1>Lint rules</h1><p class="lede">What <code>portable-doc lint</code>, <code>check</code> and the MCP lint tool flag in a doc the schema accepts. Each rule has its own anchor, so a message can link straight to it: <code>lint-rules.html#table-head</code>. The lint lines below come from running lint on each example when this page is built, and each <code>portable-doc.json</code> snippet passes the config reader.</p><p class="lede"><a href="writing-style.html">Writing style</a>: the rules on here and their options as set, as the guide <code>portable-doc lint --style-guide</code> writes from <code>portable-doc.json</code>.</p><nav class="contents" aria-label="Rules"><ul>${contents}</ul></nav>`
     + `<section id="options"><h2><a href="#options">Keys for every rule</a></h2><p>Under <code>"lint"</code> in <code>portable-doc.json</code>, beside each rule's own keys below:</p>${optionRows(LINT_ALL_OPTIONS)}</section>${sections}`;
 }
 

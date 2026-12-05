@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { redactDoc } from './commands/redact.js';
+import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
+import { RedactRefused, redactDoc } from './commands/redact.js';
 import { main } from './index.js';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
@@ -90,6 +91,123 @@ test('portable-doc.json redact.allow keeps an address', async () => {
   const rows = JSON.parse((await call([dir, '--json'])).stdout);
   assert.ok(!rows.some((f) => f.kind === 'email'));
   assert.equal(rows.length, 5);
+});
+
+test('a doc nested past the depth limit is refused, not passed or written with its deep text kept', async () => {
+  let deep = { note: `write to ${EMAIL}` };
+  for (let i = 0; i < 1001; i++) deep = { inner: deep };
+  const file = path.join(tmp, 'deep.json');
+  fs.writeFileSync(file, JSON.stringify({ blocks: [{ type: 'paragraph', text: 'Hello.', meta: deep }] }));
+  const checked = await call([file, '--check']);
+  assert.equal(checked.status, 2);
+  assert.match(checked.stderr, /deep\.json: nested deeper than 1000 levels/);
+  const out = path.join(tmp, 'deep-out.json');
+  assert.equal((await call([file, '-o', out])).status, 2);
+  assert.ok(!fs.existsSync(out), 'nothing is written');
+});
+
+// A doc whose root object holds `wrap` around the email `levels` times, nested in `shape` (object, array or marks).
+function nested(shape, levels) {
+  let v = shape === 'array' ? [`write to ${EMAIL}`] : { note: `write to ${EMAIL}` };
+  for (let i = 0; i < levels; i++) v = shape === 'array' ? [v] : shape === 'marks' ? { type: 'note', marks: [v] } : { inner: v };
+  return { blocks: [{ type: 'paragraph', text: 'Hello.', meta: v }] };
+}
+
+test('redactDoc fails closed past MAX_VALUE_DEPTH in every container, and walks a doc at exactly the limit', () => {
+  for (const shape of ['object', 'array', 'marks']) {
+    let levels = 0;
+    while (walkDepth(nested(shape, levels + 1)) <= MAX_VALUE_DEPTH) levels++;
+    const at = redactDoc(nested(shape, levels));
+    assert.ok(!JSON.stringify(at.doc).includes(EMAIL), `${shape}: the email at the limit is redacted`);
+    assert.equal(at.findings.length, 1, shape);
+    assert.throws(() => redactDoc(nested(shape, levels + 1)), RedactRefused, shape);
+  }
+  let deep = { type: 'paragraph', role: 'private', text: 'gate code' };
+  for (let i = 0; i < 1001; i++) deep = [deep];
+  assert.throws(() => redactDoc({ blocks: [deep] }), RedactRefused, 'a private block past the limit');
+  const cycle = { blocks: [] };
+  cycle.blocks.push(cycle);
+  assert.throws(() => redactDoc(cycle), RedactRefused, 'a cycle');
+  assert.throws(() => redactDoc({ blocks: [{ type: 'paragraph', meta: new Map([['to', EMAIL]]) }] }), RedactRefused, 'a Map');
+});
+
+test('keys, mark attributes, a link outside an array, a private block held by a key and long tokens are all redacted', () => {
+  const GHP = `ghp_${'a1B2'.repeat(80)}`;
+  const JWT = `eyJ${'a'.repeat(2000)}.eyJ${'b'.repeat(10)}.${'c'.repeat(10)}`;
+  const doc = {
+    blocks: [
+      { type: 'paragraph', meta: { [EMAIL]: 'owner', [`${EMAIL} `]: 'other' } },
+      { type: 'paragraph', content: [t('notes', [{ type: 'comment', attrs: { by: EMAIL } }, { type: 'link', href: 'https://example.com/', title: PHONE }])] },
+      { type: 'paragraph', content: { type: 'link', href: 'http://build.internal/', children: [t('board')] } },
+      { type: 'figure', caption: { type: 'paragraph', role: 'private', text: 'gate code' } },
+      { type: 'paragraph', text: `token ${GHP} and ${JWT}.` },
+    ],
+  };
+  const out = JSON.stringify(redactDoc(doc).doc);
+  for (const secret of [EMAIL, PHONE, 'build.internal', 'gate code', 'a1B2', 'aaaaaaaa', 'eyJ']) assert.ok(!out.includes(secret), `${secret.slice(0, 20)} is kept`);
+});
+
+test('a token that overlaps an email, values under shape keys and a private mark are taken out too', () => {
+  const GHP = `ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}`;
+  const RAND = 'Zq8xW3vB7nM2kL9pR4tY6uI1oP5aS0dF3gH8jK2lQ7wE4rT9yU6iO1pA5sD0fGh';
+  const doc = {
+    blocks: [
+      { type: 'paragraph', text: `mail ops@corp.io.${GHP}` },
+      { type: 'code', code: `a@b.cc/${RAND}` },
+      { type: 'paragraph', meta: { lang: { note: EMAIL }, type: [GHP] } },
+      { type: 'paragraph', content: [t('hi', [{ type: 'note', role: 'private', text: 'gate code' }])] },
+    ],
+  };
+  const { doc: out, findings } = redactDoc(doc);
+  const text = JSON.stringify(out);
+  for (const secret of ['A1b2C3d4', RAND.slice(10, 30), EMAIL, 'gate code']) assert.ok(!text.includes(secret), `${secret} is kept`);
+  assert.ok(findings.some((f) => f.kind === 'private' && f.path === '/blocks/3/content/0/marks/0'));
+});
+
+test('the MCP depth limit and redact agree: the CLI refuses what checkDoc refuses', async () => {
+  const file = path.join(tmp, 'deep-array.json');
+  fs.writeFileSync(file, JSON.stringify(nested('array', 1001)));
+  assert.equal((await call([file, '--check'])).status, 2);
+  assert.equal((await call([file, '-o', path.join(tmp, 'deep-array-out.json')])).status, 2);
+  assert.ok(!fs.existsSync(path.join(tmp, 'deep-array-out.json')));
+});
+
+test('shape keys are read too: an email or token in id, lang or type is taken out and found by --check', async () => {
+  const GHP = `ghp_${'A1b2C3d4E5f6G7h8I9j0'.repeat(2)}`;
+  const doc = { blocks: [{ type: 'heading', level: 2, id: EMAIL, text: 'x' }, { type: 'code', lang: GHP, code: 'x' }, { type: GHP, content: [t('hi')] }] };
+  const { doc: out, findings } = redactDoc(doc);
+  const text = JSON.stringify(out);
+  assert.ok(!text.includes(EMAIL) && !text.includes('A1b2C3d4'), text);
+  assert.deepEqual(findings.map((f) => f.path), ['/blocks/0/id', '/blocks/1/lang', '/blocks/2/type']);
+  const file = path.join(tmp, 'shape.json');
+  fs.writeFileSync(file, JSON.stringify(doc));
+  assert.equal((await call([file, '--check'])).status, 1);
+});
+
+test('a private key block is taken out whole: PGP blocks, and a key with no END line to the end of its string', () => {
+  const pgp = '-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXyz0123456789\n-----END PGP PRIVATE KEY BLOCK-----';
+  const open = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0123456789abcdef';
+  const out = JSON.stringify(redactDoc({ blocks: [{ type: 'paragraph', text: `key ${pgp} end` }, { type: 'paragraph', text: open }] }).doc);
+  for (const kept of ['lQOYBGXyz', 'MIIEowIBAAKCAQEA', 'PRIVATE KEY']) assert.ok(!out.includes(kept), `${kept} is kept`);
+  assert.ok(out.includes(' end'), 'the text after the END line stays');
+});
+
+test('a doc that is itself private is refused, unless private is kept', () => {
+  const doc = { type: 'doc', role: 'private', blocks: [{ type: 'paragraph', text: 'gate code' }] };
+  assert.throws(() => redactDoc(doc), RedactRefused);
+  assert.ok(JSON.stringify(redactDoc(doc, { keep: ['private'] }).doc).includes('gate code'));
+});
+
+test('a folder with one doc refused writes none of its docs', async () => {
+  const dir = path.join(tmp, 'mixed');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify({ blocks: [{ type: 'paragraph', text: `mail ${EMAIL}` }] }));
+  fs.writeFileSync(path.join(dir, 'b.json'), JSON.stringify(nested('object', 1001)));
+  const out = path.join(tmp, 'mixed-out');
+  const r = await call([dir, '-o', out]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /nothing written/);
+  assert.ok(!fs.existsSync(path.join(out, 'a.json')) && !fs.existsSync(path.join(out, 'b.json')), 'nothing is written');
 });
 
 test('a 4 MB run is scanned in linear time', () => {

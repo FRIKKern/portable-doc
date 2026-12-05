@@ -16,6 +16,7 @@ import { similarKey, tagsOf } from './tags-core.js';
 import { scan } from './lsp-complete.js';
 import { MAX_TAG_DOCS, tagAt } from './lsp-rename-tag.js';
 import { lineStarts, offsetAt, parseText, positionAt } from './lsp-text.js';
+import { markdownText } from './markdown-text.js';
 
 export const MAX_HOVER_DOCS = 10;
 const KEYWORD = 14;
@@ -150,12 +151,12 @@ export function tagIndex(roots = () => [], openText = () => undefined) {
       if (!t) return null;
       const tags = tagsFor(text, uri);
       const docs = tags.get(t.tag) ?? [];
-      const link = (d) => `- [${d.name.replace(/[[\]\\]/g, '\\$&')}](${d.uri})`;
-      const lines = [`**#${t.tag}**: used in ${plural(docs.length)}`, '', ...docs.slice(0, MAX_HOVER_DOCS).map(link)];
+      const link = (d) => `- [${markdownText(d.name)}](${d.uri})`;
+      const lines = [`**#${markdownText(t.tag)}**: used in ${plural(docs.length)}`, '', ...docs.slice(0, MAX_HOVER_DOCS).map(link)];
       if (docs.length > MAX_HOVER_DOCS) lines.push(`- and ${plural(docs.length - MAX_HOVER_DOCS)} more`);
       const key = similarKey(t.tag);
       const also = [...tags.keys()].filter((tag) => tag !== t.tag && similarKey(tag) === key).sort();
-      if (also.length) lines.push('', `also used: ${also.join(', ')}`);
+      if (also.length) lines.push('', `also used: ${also.map(markdownText).join(', ')}`);
       return { contents: { kind: 'markdown', value: lines.join('\n') }, range: { start: positionAt(t.starts, t.start), end: positionAt(t.starts, t.end) } };
     },
   };
