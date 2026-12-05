@@ -9,7 +9,7 @@
 // definition, references and rename of anchors (lsp-navigate.js; a target and its references in the doc highlighted in lsp-highlight.js; references on a heading, block id or title across the folder in lsp-backlinks.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), linked editing of a block id and its #links (lsp-linked-editing.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js), tag renames across the folder (lsp-rename-tag.js), the folder's tags completed and hovered (lsp-tags.js) and
-// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
+// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings, titles, block ids and tags across the folder (lsp-workspace-symbols.js)
 // the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js), its backlinks there and above each linked heading (lsp-backlinks.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
@@ -26,6 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
+import { blankJsonc } from './config-jsonc.js';
 import { offRules } from './config-parse.js';
 import { errorOffset } from './json.js';
 import { ignored, maxSentenceWords, maxWords, only } from './commands/lint.js';
@@ -161,7 +162,9 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   const config = isConfig(file);
   if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
   const starts = lineStarts(text);
-  const body = text.replace(/^﻿/, '');
+  // A portable-doc.json is JSONC: its comments and trailing commas read as spaces, so offsets stay.
+  const raw = text.replace(/^﻿/, '');
+  const body = config ? blankJsonc(raw) : raw;
   const shift = text.length - body.length;
   let doc;
   try {
@@ -186,7 +189,8 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   const as = (check, severity, run) => problems(check, run).map((p) => ({ check, rule: p.rule, path: p.path, severity, message: p.message }));
   const found = [
     ...as('validate', ERROR, () => RUN.validate(file, doc)),
-    ...as('lint', WARNING, () => RUN.lint(file, doc, o)).map((p) => (o.severity?.[p.rule] === 'error' ? { ...p, severity: ERROR } : p)),
+    // A lint row's own severity (banned-words' error) holds unless lint.severity sets the rule's.
+    ...problems('lint', () => RUN.lint(file, doc, o)).map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: (o.severity?.[p.rule] ?? p.severity) === 'error' ? ERROR : WARNING, message: p.message })),
     ...as('budget', WARNING, () => budgetProblems(doc, text, file)),
   ];
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...dueProblems(doc, text), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
@@ -296,7 +300,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   let lensAsks = 0;
   let tocAsks = 0;
   let fixAsks = 0;
-  const headings = workspaceSymbols((uri) => docs.get(uri));
+  const symbols = workspaceSymbols((uri) => docs.get(uri));
   const backlinks = backlinkIndex((uri) => docs.get(uri));
   // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
   const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
@@ -330,7 +334,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         roots = workspaceRoots(p);
         canCreate = createsFiles(p.capabilities);
         workspace.start(roots, p.capabilities);
-        headings.start(roots);
+        symbols.start(roots);
         backlinks.start(roots);
         lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
         hintRefresh = p.capabilities?.workspace?.inlayHint?.refreshSupport === true;
@@ -363,7 +367,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         due.forget();
         forgetWikiPages();
         renamed.forget();
-        headings.changed(p);
+        symbols.changed(p);
         backlinks.changed(p);
         return later(undefined, workspace.changed(p));
       }
@@ -377,7 +381,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         docs.set(p.textDocument.uri, p.textDocument.text);
         tags.forget();
         due.forget();
-        headings.edited(p.textDocument.uri, p.textDocument.text);
+        symbols.edited(p.textDocument.uri, p.textDocument.text);
         backlinks.edited(p.textDocument.uri, p.textDocument.text);
         renamed.opened(p.textDocument.uri, p.textDocument.text);
         locks.opened(p.textDocument.uri, p.textDocument.text);
@@ -386,7 +390,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         const last = p.contentChanges?.at(-1);
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
-        headings.edited(p.textDocument.uri, last.text);
+        symbols.edited(p.textDocument.uri, last.text);
         backlinks.edited(p.textDocument.uri, last.text);
         addresses.forget();
         tags.forget();
@@ -406,7 +410,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         locks.closed(p.textDocument.uri);
         previewed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
-        headings.closed(p.textDocument.uri);
+        symbols.closed(p.textDocument.uri);
         backlinks.closed(p.textDocument.uri);
         publish(p.textDocument.uri, []);
         return later(undefined, workspace.closed(p.textDocument.uri));
@@ -430,7 +434,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return reply(m.id, text === undefined ? [] : documentSymbols(text));
       }
       case 'workspace/symbol':
-        return later(m.id, headings.query(p));
+        return later(m.id, symbols.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
         if (text === undefined) return reply(m.id, []);
