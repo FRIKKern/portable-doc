@@ -141,6 +141,9 @@ lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions ar
 With lint.linkTargetMismatch true, a #name link whose words name another heading than the one it
 reaches ("see Installation" linking #configuration) is link-target-mismatch; see, the, section,
 chapter and quotes aside. A ./doc.json#name link is read against that doc when it is linted too.
+With lint.equationDescription true, a display equation with no alt, no caption and no sentence
+next to it saying what it is (one ending in a colon before it, or naming the equation, formula or
+"where") is equation-description; inline maths is left alone, and --fix leaves it.
 A zero-width character (U+200B to U+200D, U+2060, U+FEFF), a soft hyphen or a bidi control in text
 or an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are
 hidden-characters, each by code point and character; a bidi control in right-to-left words or a
@@ -166,7 +169,7 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             link-target-mismatch, hidden-characters, alt-long, terms
+             link-target-mismatch, equation-description, hidden-characters, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
