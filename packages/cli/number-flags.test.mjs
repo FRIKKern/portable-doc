@@ -26,6 +26,7 @@ fs.writeFileSync(outline, 'Plan\nGoals\n');
 const ROWS = [
   ['accessibility', '--min', [dir], { min: 0, max: 100 }],
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
+  ['cards', '--depth', [dir, '--check'], { max: 10 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
   ['excerpt', '--words', [file], { max: 500 }],

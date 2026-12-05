@@ -23,6 +23,7 @@
   {"name":"outline","order":7,"synopsis":"[file or folder]","summary":"list a doc's headings with their block paths"},
   {"name":"anchors","order":7.05,"synopsis":"<file-or-folder>...","summary":"list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to"},
   {"name":"toc","order":7.1,"synopsis":"<file...> [--check] [--write] [--staged] [--since <ref>]","summary":"write or refresh a doc's toc block from its headings"},
+  {"name":"cards","order":7.105,"synopsis":"<folder> [-o file] [--depth N] [--sort <by>] [--check]","summary":"write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it"},
   {"name":"tree","order":7.2,"synopsis":"[file]","summary":"list every block, nested ones too, with its block path"},
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
