@@ -57,6 +57,7 @@ const ROWS = [
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],
   ['replace', ['replace', 'tide', 'river', 'guide.json', '--write'], ['guide.json']],
   ['report', ['report', 'guide.json', 'notes.json', '-o', 'out/report.html', '--no-config'], ['out/']],
+  ['report', ['report', 'guide.json', 'notes.json', '--save', 'out/saved.json', '--no-config'], ['out/']],
   ['schema', ['schema', '-o', 'out/schema.json'], ['out/']],
   ['search', ['search', 'tide', 'guide.json', 'notes.json', '--index', 'out/search.json', '--update-index'], ['out/']],
   ['section', ['section', 'guide.json', '#install', '--replace', 'swap.md', '--write'], ['guide.json']],

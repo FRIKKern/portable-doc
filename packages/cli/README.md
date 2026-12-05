@@ -992,6 +992,15 @@ $ cat notes.json | npx portable-doc render --format text
 - `--format text --width 72` wraps the plain text at 72 cells; the width is a
   whole number from 20 to 1000. Either flag with another format is a usage
   error (exit 2), as is a width outside that range.
+- `--format markdown --wrap 80` wraps paragraphs, list items and quotes at
+  80 columns, so Markdown kept in git diffs line by line. It breaks only at
+  spaces, never inside a link's text and address, a code span or an image, nor
+  before a word that would open a block; continuation lines keep their list or
+  quote indent; headings, tables and code stay whole. Wide CJK characters and
+  emoji count as two columns, as `--width` counts them. `import` reads the
+  wrapped Markdown back as the same blocks and words. The width is 0 (no
+  wrapping, the default) or 40 to 200; it works with `--flavor`, not with
+  `--round-trip`.
 - `--links reference` (markdown) writes `[the docs][1]` with `[1]: address`
   under the text; `--links notes` (text) writes `the docs [1]` and a numbered
   note per address. `--images alt` writes each image as its alt text alone,
@@ -4156,6 +4165,18 @@ words, sections and problems by check for screen readers. In JSON the data
 gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
 with `--markdown`; outside a git repository it exits 2.
 
+A release review asks what changed since the last release: `--save <file>`
+also writes the report's data as JSON (each doc's problems, words and links,
+the dead links and the totals) with `kind: "portable-doc report"`, and a
+later `--compare <file>` adds a Changes section to the page and to
+`--markdown`: the docs added and removed, the problems new and fixed
+(matched by doc, check, rule and message, so a problem that only moved is
+neither), the dead links gained and fixed, and the words then and now of
+each doc that changed, largest change first. In JSON the data gains
+`changes: { docs, problems, deadLinks, words }`. A saved file from a newer
+version is read leniently, its unknown fields left; any other file is a
+usage error, exit 2. It cannot go with `--new-since`.
+
 ## Watch
 
 ```console
@@ -4749,8 +4770,14 @@ a flag's usage names as `a|b|c` (`diff --color`, `render --format`,
 `new --template`) and the shells after `completion`, the block
 types and aliases after `types` and `--type`, the reason codes after
 `codes`, and files otherwise; it is built from the command files, so a new
-command completes too. The lists are written into the script, so completing
-runs no process.
+command completes too. Those lists are written into the script. What changes
+with the folder comes from a hidden `portable-doc __complete` the script runs:
+the docs under the current folder (less `portable-doc.json`'s `exclude`)
+after `section`, `get`, `links`, `anchors` and `move-section`, a doc's
+anchors after `guide.json#` (or after `#` following the doc), and the rule,
+check and format ids after `check --rule`, `--only`, `--skip`,
+`--ignore` and `import --from`. It reads no file outside the current folder
+and parses only the doc before the `#`.
 Install it once per shell:
 
 - bash: add `eval "$(portable-doc completion bash)"` to `~/.bashrc`.
@@ -4786,7 +4813,9 @@ set `table-wide`'s and `image-heavy`'s limits. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
-`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `lint.quotes`, `"any"`,
+`"curly"` or `"straight"`, turns on `typography`, with `lint.dash` (`"en"` or `"em"`) the dash
+`--fix` writes for `--` between words. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. For one run, such as a CI job for one
