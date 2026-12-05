@@ -73,3 +73,38 @@ test('the lsp offers the same fix as Fix: link-vague', () => {
   const fixed = JSON.parse(text.slice(0, at(range.start)) + newText + text.slice(at(range.end)));
   assert.deepEqual(fixed.blocks[1], p('For setup, see ', a('#setup', 'Setup'), '.'));
 });
+
+test('a vague link out of the doc\'s folder, through a symlink, or to a file that is not a .json doc is left with why; nothing outside is read', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lint-link-vague-out-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.git'));
+  fs.mkdirSync(path.join(root, 'docs'));
+  fs.mkdirSync(path.join(root, 'private'));
+  fs.writeFileSync(path.join(root, 'outside.json'), JSON.stringify({ blocks: [h(1, 'Outside secret title')] }));
+  fs.writeFileSync(path.join(root, 'private', 'deep.json'), JSON.stringify({ blocks: [h(1, 'Deep secret title')] }));
+  fs.writeFileSync(path.join(root, 'docs', 'notes.txt'), '{"blocks":[{"type":"heading","level":1,"content":[{"type":"text","value":"Text secret title"}]}]}');
+  const links = ['../outside.json', './side.json', './priv/deep.json', './notes.txt'];
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(root, 'outside.json'), path.join(root, 'docs', 'side.json'));
+    fs.symlinkSync(path.join(root, 'private'), path.join(root, 'docs', 'priv'), 'dir');
+    fs.symlinkSync('/dev/zero', path.join(root, 'docs', 'zero.json'));
+    links.push('./zero.json');
+  }
+  const doc = { blocks: [h(1, 'Pier'), ...links.map((href) => p('For more, ', a(href, 'click here'), '.'))] };
+  fs.writeFileSync(path.join(root, 'docs', 'doc.json'), JSON.stringify(doc));
+  const r = { stdout: '', stderr: '' };
+  const io = { stdout: (s) => void (r.stdout += s), stderr: (s) => void (r.stderr += s), readStdin: async () => '', stdinIsTTY: false };
+  const back = process.cwd();
+  process.chdir(root);
+  try {
+    r.status = await main(['lint', '--fix', 'docs/doc.json'], io);
+  } finally {
+    process.chdir(back);
+  }
+  const fixed = JSON.parse(r.stdout);
+  for (const [i, href] of links.entries()) {
+    assert.deepEqual(fixed.blocks[i + 1], doc.blocks[i + 1], href);
+    assert.match(r.stderr, new RegExp(`left link-vague at /blocks/${i + 1}: .*is not a \\.json doc inside this doc's folder`), href);
+  }
+  assert.doesNotMatch(r.stdout + r.stderr, /secret title/);
+});

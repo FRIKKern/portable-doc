@@ -116,3 +116,21 @@ test('links lists the master, and graph counts it as an edge', async () => {
   const { edges } = JSON.parse(graph.stdout);
   assert.deepEqual(edges.filter((e) => path.basename(e.to) === 'policy.json').map((e) => [path.basename(e.from), e.href]).sort(), [['current.json', './templates/policy.json'], ['old.json', './templates/policy.json']]);
 });
+
+test('a master reached through a symlink out of the folder is master-outside: not read, and no title of it rendered', async (t) => {
+  if (process.platform === 'win32') return t.skip('symlinks need rights on Windows');
+  write('secret/master.json', { title: 'Secret master title', meta: { version: '7.0.0' }, blocks: [para('Not in the folder.')] });
+  write('linked/derived.json', derived('./m.json', '1.0.0'));
+  fs.symlinkSync(path.join(dir, 'secret/master.json'), path.join(dir, 'linked/m.json'));
+  write('linked/via-folder.json', derived('./sub/master.json', '1.0.0'));
+  fs.symlinkSync(path.join(dir, 'secret'), path.join(dir, 'linked/sub'), 'dir');
+  const rows = await masterRows('linked');
+  assert.deepEqual(rows.filter((p) => p.file === 'derived.json').map((p) => p.rule), ['master-outside']);
+  assert.deepEqual(rows.filter((p) => p.file === 'via-folder.json').map((p) => p.rule), ['master-outside']);
+  assert.equal(rows.some((p) => /7\.0\.0/.test(p.message)), false);
+  for (const name of ['linked/derived.json', 'linked/via-folder.json']) {
+    const md = await call('render', name, '--format', 'markdown');
+    assert.equal(md.status, 0, md.stderr);
+    assert.doesNotMatch(md.stdout, /Secret master title/);
+  }
+});

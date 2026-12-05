@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { images } from './commands/images.js';
+import { MAX_ASSET_BYTES, readInside } from './inside-folder.js';
 import { addresses, isRelative, target } from './link-list.js';
 import { titleOf } from './outline-folder.js';
 import { readWords, writeWords } from './shared.js';
@@ -145,7 +146,7 @@ export function writeNotionZip(site, planned, io) {
   const entries = [];
   for (const [name, entry] of [...planned].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     try {
-      entries.push({ name, data: entry.from === undefined ? Buffer.from(entry.data) : fs.readFileSync(entry.from) });
+      entries.push({ name, data: entry.from === undefined ? Buffer.from(entry.data) : readInside(site.folder, entry.from, { max: MAX_ASSET_BYTES }) });
     } catch (error) {
       return io.stderr(`${shown(entry.from)}: cannot read: ${readWords(error)}\n`), 2;
     }
