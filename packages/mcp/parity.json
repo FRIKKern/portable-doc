@@ -136,7 +136,7 @@
       "--authors": { "none": "git" }, "--by-doc": { "none": "git" }, "--emails": { "none": "git" },
       "--by": { "none": "format" }, "--depth": { "none": "format" }, "--trend": { "none": "git" }, "--problems": { "none": "git" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
-    "table": { "tool": "table", "flags": { "--desc": "desc", "--numeric": "numeric", "--after": "after", "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
+    "table": { "tool": "table", "flags": { "--desc": "desc", "--numeric": "numeric", "--after": "after", "--from-csv": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
     "tags": { "tool": "tags", "flags": {
       "--similar": "similar", "--rename": "op", "--remove": "tag", "--docs": { "none": "format" }, "--json": { "none": "format" },
       "--write": { "none": "file" }, "--dry-run": { "none": "file" }, "--index": { "none": "file" }, "--out": { "none": "file" } } },
