@@ -17,6 +17,11 @@ const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
 const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'master-ref.js', 'rename-folder.js'];
 
+// Modules that keep node:fs to find and stat files (the config search walks up from the working folder) but read
+// no file's contents with it: every read goes through readInside.
+const READS_CONTAINED = ['config.js'];
+const RAW_READ = /\bfs\.(?:readFileSync|readFile|openSync|open|createReadStream|readSync|promises)\b/;
+
 // Modules that imported node:fs when inside-folder.js came in. Do not add to it.
 const LEGACY = new Set([
   'address-there.js',
@@ -215,6 +220,14 @@ test('the modules that read what a doc, a link or a record names import no node:
   for (const name of CONTAINED) {
     assert.equal(usesRawFs(name), false, `${name} imports node:fs; reach files through inside-folder.js`);
     assert.match(fs.readFileSync(path.join(here, name), 'utf8'), /from '\.\.?\/inside-folder\.js'/, `${name} does not use inside-folder.js`);
+  }
+});
+
+test('config.js reads no file with node:fs: portable-doc.json, extends, lint.terms and lint.dictionaries go through readInside', () => {
+  for (const name of READS_CONTAINED) {
+    const text = fs.readFileSync(path.join(here, name), 'utf8');
+    assert.doesNotMatch(text, RAW_READ, `${name} reads a file with node:fs; use readInside`);
+    assert.match(text, /from '\.\.?\/inside-folder\.js'/, `${name} does not use inside-folder.js`);
   }
 });
 
