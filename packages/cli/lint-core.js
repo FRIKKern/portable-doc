@@ -4,6 +4,7 @@
 
 import { footnoteBlock, footnoteMarkers, toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
+import { actionLabelProblems } from './lint-action-label.js';
 import { altRepeatedProblems, linkSelfProblems } from './lint-alt-self.js';
 import { apiEndpointProblems } from './lint-api-endpoint.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
@@ -48,7 +49,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'equation-description', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'equation-description', 'action-label', 'alt-long', 'terms'];
 
 /**
  * The rules whose problems on a block depend on that block alone (and the options and the doc's meta), so a run over
@@ -197,7 +198,8 @@ export function footnoteProblems(blocks, paths, show = String) {
  * contraction or written-out form other than that style asks (contractions, off when unset). Each api-endpoint block's path placeholders, params and method are
  * checked (api-endpoint-params). `videoCaptions` true to name each video with no captions track, none with meta.silent
  * true, and each local .vtt or .srt track `captionsText(src)` finds missing (null), empty or not parsing (video-captions, off unless true). A link to no address, "#", "#!" or
- * javascript:void(0), or with only zero-width characters for words, is link-empty. `altRedundant` true to name each image whose alt opens on "Image of"
+ * javascript:void(0), or with only zero-width characters for words, is link-empty; an action block with no label, a vague one or an empty, placeholder or
+ * unsafe address is action-label. `altRedundant` true to name each image whose alt opens on "Image of"
  * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true); `linkTargetMismatch` true to name each internal link
  * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
  * when that doc is linted with this one (link-target-mismatch, off unless true); `headingForm` imperative, gerund or consistent
@@ -276,9 +278,9 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('alt-filename');
   if (own('link-vague')) for (const l of linked) {
     if (!isVague(l.text)) continue;
-    // An image's or a video's own address is not a link a reader clicks.
+    // An image's or a video's own address is not a link a reader clicks; an action's label is action-label's.
     const b = byPath.get(l.path);
-    if (b && (b.src === l.href || b.poster === l.href)) continue;
+    if (b && (b.src === l.href || b.poster === l.href || (b.type === 'action' && b.href === l.href))) continue;
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
   mark('link-vague');
@@ -402,6 +404,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('banned-words');
   for (const p of equationDescriptionProblems(byPath, equationDescription, (b) => toPlainText([b]))) out.push(p);
   mark('equation-description');
+  for (const p of actionLabelProblems(byPath, isVague, show)) out.push(p);
+  mark('action-label');
   if (own('alt-long')) for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
