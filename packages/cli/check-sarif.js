@@ -430,6 +430,12 @@ function rulesOf(checks) {
     out.push({ check: 'approval', rule: 'unapproved', short: 'A doc portable-doc.json\'s approvals.required takes has no approval', help: 'Have it read, then run portable-doc approve <file> --by <name>.' });
     out.push({ check: 'approval', rule: 'approval-stale', short: 'A doc\'s content changed since it was approved', help: 'Have the new text read, then run portable-doc approve <file> --by <name> again.' });
   }
+  if (checks.includes('locked')) {
+    const help = 'Put the approved text back, or have the change approved and the block locked again in its own reviewed change.';
+    out.push({ check: 'locked', rule: 'locked-changed', short: 'A block locked at the ref has other content now', help });
+    out.push({ check: 'locked', rule: 'locked-unlocked', short: 'A block locked at the ref was unlocked and changed', help });
+    out.push({ check: 'locked', rule: 'locked-removed', short: 'A block locked at the ref is gone', help });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

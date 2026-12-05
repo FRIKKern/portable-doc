@@ -33,7 +33,7 @@ function blocksOf(text) {
 }
 
 /** meta.locks' entry for a block: { reason, date } or null. */
-function lockOf(doc, block) {
+export function lockOf(doc, block) {
   const locks = isMap(doc) && isMap(doc.meta) ? doc.meta.locks : undefined;
   if (typeof block.id !== 'string') return null;
   const entry = Array.isArray(locks) ? locks.find((l) => isMap(l) && l.id === block.id) : isMap(locks) ? locks[block.id] : undefined;
