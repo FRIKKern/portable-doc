@@ -68,9 +68,10 @@ exempts the team's own hosts), a callout or expandable whose body has no words
 (callout-empty; a title alone does not count), a bullet or numbered list of one item
 with nothing under it (list-single-item; not a checklist, nor a list in a table, a step
 or a list item), a table of more than lint.maxColumns columns (default 7) or with a cell of
-more than lint.maxCellWords words (default 60) (table-wide) and a local image file in the doc's
+more than lint.maxCellWords words (default 60) (table-wide), a local image file in the doc's
 folder over lint.maxKB kilobytes (image-heavy, default 500; web and data: images not weighed,
-nothing fetched). With lint.dateFormat
+nothing fetched) and an action with no label, a vague one (Click here) or an empty address or
+one not http, https, mailto or relative (action-label). With lint.dateFormat
 (iso, long, us-long, dmy, dmy-dot or mdy), a date in the doc's words in another form (date-format;
 04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
 A paragraph that shows Markdown as typed, **bold**, __bold__, [words](https://...) or lines
@@ -140,7 +141,7 @@ A note is read as import reads it, so block paths in the output are its imported
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
-             api-endpoint-params, alt-long, terms
+             api-endpoint-params, action-label, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

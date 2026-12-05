@@ -326,6 +326,10 @@ export const LINT_EXAMPLES = {
     fails: [{ type: 'api-endpoint', method: 'get', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
     fixed: [{ type: 'api-endpoint', method: 'GET', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a berth', href: '' }],
+    fixed: [{ type: 'action', label: 'Book a berth', href: 'https://example.com/berths', priority: 'primary' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],

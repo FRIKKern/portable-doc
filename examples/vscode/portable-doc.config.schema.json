@@ -129,6 +129,7 @@
               "future-tense",
               "latin-abbreviations",
               "api-endpoint-params",
+              "action-label",
               "alt-long",
               "terms"
             ]
@@ -649,6 +650,7 @@
           "future-tense",
           "latin-abbreviations",
           "api-endpoint-params",
+          "action-label",
           "alt-long",
           "terms"
         ]
