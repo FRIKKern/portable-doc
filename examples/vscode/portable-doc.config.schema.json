@@ -130,6 +130,11 @@
               "future-tense",
               "latin-abbreviations",
               "api-endpoint-params",
+              "video-captions",
+              "link-empty",
+              "contractions",
+              "alt-redundant",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -329,6 +334,42 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "videoCaptions": {
+          "type": "boolean",
+          "description": "true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset."
+        },
+        "contractions": {
+          "enum": [
+            "use",
+            "avoid",
+            "consistent"
+          ],
+          "description": "The contraction style contractions holds a doc to: use (don't), avoid (do not) or consistent (the doc's own majority); lint --fix writes it. Off when unset."
+        },
+        "altRedundant": {
+          "type": "boolean",
+          "description": "true to have alt-redundant warn on alt text that opens on \"Image of\", \"Screenshot of\" or the like, or is only \"image\", which screen readers already announce; lint --fix takes the phrase off. The strict profile sets it. Off when unset."
+        },
+        "altRedundantAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More phrases alt-redundant names at the start of alt text, such as \"diagram of\"."
+        },
+        "altRedundantRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Phrases alt-redundant leaves alone, from its list or lint.altRedundantAdd, such as \"icon of\"."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -604,6 +645,29 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "An http or https address of a page's Report a problem with this page link, {title} the doc's title, {path} its path from the repo's root and {url} the page's --base-url address, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={url}\": render --standalone shows it beside Edit this page."
+    },
+    "approvals": {
+      "type": "object",
+      "description": "Who approved a doc's exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.",
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs, from this file's folder, of the docs that need an approval, such as [\"policies/**\"]: check's approval check names each one unapproved, or changed since it was approved."
+        },
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The names portable-doc approve --by takes; another name is refused. Unset: any name."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -661,6 +725,11 @@
           "future-tense",
           "latin-abbreviations",
           "api-endpoint-params",
+          "video-captions",
+          "link-empty",
+          "contractions",
+          "alt-redundant",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]

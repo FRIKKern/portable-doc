@@ -14,7 +14,7 @@ async function call(args) {
   return r;
 }
 
-const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params'];
+const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant'];
 
 test('every rule in RULES has a meaning, a fix, an example that fails with exactly that rule and a fixed form that passes', () => {
   assert.deepEqual(Object.keys(LINT_RULES).sort(), [...RULES].sort());
@@ -43,6 +43,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('code-long')], /^code-long\s{3,}With portable-doc\.json lint\.codeLong true, a code or terminal block .*\(off until portable-doc\.json sets lint\.codeLong\)$/);
   assert.match(lines[RULES.indexOf('callout-overuse')], /^callout-overuse\s{3,}With portable-doc\.json lint\.calloutOveruse true, a section holds more than .*\(off until portable-doc\.json sets lint\.calloutOveruse\)$/);
   assert.match(lines[RULES.indexOf('future-tense')], /^future-tense\s+--fix\s+With portable-doc\.json lint\.futureTense true, "will" before a verb .*\(off until portable-doc\.json sets lint\.futureTense\)$/);
+  assert.match(lines[RULES.indexOf('link-target-mismatch')], /^link-target-mismatch\s{3,}With portable-doc\.json lint\.linkTargetMismatch true, an internal link .*\(off until portable-doc\.json sets lint\.linkTargetMismatch\)$/);
   assert.match(lines[RULES.indexOf('chart-caption')], /^chart-caption\s{3,}A chart, bar-chart or diagram has no caption .*\(off until portable-doc\.json sets lint\.chartCaption\)$/);
   assert.match(lines[RULES.indexOf('list-sequence')], /^list-sequence\s+--fix\s+With portable-doc\.json lint\.listSequence true, a bullet list .*\(off until portable-doc\.json sets lint\.listSequence\)$/);
   assert.match(lines[RULES.indexOf('footnote-overuse')], /^footnote-overuse\s{3,}With portable-doc\.json lint\.footnoteOveruse true, a section .*\(off until portable-doc\.json sets lint\.footnoteOveruse\)$/);
@@ -50,6 +51,9 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('latin-abbreviations')], /^latin-abbreviations\s+--fix\s+With portable-doc\.json lint\.latinAbbreviations true, .*\(off until portable-doc\.json sets lint\.latinAbbreviations\)$/);
   assert.match(lines[RULES.indexOf('image-format')], /^image-format\s{3,}With portable-doc\.json lint\.imageFormat true, an image is BMP, TIFF, HEIC or HEIF .*\(off until portable-doc\.json sets lint\.imageFormat\)$/);
   assert.match(lines[RULES.indexOf('list-lead-in')], /^list-lead-in\s{3,}With portable-doc\.json lint\.listLeadIn true, a list, checklist or table .*\(off until portable-doc\.json sets lint\.listLeadIn\)$/);
+  assert.match(lines[RULES.indexOf('video-captions')], /^video-captions\s{3,}A video has no captions track .*\(off until portable-doc\.json sets lint\.videoCaptions\)$/);
+  assert.match(lines[RULES.indexOf('contractions')], /^contractions\s+--fix\s+With portable-doc\.json lint\.contractions set, a contraction .*\(off until portable-doc\.json sets lint\.contractions\)$/);
+  assert.match(lines[RULES.indexOf('alt-redundant')], /^alt-redundant\s+--fix\s+With portable-doc\.json lint\.altRedundant true .*\(off until portable-doc\.json sets lint\.altRedundant\)$/);
   assert.match(lines[RULES.indexOf('emphasis-overuse')], /^emphasis-overuse\s+A paragraph .*\(off until portable-doc\.json sets lint\.maxShare\)$/);
   for (const rule of ['alt-repeated', 'link-self', 'heading-long', 'link-local', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
   const json = JSON.parse((await call(['lint', '--rules', '--json'])).stdout);
