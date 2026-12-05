@@ -71,7 +71,7 @@ export function imageHover(text, position, file) {
   if (!hit) return null;
   const { row } = hit;
   const size = fileSize(file, row.src);
-  const set = row.width === null && row.height === null ? 'none' : `${row.width ?? '?'} x ${row.height ?? '?'}`;
+  const set = row.width === null && row.height === null ? 'none' : `${md(row.width ?? '?')} x ${md(row.height ?? '?')}`;
   const lines = [
     `**${md(row.type)}** ${md(row.src)}`,
     `File size: ${size.why ?? `${size.width} x ${size.height}`}`,

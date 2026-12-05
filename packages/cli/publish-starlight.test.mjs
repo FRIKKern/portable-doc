@@ -125,13 +125,13 @@ test('--to starlight: a nested callout takes more colons; a title and a label wi
   assert.deepEqual(JSON.parse(read(dir, 'site/starlight-sidebar.json')), [{ label: 'index', link: '/' }]);
 });
 
-// The page with what MDX reads as code by design taken out: front matter, the components' import and tags, fences and code spans.
+// The page with what MDX reads as code by design taken out: front matter, the components' import and tags, fences and <code> elements.
 const outsideCode = (mdx) =>
   mdx
     .replace(/^---\n[\s\S]*?\n---\n/, '')
     .replace(/^import .*$/m, '')
-    .replace(/^(`{3,})[^`\n]*\n[\s\S]*?\n\1\s*$/gm, '')
-    .replace(/(`+)[^`]+?\1/g, '')
+    .replace(/^([ >]*)(`{3,})[^`\n]*\n[\s\S]*?\n[ >]*\2\s*$/gm, '')
+    .replace(/<code>\{"(?:[^"\\]|\\.)*"\}<\/code>/g, '')
     .replace(/^\s*<\/?(Tabs|TabItem|Card|CardGrid|Steps)( (label|title)=("[^"]*"|\{"(?:[^"\\]|\\.)*"\}))?>$/gm, '');
 
 test('--to starlight escapes every { } < > of the doc outside code: table cells, alt text, stats, captions and components too', async () => {
@@ -141,6 +141,14 @@ test('--to starlight escapes every { } < > of the doc outside code: table cells,
       blocks: [
         { type: 'heading', level: 2, content: [t(w)] },
         para(t(w), t(' {a: 1} '), { type: 'text', value: '{a} <b>', marks: ['code'] }),
+        // Two code runs side by side, and a code run in a table cell with \| in it: neither may leave its braces outside code.
+        para({ type: 'text', value: 'x', marks: ['code'] }, { type: 'text', value: `\`${w}`, marks: ['code'] }),
+        { type: 'table', head: ['A', 'B'], rows: [[[{ type: 'text', value: `\\|${w}`, marks: ['code'] }], 'x']] },
+        // A lone carriage return in a fenced code block in a list, and in code tabs, ends no fence.
+        { type: 'list', items: [{ content: [t('Step')], children: [{ type: 'code', lang: 'sh', value: `npm i\r${w}` }] }] },
+        { type: 'code-tabs', tabs: [{ label: 'sh', language: 'sh', value: `npm i\r${w}` }] },
+        // A file Astro would build as a page is no image to copy.
+        { type: 'image', src: './evil.mdx', alt: 'x' },
         { type: 'table', head: [w, 'B'], rows: [[w, 'plain'], ['two', w]] },
         { type: 'image', src: './map.png', alt: w, caption: w },
         { type: 'stat', value: '7', unit: w, label: w, body: w },
@@ -157,9 +165,12 @@ test('--to starlight escapes every { } < > of the doc outside code: table cells,
       ],
     },
     'src/map.png': png,
+    'src/evil.mdx': Buffer.from('{process.exit(1)}\n'),
   });
   const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
   assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(path.join(dir, 'site/src/content/docs/evil.mdx')), false, 'an .mdx file is not copied as an image');
+  assert.match(r.stderr, /evil\.mdx.*not copied/);
   const mdx = read(dir, 'site/src/content/docs/index.mdx');
   const rest = outsideCode(mdx);
   assert.doesNotMatch(rest.replace(/\\[\\{}<>]/g, ''), /[{}<>]/, rest);
@@ -168,5 +179,6 @@ test('--to starlight escapes every { } < > of the doc outside code: table cells,
   assert.match(mdx, /const a = \{b: 1\} < 2;/);
   assert.match(mdx, /A\{decide\} --> B/);
   assert.match(mdx, /f\(\{x: 1\}\);/);
-  assert.match(mdx, /`\{a\} <b>`/);
+  assert.ok(mdx.includes('<code>{"\\u007ba\\u007d \\u003cb\\u003e"}</code>'), mdx);
+  assert.doesNotMatch(mdx, /\r/);
 });

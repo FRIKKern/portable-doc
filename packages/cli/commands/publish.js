@@ -24,7 +24,7 @@ import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publi
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
 import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
-import { starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
+import { starlightAsset, starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
@@ -348,7 +348,8 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.docsify || site.starlight) {
+    } else if (site.starlight && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file Astro would build as a page or run; not copied\n`);
+    else if (site.docsify || site.starlight) {
       // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));

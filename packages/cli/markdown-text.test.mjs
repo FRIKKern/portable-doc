@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { markdownCode, markdownText } from './markdown-text.js';
 
 // What a Markdown renderer would read as markup in `s` once each backslash escape is taken out.
-const markup = (s) => s.replace(/\\[\\`*_{}[\]()#+!|<>~]/g, '');
+const markup = (s) => s.replace(/\\[\\`*_{}[\]()#+!|<>~:.]/g, '');
 
 test('markdownText escapes what starts an image, a link, HTML, code or emphasis; plain words stay as they are', () => {
   for (const s of ['![x](https://example.com/p.png)', '[Revert](command:x)', '<img src=https://example.com/p.png>', '<script>alert(1)</script>', '`code`', '**bold** _it_ ~~gone~~', '# heading', '{process.exit()}', '\\![x](y)']) {
@@ -13,6 +13,10 @@ test('markdownText escapes what starts an image, a link, HTML, code or emphasis;
   }
   assert.equal(markdownText('Approved by legal, 2026-11-30.'), 'Approved by legal, 2026-11-30.');
   assert.equal(markdownText('\\![x]'), '\\\\\\!\\[x\\]');
+});
+
+test('markdownText keeps a bare address from being linked', () => {
+  assert.equal(markdownText('see https://x.example/p.png and WWW.y.example'), 'see https\\://x.example/p.png and WWW\\.y.example');
 });
 
 test('markdownCode is one code span whatever backticks the text holds', () => {

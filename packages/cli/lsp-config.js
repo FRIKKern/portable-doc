@@ -172,7 +172,7 @@ export function configHover(text, position, file) {
   const meaning = meaningOf(at);
   if (meaning === null) return null;
   const key = at.join('.');
-  const lines = [`**\`${key}\`**`, meaning];
+  const lines = [`**${markdownCode(key)}**`, meaning];
   const fallback = settingsOf(null).find((r) => r.key === key);
   if (fallback) lines.push(`Default: ${fallback.value === null ? 'unset' : inline(fallback.value)}`);
   let data;

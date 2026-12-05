@@ -4,7 +4,11 @@
 // Every hover that shows such words goes through markdownText (as words) or markdownCode (as a code span).
 
 /** `s` as Markdown words that show as written: each mark that starts markup (images, links, HTML, emphasis, code) backslash-escaped. */
-export const markdownText = (s) => String(s).replace(/[\\`*_{}[\]()#+!|<>~]/g, '\\$&');
+// A bare address (https://…, www.…) has its : or . escaped too, so the renderer does not link it.
+export const markdownText = (s) =>
+  String(s)
+    .replace(/[\\`*_{}[\]()#+!|<>~]/g, '\\$&')
+    .replace(/:(?=\/\/)|(?<=\bwww)\./gi, '\\$&');
 
 /** `s` as an inline code span that holds it whatever its backticks: a fence longer than its longest run, one line. */
 export function markdownCode(s) {
