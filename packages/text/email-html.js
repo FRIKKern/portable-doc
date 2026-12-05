@@ -9,6 +9,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
+import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -25,6 +26,7 @@ const S = {
   p: `margin:0 0 16px;font-family:${FONT};font-size:17px;line-height:1.55;color:${INK}`,
   list: `margin:0 0 24px;padding-left:24px;font-family:${FONT};color:${INK};line-height:1.7`,
   li: 'margin:4pt 0 0',
+  tasks: `margin:0 0 24px;padding-left:0;list-style:none;font-family:${FONT};color:${INK};line-height:1.7`,
   quote: `margin:22px 0;padding:2px 0 2px 16px;border-left:3px solid ${ACCENT};color:${INK};font-size:19px;font-style:italic`,
   link: `color:${ACCENT};text-decoration:underline`,
   code: `background:${TINT};padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:0.88em`,
@@ -203,6 +205,21 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+/**
+ * A task board or list's stored snapshot (never a query): the list's title and counts, then each
+ * status as a bold label and count over its tasks, each ticked (☑) when done, else a box (☐).
+ */
+function taskBlock(b) {
+  const list = b.type !== 'task-board';
+  const groups = taskGroups(b.snapshot);
+  const title = list ? nonblank(b.title) : '';
+  const head = title === '' ? '' : tag('p', S.p, `<strong>${escapeHtml(title)}</strong>`);
+  if (!groups.length) return head + tag('p', S.p, 'No tasks yet.');
+  const counts = list ? tag('p', S.p, escapeHtml(taskMomentum(groups.flatMap((g) => g.rows)))) : '';
+  const items = (rows) => rows.map((r) => tag('li', S.li, `${taskChecked(r) ? '☑' : '☐'} ${escapeHtml(groupedTaskWords(r, { phase: list }))}`)).join('');
+  return head + counts + groups.map(({ label, rows }) => tag('p', S.p, `<strong>${escapeHtml(label)}</strong> (${rows.length})`) + tag('ul', S.tasks, items(rows))).join('');
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +240,7 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

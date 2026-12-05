@@ -16,6 +16,7 @@ import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { DASHES, QUOTES } from './lint-typography.js';
+import { CONTRACTION_STYLES } from './lint-contractions.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
@@ -27,7 +28,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'altRedundant', 'altRedundantAdd', 'altRedundantRemove'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'listLeadIn', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions', 'contractions', 'altRedundant', 'altRedundantAdd', 'altRedundantRemove'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -105,12 +106,15 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.futureTense !== undefined && typeof lint.futureTense !== 'boolean') throw bad('"lint.futureTense" must be true or false', ['lint', 'futureTense']);
   if (lint.latinAbbreviations !== undefined && typeof lint.latinAbbreviations !== 'boolean') throw bad('"lint.latinAbbreviations" must be true or false', ['lint', 'latinAbbreviations']);
   if (lint.latinKeep !== undefined && !(Array.isArray(lint.latinKeep) && lint.latinKeep.every((k) => LATIN_NAMES.includes(k)))) throw bad(`"lint.latinKeep" must be a list of the abbreviations the team allows, of ${LATIN_NAMES.join(', ')}`, ['lint', 'latinKeep']);
+  if (lint.listLeadIn !== undefined && typeof lint.listLeadIn !== 'boolean') throw bad('"lint.listLeadIn" must be true or false', ['lint', 'listLeadIn']);
   const [lowCallouts, highCallouts] = CALLOUT_SHARE_RANGE;
   if (lint.maxCalloutShare !== undefined && !(typeof lint.maxCalloutShare === 'number' && lint.maxCalloutShare >= lowCallouts && lint.maxCalloutShare <= highCallouts)) throw bad(`"lint.maxCalloutShare" must be a number from ${lowCallouts} to ${highCallouts}`, ['lint', 'maxCalloutShare']);
   if (lint.listSequence !== undefined && typeof lint.listSequence !== 'boolean') throw bad('"lint.listSequence" must be true or false', ['lint', 'listSequence']);
   if (lint.footnoteOveruse !== undefined && typeof lint.footnoteOveruse !== 'boolean') throw bad('"lint.footnoteOveruse" must be true or false', ['lint', 'footnoteOveruse']);
+  if (lint.videoCaptions !== undefined && typeof lint.videoCaptions !== 'boolean') throw bad('"lint.videoCaptions" must be true or false', ['lint', 'videoCaptions']);
   const [lowRate, highRate] = PER_100_WORDS_RANGE;
   if (lint.maxNotesPerHundredWords !== undefined && !(typeof lint.maxNotesPerHundredWords === 'number' && lint.maxNotesPerHundredWords >= lowRate && lint.maxNotesPerHundredWords <= highRate)) throw bad(`"lint.maxNotesPerHundredWords" must be a number from ${lowRate} to ${highRate}`, ['lint', 'maxNotesPerHundredWords']);
+  if (lint.contractions !== undefined && !CONTRACTION_STYLES.includes(lint.contractions)) throw bad('"lint.contractions" must be "use", "avoid" or "consistent"', ['lint', 'contractions']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;

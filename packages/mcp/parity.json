@@ -17,6 +17,7 @@
     "gap": "no tool argument yet"
   },
   "commands": {
+    "badge": { "tool": "badge", "flags": { "--metric": "metric", "--label": "label", "--ok": "ok", "--warn": "warn", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "accessibility": { "tool": "accessibility", "flags": { "--min": { "none": "format" }, "--json": { "none": "format" } } },
     "anchors": { "tool": "anchors", "flags": {
       "--since": "before", "--json": { "none": "format" }, "--check": { "none": "format" }, "--redirects": { "none": "file" }, "--redirects-format": { "none": "file" }, "--merge": { "none": "file" },
@@ -30,6 +31,7 @@
     "translations": { "tool": "translations", "flags": { "--source": "source", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "formats": { "tool": "formats", "flags": { "--json": { "none": "format" }, "--reads": { "none": "format" }, "--writes": { "none": "format" } } },
     "config": { "tool": "config", "flags": { "--json": { "none": "format" }, "--key": { "none": "format" }, "--check": { "none": "format" } } },
+    "cards": { "tool": "cards", "flags": { "--output": { "none": "file" }, "-o": { "none": "file" }, "--depth": "depth", "--sort": "sort", "--check": { "none": "file" } } },
     "cite": { "tool": "cite", "flags": { "--references": "references", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "check": { "tool": "check", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": "fail_on",
@@ -122,6 +124,7 @@
       "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--bbcode-flavor": { "none": "gap" }, "--fragments": { "none": "gap" }, "--cite": { "none": "file" }, "--references": { "none": "file" }, "--latex-bib": { "none": "file" }, "--force": { "none": "gap" } } },
     "report": { "tool": "report", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" }, "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" }, "--config": { "none": "file" }, "--config-profile": { "none": "file" }, "--baseline": { "none": "gap" }, "--show-baselined": { "none": "gap" },
       "--markdown": { "none": "format" }, "--since": { "none": "git" }, "--new-since": { "none": "git" }, "--trend": { "none": "git" }, "--save": { "none": "file" }, "--compare": { "none": "file" } } },
+    "which": { "tool": "which", "flags": { "--all": "limit", "--json": { "none": "format" } } },
     "search": { "tool": "search", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" }, "--limit": "limit", "--json": { "none": "format" }, "--index": { "none": "file" }, "--update-index": { "none": "file" }, "--serve": { "none": "network" }, "--port": { "none": "network" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },

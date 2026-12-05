@@ -123,10 +123,15 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "list-lead-in",
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "api-endpoint-params",
+              "video-captions",
+              "link-empty",
+              "contractions",
               "alt-redundant",
               "alt-long",
               "terms"
@@ -268,6 +273,10 @@
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
         },
+        "listLeadIn": {
+          "type": "boolean",
+          "description": "true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset."
+        },
         "footnoteOveruse": {
           "type": "boolean",
           "description": "true to have footnote-overuse warn on a section with more than lint.maxNotesPerHundredWords footnotes per 100 words of its text and on a note of more than lint.maxNoteWords words or longer than the block citing it, content most readers skip. Off when unset."
@@ -313,6 +322,18 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "videoCaptions": {
+          "type": "boolean",
+          "description": "true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset."
+        },
+        "contractions": {
+          "enum": [
+            "use",
+            "avoid",
+            "consistent"
+          ],
+          "description": "The contraction style contractions holds a doc to: use (don't), avoid (do not) or consistent (the doc's own majority); lint --fix writes it. Off when unset."
         },
         "altRedundant": {
           "type": "boolean",
@@ -658,10 +679,15 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "list-lead-in",
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "api-endpoint-params",
+          "video-captions",
+          "link-empty",
+          "contractions",
           "alt-redundant",
           "alt-long",
           "terms"

@@ -6,6 +6,7 @@ import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
+import { CONTRACTION_STYLES } from '../../packages/cli/lint-contractions.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
@@ -37,6 +38,9 @@ export const RULE_OPTIONS = {
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
   'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
   'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
+  'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
+  'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
+  contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
 };
 
