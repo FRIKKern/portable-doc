@@ -251,6 +251,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   left out. A stat written as text shows as written; a number is read as metres
   or seconds (`10.2 km`, `52 min`, `120 m climb`), its separators those of the
   doc's `meta.lang`. The map is dropped: the polyline is never written.
+- **Eyebrows and badges.** An eyebrow is a label line above the heading it
+  introduces: italic in Markdown and chat, plain in text, small uppercase in
+  email. A pre-gate badge is `[label: tone]`, then its title. Its tone is read
+  as the renderer reads it (`warning`, else `neutral`) and is always written as
+  a word, so colour never carries it alone. Its `anchor` is a placement
+  (`byline` tucks it under the byline), not an address, so it is not linked.
 - **Unknown block types** never throw. A block of an unknown type, as a doc
   from a newer app carries, shows the words of its `title`, `text`, `content`,
   `items` and `children`, in that order, as one paragraph, and nothing when

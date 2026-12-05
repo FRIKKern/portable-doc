@@ -2,7 +2,7 @@
 // `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or a Starlight content tree, pages, images and the nav file.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { toAsciiDoc, toMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
@@ -24,7 +24,7 @@ import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publi
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
 import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
-import { starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
+import { starlightAsset, starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
@@ -32,6 +32,7 @@ import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
+import { MAX_ASSET_BYTES, existsInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
@@ -131,13 +132,17 @@ const RECORD = '.portable-doc-publish';
 const SITEMAP_DIR = { mkdocs: 'docs/', docusaurus: 'static/', hugo: 'static/', docsify: '' };
 // --latest: the folder of the site source each site keeps its pages under.
 const LATEST_DIR = { mkdocs: 'docs/', docusaurus: 'docs/', hugo: 'content/', docsify: '' };
-const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const { version: VERSION } = createRequire(import.meta.url)('../package.json');
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const posix = (rel) => rel.split(path.sep).join('/');
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+// What a kept page may copy: an image file, never a template, a page or a script (a doc may show x.html as an image).
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico|tiff?)$/i;
+// A path with a name that starts with a dot (.git, .github, ..): publish writes no page or image there.
+const dotted = (rel) => rel.split(/[\\/]/).some((name) => name.startsWith('.'));
 const decoded = (s) => {
   try {
     return decodeURIComponent(s);
@@ -145,13 +150,7 @@ const decoded = (s) => {
     return s;
   }
 };
-const realOf = (at) => {
-  try {
-    return fs.realpathSync(at);
-  } catch {
-    return null;
-  }
-};
+const realOf = realPath;
 
 /** The address a site page uses for `to` (a doc id: its path less .json) from page `from`: page.md for mkdocs, the doc id for docusaurus. */
 export function pageHref(site, from, to) {
@@ -230,7 +229,7 @@ export function antoraYml(old, name, version) {
 // each doc's page key and files instead, { id: { key, files: [[site path, image path in the folder or null]] } }.
 function readRecord(out, key = 'files') {
   try {
-    const files = JSON.parse(fs.readFileSync(path.join(out, RECORD), 'utf8'))[key];
+    const files = JSON.parse(readInside(out, RECORD, { encoding: 'utf8' }))[key];
     return isMap(files) ? files : {};
   } catch {
     return {};
@@ -264,14 +263,22 @@ function keepPages(site, docs, keys, pages) {
   for (const d of docs) {
     const was = last[d.id];
     if (!isMap(was) || was.key !== keys.get(d.file) || !Array.isArray(was.files) || site.tagged.has(d.file)) continue;
+    // The images this doc shows now, by real path inside the folder: the only files a kept page may copy.
+    const pics = new Set(images(blocksOf(d.doc)).flatMap((img) => (img.type !== 'field-image' && isRelative(img.src) ? [insideFolder(site.folder, path.resolve(path.dirname(d.file), target(img.src)))] : [])));
     const files = [];
-    for (const [rel, from] of was.files) {
+    for (const entry of was.files) {
+      // The record is a file in the site folder anyone can edit, so what it says is checked: a site path inside the
+      // site folder by real path, with no dot name (.git, .github); a copied file one of this doc's own images,
+      // to a site path of the same extension. Anything else is not taken, and the page is rendered again.
+      const [rel, from] = Array.isArray(entry) ? entry : [];
+      if (typeof rel !== 'string' || !inside(path.normalize(rel)) || dotted(rel) || insideFolder(site.out, rel) === null) continue;
       if (from !== null) {
-        files.push([rel, { from: path.join(site.realFolder ?? site.folder, from) }]);
+        const at = typeof from === 'string' ? insideFolder(site.folder, from) : null;
+        if (at !== null && pics.has(at) && IMAGE_EXT.test(rel) && path.extname(rel).toLowerCase() === path.extname(at).toLowerCase()) files.push([rel, { from: at }]);
         continue;
       }
       try {
-        const data = fs.readFileSync(path.join(site.out, rel));
+        const data = readInside(site.out, rel, { max: MAX_ASSET_BYTES });
         if (record[rel] === sha(data)) files.push([rel, { data }]);
       } catch {
         /* gone: rendered again */
@@ -335,7 +342,9 @@ function pageFiles(site, d, byFile, io) {
   }
   for (const img of images(blocksOf(copy))) {
     if (img.type === 'field-image' || !isRelative(img.src)) continue;
-    const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
+    // Only a plain file inside the folder by real path: no ../, no symlink that leads out.
+    const at = path.resolve(path.dirname(d.file), target(img.src));
+    const real = isFileInside(site.folder, at) ? insideFolder(site.folder, at) : null;
     const rel = real === null || site.realFolder === null ? '' : path.relative(site.realFolder, real);
     if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
     else if (site.wiki) {
@@ -348,7 +357,8 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.docsify || site.starlight) {
+    } else if (site.starlight && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file Astro would build as a page or run; not copied\n`);
+    else if (site.docsify || site.starlight) {
       // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));
@@ -437,14 +447,14 @@ function siteFiles(site, docs, pages, io) {
   if (site.starlight) return { planned: planned.set('starlight-sidebar.json', { data: starlightSidebar(nav) }), yml: null };
   if (site.obsidian) {
     // .obsidian/ is the vault's to edit once it is open: app.json is written when absent, or with --force.
-    if (site.opts.force || !fs.existsSync(path.join(site.out, '.obsidian/app.json'))) planned.set('.obsidian/app.json', { data: APP_JSON });
+    if (site.opts.force || !existsInside(site.out, '.obsidian/app.json')) planned.set('.obsidian/app.json', { data: APP_JSON });
     return { planned, yml: null };
   }
   if (site.docsify) {
     planned.set('_sidebar.md', { data: docsifySidebar(nav) });
     // index.html is the site's to edit: written when absent, or with --force.
     const home = docs.length && !planned.has('README.md') ? docsifyPage(docs[0].id) : '';
-    if (site.opts.force || !fs.existsSync(path.join(site.out, 'index.html'))) planned.set('index.html', { data: docsifyHtml(site.name, home) });
+    if (site.opts.force || !existsInside(site.out, 'index.html')) planned.set('index.html', { data: docsifyHtml(site.name, home) });
     return { planned, yml: null };
   }
   if (site.ymlName === undefined) {
@@ -453,7 +463,7 @@ function siteFiles(site, docs, pages, io) {
   }
   let old = null;
   try {
-    old = fs.readFileSync(path.join(site.out, site.ymlName), 'utf8');
+    old = readInside(site.out, site.ymlName, { encoding: 'utf8' });
   } catch (error) {
     if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(site.output, site.ymlName))}: cannot read: ${readWords(error)}\n`), 2;
   }
@@ -506,7 +516,7 @@ function withSitemap(site, docs, files) {
   const dir = SITEMAP_DIR[site.to];
   const pages = sitemapPages(docs.map((d) => ({ file: d.file, rel: `${d.id}.json`, dir: site.folder, doc: d.doc })), root, ext);
   for (const [name, text] of sitemapFiles(pages, root)) files.planned.set(dir + name, { data: text });
-  if (site.opts.force || !fs.existsSync(path.join(site.out, dir, 'robots.txt'))) files.planned.set(`${dir}robots.txt`, { data: robotsTxt(root) });
+  if (site.opts.force || !existsInside(site.out, `${dir}robots.txt`)) files.planned.set(`${dir}robots.txt`, { data: robotsTxt(root) });
   return files;
 }
 
@@ -520,12 +530,13 @@ function staleFiles(site, record, keep) {
   const changed = [];
   for (const [rel, hash] of Object.entries(record)) {
     const norm = path.normalize(rel);
-    if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm)) continue;
-    const at = path.join(site.out, norm);
-    if (realOf(path.dirname(at)) !== path.join(realOut, path.dirname(norm))) continue; // a folder on its way is a symlink
+    // Only a path publish could have written: none with a dot name (.git/HEAD), whatever the record says.
+    if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm) || dotted(norm)) continue;
+    // A symlink on its way, or at it: publish wrote none of those.
+    if (insideFolder(site.out, norm) !== path.join(realOut, norm)) continue;
     try {
-      if (!fs.lstatSync(at).isFile()) continue; // gone, a folder or a symlink: publish wrote none of those
-      (sha(fs.readFileSync(at)) === hash || site.opts.force ? stale : changed).push(rel);
+      if (!isFileInside(site.out, norm)) continue; // gone or a folder
+      (sha(readInside(site.out, norm, { max: MAX_ASSET_BYTES })) === hash || site.opts.force ? stale : changed).push(rel);
     } catch {
       continue;
     }
@@ -544,12 +555,12 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   const had = new Map();
   for (const [rel, entry] of planned) {
     try {
-      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : fs.readFileSync(entry.from);
+      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : readInside(site.folder, entry.from, { max: MAX_ASSET_BYTES });
     } catch (error) {
       return io.stderr(`${shown(entry.from)}: cannot read: ${readWords(error)}\n`), { code: 2 };
     }
     try {
-      had.set(rel, fs.readFileSync(path.join(out, rel)));
+      had.set(rel, readInside(out, rel, { max: MAX_ASSET_BYTES }));
     } catch {
       continue; // not there: nothing in the way
     }
@@ -557,7 +568,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
   let clean = { stale: [], changed: [] };
-  if (opts.clean && !fs.existsSync(path.join(out, RECORD))) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
+  if (opts.clean && !existsInside(out, RECORD)) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
   else if (opts.clean) clean = staleFiles(site, record, new Set([...planned.keys(), site.ymlName]));
   for (const rel of clean.changed) io.stderr(`${shown(path.join(output, rel))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
   if (opts.dryRun) {
@@ -569,14 +580,12 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   const written = { ...record };
   const wrote = [];
   const put = (rel, data) => {
-    const at = path.join(out, rel);
     try {
-      if (fs.readFileSync(at).equals(data)) return false; // the same bytes: a site server sees no change
+      if (readInside(out, rel, { max: MAX_ASSET_BYTES }).equals(data)) return false; // the same bytes: a site server sees no change
     } catch {
       /* not there yet */
     }
-    fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.writeFileSync(at, data);
+    writeInside(out, rel, data);
     return true;
   };
   for (const [rel, entry] of [...planned, ...(yml === null ? [] : [[site.ymlName, { bytes: Buffer.from(yml) }]])]) {
@@ -591,7 +600,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   let failed = false;
   for (const rel of clean.stale) {
     try {
-      fs.unlinkSync(path.join(out, rel));
+      removeInside(out, rel);
     } catch (error) {
       failed = true;
       io.stderr(`${shown(path.join(output, rel))}: cannot delete: ${writeWords(error)}\n`);
@@ -601,14 +610,14 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     io.stdout(`${shown(path.join(output, rel))}: deleted, publish no longer writes it\n`);
     for (let dir = path.dirname(path.normalize(rel)); dir !== '.'; dir = path.dirname(dir)) {
       try {
-        fs.rmdirSync(path.join(out, dir)); // only an empty folder goes
+        rmdirInside(out, dir); // only an empty folder goes
       } catch {
         break;
       }
     }
   }
   // A page gone (--prune) leaves the record too.
-  for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !fs.existsSync(path.join(out, rel))) delete written[rel];
+  for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !existsInside(out, rel)) delete written[rel];
   try {
     put(RECORD, Buffer.from(`${JSON.stringify(manifest === null ? { files: written } : { files: written, pages: manifest }, null, 2)}\n`));
   } catch (error) {

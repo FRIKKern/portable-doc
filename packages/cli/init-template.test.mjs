@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // init --template: docs-site writes its folders, an index with cards, a guide with steps, an FAQ, a glossary,
 // portable-doc.json and the publish scripts, {{project}} filled from --set, and check passes on the result; each
-// template passes check; an existing file is kept without --yes; an existing package.json keeps its keys and gains
-// the two scripts, a --docs folder with a space quoted; an unknown name lists the templates.
+// template passes check; an existing file is kept without --yes; an unknown name lists the templates.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -92,23 +91,19 @@ test('an unknown template lists the names; --set or --profile out of place is a 
 test('an existing package.json keeps its name, dependencies and scripts and gains docs:check and docs:publish, with or without --yes', () => {
   for (const yes of [[], ['--yes']]) {
     const { dir, cli, read } = folder();
-    const own = { name: 'acme-app', dependencies: { lodash: '^4.17.21' }, scripts: { test: 'node --test', 'docs:check': 'our own check' } };
+    const own = { name: 'acme', version: '1.0.0', dependencies: { left: '^1.0.0' }, scripts: { test: 'node --test', 'docs:check': 'ours' } };
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(own));
-    const r = cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', ...yes);
+    const r = cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', '--docs', 'my docs', '--json', ...yes);
     assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).steps.find((s) => s.step === 'publish').done, 'wrote');
     const pkg = read('package.json');
-    assert.equal(pkg.name, 'acme-app');
+    assert.equal(pkg.name, 'acme');
+    assert.equal(pkg.version, '1.0.0');
     assert.deepEqual(pkg.dependencies, own.dependencies);
     assert.equal(pkg.scripts.test, 'node --test');
-    assert.equal(pkg.scripts['docs:publish'], 'portable-doc publish docs --to mkdocs -o site');
-    assert.equal(pkg.scripts['docs:check'], yes.length ? 'portable-doc check docs' : 'our own check');
-    if (!yes.length) assert.match(r.stdout, /^publish: wrote package\.json \(kept its own docs:check; --yes takes ours\)$/m);
-    assert.match(cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', ...yes).stdout, /^publish: skipped package\.json/m);
+    assert.equal(pkg.scripts['docs:check'], yes.length ? 'portable-doc check "my docs"' : 'ours');
+    assert.equal(pkg.scripts['docs:publish'], 'portable-doc publish "my docs" --to mkdocs -o site');
+    const again = cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', '--docs', 'my docs', '--json', ...yes);
+    assert.equal(JSON.parse(again.stdout).steps.find((s) => s.step === 'publish').done, 'skipped');
   }
-});
-
-test('the scripts quote a --docs folder with a space', () => {
-  const { cli, read } = folder();
-  assert.equal(cli('init', '--template', 'handbook', '--docs', 'our docs', '--no-editor', '--no-hook').status, 0);
-  assert.equal(read('package.json').scripts['docs:check'], 'portable-doc check "our docs"');
 });

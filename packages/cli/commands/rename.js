@@ -194,7 +194,7 @@ export async function run(args, io) {
   const dry = opts.dryRun ? ' (dry run)' : '';
   if (!opts.dryRun) {
     try {
-      if (folder) moveFiles(moves, oldAbs, opts.force);
+      if (folder) moveFiles(moves, oldAbs, newAbs, opts.force);
       else if (moving) {
         fs.mkdirSync(path.dirname(newAbs), { recursive: true });
         fs.copyFileSync(oldAbs, newAbs, fs.constants.COPYFILE_EXCL);

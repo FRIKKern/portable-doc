@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { parsedWork, readPlan } from './from-markdown.js';
 import { CASES, callouts, calloutsOverQuotes } from './import-work-cases.mjs';
 import { planText } from './import-work.js';
@@ -69,8 +69,7 @@ test('100,000 levels of nesting import in under 1.5 s of CPU, with every word ke
     const start = process.cpuUsage();
     const blocks = fromMarkdown(md);
     const used = process.cpuUsage(start);
-    const ms = (used.user + used.system) / 1000;
-    assert.ok(ms < 1500, `${md.slice(0, 6)}: ${Math.round(ms)} ms of CPU`);
+    withinBudget(1500, used.user + used.system, md.slice(0, 6));
     assert.deepEqual(validate({ blocks }), { ok: true });
     assert.notEqual(blocks[0].type, 'code', md.slice(0, 6));
     assert.ok(JSON.stringify(blocks).includes('end0'), md.slice(0, 6));

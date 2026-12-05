@@ -123,9 +123,9 @@ test('a --css path outside the doc\'s folder and the working folder exits 2', ()
   }
 });
 
-test('--theme takes light, dark, auto, print or contrast, and both flags need --format html with --standalone or --template', () => {
+test('--theme takes light, dark, auto or print, and both flags need --format html with --standalone or --template', () => {
   for (const [args, said] of [
-    [['--format', 'html', '--standalone', '--theme', 'sepia'], /--theme must be light, dark, auto, print or contrast, not "sepia"/],
+    [['--format', 'html', '--standalone', '--theme', 'sepia'], /--theme must be light, dark, auto or print, not "sepia"/],
     [['--format', 'html', '--theme', 'dark'], /--theme is for --format html with --standalone or --template/],
     [['--format', 'markdown', '--css', 'team.css'], /--css is for --format html with --standalone or --template/],
   ]) {

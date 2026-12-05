@@ -275,8 +275,7 @@ and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
 the strict profile and site settings (`index` and `root`), and
 `package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
 fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
-No prompt is asked, an existing file is kept without `--yes`, an existing
-`package.json` keeps its own keys and gains the two scripts, and the result
+No prompt is asked, an existing file is kept without `--yes`, and the result
 passes `check`. An unknown name lists the templates.
 
 ## Doctor
@@ -1063,6 +1062,14 @@ $ cat notes.json | npx portable-doc render --format text
   line of the page's script, which holds no doc text, shows it, so with
   scripts off there is no button; print hides it, and nothing is stored or
   sent. `--no-print-button` leaves it out.
+- `--standalone` pages print where their web links go, so a paper or PDF
+  copy still tells readers: by default each `http` or `https` link's address
+  is printed after its words in small text, wrapping when long.
+  `--print-links endnotes` numbers each link with a superscript instead and
+  adds a Links list of the numbered addresses, in order, at the end of the
+  page; both are print only, hidden on screen. `#` links, and links whose
+  words already are the address, get nothing. `--print-links none` prints
+  no addresses.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
@@ -1070,13 +1077,7 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too; `contrast` is black on white
-  (white on black under a dark setting), every text at 7:1 or more, links
-  underlined, callouts and code bordered rather than tinted and focus outlines
-  thick. `auto` and `contrast` take that set under
-  `@media (prefers-contrast: more)`, and under `@media (forced-colors: active)`
-  they use the system's `Canvas`, `CanvasText` and `LinkText` with no
-  background images. `--css team.css` inlines a
+  (as `--print` writes them) on screen too. `--css team.css` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
@@ -3323,6 +3324,16 @@ closest field name. With `--example`, the smallest block of that type
 as JSON, its required fields filled with plain values, that `validate` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.
+
+`--usage [folder]` turns to the docs: in one pass over every doc under the
+folder (the current one by default), nested blocks included, it counts each
+block type, each inline mark and each field in use (such as `table.spans` or
+`image.darkSrc`), most used first, with the number of docs using each, so a
+team knows what its docs depend on before it changes a writer, a theme or the
+spec. An alias such as `h2` is counted under its current type, with a note.
+`--where table.spans` lists the file and block path of each use of a type,
+field or mark, and exits 1 when no doc uses it; `--unused` lists the spec's
+block types no doc uses. `--json` gives `{ blocks, marks, fields }`.
 
 ## Schema
 

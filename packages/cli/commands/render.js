@@ -42,6 +42,7 @@ import { CITE_SCRIPT, CITE_STYLE, entryAttributes, linkEntries, markEntries } fr
 import { STEP_SCRIPT, STEP_STYLE, stepBlocks, wantsStepChecks } from '../render-step-checks.js';
 import { FOLD_SCRIPT, FOLD_STYLE, foldLevel, foldSections } from '../render-collapsible.js';
 import { TABS_SCRIPT, TABS_STYLE, tabBlocks } from '../render-tabs.js';
+import { PRINT_LINKS, printLinks, printLinksStyle } from '../render-print-links.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -65,7 +66,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -77,6 +78,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         and {date} (meta.date); else the title left and the current h2 right
   --print-footer <text> with --print: each page's footer, read as --print-header is; else
                         "page {page} of {pages}"
+  --print-links <how>   with --standalone: where a printed page shows its web links' addresses: inline
+                        (the default) after the words, endnotes as numbers and a Links list at the end,
+                        or none; #links and links whose words are the address get nothing
   --search              with --standalone: a search box that ranks the page's sections as search does,
                         its index and script inline; hidden with scripts off and in print
   --progress            with --standalone: a reading-progress bar at the top and an "N min left" note
@@ -108,9 +112,7 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         template has no {{social}}
   --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
                         properties: auto (the default) follows the reader's light or dark setting,
-                        light or dark forces one, print uses the print rules on screen too, contrast
-                        is black and white at 7:1 with links underlined (auto takes it too when the
-                        reader asks for more contrast, and system colours under forced colours)
+                        light or dark forces one, print uses the print rules on screen too
   --css <file>          with --standalone or --template: a stylesheet inside the doc's folder or the
                         working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
@@ -173,7 +175,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--notes': 'notes=', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--collapsible': 'collapsible=', '--open': 'open', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--print-links': 'printLinks=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--notes': 'notes=', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--collapsible': 'collapsible=', '--open': 'open', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -191,6 +193,8 @@ export async function run(args, io) {
     const problem = printTemplateError(flag, template);
     if (problem) throw new UsageError(problem);
   }
+  if (opts.printLinks !== undefined && (!opts.standalone || format !== 'html')) throw new UsageError('--print-links is for --format html --standalone');
+  if (opts.printLinks !== undefined && !PRINT_LINKS.includes(opts.printLinks)) throw new UsageError(`--print-links must be inline, endnotes or none, not "${shown(opts.printLinks)}"`);
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
   if (opts.progress && (!opts.standalone || format !== 'html')) throw new UsageError('--progress is for --format html --standalone');
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
@@ -370,6 +374,11 @@ export async function run(args, io) {
       // After the back-to-contents links, which look for headings directly in the page.
       const folded = fold === null ? { html: out, count: 0 } : foldSections(out, fold, Boolean(opts.open));
       out = folded.html;
+      // Printed copies show where web links go: their addresses after the words, or as numbered endnotes (--print-links).
+      const linkMode = opts.printLinks ?? 'inline';
+      const linked = printLinks(out, linkMode);
+      out = linked.html;
+      const linkStyle = linked.count > 0 || (opts.print && linkMode !== 'inline') ? `<style>\n${printLinksStyle(linkMode)}\n</style>` : null;
       // Home > each folder > this page, from the doc's place under its docs' root; a root doc, or stdin, has none.
       const file = files[0] ?? '-';
       const crumbs = wantsBreadcrumbs(doc, opts) && file !== '-' ? breadcrumbParts(rootOf(file), file, title) : null;
@@ -382,7 +391,7 @@ export async function run(args, io) {
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT, tabbed && TABS_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE].filter(Boolean).join('\n');
+      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE, linkStyle].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -895,6 +904,14 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   line of the page's script, which holds no doc text, shows it, so with
   scripts off there is no button; print hides it, and nothing is stored or
   sent. \`--no-print-button\` leaves it out.
+- \`--standalone\` pages print where their web links go, so a paper or PDF
+  copy still tells readers: by default each \`http\` or \`https\` link's address
+  is printed after its words in small text, wrapping when long.
+  \`--print-links endnotes\` numbers each link with a superscript instead and
+  adds a Links list of the numbered addresses, in order, at the end of the
+  page; both are print only, hidden on screen. \`#\` links, and links whose
+  words already are the address, get nothing. \`--print-links none\` prints
+  no addresses.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
@@ -902,13 +919,7 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   read only those, each text on its background at a contrast of 4.5:1 or
   more. \`auto\`, the default, follows the reader's light or dark setting;
   \`light\` and \`dark\` force one; \`print\` uses the print rules
-  (as \`--print\` writes them) on screen too; \`contrast\` is black on white
-  (white on black under a dark setting), every text at 7:1 or more, links
-  underlined, callouts and code bordered rather than tinted and focus outlines
-  thick. \`auto\` and \`contrast\` take that set under
-  \`@media (prefers-contrast: more)\`, and under \`@media (forced-colors: active)\`
-  they use the system's \`Canvas\`, \`CanvasText\` and \`LinkText\` with no
-  background images. \`--css team.css\` inlines a
+  (as \`--print\` writes them) on screen too. \`--css team.css\` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding \`</style>\` is refused (exit 2), since a page cannot hold it.

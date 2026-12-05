@@ -112,3 +112,17 @@ test('refactors are offered on an unlocked paragraph, and not inside a locked on
     'an unedited locked block offers nothing',
   );
 });
+
+test("a lock reason and date are shown as words: no image, link or HTML of the doc's renders in the hover or the hint", () => {
+  const lsp = client();
+  const reason = '![x](https://example.com/p.png) [Revert](https://example.com) <img src=https://example.com/q.png> `code`';
+  const doc = DOC.replace('{ "reason": "Approved by legal", "date": "2026-11-30" }', JSON.stringify({ reason, date: '![d](https://example.com/d.png)' }));
+  lsp.open(doc);
+  const hover = lsp.request('textDocument/hover', { textDocument: { uri }, position: on(doc, 3, '"locked"') });
+  const hint = lsp.request('textDocument/inlayHint', { textDocument: { uri }, range: { start: { line: 0, character: 0 }, end: { line: 7, character: 0 } } }).find((h) => /locked/.test(h.label));
+  for (const value of [hover.contents.value, hint.tooltip.value]) {
+    assert.ok(value.includes('Reason: \\!\\[x\\]\\(https\\://example.com/p.png\\) \\[Revert\\]\\(https\\://example.com\\) \\<img src=https\\://example.com/q.png\\> \\`code\\`'), value);
+    assert.ok(value.includes('Locked on: \\!\\[d\\]'), value);
+    assert.doesNotMatch(value.replace(/\\./g, ''), /!\[|\]\(|<img|`/, value);
+  }
+});

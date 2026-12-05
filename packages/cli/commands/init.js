@@ -134,31 +134,6 @@ export function docStep(folder) {
   return { file, done: 'wrote' };
 }
 
-/** `word` as one shell word in an npm script: bare when it is plain, else in double quotes. */
-const shellWord = (word) => (/^[\w./-]+$/.test(word) ? word : `"${word.replace(/["$\`\\]/g, '\\$&')}"`);
-
-/** The publish step: `scripts` added to package.json, its other keys and scripts kept; a script of ours it names differently is kept without `yes`. */
-function scriptsStep(file, scripts, yes) {
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, jsonText({ private: true, scripts }));
-    return { done: 'wrote' };
-  }
-  let pkg;
-  try {
-    pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return { done: 'refused', why: 'not plain JSON; add the docs:check and docs:publish scripts by hand' };
-  }
-  if (!isMap(pkg) || !(pkg.scripts === undefined || isMap(pkg.scripts))) return { done: 'refused', why: 'not an object with a scripts object; add the scripts by hand' };
-  const own = pkg.scripts ?? {};
-  const kept = Object.keys(scripts).filter((name) => Object.hasOwn(own, name) && own[name] !== scripts[name] && !yes);
-  const add = Object.fromEntries(Object.entries(scripts).filter(([name]) => !kept.includes(name)));
-  const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --yes takes ours` : null;
-  if (Object.entries(add).every(([name, value]) => own[name] === value)) return { done: 'skipped', why: keptWhy ?? 'already there' };
-  fs.writeFileSync(file, jsonText({ ...pkg, scripts: { ...own, ...add } }));
-  return { done: 'wrote', why: keptWhy };
-}
-
 /** --template's steps: its docs under `dir`/`docs`, `values` filled, then package.json's scripts; a UsageError naming the templates. */
 function templateSteps(name, dir, docs, values, yes) {
   if (!Object.hasOwn(TEMPLATES, name)) {
@@ -169,10 +144,33 @@ function templateSteps(name, dir, docs, values, yes) {
   const write = (file, text) => () => ({ file, ...writeOnce(file, text, yes) });
   const folder = shellWord(docs);
   const scripts = { 'docs:check': `portable-doc check ${folder}`, 'docs:publish': `portable-doc publish ${folder} --to ${t.publish} -o site` };
+  const pkg = path.join(dir, 'package.json');
   return [
     ...Object.entries(t.docs).map(([file, doc]) => ['doc', write(path.join(dir, docs, file), jsonText(fillTemplate(doc, values).doc))]),
-    ['publish', () => { const file = path.join(dir, 'package.json'); return { file, ...scriptsStep(file, scripts, yes) }; }],
+    ['publish', () => ({ file: pkg, ...scriptsStep(pkg, scripts, yes) })],
   ];
+}
+
+/** `word` as one shell word in an npm script: bare when plain, else in double quotes (sh and cmd both read those). */
+const shellWord = (word) => (/^[\w./-]+$/.test(word) ? word : `"${word.replace(/["\\$`]/g, '\\$&')}"`);
+
+/** The publish step: `scripts` added to package.json, its other keys and scripts kept; a script of ours it has differently is kept without `yes`. */
+function scriptsStep(file, scripts, yes) {
+  if (!fs.existsSync(file)) return writeOnce(file, jsonText({ private: true, scripts }), yes);
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { done: 'refused', why: 'not plain JSON; add the docs:check and docs:publish scripts by hand' };
+  }
+  if (!isMap(pkg) || !(pkg.scripts === undefined || isMap(pkg.scripts))) return { done: 'refused', why: 'not an object with a scripts object; add the scripts by hand' };
+  const own = pkg.scripts ?? {};
+  const add = Object.keys(scripts).filter((key) => own[key] !== scripts[key] && (yes || !Object.hasOwn(own, key)));
+  const kept = Object.keys(scripts).filter((key) => Object.hasOwn(own, key) && own[key] !== scripts[key] && !yes);
+  const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --yes takes ours` : null;
+  if (!add.length) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  fs.writeFileSync(file, jsonText({ ...pkg, scripts: { ...own, ...Object.fromEntries(add.map((key) => [key, scripts[key]])) } }));
+  return { done: 'wrote', why: keptWhy };
 }
 
 export async function run(args, io) {
@@ -274,6 +272,5 @@ and an API reference (with an \`api-endpoint\` doc). \`portable-doc.json\` gets
 the strict profile and site settings (\`index\` and \`root\`), and
 \`package.json\` \`docs:check\` and \`docs:publish\` scripts. \`--set NAME=VALUE\`
 fills each \`{{NAME}}\` in the docs; \`project\` defaults to the folder's name.
-No prompt is asked, an existing file is kept without \`--yes\`, an existing
-\`package.json\` keeps its own keys and gains the two scripts, and the result
+No prompt is asked, an existing file is kept without \`--yes\`, and the result
 passes \`check\`. An unknown name lists the templates.`;
