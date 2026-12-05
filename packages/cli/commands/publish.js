@@ -512,44 +512,25 @@ function withSitemap(site, docs, files) {
 
 /**
  * --clean: each file of the record that `keep` does not hold, as `stale`, or as `changed` when its bytes are not
- * what publish wrote (and no --force). Only a plain file inside the site folder, reached through no symlink. One that
- * is the same file as a kept one (a page renamed only by letter case, on a case-insensitive disk) is `same`: it stays.
+ * what publish wrote (and no --force). Only a plain file inside the site folder, reached through no symlink.
  */
 function staleFiles(site, record, keep) {
   const realOut = realOf(site.out);
   const stale = [];
   const changed = [];
-  const same = [];
-  let kept; // the device and inode of each kept file there, read when first needed
-  const idOf = (st) => `${st.dev}:${st.ino}`;
-  const isKept = (st) => {
-    kept ??= new Set([...keep].flatMap((rel) => {
-      try {
-        return [idOf(fs.statSync(path.join(site.out, rel), { bigint: true }))];
-      } catch {
-        return [];
-      }
-    }));
-    return kept.has(idOf(st));
-  };
   for (const [rel, hash] of Object.entries(record)) {
     const norm = path.normalize(rel);
     if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm)) continue;
     const at = path.join(site.out, norm);
     if (realOf(path.dirname(at)) !== path.join(realOut, path.dirname(norm))) continue; // a folder on its way is a symlink
     try {
-      const st = fs.lstatSync(at, { bigint: true });
-      if (!st.isFile()) continue; // gone, a folder or a symlink: publish wrote none of those
-      if (isKept(st)) {
-        same.push(rel);
-        continue;
-      }
+      if (!fs.lstatSync(at).isFile()) continue; // gone, a folder or a symlink: publish wrote none of those
       (sha(fs.readFileSync(at)) === hash || site.opts.force ? stale : changed).push(rel);
     } catch {
       continue;
     }
   }
-  return { stale, changed, same };
+  return { stale, changed };
 }
 
 /**
@@ -575,7 +556,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     if (!had.get(rel).equals(entry.bytes) && record[rel] !== sha(had.get(rel)) && !opts.force) blocked.push(rel);
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
-  let clean = { stale: [], changed: [], same: [] };
+  let clean = { stale: [], changed: [] };
   if (opts.clean && !fs.existsSync(path.join(out, RECORD))) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
   else if (opts.clean) clean = staleFiles(site, record, new Set([...planned.keys(), site.ymlName]));
   for (const rel of clean.changed) io.stderr(`${shown(path.join(output, rel))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
@@ -586,7 +567,6 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   }
   if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), { code: 1, wrote: [] };
   const written = { ...record };
-  for (const rel of clean.same) delete written[rel]; // its file is a kept one's, under that one's name
   const wrote = [];
   const put = (rel, data) => {
     const at = path.join(out, rel);

@@ -80,28 +80,6 @@ test('without --clean the old page stays; --clean --dry-run lists it and deletes
   assert.equal(has(dir, 'docs/tides.md'), false);
 });
 
-// A disk that folds letter case (the macOS and Windows default) reads docs/Moor.md and docs/moor.md as one file.
-const foldsCase = (() => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-case-'));
-  made.push(dir);
-  fs.writeFileSync(path.join(dir, 'Case'), '');
-  return fs.existsSync(path.join(dir, 'case'));
-})();
-
-test('--clean keeps the page of a doc renamed only by letter case, on a disk that folds case', { skip: !foldsCase && 'the disk tells letter case apart' }, async () => {
-  const dir = folder();
-  put(dir, 'Moor', { title: 'Moor', blocks: [para('p', 'Two lines, bow and stern.')] });
-  await publish(dir);
-  fs.renameSync(path.join(dir, 'src', 'Moor.json'), path.join(dir, 'src', 'moor.json'));
-  const r = await publish(dir, '--clean');
-  assert.ok(has(dir, 'docs/moor.md'), 'the one copy of the page stays');
-  assert.match(fs.readFileSync(at(dir, 'docs/moor.md'), 'utf8'), /bow and stern/);
-  assert.doesNotMatch(r.stdout, /deleted/);
-  const record = JSON.parse(fs.readFileSync(at(dir, '.portable-doc-publish'), 'utf8')).files;
-  assert.ok(record['docs/moor.md']);
-  assert.equal(record['docs/Moor.md'], undefined, 'the old name leaves the record');
-});
-
 test('with no record of a last publish --clean deletes nothing and says so', async () => {
   const dir = folder();
   fs.mkdirSync(at(dir, 'docs'), { recursive: true });
