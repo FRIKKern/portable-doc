@@ -186,6 +186,7 @@ const ROWS = {
   config: () => ({ config: { extends: 'strict', lint: { maxWords: 120 } } }),
   formats: () => ({}),
   translations: (at) => ({ docs: at.list('docs') }),
+  approvals: (at) => ({ docs: at.list('docs') }),
 };
 
 // The longest words, regular expression and query a tool matches, on the 2 MiB doc: each starts like

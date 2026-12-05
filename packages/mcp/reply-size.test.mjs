@@ -170,6 +170,8 @@ const CASES = [
   // The 2 MiB doc and an empty translation of it: every heading is a section the translation lacks.
   ['translations', 'translations', { docs: [{ name: 'doc.json', doc: DOC }, { name: 'doc.nb.json', doc: { blocks: [] } }] }],
   ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
+  // Twenty docs: each is hashed in full, sorted keys and all; the reply is a short row per doc.
+  ['approvals', 'approvals', { docs: DOCS.slice(0, 20) }],
 ];
 
 /** 'complete' for a reply under the cap whose content is the whole JSON, 'refused' for a size-naming refusal; anything else fails, naming the call. */
