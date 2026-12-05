@@ -48,6 +48,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { isRelative, missingLinks } from './links.js';
 import { isStub } from '../links-create-missing.js';
 import { approvalProblems, approvalsOf } from '../approval.js';
+import { lockedChanged } from '../check-locked.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -57,7 +58,7 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
-             [--affected <ref> [--verbose]]
+             [--affected <ref> [--verbose]] [--locked-changed <ref>]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
@@ -144,6 +145,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            the files or folders given (none: this folder) hold. Links are still judged against the whole folder.
            Goes with --new-since and a baseline; cannot go with --staged or --since
   --verbose  with --affected, print on stderr how many docs it checks and why each is in the set
+  --locked-changed <ref>  also hold each checked doc changed or renamed since the merge base of <ref> and HEAD (renames
+           followed) against itself there, its blocks paired as diff pairs them: each block locked there whose content
+           differs now, or that is gone, is an error (locked locked-changed) naming its first words and the reason
+           meta.locks gives; one unlocked as well says "unlocked and changed". Key order and layout are not changes.
+           Cannot go with --rule
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -169,9 +175,9 @@ ${CONFIG_HELP}
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
---staged, --since, --new-since or --affected outside a git checkout, or an unknown ref.`;
+--staged, --since, --new-since, --affected or --locked-changed outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--max-warnings': 'maxWarnings=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--max-warnings': 'maxWarnings=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--locked-changed': 'lockedChanged=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
@@ -333,7 +339,7 @@ export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
   // The reports place problems by reading each file, and --cache keys docs by file, so they cannot go with stdin.
-  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', lockedChanged: '--locked-changed', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
   const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
@@ -405,6 +411,8 @@ export async function run(args, given) {
   const affected = opts.affected !== undefined;
   if (affected && (opts.staged || opts.since !== undefined)) throw new UsageError(`--affected cannot go with ${opts.staged ? '--staged' : '--since'}: it picks the docs to check itself`);
   if (opts.verbose && !affected) throw new UsageError('--verbose goes with --affected');
+  // --locked-changed's rows are no check's rule, so --rule would hide them all.
+  if (opts.lockedChanged !== undefined && wanted) throw new UsageError('--locked-changed cannot go with --rule');
   const since = opts.since ?? (affected ? undefined : opts.newSince);
   const changed = opts.staged || since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
@@ -524,6 +532,13 @@ export async function run(args, given) {
     stream.add(unread);
     for (const d of docs) stream.add(checks.flatMap((check) => rowsOf(d, check)));
   } else for (const check of checks) for (const d of docs) for (const p of rowsOf(d, check)) problems.push(p);
+  // --locked-changed: each block locked at the ref whose content changed since, an error beside the checks' rows.
+  if (opts.lockedChanged !== undefined) {
+    const got = lockedChanged(opts.lockedChanged, docs);
+    if (got.error) return io.stderr(`portable-doc check: ${got.error}\n`), 2;
+    if (stream) stream.add(got.rows);
+    else for (const p of got.rows) problems.push(p);
+  }
   // A var no checked doc uses is a note, not a problem: it fails nothing.
   if (checks.includes('vars')) {
     const where = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : CONFIG_FILE;
@@ -592,7 +607,7 @@ export async function run(args, given) {
     }
     problems = held.kept;
   }
-  const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
+  const counts = [...checks, ...(opts.lockedChanged === undefined ? [] : ['locked'])].map((check) => count(check, problems.filter((p) => p.check === check).length));
   if (stubs.length) counts.push(`stubs: ${stubs.length} stub doc${stubs.length === 1 ? '' : 's'} not written yet: ${stubs.join(', ')}`);
   // With a baseline, a last line: how many it hid, and how many of its entries are fixed (and pruned).
   if (held) {
