@@ -35,6 +35,7 @@ export const RULE_OPTIONS = {
   'list-sequence': [{ key: 'listSequence', kind: 'switch', choices: ['true', 'false'] }],
   'footnote-overuse': [{ key: 'footnoteOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxNotesPerHundredWords', kind: 'number' }, { key: 'maxNoteWords', kind: 'number' }],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
+  'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
 };
 

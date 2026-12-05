@@ -125,6 +125,7 @@
               "list-sequence",
               "footnote-overuse",
               "heading-repeats-title",
+              "future-tense",
               "alt-redundant",
               "alt-long",
               "terms"
@@ -285,6 +286,10 @@
         "headingRepeatsTitle": {
           "type": "boolean",
           "description": "true to have heading-repeats-title warn on a doc whose first block is a heading that only repeats its title, so pages show the same words twice; lint --fix removes it. The strict profile sets it. Off when unset."
+        },
+        "futureTense": {
+          "type": "boolean",
+          "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
         },
         "altRedundant": {
           "type": "boolean",
@@ -632,6 +637,7 @@
           "list-sequence",
           "footnote-overuse",
           "heading-repeats-title",
+          "future-tense",
           "alt-redundant",
           "alt-long",
           "terms"
