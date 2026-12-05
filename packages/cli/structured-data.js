@@ -41,8 +41,8 @@ function authorsOf(meta) {
   return list.map((a) => text(isMap(a) ? a.name : a)).filter(Boolean).map((name) => ({ '@type': 'Person', name }));
 }
 
-// The folder the breadcrumbs start from: the portable-doc.json's, else the git repo's; null outside both.
-function rootOf(file) {
+/** The folder the breadcrumbs start from: the portable-doc.json's, else the git repo's; null outside both. */
+export function rootOf(file) {
   const dir = path.dirname(fs.realpathSync(file));
   let config = null;
   try {
