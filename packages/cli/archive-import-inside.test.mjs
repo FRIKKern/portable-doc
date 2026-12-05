@@ -44,15 +44,31 @@ test('entryName keeps a plain relative name and refuses ../, a root, a drive, \\
   assert.equal(entryName('a/b/c.png'), 'a/b/c.png');
   assert.equal(entryName('notes-assets/x y.png'), 'notes-assets/x y.png');
   for (const bad of ['../x', 'a/../../x', '..', '/etc/x', 'C:x', 'c:/x', 'a\\..\\x', '\\x', 'a/./b', 'a//b', 'a/', '', 'a\0b', 'a\nb', null, 7]) assert.equal(entryName(bad), null, JSON.stringify(bad));
+  // Nothing an archive names is hidden: a dot folder or file is refused, a note's own .name only with { hidden }.
+  for (const dot of ['.git/config', 'a/.github/workflows/x.yml', '.envrc']) assert.equal(entryName(dot), null, dot);
+  assert.equal(entryName('.draft.json', { hidden: true }), '.draft.json');
+  assert.equal(entryName('../x', { hidden: true }), null);
+  // On Windows: a data stream, a step ending in a dot or a space, a device name.
+  for (const win of ['a.png::$DATA', 'a./b', 'a /b', 'NUL', 'con.txt', 'x/COM1.png']) assert.equal(entryName(win, { windows: true }), null, win);
+  assert.equal(entryName('Setup: part 1.json', { windows: false }), 'Setup: part 1.json');
 });
 
 test('entryWriter writes inside, once per name: the same bytes again pass, other bytes under the same name or a case twin are refused', () => {
   const b = box();
   const write = entryWriter(b.out);
-  write('a/one.png', png);
-  write('a/one.png', png);
-  assert.throws(() => write('a/one.png', Buffer.from('other')), { code: 'EDUPLICATE' });
-  assert.throws(() => write('A/ONE.png', Buffer.from('other')), { code: 'EDUPLICATE' });
+  write('a/one.png', png, 'first');
+  write('a/one.png', png, 'second');
+  assert.throws(() => write('a/one.png', Buffer.from('other'), 'second'), { code: 'EDUPLICATE' });
+  assert.throws(() => write('A/ONE.png', Buffer.from('other'), 'second'), { code: 'EDUPLICATE' });
+  // Names one disk holds as one file: long s and s, final sigma and sigma, NFD and NFC.
+  write('\u017f.json', Buffer.from('1'), 'one');
+  assert.throws(() => write('s.json', Buffer.from('2'), 'two'), { code: 'EDUPLICATE' });
+  write('caf\u00e9.json', Buffer.from('1'), 'one');
+  assert.throws(() => write('cafe\u0301.json', Buffer.from('2'), 'two'), { code: 'EDUPLICATE' });
+  // The same owner may write its name again (import --watch).
+  write('mine.json', Buffer.from('1'), 'me');
+  write('mine.json', Buffer.from('2'), 'me');
+  assert.equal(fs.readFileSync(path.join(b.out, 'mine.json'), 'utf8'), '2');
   assert.throws(() => write('../escape.png', png), { code: 'EOUTSIDE' });
   assert.throws(() => write(path.join(b.outside, 'abs.png'), png), { code: 'EOUTSIDE' });
   assert.deepEqual(fs.readFileSync(path.join(b.out, 'a/one.png')), png);
@@ -159,6 +175,29 @@ test('tar: ../, a root name and a symlink entry are refused; a symlinked folder 
     const c = box();
     fs.symlinkSync(c.outside, path.join(c.out, 'img'), 'dir');
     run(['import', archive, '-o', c.out]);
+    onlyInOut(c);
+  }
+});
+
+test('tar: an entry never overwrites a doc the import wrote, a nested note is not written through a symlinked folder, a dot file is not planted', () => {
+  const b = box();
+  const archive = path.join(b.dir, '..', `clash-${n}.tar`);
+  fs.writeFileSync(archive, tarOf([
+    { name: 'a.md', data: Buffer.from('# A\n\nSee [raw](a.json) and [cfg](.git/config).\n') },
+    { name: 'a.json', data: Buffer.from('{"not":"the doc"}') },
+    { name: '.git/config', data: Buffer.from('[core]\n\tfsmonitor = evil\n') },
+  ]));
+  const r = run(['import', archive, '-o', b.out]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.doesNotMatch(fs.readFileSync(path.join(b.out, 'a.json'), 'utf8'), /not.*the doc/);
+  assert.equal(fs.existsSync(path.join(b.out, '.git')), false);
+  onlyInOut(b);
+  if (symlinks) {
+    const c = box();
+    const nested = path.join(c.dir, '..', `nested-${n}.tar`);
+    fs.writeFileSync(nested, tarOf([{ name: 'img/trip.md', data: Buffer.from('# Trip\n') }]));
+    fs.symlinkSync(c.outside, path.join(c.out, 'img'), 'dir');
+    assert.equal(run(['import', nested, '-o', c.out]).status, 2);
     onlyInOut(c);
   }
 });
