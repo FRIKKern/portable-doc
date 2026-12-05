@@ -312,10 +312,12 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
+| `fountain` | a Fountain screenplay for Highland, Beat or Final Draft | `.fountain` | `writers/fountain.js` | no | yes |
 | `marp` | a Marp slide deck in Markdown, a slide per section, with speaker notes | `.md` | `writers/marp.js` | no | yes |
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
+| `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -1823,6 +1825,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
+| `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
