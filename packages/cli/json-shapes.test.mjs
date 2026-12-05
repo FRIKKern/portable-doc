@@ -79,6 +79,7 @@ const RUNS = {
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },
   report: { args: (d) => ['report', d, '--json', '--no-config'] },
   search: { args: (d) => ['search', 'tides', d, '--json'] },
+  which: { args: (d) => ['which', 'tides', d, '--json'] },
   split: { args: (d) => ['split', `${d}/a.json`, '-o', `${d}/parts`, '--level', '1', '--dry-run', '--json'] },
   stats: { args: (d) => ['stats', d, '--json'] },
   tags: { args: (d) => ['tags', d, '--json'] },
