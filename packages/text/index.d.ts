@@ -41,6 +41,18 @@ export interface TextOptions {
    * success tip; warning warning; danger, loss danger.
    */
   callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
+  /** toMarkdown only: the unordered list marker, '-' (the default), '*' or '+'; a second list in a row still switches it. Round-trip mode refuses all but the default. */
+  bullet?: '-' | '*' | '+';
+  /** toMarkdown only: '*' (the default) or '_' around emphasis; beside a letter or digit it stays '*'. Round-trip mode refuses '_'. */
+  emphasis?: '*' | '_';
+  /** toMarkdown only: '**' (the default) or '__' around strong text; beside a letter or digit it stays '**'. Round-trip mode refuses '__'. */
+  strong?: '**' | '__';
+  /** toMarkdown only: 'atx' (the default, # Title) or 'setext' (levels 1 and 2 underlined with === and ---). Round-trip mode refuses 'setext'. */
+  heading?: 'atx' | 'setext';
+  /** toMarkdown only: '```' (the default) or '~~~' fences code, longer than any run of its character inside. Round-trip mode refuses '~~~'. */
+  fence?: '```' | '~~~';
+  /** toMarkdown only: 'increment' (the default, 1. 2. 3.) or 'one' (every item numbered as the first). Round-trip mode refuses 'one'. */
+  orderedNumbering?: 'increment' | 'one';
   /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.

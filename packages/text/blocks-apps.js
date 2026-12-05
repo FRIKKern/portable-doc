@@ -34,7 +34,7 @@ function chatToolDiff(b, ctx) {
   const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
   const head = `${verb} ${name}(+${added} −${removed})`;
   const rows = lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)).join('\n');
-  return paras(head, ctx.md ? fence(rows, 'diff') : rows);
+  return paras(head, ctx.md ? fence(rows, 'diff', ctx.options.fence) : rows);
 }
 
 function chatTodo(b, ctx) {
@@ -110,7 +110,7 @@ const dash = (s) => (s.trim() === '' ? '—' : s);
 
 function row(b, ctx, value) {
   const label = one(ctx, stringish(b.label));
-  return label === '' ? ctx.start(value) : `${ctx.md ? `**${label}:**` : `${label}:`} ${value}`;
+  return label === '' ? ctx.start(value) : `${ctx.bold(`${label}:`)} ${value}`;
 }
 
 const plain = (b, ctx) => row(b, ctx, one(ctx, dash(stringish(b.value))));
@@ -206,7 +206,7 @@ function equation(b, ctx) {
   // flavor: 'myst': a {math} directive or role (myst-flavor.js).
   if (mystOf(ctx)) return mystEquation(b, tex);
   // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
-  return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
+  return b.display === true ? fence(tex, 'math', ctx.options.fence) : `$${ctx.code(tex)}$`;
 }
 
 /* ── tasks ── */

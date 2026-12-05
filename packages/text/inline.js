@@ -167,6 +167,10 @@ const wikiSource = (target, words) => {
 };
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
+// toMarkdown's emphasis '_' and strong '__': a _ run beside a letter or digit opens or closes
+// nothing, so there the mark is written * or ** (its opening one changed in place, the same length).
+const WORDISH = /[^\s!-/:-@[-`{-~]/u; // all but space and ASCII punctuation, to be safe
+const starred = (d, beside) => (d[0] === '_' && beside !== undefined && WORDISH.test(beside) ? d.replaceAll('_', '*') : d);
 
 // Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
 // isTagName), a %% that would open a comment, and a trailing ^name that would end its block as
@@ -198,12 +202,17 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks) {
+  const open = marks ? { ...OPEN, ...marks } : OPEN;
   let out = '';
   let pending = '';
   const stack = [];
-  const close = (m) => {
-    if (m.url === undefined) return void (out += OPEN[m.key]);
+  const close = (m, next) => {
+    if (m.url === undefined) {
+      const d = starred(m.d, next);
+      if (d !== m.d) out = out.slice(0, m.at) + d + out.slice(m.at + d.length);
+      return void (out += d);
+    }
     // flavor: 'hugo': a link to a relative .json doc is Hugo's ref to its page.
     const shortcode = md && page ? page(m.url) : null;
     if (shortcode) return void (out += `](${shortcode})`);
@@ -231,7 +240,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     }
     let keep = 0;
     while (keep < stack.length && marks.some((m) => m.key === stack[keep].key)) keep++;
-    while (stack.length > keep) close(stack.pop());
+    while (stack.length > keep) close(stack.pop(), (pending + lead + core)[0]);
     out += pending + lead;
     pending = '';
     for (const m of marks) {
@@ -240,8 +249,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
         if (md) out = escapeBang(out) + '[';
         stack.push({ ...m, start: out.length });
       } else {
-        out += OPEN[m.key];
-        stack.push(m);
+        const d = starred(open[m.key], out.at(-1));
+        stack.push({ ...m, d, at: out.length });
+        out += d;
       }
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
@@ -273,12 +283,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * With `jekyll` (flavor 'jekyll'), Markdown escapes what kramdown would read as a table, maths, attributes or a definition.
  * With `gitlab` (flavor 'gitlab'), Markdown escapes what GitLab would read as maths, an include or front matter.
  * With `notion` (flavor 'notion'), Markdown escapes what Notion would read as maths or a toggle.
+ * With `marks` ({ em, strong }, toMarkdown's emphasis and strong), Markdown writes those delimiters.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, marks = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? esc(flat) : flat;
