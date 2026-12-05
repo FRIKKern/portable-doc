@@ -55,6 +55,7 @@ export const EXAMPLES = {
   accessibility: { docs: DOCS },
   anchors: { doc: MOORINGS, before: { ...MOORINGS, blocks: [{ type: 'heading', level: 2, text: 'Mooring' }, para('south-pier', 'Tie up at the south pier.')] } },
   assets: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }, { id: 'logo', type: 'image', src: '../shared/logo.png', alt: 'Harbour office' }] }, name: 'harbour/tides.json' },
+  approvals: { docs: [...DOCS, { name: 'berths.json', doc: { ...MOORINGS, title: 'Berths', meta: { approval: { by: 'Harbour office', date: '2026-11-01', hash: '0'.repeat(64) } } } }] },
   apply_ops: { doc: MOORINGS, ops: [{ op: 'patch-block', id: 'north-pier', patch: { text: 'Tie up at the south pier.' } }] },
   badge: { docs: DOCS, metric: 'problems' },
   bundle: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }] }, name: 'harbour/tides.json', files: [{ path: 'harbour/tide-chart.png', data: 'iVBORw0KGgo=' }] },

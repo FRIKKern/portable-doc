@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromPmWiki: a PmWiki page's source reads as a doc, its addresses pass safeUrl and safeImageUrl, the
+// words of the page stay words, and hostile inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/pmwiki.js';
+import { fromPmWiki } from './pmwiki-import.js';
+
+const t = (value) => ({ type: 'text', value });
+const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+
+const PAGE = `(:title Field guide:)
+! Set up
+!! Gear
+
+'''Bold ''and italic'' done''' and [[https://example.com/b|the site]], [[Camp Site]], [[Trips.Summer]], [[the map -> Main.Map]], https://example.com/a.
+Attach:map.png"The map" and @@mono@@ {+under+} {-gone-} [@a '''b'''@] [=''raw''=] '''''both'''''
+
+* one
+** two
+## three
+* four
+
+:Tent:a place to sleep
+:Pegs:hold it down
+
+||border=1
+||!Name ||!Count ||
+||beans ||[[Pack|4]] ||
+
+[@
+print("{x}")
+@]
+
+----
+
+->A quote that
+->runs on.
+
+ indented code
+ more
+
+(:include Other:) (:include Again:)
+`;
+
+test('a PmWiki page reads as a title, headings, marks, links, an image, nested lists, definitions, a table, code, a divider and a quote', () => {
+  const { doc, notices } = fromPmWiki(PAGE);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, 'Field guide');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'heading', 'paragraph', 'image', 'paragraph', 'list', 'list', 'table', 'code', 'divider', 'blockquote', 'code']);
+  const [h1, h2, para, image, marks, list, terms, table, code, , quote, pre] = doc.blocks;
+  assert.deepEqual([h1, h2], [{ type: 'heading', level: 1, content: [t('Set up')] }, { type: 'heading', level: 2, content: [t('Gear')] }]);
+  assert.deepEqual(para.content, [
+    { type: 'strong', children: [t('Bold '), { type: 'em', children: [t('and italic')] }, t(' done')] },
+    t(' and '),
+    link('https://example.com/b', 'the site'),
+    t(', '),
+    link('./camp-site.json', 'Camp Site'),
+    t(', '),
+    link('./trips-summer.json', 'Trips.Summer'),
+    t(', '),
+    link('./main-map.json', 'the map'),
+    t(', '),
+    link('https://example.com/a', 'https://example.com/a'),
+    t('.'),
+  ]);
+  assert.deepEqual(image, { type: 'image', src: 'map.png', alt: 'The map' });
+  assert.deepEqual(marks.content.filter((n) => n.type !== 'text'), [
+    { type: 'code', value: 'mono' },
+    { type: 'underline', children: [t('under')] },
+    { type: 'strikethrough', children: [t('gone')] },
+    { type: 'code', value: "a '''b'''" },
+    { type: 'strong', children: [{ type: 'em', children: [t('both')] }] },
+  ]);
+  assert.ok(strings(marks).includes(" ''raw'' "), '[= =] keeps its words as written');
+  assert.equal(list.ordered, false);
+  assert.deepEqual(list.items.map((i) => (Array.isArray(i) ? i : i.content)), [[t('one')], [t('four')]]);
+  assert.deepEqual(list.items[0].children.map((l) => [l.ordered, l.items]), [[false, [[t('two')]]], [true, [[t('three')]]]]);
+  assert.deepEqual(terms.items, [[{ type: 'strong', children: [t('Tent')] }, t(': a place to sleep')], [{ type: 'strong', children: [t('Pegs')] }, t(': hold it down')]]);
+  assert.deepEqual(table, { type: 'table', head: [[t('Name')], [t('Count')]], rows: [[[t('beans')], [link('./pack.json', '4')]]] });
+  assert.deepEqual(code, { type: 'code', value: 'print("{x}")' });
+  assert.deepEqual(quote, { type: 'blockquote', content: [t('A quote that runs on.')] });
+  assert.deepEqual(pre, { type: 'code', value: 'indented code\nmore' });
+  assert.equal(JSON.stringify(doc).includes('include'), false, 'directives are left out');
+  assert.deepEqual(notices.map((n) => [n.code, n.importer, n.name, n.count]), [['pmwiki_directive_dropped', 'pmwiki', 'include', 2]]);
+});
+
+test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
+  const { doc } = fromPmWiki('[[javascript:alert(1)|bad]] [[Attach:../secret.pdf|up]] Attach:../x.png"out" [[Attach:/etc/x.pdf|root]]\n');
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  assert.equal(strings(doc.blocks[0]).join(''), 'bad up out root');
+});
+
+test('{ } < > in the page stay text, as written', () => {
+  const { doc } = fromPmWiki("(:title <b>{x}</b>:)\n! <i>{h}</i>\n\nA { brace } and <script>alert(1)</script> and '''<i>'''.\n\n||{y}||<z>||\n");
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, '<b>{x}</b>');
+  assert.deepEqual(doc.blocks[0].content, [t('<i>{h}</i>')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <script>alert(1)</script> and '), { type: 'strong', children: [t('<i>')] }, t('.')]);
+  assert.deepEqual(doc.blocks[2].rows, [[[t('{y}')], [t('<z>')]]]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Packing');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'list']);
+  assert.deepEqual(format.ends, ['pmwiki']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['60,000 nested list markers', `${'*'.repeat(60_000)} top\n${Array.from({ length: 60_000 }, (_, i) => `${'*'.repeat(1 + (i % 100))} word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
+    ["100,000 unclosed ''' runs", `${"'''word ".repeat(50_000)}\n\n${"'''word\n\n".repeat(50_000)}`, { budget: 500_000 }, 'word'],
+    ['an unclosed [@ of 1 MB', `[@\n${'some code here\n'.repeat(70_000)}`, { budget: 500_000 }, 'some code here'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromPmWiki(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ["''a ", "'''a ", '[[a ', '[@a ', '[=a ', '@@a ', '{+a ', '{-a ', '(:a ', 'Attach:', 'http:// ', '||[[', '[@\n', ':a\n', "'"]) {
+    const { doc } = underBudget(1000, () => fromPmWiki(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', '!', '!!!!!!!', '*', '#', ':', '::', '||', '||||', '||!||', '[@', '@]', '[[]]', '[[|]]', '[[->]]', '(::)', '(:title:)', '----', '->', ' ', "''", "'''''", 'http://', '[[#]]', 'Attach:', 'Attach:x.png""']) {
+    assert.equal(validate(fromPmWiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});
