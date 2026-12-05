@@ -75,9 +75,9 @@ function spanLists(value, pointer, out = []) {
   return out;
 }
 
-// `spans` with the text from..to linked to `href`: spans cut where it starts and ends, each part inside
-// keeping its marks, an old link mark replaced.
-function linked(spans, from, to, href) {
+/** `spans` with the text from..to given `change(marks)` as its marks: spans cut where it starts and ends, the
+ * parts outside kept as they were. A part left with no marks has no marks key. */
+export function remarked(spans, from, to, change) {
   const out = [];
   let at = 0;
   for (const span of spans) {
@@ -87,7 +87,11 @@ function linked(spans, from, to, href) {
       const value = span.value.slice(cuts[k] - at, cuts[k + 1] - at);
       if (value === '') continue;
       const piece = { ...span, value };
-      if (k === 1) piece.marks = [...(span.marks ?? []).filter((m) => m?.type !== 'link'), { type: 'link', href }];
+      if (k === 1) {
+        const marks = change(span.marks ?? []);
+        if (marks.length) piece.marks = marks;
+        else delete piece.marks;
+      }
       out.push(piece);
     }
     at = end;
@@ -95,17 +99,17 @@ function linked(spans, from, to, href) {
   return out;
 }
 
-// The spans laid out as `old` (their text before) was: on one line, or one span a line at its indent.
-function laidOut(old, spans) {
+/** The spans laid out as `old` (their text before) was: on one line, or one span a line at its indent. */
+export function laidOut(old, spans) {
   if (!old.includes('\n')) return JSON.stringify(spans);
   const inner = /^\[\s*?\n([ \t]*)/.exec(old)?.[1] ?? '  ';
   const close = /\n([ \t]*)\]$/.exec(old)?.[1] ?? '';
   return `[\n${spans.map((s) => inner + JSON.stringify(s)).join(',\n')}\n${close}]`;
 }
 
-/** The edit of the JSON `text` that links `words`, selected in top-level block `block` at text offset `offset`, to
- * `href`: { start, end, text }, one range so one Undo step, or { error }; the words' nearest place in one span list. */
-export function linkEdit(text, { block, words, offset = 0, href }) {
+/** Where `words`, selected in top-level block `block` at text offset `offset` of the JSON `text`, are: their nearest
+ * place in one span list, { kind, spans, at, start, end, old } (kind the block's type, start..end the list's range in `text`), or { error }. */
+export function wordsIn(text, { block, words, offset = 0 }) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { error: 'the JSON does not parse' };
   const root = Array.isArray(parsed.value) ? '' : '/blocks';
@@ -124,6 +128,14 @@ export function linkEdit(text, { block, words, offset = 0, href }) {
   }
   if (best === null) return { error: 'the selected words are not in one paragraph or item of that block' };
   const range = rangeOfPointer(text, best.list.pointer);
-  const old = text.slice(range.start, range.end);
-  return { start: range.start, end: range.end, text: laidOut(old, linked(best.list.spans, best.at, best.at + words.length, href)) };
+  return { kind: blocks[block].type, spans: best.list.spans, at: best.at, start: range.start, end: range.end, old: text.slice(range.start, range.end) };
+}
+
+/** The edit of the JSON `text` that links `words`, selected in top-level block `block` at text offset `offset`, to
+ * `href`: { start, end, text }, one range so one Undo step, or { error }; each part keeps its marks, an old link replaced. */
+export function linkEdit(text, { block, words, offset = 0, href }) {
+  const found = wordsIn(text, { block, words, offset });
+  if (found.error) return found;
+  const spans = remarked(found.spans, found.at, found.at + words.length, (marks) => [...marks.filter((m) => m?.type !== 'link'), { type: 'link', href }]);
+  return { start: found.start, end: found.end, text: laidOut(found.old, spans) };
 }

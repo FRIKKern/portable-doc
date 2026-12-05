@@ -121,6 +121,7 @@
               "section-empty",
               "code-long",
               "callout-overuse",
+              "chart-caption",
               "contractions",
               "alt-long",
               "terms"
@@ -253,6 +254,10 @@
           "minimum": 0.05,
           "maximum": 0.9,
           "description": "The most of a doc's words its callouts may hold before callout-overuse warns (default 0.2)."
+        },
+        "chartCaption": {
+          "type": "boolean",
+          "description": "true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset."
         },
         "contractions": {
           "enum": [
@@ -584,6 +589,7 @@
           "section-empty",
           "code-long",
           "callout-overuse",
+          "chart-caption",
           "contractions",
           "alt-long",
           "terms"

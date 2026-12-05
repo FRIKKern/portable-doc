@@ -975,6 +975,15 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone` pages let the reader tick off each step of a steps block
+  as done, for long setup guides followed between the page and a terminal:
+  each step gets a checkbox named "Mark step N as done", an "N of M done"
+  line and a Reset button sit above the steps, and ticked steps are muted.
+  The ticks are kept in the reader's own browser, for that page and block,
+  and nothing is sent; where storage is blocked they last for the visit.
+  One fixed script, which holds no doc text, adds the checkboxes, so with
+  scripts off the steps render as before, and print leaves them out.
+  `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -1250,6 +1259,12 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--clean` also deletes each file the last publish wrote, as that record
+  lists it, that this one does not, such as a renamed or deleted doc's old
+  page, and each folder that leaves empty. A file publish did not write is
+  never touched, one changed since is kept unless `--force`, and no symlink
+  is followed. With `--dry-run` it lists them; with no record it deletes
+  nothing and says so.
 - `--incremental` renders again only the pages whose doc changed since the
   last publish, or whose linked doc's title or headings did, and keeps the rest
   as written; a changed option, `portable-doc.json` or portable-doc version
