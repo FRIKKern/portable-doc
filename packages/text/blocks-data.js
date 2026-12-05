@@ -133,20 +133,31 @@ function lineage(b, ctx) {
 
 /* ── heatmap ── */
 
-function heatmap(b, ctx) {
+/** Past this many columns a heatmap is written turned, a row per column, when that is narrower. */
+export const HEATMAP_MAX_COLS = 20;
+
+/**
+ * A heatmap as a table of strings, for every text writer: the column labels the head, the row
+ * labels the first column, each value as a number (fmtNum), and with marginals a Σ column and
+ * row of sums. Never its colours. Over HEATMAP_MAX_COLS columns, and fewer rows than that, it is
+ * turned, with a note saying so. Null when it has no cells.
+ */
+export function heatmapTable(b) {
   const grid = asList(get(b, 'cells'))
     .map((row) => asList(row).map((v) => numeric(v) ?? 0))
     .filter((row) => row.length);
-  if (!grid.length) return noData('heatmap');
+  if (!grid.length) return null;
   const rowLabels = asList(get(b, 'rowLabels')).map(shown);
   const colLabels = asList(get(b, 'colLabels')).map(shown);
   const marginals = get(b, 'marginals') === true;
   const cols = maxOf(grid.map((r) => r.length));
-  const gutter = rowLabels.length > 0 || marginals;
-  const head = [...(gutter ? [''] : []), ...Array.from({ length: cols }, (_, j) => colLabels[j] ?? numberText(j + 1)), ...(marginals ? ['Σ'] : [])];
+  const turn = cols > HEATMAP_MAX_COLS && grid.length < cols;
+  const gutter = rowLabels.length > 0 || marginals || turn;
+  const rowName = (i) => rowLabels[i] ?? (turn ? numberText(i + 1) : '');
   const sum = (xs) => xs.reduce((a, v) => a + v, 0);
-  const rows = grid.map((row, i) => [
-    ...(gutter ? [rowLabels[i] ?? ''] : []),
+  let head = [...(gutter ? [''] : []), ...Array.from({ length: cols }, (_, j) => colLabels[j] ?? numberText(j + 1)), ...(marginals ? ['Σ'] : [])];
+  let rows = grid.map((row, i) => [
+    ...(gutter ? [rowName(i)] : []),
     ...Array.from({ length: cols }, (_, j) => (j < row.length ? fmtNum(row[j]) : '')),
     ...(marginals ? [fmtNum(sum(row))] : []),
   ]);
@@ -154,7 +165,21 @@ function heatmap(b, ctx) {
     const colSums = Array.from({ length: cols }, (_, j) => sum(grid.map((r) => r[j] ?? 0)));
     rows.push(['Σ', ...colSums.map(fmtNum), fmtNum(sum(colSums))]);
   }
-  return tableOut(head.map((s) => one(ctx, s)), rows.map((r) => r.map((s) => one(ctx, s))), ctx.md);
+  let note = '';
+  if (turn) {
+    const all = [head, ...rows];
+    [head, ...rows] = head.map((_, j) => all.map((r) => r[j]));
+    note = `Rows and columns swapped: ${numberText(cols)} columns read as rows.`;
+  }
+  // Every column but the labels holds numbers, right-aligned as the renderer's sums are.
+  const right = head.map((_, i) => i).filter((i) => !gutter || i > 0);
+  return { head, rows, right, note };
+}
+
+function heatmap(b, ctx) {
+  const t = heatmapTable(b);
+  if (!t) return noData('heatmap');
+  return paras(ctx.wrap(ctx.text(t.note)), tableOut(t.head.map((s) => one(ctx, s)), t.rows.map((r) => r.map((s) => one(ctx, s))), ctx.md, t.right));
 }
 
 /* ── chart: its title, then the series as a table ── */

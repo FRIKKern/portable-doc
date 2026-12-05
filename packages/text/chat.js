@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
-// Headings become bold lines, tables aligned text in a code fence, images their alt and address,
+// Headings become bold lines, tables and heatmaps aligned text in a code fence, images their alt and address,
 // a terminal its title, its code in a fence and its footer.
 // Any other block (a diagram, a stat, tabs, steps, a footnote) is its words as the plain-text
 // writer (toPlainText) writes them, escaped, so the word test (writers-keep-words.test.mjs) holds
@@ -12,6 +12,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { emailHref } from './email-html.js';
+import { heatmapTable } from './blocks-data.js';
 import { codeValue, inlineText, leafValue } from './inline.js';
 import { texText } from './tex-text.js';
 import { toPlainText } from './index.js';
@@ -180,6 +181,8 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // A heatmap's numbers as the plain-text grid, in a fence so its columns stay aligned.
+    case 'heatmap': return heatmapTable(b) ? { fence: '', lines: f.raw(toPlainText([b]).replace(/\n+$/, '')).split('\n') } : asText(f, b);
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }

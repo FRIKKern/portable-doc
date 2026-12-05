@@ -9,6 +9,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
+import { heatmapTable } from './blocks-data.js';
 import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
@@ -206,6 +207,20 @@ function table(b) {
 }
 
 /**
+ * A heatmap as its numbers, never its colours: a table of the column labels over each row's label
+ * and values, the Σ sums when it has marginals, the numbers right-aligned (heatmapTable).
+ */
+function heatmap(b) {
+  const t = heatmapTable(b);
+  if (!t) return '';
+  const at = (i) => (t.right.includes(i) ? ['text-align:right', ' align="right"'] : ['text-align:left', ' align="left"']);
+  const td = (name, style, c, i) => tag(name, `${style};${at(i)[0]}`, escapeHtml(c), at(i)[1]);
+  const thead = `<thead><tr>${t.head.map((c, i) => td('th', S.th, c, i)).join('')}</tr></thead>`;
+  const tbody = `<tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => td('td', S.td, c, i)).join('')}</tr>`).join('')}</tbody>`;
+  return (t.note ? tag('p', S.p, escapeHtml(t.note)) : '') + tag('table', S.table, thead + tbody, ' role="presentation"');
+}
+
+/**
  * A task board or list's stored snapshot (never a query): the list's title and counts, then each
  * status as a bold label and count over its tasks, each ticked (☑) when done, else a box (☐).
  */
@@ -239,6 +254,7 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    case 'heatmap': return heatmap(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
