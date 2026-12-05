@@ -133,6 +133,7 @@
               "link-empty",
               "contractions",
               "alt-redundant",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -354,6 +355,10 @@
             "minLength": 1
           },
           "description": "Phrases alt-redundant leaves alone, from its list or lint.altRedundantAdd, such as \"icon of\"."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -689,6 +694,7 @@
           "link-empty",
           "contractions",
           "alt-redundant",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]
