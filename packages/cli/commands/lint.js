@@ -160,6 +160,8 @@ allowIn glob (internal/**) takes is left alone. --fix leaves it.
 With lint.equationDescription true, a display equation with no alt or caption, no paragraph straight
 before it ending in a colon or saying equation, formula or where, and none straight after it saying
 so, is equation-description; inline maths is left alone. --fix leaves it: write the words.
+An action block with no label, a vague one ("Click here"), or an empty, placeholder or unsafe address
+(javascript:, data:, a bare path), which writers show as words alone, is action-label; --fix leaves it.
 With lint.timeRelative true, a word that goes stale (currently, recently, new, soon, latest, today,
 next month, this year and the like) in a sentence with no ISO date or version number is time-relative;
 lint.timeRelativeAdd and lint.timeRelativeRemove change the list, a doc whose meta.lang is not English
@@ -185,7 +187,7 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
              link-target-mismatch, hidden-characters, banned-words, heading-form,
-             equation-description, time-relative, alt-long, terms
+             equation-description, action-label, time-relative, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

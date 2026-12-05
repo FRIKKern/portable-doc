@@ -397,6 +397,10 @@ export const LINT_EXAMPLES = {
     fails: [para('The tide tables are on the harbour office wall.'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
     fixed: [para('The height of the tide is given by:'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a harbour tour', href: 'javascript:book()' }],
+    fixed: [{ type: 'action', label: 'Book a harbour tour', href: 'https://example.com/harbour-tour' }],
+  },
   'time-relative': {
     options: { timeRelative: true },
     config: { lint: { timeRelative: true } },

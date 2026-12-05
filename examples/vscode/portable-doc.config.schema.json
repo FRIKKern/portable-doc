@@ -139,6 +139,7 @@
               "banned-words",
               "heading-form",
               "equation-description",
+              "action-label",
               "time-relative",
               "alt-long",
               "terms"
@@ -810,6 +811,7 @@
           "banned-words",
           "heading-form",
           "equation-description",
+          "action-label",
           "time-relative",
           "alt-long",
           "terms"
