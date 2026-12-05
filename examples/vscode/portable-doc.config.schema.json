@@ -115,6 +115,7 @@
               "image-heavy",
               "date-format",
               "literal-markdown",
+              "typography",
               "emphasis-overuse",
               "id-style",
               "alt-long",
@@ -191,6 +192,21 @@
           "minimum": 50,
           "maximum": 20000,
           "description": "The most kilobytes an image may weigh before image-heavy warns (default 500): a local file in the doc's folder, or a data: image in MCP and the playground."
+        },
+        "quotes": {
+          "enum": [
+            "any",
+            "curly",
+            "straight"
+          ],
+          "description": "The quotes typography holds a doc to: curly (“ ”, « » or „ “ by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset."
+        },
+        "dash": {
+          "enum": [
+            "en",
+            "em"
+          ],
+          "description": "The dash typography writes for -- or --- between words: en (–, the default) or em (—)."
         },
         "maxShare": {
           "type": "number",
@@ -520,6 +536,7 @@
           "image-heavy",
           "date-format",
           "literal-markdown",
+          "typography",
           "emphasis-overuse",
           "id-style",
           "alt-long",
