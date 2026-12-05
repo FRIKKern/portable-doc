@@ -133,6 +133,10 @@ headings are left alone, and --fix writes the other form, but not an it's or I'd
 With lint.altRedundant true (the strict profile sets it), alt text opening on "Image of", "Picture of",
 "Screenshot of" or the like, or only "image", is alt-redundant, as screen readers already say "image";
 lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions are left alone.
+A zero-width space, joiner or BOM or a soft hyphen inside a word, a bidi control (U+202A to U+202E,
+U+2066 to U+2069), or a Cyrillic or Greek lookalike in a Latin word is hidden-characters, named by code
+point and character; code is checked for bidi controls only. --fix removes all but the lookalikes, ids,
+code, and bidi beside right-to-left text in a doc whose meta.lang is right-to-left.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -153,7 +157,7 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             alt-long, terms
+             hidden-characters, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -182,7 +186,8 @@ A note is read as import reads it, so block paths in the output are its imported
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
              naming each one left and why, unwrap a link to no address, "#", "#!" or
-             javascript:void(0), keeping its words as plain text,
+             javascript:void(0), keeping its words as plain text, remove zero-width characters,
+             soft hyphens and bidi controls from the words (hidden-characters),
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes

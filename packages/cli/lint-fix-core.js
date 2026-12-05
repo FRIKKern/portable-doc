@@ -17,6 +17,8 @@
 // with no language gets the one its code clearly reads as; one too short or unclear is left, with why. An api-endpoint
 // method in lower case is uppercased, and a {placeholder} of its path no param names gets a path param stub.
 // A link to no address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
+// Zero-width characters and soft hyphens inside words and bidi controls are removed, but bidi beside right-to-left
+// text in a right-to-left doc (hidden-characters).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
@@ -34,6 +36,7 @@ import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
 import { fixEmptyLinks } from './lint-link-empty.js';
+import { fixHiddenChars } from './lint-hidden-chars.js';
 import { fixVagueLinks } from './lint-link-vague.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
@@ -174,8 +177,11 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   // Before empty paragraphs go too; it only sets a method and adds params, so it moves no block.
   const endpoints = skip.has('api-endpoint-params') ? [] : fixApiEndpoints(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
-  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography')) || (prose.futureTense === true && !skip.has('future-tense')) || (prose.latinAbbreviations === true && !skip.has('latin-abbreviations'));
+  const wording = !skip.has('hidden-characters') || !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography')) || (prose.futureTense === true && !skip.has('future-tense')) || (prose.latinAbbreviations === true && !skip.has('latin-abbreviations'));
   const before = wording ? anchors(outline(blocks)) : [];
+  // Before the word fixes, so a term or a doubled word a hidden character split is whole for them; a heading whose
+  // anchor it moves keeps the old one as its id, as the word fixes do.
+  const hidden = skip.has('hidden-characters') ? [] : fixHiddenChars(blocks, prose.lang);
   // Again until a round fixes nothing, so a second fix finds nothing: a recased heading can make a
   // term ("node setup" -> "Node Setup"), a term a doubled word, and "the the the" loses one word a round.
   const words = [];
@@ -194,7 +200,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     if (!found.length) break;
     for (const fix of found) words.push(fix);
   }
-  if (words.length) keepAnchors(blocks, before);
+  if (words.length || hidden.length) keepAnchors(blocks, before);
   // After the word fixes, so their paths into the list's item are the doc's as given; the paragraph keeps the list's path.
   const lists = skip.has('list-single-item') ? [] : fixSingleItemLists(blocks);
   // In place too, at the same path: with prose.listSequence true, a bullet list that reads as steps becomes a numbered one.
@@ -227,6 +233,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of redundant.fixes) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of unwrapped) fixes.push(fix);
+  for (const fix of hidden) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
   for (const fix of endpoints) fixes.push(fix);
   return { blocks, fixes, left: [...vague.left, ...code.left, ...redundant.left] };
