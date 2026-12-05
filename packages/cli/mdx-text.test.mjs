@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mdxAttr, mdxCode, mdxText } from './mdx-text.js';
+import { markdownUrl } from './markdown-text.js';
+import { starlightAsset, starlightMdx } from './publish-starlight.js';
 
 test('mdxText escapes each { } < >, so no expression or JSX opens; other text is as written', () => {
   assert.equal(mdxText("{process.getBuiltinModule('child_process').execSync('id')}"), "\\{process.getBuiltinModule('child_process').execSync('id')\\}");
@@ -21,4 +23,23 @@ test('mdxAttr quotes plain words and writes anything else as a string expression
   assert.equal(mdxAttr('Install'), '"Install"');
   assert.equal(mdxAttr('a "b" {c}'), '{"a \\"b\\" {c}"}');
   assert.equal(mdxAttr('x\u2028y'), '{"x\u2028y"}');
+});
+
+test('mdxText escapes a backslash too, so \\{ never opens an expression', () => {
+  assert.equal(mdxText('\\{alert(1)//}'), '\\\\\\{alert(1)//\\}');
+});
+
+test('publish --to starlight copies only image files: no .mkd, .mdown or other page Astro would build', () => {
+  for (const rel of ['a.png', 'b/c.JPG', 'd.webp', 'e.svg']) assert.equal(starlightAsset(rel), true, rel);
+  for (const rel of ['x.mkd', 'x.mkdn', 'x.mdown', 'x.mdwn', 'x.md', 'x.astro', 'x.html', 'x.mjs', 'x']) assert.equal(starlightAsset(rel), false, rel);
+});
+
+test('starlight front matter writes C1 controls, DEL and U+FFFE as escapes YAML reads', () => {
+  const mdx = starlightMdx({ meta: { description: 'c\u009fd' }, blocks: [] }, 'a\u0085b\u007f\ufffe', 1);
+  assert.doesNotMatch(mdx, /[\x7f-\x9f\ufffe]/);
+  assert.match(mdx, /title: "a\\u0085b\\u007f\\ufffe"/);
+});
+
+test('markdownUrl percent-encodes what would end a hover link and start another', () => {
+  assert.equal(markdownUrl('file:///d/a)[x](command:foo).json'), 'file:///d/a%29%5Bx%5D%28command:foo%29.json');
 });
