@@ -30,6 +30,12 @@ export const keeps = {
         ['stray', "the editor's export writes no {#id}; a Markdown host slugs a heading's words its own way: -1 for a repeat, a dash kept per space, its own id lost"],
       ],
     },
+    'block-coverage': {
+      excused: ['chat-tool-diff', 'master-ref', 'video'].map((type) => [
+        type,
+        "the synced editor's export (packages/editor, decision 0012) writes the block as a note that it is not included in Markdown export; Barkpark writes it, so it is fixed there first",
+      ]),
+    },
     'block-ids': {
       excused: [
         ['block', "the editor's export writes a block as Markdown with no <a id> before it"],
