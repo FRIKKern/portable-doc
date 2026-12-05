@@ -25,6 +25,7 @@ import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js'
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
+import { exceededLine, maxWarningsOf, warningsAgainst } from '../max-warnings.js';
 import { configTarget, maxOf, suggestFlags, suggestion, suggestionText, writeSuggestion } from '../lint-suggest-config.js';
 
 export { RULES };
@@ -145,6 +146,11 @@ or an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin w
 hidden-characters, each by code point and character; a bidi control in right-to-left words or a
 meta.lang right-to-left doc, and a joiner in an emoji or another script, are left alone. --fix takes
 the invisible ones out of text and leaves lookalikes, ids and code to you.
+With lint.headingForm imperative, gerund or consistent, a heading opening in another form than its
+siblings (the headings of its level under one parent; with consistent, the form most of them use) is
+heading-form, as "Configuring" among "Install the CLI" and "Run a check"; one opening with neither,
+such as "Overview", is left alone, and so are docs not in English and meta.kind reference or glossary.
+--fix leaves it: reword the heading.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -165,10 +171,14 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             link-target-mismatch, hidden-characters, alt-long, terms
+             link-target-mismatch, hidden-characters, heading-form, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
+  --max-warnings <n>  let warnings (problems of a rule lint.severity does not set to error) pass up to n, a
+             whole number from 0, exiting 0, and exit 1 with "N warnings, more than the allowed M" past it;
+             an error fails as before; portable-doc.json's lint.maxWarnings sets it for every run; with --json,
+             print { problems, maxWarnings, warnings, exceeded } (--format ndjson: on its summary line)
   --summary  after the problems, print a table of each rule with its severity, problems and the docs it is
              in, most problems first, then the 10 docs with the most problems, then the totals, in 80
              columns; with --json, print { problems, summary }, summary as { rules: [{ rule, severity,
@@ -226,7 +236,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--summary': 'summary', '--summary-only': 'summaryOnly', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--suggest-config': 'suggestConfig', '--max': 'max=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--max-warnings': 'maxWarnings=', '--summary': 'summary', '--summary-only': 'summaryOnly', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--suggest-config': 'suggestConfig', '--max': 'max=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.allowHosts` as lint.allowHosts, `options.dateFormat` as lint.dateFormat. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -284,6 +294,8 @@ export async function run(args, given) {
   if (summed && (compact || opts.dryRun)) throw new UsageError(`${summed} cannot go with ${compact ? '--format' : '--dry-run, which lints nothing'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
+  // --max-warnings (or lint.maxWarnings): warnings pass up to a count; not under --suggest-config, which lints for advice.
+  const maxWarnings = suggest ? undefined : maxWarningsOf(opts.maxWarnings, config);
   // --suggest-config runs every rule: the config's ignore, only and off ones too.
   const ignore = suggest ? new Set() : offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
   const max = maxWords(o.maxWords);
@@ -354,8 +366,12 @@ export async function run(args, given) {
     }
     return failed ? 2 : 0;
   }
-  const found = docs.some((d) => d.problems?.length);
-  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0);
+  const reported = docs.flatMap((d) => d.problems ?? []);
+  const over = maxWarnings === undefined ? null : warningsAgainst(reported, maxWarnings, (p) => p.severity !== 'error');
+  // With a maximum, only errors fail by themselves; warnings fail past the count.
+  const found = over ? over.exceeded || reported.some((p) => p.severity === 'error') : reported.length > 0;
+  if (over?.exceeded) io.stderr(exceededLine(over));
+  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0, over ? { maxWarnings, exceeded: over.exceeded } : {});
   if (compact) {
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
     say(compactLines(rows, placed));
@@ -363,11 +379,11 @@ export async function run(args, given) {
     // One doc: its problems; one that failed: its error row under --json, so stdout is always JSON, else stderr said it.
     const listed = one && !failed ? docs[0].problems : docs;
     const text = docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join('');
-    if (!summed) say(opts.json ? jsonText(listed) : text);
+    if (!summed) say(opts.json ? jsonText(over ? { problems: listed, ...over } : listed) : text);
     else {
       // --summary counts the problems as reported: lint.severity's severities, off rules and --ignore left out.
       const s = problemSummary(docs.flatMap((d) => (d.problems ?? []).map((p) => ({ file: d.file, ...p }))), docs.length);
-      if (opts.json) say(jsonText(opts.summaryOnly ? { summary: s } : { problems: listed, summary: s }));
+      if (opts.json) say(jsonText({ ...(opts.summaryOnly ? {} : { problems: listed }), summary: s, ...(over ?? {}) }));
       else say((opts.summaryOnly || !text ? '' : `${text}\n`) + summaryText(s));
     }
   }

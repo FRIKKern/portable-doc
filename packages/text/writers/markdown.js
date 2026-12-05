@@ -55,6 +55,12 @@ export const keeps = {
     expandables: {
       marks: { mark: /^\*\*(.+)\*\*$/m },
     },
+    'eyebrow-badge': {
+      drops: [
+        ['tone', "a badge's colour: its tone is written as a word in its brackets, so no meaning rides on colour alone"],
+        ['anchor', "a badge's placement: under the byline or in the flow, a layout Markdown has no place for"],
+      ],
+    },
     headings: {
       read: true,
     },

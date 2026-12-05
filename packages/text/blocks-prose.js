@@ -283,9 +283,32 @@ const action = (b, ctx) => ctx.start(linked(ctx, ctx.text(str(b.label), { oneLin
  */
 export const unknown = (b, ctx) => ctx.inline(spaced(unknownPieces(b)));
 
-const preGateBadge = (b, ctx) => ctx.line(str(b.label));
+/**
+ * A pre-gate badge's words as the React renderer reads them: its label, its tone (warning, else
+ * neutral: any other value draws the neutral badge) and its title, the hover text it shows.
+ */
+export function badgeWords(b) {
+  return { label: str(b.label).trim(), tone: str(b.tone) === 'warning' ? 'warning' : 'neutral', title: str(b.title).trim() };
+}
 
-const eyebrow = paragraph;
+/** A badge's label and tone in brackets, "[label: tone]": the tone word always, never colour alone. */
+export const badgeHead = (label, tone) => `[${label === '' ? tone : `${label}: ${tone}`}]`;
+
+// "[Beta: warning] its title", or nothing when it has neither label nor title. Its placement
+// (anchor: byline tucks it under the byline) and its colour are styling no text format has.
+function preGateBadge(b, ctx) {
+  const { label, tone, title } = badgeWords(b);
+  if (label === '' && title === '') return '';
+  const one = (s) => ctx.text(s, { oneLine: true });
+  return ctx.wrap(`${badgeHead(one(label), tone)}${title === '' ? '' : ` ${one(title)}`}`);
+}
+
+// A kicker above the heading it introduces: an italic line in Markdown, a plain line in text.
+function eyebrow(b, ctx) {
+  const t = ctx.inline(body(b), { oneLine: ctx.md }).trim();
+  if (t === '') return '';
+  return (ctx.md ? `*${t}*` : ctx.wrap(t)) + blockIdOf(ctx, b);
+}
 
 export const proseHandlers = {
   heading,
