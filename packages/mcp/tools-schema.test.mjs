@@ -147,6 +147,7 @@ const SAMPLES = {
   },
   redact: { args: { allow: [['press@example.com']] } },
   accessibility: { base: { docs: NAMED } },
+  badge: { base: { docs: NAMED, metric: 'problems' }, args: { label: ['docs health'] } },
   related: { base: { docs: NAMED } },
   duplicates: { base: { docs: NAMED }, args: { similarity: [0.5, 0.75, 1] } },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
