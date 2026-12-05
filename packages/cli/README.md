@@ -275,7 +275,8 @@ and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
 the strict profile and site settings (`index` and `root`), and
 `package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
 fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
-No prompt is asked, an existing file is kept without `--yes`, and the result
+No prompt is asked, an existing file is kept without `--yes`, an existing
+`package.json` keeps its own keys and gains the two scripts, and the result
 passes `check`. An unknown name lists the templates.
 
 ## Doctor
