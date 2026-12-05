@@ -5,7 +5,7 @@
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { badgeHead, badgeWords, body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
@@ -39,6 +39,7 @@ const S = {
   th: `border-bottom:2px solid ${INK};padding:8px 12px;vertical-align:bottom;font-size:13px;letter-spacing:0.02em;color:${MUTED};text-transform:uppercase;font-weight:600`,
   td: `border-bottom:1px solid ${RULE};padding:10px 12px;vertical-align:top`,
   callout: `border:1px solid ${RULE};border-radius:12px;padding:18px 22px 20px;color:${INK};margin:20px 0`,
+  eyebrow: `margin:0 0 6px;font-family:${FONT};font-size:12px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED}`,
   calloutHead: `font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED};margin:0 0 6px`,
   details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
   summary: 'cursor:pointer;font-weight:bold',
@@ -134,6 +135,20 @@ const paragraph = (b) => {
   const text = inline(body(b));
   return text === '' ? '' : tag('p', S.p, text);
 };
+
+// A kicker as small uppercase text directly above the heading it introduces.
+const eyebrow = (b) => {
+  const text = inline(body(b));
+  return text === '' ? '' : tag('p', S.eyebrow, text);
+};
+
+// A pre-gate badge as "[label: tone]" in its tone's colour, the tone word written too, then its title.
+function badge(b) {
+  const { label, tone, title } = badgeWords(b);
+  if (label === '' && title === '') return '';
+  const head = `<strong style="color:${TONES[tone]}">${badgeHead(escapeHtml(label), tone)}</strong>`;
+  return tag('p', S.p, title === '' ? head : `${head} ${escapeHtml(title)}`);
+}
 
 function listItem(item, depth) {
   const head = inline(isMap(item) ? bodyOf(item, 'list.items[]') : item);
@@ -265,6 +280,8 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'eyebrow': return eyebrow(b);
+    case 'pre-gate-badge': return badge(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
     case 'route': return route(b);
