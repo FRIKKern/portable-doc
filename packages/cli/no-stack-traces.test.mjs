@@ -60,7 +60,7 @@ const SHAPES = {
   accessibility: [['F']], anchors: [['F']], append: [['F', '--from', 'C'], ['C', '--from', 'F']], bundle: [['F'], ['F', '-o', 'OUT/doc.pdoc.zip']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], badge: [['F', '--metric', 'problems'], ['F', '--metric', 'docs', '-o', 'OUT/docs.svg']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], changelog: [['F', '--since', 'HEAD']], check: [['F']], cite: [['F']], config: [['F']],
   convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']],
   digest: [['F', '--since', '2026-11-01', '--base-url', 'https://example.com']], feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
-  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], init: [['F']], links: [['F']], lint: [['F']],
+  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], inventory: [['F'], ['F', '-o', 'OUT/inventory.csv']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'merge-file': [['F', 'C', 'C'], ['C', 'F', 'C'], ['C', 'C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
   replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
@@ -70,7 +70,7 @@ const SHAPES = {
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.
 const WRITES = {
   append: [['RODOC', '--from', 'C', '--write']], book: [['C', '-o', 'RO/book.epub']], bundle: [['C', '-o', 'RO/doc.pdoc.zip']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
-  index: [['C', '-o', 'RO/search.json']], merge: [['C', 'C', '-o', 'RO/out.json']], 'merge-file': [['C', 'C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
+  index: [['C', '-o', 'RO/search.json']], inventory: [['C', '-o', 'RO/inventory.csv']], merge: [['C', 'C', '-o', 'RO/out.json']], 'merge-file': [['C', 'C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
   replace: [['Tide', 'Ebb', 'RODOC', '--write']], schema: [['-o', 'RO/schema.json']], set: [['RODOC', '/blocks/1', 'text=Ebb']], split: [['C', '-o', 'RO/parts']],
   tasks: [['C', '--ics', '-o', 'RO/tasks.ics']], toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']], redact: [['C', '-o', 'RO/out.json']],
 };
