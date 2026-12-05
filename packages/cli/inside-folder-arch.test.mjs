@@ -15,7 +15,7 @@ const FS = String.raw`['"\x60](?:node:)?fs(?:\/promises)?['"\x60]`;
 const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`, String.raw`\(\s*${FS}\s*\)`].join('|'));
 
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
-const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'master-ref.js', 'rename-folder.js'];
+const CONTAINED = ['commands/book.js', 'commands/publish.js', 'data-images.js', 'links-create-missing.js', 'lint-fix.js', 'lint-image-file.js', 'lsp-image-hover.js', 'master-ref.js', 'rename-folder.js'];
 
 // Modules that keep node:fs to find and stat files (the config search walks up from the working folder) but read
 // no file's contents with it: every read goes through readInside.
@@ -44,7 +44,6 @@ const LEGACY = new Set([
   'commands/apply.js',
   'commands/approve.js',
   'commands/badge.js',
-  'commands/book.js',
   'commands/bundle.js',
   'commands/cards.js',
   'commands/changelog.js',
@@ -102,7 +101,6 @@ const LEGACY = new Set([
   'config.js',
   'confluence-html-import.js',
   'convert-watch.js',
-  'data-images.js',
   'diff-as-block.js',
   'diff-html.js',
   'doctor-files.js',
@@ -128,10 +126,8 @@ const LEGACY = new Set([
   'index.js',
   'joplin-import.js',
   'keep-import.js',
-  'links-create-missing.js',
   'links-fix.js',
   'links-suggest.js',
-  'lint-image-file.js',
   'lint-suggest-config.js',
   'lsp-backlinks.js',
   'lsp-baseline.js',
@@ -142,7 +138,6 @@ const LEGACY = new Set([
   'lsp-fix-all-folder.js',
   'lsp-fix-links-folder.js',
   'lsp-heading-rename.js',
-  'lsp-image-hover.js',
   'lsp-link-hover.js',
   'lsp-move-section.js',
   'lsp-navigate.js',

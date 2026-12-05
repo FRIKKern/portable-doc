@@ -2,9 +2,9 @@
 // `links --create-missing`: a stub doc for each [[wikilink]] or relative .json link whose doc is not written yet,
 // so a team can link first and write later, as a wiki's red link allows. Only inside the folder given; never over a file.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { slug } from './anchors.js';
+import { existsInside, insideFolder, writeInside } from './inside-folder.js';
 import { isRelative, links, target } from './link-list.js';
 import { UsageError, jsonText, load, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -25,18 +25,6 @@ const titleOf = (file) => {
   const words = path.basename(file).replace(/\.json$/i, '').replace(/[-_]+/g, ' ').trim() || 'Untitled';
   return words[0].toUpperCase() + words.slice(1);
 };
-
-/** Whether `at` lies under the folder `root`, both read through their real paths (a symlinked folder that leaves it does not). */
-function inside(root, at) {
-  let up = at;
-  while (!fs.existsSync(up) && path.dirname(up) !== up) up = path.dirname(up);
-  try {
-    const rel = path.relative(fs.realpathSync(root), path.join(fs.realpathSync(up), path.relative(up, at)));
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-  } catch {
-    return false;
-  }
-}
 
 // A link back to `from` written from the folder of `at`.
 const backLink = (at, from) => {
@@ -77,8 +65,9 @@ export async function createMissing(inputs, io, { dryRun = false, template, near
   const plans = new Map(); // a stub's absolute path → { at, shownAt, title, from }
   const byTitle = new Map(); // a [[title]]'s lower-cased name → its stub's path, so the folder makes it once
   const plan = (at, title, l) => {
-    if (fs.existsSync(at) || !inside(l.root, at)) return;
-    if (!plans.has(at)) plans.set(at, { at, shownAt: path.join(l.root, path.relative(path.resolve(l.root), at)), title, from: new Set() });
+    // Only a name inside the root by real path (no ../, no symlinked folder out), and nothing there yet.
+    if (insideFolder(l.root, at) === null || existsInside(l.root, at)) return;
+    if (!plans.has(at)) plans.set(at, { at, root: l.root, shownAt: path.join(l.root, path.relative(path.resolve(l.root), at)), title, from: new Set() });
     plans.get(at).from.add(path.resolve(l.file));
     return at;
   };
@@ -105,8 +94,7 @@ export async function createMissing(inputs, io, { dryRun = false, template, near
       continue;
     }
     try {
-      fs.mkdirSync(path.dirname(p.at), { recursive: true });
-      fs.writeFileSync(p.at, jsonText(p.doc), { flag: 'wx' });
+      writeInside(p.root, p.at, jsonText(p.doc), { exclusive: true });
       written++;
       io.stdout(`created ${shown(p.shownAt)}\n`);
     } catch (error) {
