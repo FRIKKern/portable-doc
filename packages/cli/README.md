@@ -1636,6 +1636,18 @@ commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
 is imported on both sides, as below.
 
+### Since its approval
+
+`diff <file> --since-approval` compares a doc on disk with the version that was
+last approved: the newest commit in the file's git history (renames followed, at
+most 500 commits back) where its `meta.approval` hash matches its
+content then, so an approver asked to approve again reads only what changed.
+The old side is named `<file>@<commit>`, its short hash. It goes with
+`--json`, `--markdown` (a review comment), `--stat`, `--text`, `--html`
+and `--ignore-ids`, not with `--rev`, `--git` or stdin (exit 2). A doc with no
+`meta.approval`, or none committed approved, exits 2 saying why; git runs
+without a shell.
+
 ### Notes, pages and notebooks
 
 ```console

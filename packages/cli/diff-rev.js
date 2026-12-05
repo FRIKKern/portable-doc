@@ -8,7 +8,7 @@ import { readWords, utf8Text } from './shared.js';
 import { shown } from './words.js';
 
 // git's stdout as bytes, or null when git fails, is not installed or the folder does not exist.
-function git(args, cwd) {
+export function git(args, cwd) {
   try {
     return execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 30 });
   } catch {
