@@ -37,6 +37,7 @@ import { addSrcset } from '../render-srcset.js';
 import { NOTE_SCRIPT, NOTE_STYLE, markNotes } from '../render-note-popovers.js';
 import { CITE_SCRIPT, CITE_STYLE, entryAttributes, linkEntries, markEntries } from '../render-cite-popovers.js';
 import { STEP_SCRIPT, STEP_STYLE, stepBlocks, wantsStepChecks } from '../render-step-checks.js';
+import { FOLD_SCRIPT, FOLD_STYLE, foldLevel, foldSections } from '../render-collapsible.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -60,7 +61,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -89,6 +90,10 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         folders under its portable-doc.json (else git) folder, each linking to that
                         folder's index.html when it has an index.json; meta.breadcrumbs true too
   --no-breadcrumbs      with --standalone: no breadcrumb trail, even with meta.breadcrumbs true
+  --collapsible <n>     with --standalone: each section at heading level n, 1 to 6, folds into a
+                        details that opens and closes, with Expand all and Collapse all buttons;
+                        meta.collapsible n too; print opens them all
+  --open                with --collapsible: the folded sections start open, not closed
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -159,7 +164,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--collapsible': 'collapsible=', '--open': 'open', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -189,6 +194,10 @@ export async function run(args, io) {
     if (on && (!opts.standalone || format !== 'html')) throw new UsageError(`${flag} is for --format html --standalone`);
   }
   if (opts.breadcrumbs && opts.noBreadcrumbs) throw new UsageError('--breadcrumbs and --no-breadcrumbs cannot go together; give one');
+  for (const [flag, on] of [['--collapsible', opts.collapsible !== undefined], ['--open', opts.open]]) {
+    if (on && (!opts.standalone || format !== 'html')) throw new UsageError(`${flag} is for --format html --standalone`);
+  }
+  const foldAt = number('--collapsible', opts.collapsible, { max: 6 });
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -308,7 +317,9 @@ export async function run(args, io) {
     const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
     // A long page gets a fixed Back to top link and Back to contents links (meta.backToTop true or false decides).
     const backToTop = opts.standalone && wantsBackToTop(doc) ? backToTopParts() : null;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve), blockAttributes: entries && entryAttributes });
+    // Sections at one heading level fold into details (--collapsible, else meta.collapsible); their headings need ids for #links.
+    const fold = opts.standalone ? foldLevel(doc, foldAt) : null;
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null || fold !== null, wikilink: resolve && htmlWikilink(resolve), blockAttributes: entries && entryAttributes });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
@@ -338,6 +349,9 @@ export async function run(args, io) {
       // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
       const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
       if (backToTop) out = markSections(out);
+      // After the back-to-contents links, which look for headings directly in the page.
+      const folded = fold === null ? { html: out, count: 0 } : foldSections(out, fold, Boolean(opts.open));
+      out = folded.html;
       // Home > each folder > this page, from the doc's place under its docs' root; a root doc, or stdin, has none.
       const file = files[0] ?? '-';
       const crumbs = wantsBreadcrumbs(doc, opts) && file !== '-' ? breadcrumbParts(rootOf(file), file, title) : null;
@@ -345,9 +359,9 @@ export async function run(args, io) {
       // Back to top has no script; it goes first so its anchor tops the page.
       const extras = [backToTop, crumbs, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT].filter(Boolean);
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE].filter(Boolean).join('\n');
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -833,6 +847,16 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   with \`aria-current="page"\`; the trail is a nav labelled Breadcrumb holding an
   ordered list, and its separators are CSS, so screen readers skip them. A doc
   at the root gets none. \`--no-breadcrumbs\` turns it off.
+- \`--standalone --collapsible 2\` (or \`meta.collapsible: 2\` in a doc) folds
+  each section at that heading level, 1 to 6, from its heading to the next
+  heading at the same level or above, into a \`<details>\` whose summary is
+  the heading, id and all, so long reference pages and FAQs scan at a glance.
+  Sections start closed; \`--open\` starts them open. Expand all and Collapse
+  all buttons sit above the first section, and an \`#anchor\` in the address,
+  or a click on a contents or other link to a heading inside a closed
+  section, opens it first. One fixed script, which holds no doc text, adds
+  the buttons and the opening; with scripts off the sections still open and
+  close, and print opens them all.
 - \`--standalone\` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules

@@ -67,10 +67,11 @@ test('lsp offers Fix: <rule> on the diagnostic of every fixable rule, and applyi
   for (const rule of [...LINT_FIXABLE, ...plain]) {
     const dir = path.join(base, rule);
     fs.mkdirSync(dir);
-    const { fails, config } = LINT_EXAMPLES[rule];
+    const { fails, config, title } = LINT_EXAMPLES[rule];
     if (config) fs.writeFileSync(path.join(dir, 'portable-doc.json'), jsonText(config));
     const uri = pathToFileURL(path.join(dir, 'notes.json')).href;
-    const text = jsonText({ blocks: fails });
+    // A rule about the doc's title (heading-repeats-title) has its example's title on the doc.
+    const text = jsonText(title === undefined ? { blocks: fails } : { title, blocks: fails });
     const published = () => lsp.next((m) => m.method === 'textDocument/publishDiagnostics' && m.params.uri === uri);
     const opened = published();
     lsp.send({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'json', version: 1, text } } });
