@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 133 changes · import reads Perl POD (.pod, and the POD of a .pm module): =head1 to =head4 headings, B&lt;> I&lt;> C&lt;> F&lt;> S&lt;> E&lt;> X&lt;> Z&lt;> L&lt;> codes and their C&lt;&lt; >> forms, =over/=item bullet, numbered and definition lists, verbatim code and =begin/=for blocks ([#2741](https://github.com/FRIKKern/portable-doc/pull/2741))
+- **Today** · 139 changes · diff --since-approval compares a doc with its version at the newest git commit where its approval matched its content, renames followed, so an approver reads only what changed ([#2751](https://github.com/FRIKKern/portable-doc/pull/2751))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
