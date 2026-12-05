@@ -13,6 +13,7 @@ import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
 import { fixTitleHeading } from '../../packages/cli/lint-heading-title.js';
+import { altRedundantOptions } from '../../packages/cli/lint-alt-redundant.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { shown } from '../../packages/cli/words.js';
@@ -47,7 +48,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, listSequence: options.listSequence, contractions: options.contractions }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, listSequence: options.listSequence, contractions: options.contractions, ...altRedundantOptions(options) }).fixes) fixes.push(f);
   for (const f of fixTitleHeading(fixing, { on: options.headingRepeatsTitle, title: options.title }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {

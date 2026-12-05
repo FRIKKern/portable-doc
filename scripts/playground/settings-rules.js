@@ -41,6 +41,7 @@ export const RULE_OPTIONS = {
   'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
   'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
   contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
+  'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
   'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 
