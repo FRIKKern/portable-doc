@@ -372,6 +372,11 @@ function rulesOf(checks) {
     out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
     out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
   }
+  if (checks.includes('master')) {
+    out.push({ check: 'master', rule: 'master-missing', short: 'A master-ref names a master doc that is not there', help: 'Point master at the master doc\'s relative address, or add the doc.' });
+    out.push({ check: 'master', rule: 'master-outdated', short: 'A doc is derived from an older version of its master', help: 'Bring the doc up to the master\'s meta.version, then set the master-ref\'s version to it.' });
+    out.push({ check: 'master', rule: 'master-outside', short: 'A master-ref names a master outside the doc\'s folder', help: 'Name a master inside the doc\'s folder, as a relative address such as ./templates/policy.json.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

@@ -40,6 +40,7 @@ import { UsageError, configFrom, jsonText, parseArgs, parseDoc, read, sameFile, 
 import { shown } from '../words.js';
 import { RULES } from '../lint-core.js';
 import { imageSizeProblems, sizedImages } from '../image-size-check.js';
+import { hasMasterRef, masterProblems } from '../master-ref.js';
 import { localImageBytes, localImageSize } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
@@ -103,7 +104,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit, --gitlab or --format markdown, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, stubs
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, master, stubs
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -164,8 +165,8 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars) and stubs (a note, no problems). */
-export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'stubs'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc) and stubs (a note, no problems). */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'master', 'stubs'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -189,6 +190,7 @@ export const RUN = {
   structure: (file, doc, o) => (o.kinds ? structureProblems(doc, o.kinds.kinds, o.kinds.of(file)) : []),
   'image-size': (file, doc) => imageSizeProblems(blocksOf(doc), localImageSize(file)),
   vars: (file, doc, o) => (o.vars ? varsProblems(doc, o.vars) : []),
+  master: (file, doc) => masterProblems(file, doc),
 };
 
 /** Whether `doc` declares the size of a local image, the only docs image-size has anything to measure in. */
@@ -473,6 +475,9 @@ export async function run(args, given) {
   // image-size runs (and prints its count) only when a doc declares a local image's size, or --only or --rule names it.
   const asked = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('image-size'));
   if (!asked && !docs.some((d) => declaresLocalSize(d.doc))) checks = checks.filter((c) => c !== 'image-size');
+  // master runs (and prints its count) only when a doc holds a master-ref block, or --only or --rule names it.
+  const askedMaster = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('master'));
+  if (!askedMaster && !docs.some((d) => hasMasterRef(d.doc))) checks = checks.filter((c) => c !== 'master');
   // stubs finds no problems: it is a last line naming the stub docs, printed only when there are some.
   const stubs = checks.includes('stubs') ? docs.filter((d) => isStub(d.doc)).map((d) => d.name) : [];
   checks = checks.filter((c) => c !== 'stubs');
@@ -487,8 +492,8 @@ export async function run(args, given) {
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
   const rowsOf = (d, check) => {
     const fresh = () => RUN[check](d.file, d.doc, d.options);
-    // image-size reads the image files, whose bytes the cache does not key on.
-    const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
+    // image-size reads the image files, and master the master docs, whose bytes the cache does not key on.
+    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh) : fresh());
     return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
@@ -722,6 +727,18 @@ off the file's and \`image-upscaled\` when the declared width is over twice
 the file's, each naming both sizes. \`images --fix\` mends the ratio. It runs
 when a doc sets a local image's width, or when \`--only\` or \`--rule\` names
 it; \`--skip image-size\` leaves it out.
+
+A \`master-ref\` block says a doc is derived from a master doc: \`master\` its
+relative address inside the doc's folder, \`version\` the master's version it
+was made from. \`master\` reads each master and reports \`master-missing\` when
+it is not there, \`master-outside\` for an address that leaves the folder
+(\`../\`, \`/\`, a URL; never read), and \`master-outdated\` when the master's
+\`meta.version\` is newer ("derived from v2.0.0 of ./policy.json, master is now
+v4.1.0"): compared as semver when both parse, else any difference counts. It
+runs when a doc holds a master-ref, or when \`--only\` or \`--rule\` names it;
+\`--skip master\` leaves it out. \`render\` writes each one as a line "Based on
+Policy template v2.0.0" (the master's title) linking it,
+and \`links\` and \`graph\` count it as a link.
 
 \`\`\`json
 { "vars": { "product": "Acme", "version": "2.3" } }

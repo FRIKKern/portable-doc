@@ -39,11 +39,22 @@ export function wikilinks(blocks) {
   return out;
 }
 
-/** The links of `blocks` (link-list.js) and their wikilinks, together in block order. */
+/** The master each master-ref block under `blocks` names, as a link: { href, text, path }. */
+export function masterLinks(blocks) {
+  const out = [];
+  eachBlock(blocks, (b, at) => {
+    const href = b.type === 'master-ref' && typeof b.master === 'string' ? b.master.trim() : '';
+    const version = typeof b.version === 'string' ? b.version.trim() : '';
+    if (href !== '') out.push({ href, text: version ? `master v${version.replace(/^v(?=\d)/i, '')}` : 'master', path: at });
+  });
+  return out;
+}
+
+/** The links of `blocks` (link-list.js), their wikilinks and their master-refs' masters, together in block order. */
 export function allLinks(blocks) {
   const rank = new Map();
   eachBlock(blocks, (_, at) => rank.set(at, rank.size));
-  return [...links(blocks), ...wikilinks(blocks)].sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0));
+  return [...links(blocks), ...wikilinks(blocks), ...masterLinks(blocks)].sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0));
 }
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
