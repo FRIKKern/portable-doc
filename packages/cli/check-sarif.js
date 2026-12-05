@@ -65,6 +65,13 @@ export const LINT_OPTIONS = {
     { key: 'maxNotesPerHundredWords', type: 'number from 0.1 to 20', default: '1', meaning: 'The most footnotes a section, from a heading to the next heading, may cite per 100 words of its text; a section under 100 words counts as 100.', example: 2 },
     { key: 'maxNoteWords', type: 'whole number from 10 to 1000', default: '80', meaning: 'The most words a footnote may hold.', example: 120 },
   ],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
+  'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'latin-abbreviations': [
+    { key: 'latinAbbreviations', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether e.g., i.e., etc., et al., cf., viz., vs. and via in English words are named, and lint --fix writes the first five as plain words.', example: true },
+    { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
+  ],
+  'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -80,7 +87,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'api-endpoint-params']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -288,6 +295,32 @@ export const LINT_EXAMPLES = {
     config: { lint: { footnoteOveruse: true } },
     fails: [para('The harbour closes at dusk.[1]'), { type: 'footnote', notes: [{ text: 'In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.' }] }],
     fixed: [para('The harbour closes at dusk. In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.')],
+  },
+  // The doc's title is not a block: lint takes it as an option, and the lsp and docs examples write it as the doc's title.
+  'heading-repeats-title': {
+    title: 'Tide tables',
+    options: { headingRepeatsTitle: true, title: 'Tide tables' },
+    config: { lint: { headingRepeatsTitle: true } },
+    fails: [heading(1, 'Tide Tables'), para('The tide tables list high and low water for each day.')],
+    fixed: [para('The tide tables list high and low water for each day.')],
+  },
+  'future-tense': {
+    options: { futureTense: true },
+    config: { lint: { futureTense: true } },
+    fails: [para('The command will print the tide tables.')],
+    fixed: [para('The command prints the tide tables.')],
+  },
+  'latin-abbreviations': {
+    options: { latinAbbreviations: true },
+    config: { lint: { latinAbbreviations: true } },
+    fails: [para('Check the tide tables, e.g. the harbour office board, before you sail.')],
+    fixed: [para('Check the tide tables, for example the harbour office board, before you sail.')],
+  },
+  'list-lead-in': {
+    options: { listLeadIn: true },
+    config: { lint: { listLeadIn: true } },
+    fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
+    fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
   },
   'api-endpoint-params': {
     fails: [{ type: 'api-endpoint', method: 'get', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],

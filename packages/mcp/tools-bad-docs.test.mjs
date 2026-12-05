@@ -37,6 +37,7 @@ const BASE = {
   rename_doc: { docs: named(2), from: 'a.json', to: 'c.json' },
   replace: { doc: DOC, old: 'water', new: 'juice' },
   search: { docs: named(1), query: 'water' },
+  which: { docs: named(1), words: 'start' },
   section: { doc: DOC, id: 'start' },
   strings: { action: 'export', doc: DOC, to: 'nb' },
   table: { doc: DOC, table: 'start', op: 'transpose' },

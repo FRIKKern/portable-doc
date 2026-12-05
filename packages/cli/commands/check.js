@@ -9,6 +9,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
+import { affectedDocs, affectedLines } from '../check-affected.js';
 import { changedDocs, mergeBase, stagedDocs } from '../changed-docs.js';
 import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
@@ -22,6 +23,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
+import { titleOf } from '../lint-heading-title.js';
 import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
 import { ndjsonWriter } from '../ndjson.js';
@@ -52,6 +54,7 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
+             [--affected <ref> [--verbose]]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
@@ -126,6 +129,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            (as --baseline's) the doc did not have at the merge base, read as diff --rev reads it; a doc
            added since has only new ones. Links are judged on the folder now. A last line counts the old
            problems left. Cannot go with --since or a baseline
+  --affected <ref>  check only the docs added, changed or renamed since the merge base of <ref> and HEAD (renames
+           followed), and every doc that links to one of them or to a doc deleted or renamed away since, of those
+           the files or folders given (none: this folder) hold. Links are still judged against the whole folder.
+           Goes with --new-since and a baseline; cannot go with --staged or --since
+  --verbose  with --affected, print on stderr how many docs it checks and why each is in the set
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -151,9 +159,9 @@ ${CONFIG_HELP}
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
---staged, --since or --new-since outside a git checkout, or an unknown ref.`;
+--staged, --since, --new-since or --affected outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars) and stubs (a note, no problems). */
@@ -172,7 +180,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc, o) => [
     ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
@@ -310,7 +318,7 @@ export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
   // The reports place problems by reading each file, and --cache keys docs by file, so they cannot go with stdin.
-  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
   const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
@@ -372,13 +380,17 @@ export async function run(args, given) {
   // The baseline: --baseline's file, else portable-doc.json's baseline from its folder; --write-baseline sets its own.
   const baselineFile = newSince ? undefined : opts.writeBaseline ?? opts.baseline ?? (config?.baseline ? path.join(config.dir, config.baseline) : undefined);
   if (opts.pruneBaseline && baselineFile === undefined) throw new UsageError('--prune-baseline needs --baseline <file> or a baseline in portable-doc.json');
-  const since = opts.since ?? opts.newSince;
+  // --affected picks its own docs, so --new-since then only holds them against the ref.
+  const affected = opts.affected !== undefined;
+  if (affected && (opts.staged || opts.since !== undefined)) throw new UsageError(`--affected cannot go with ${opts.staged ? '--staged' : '--since'}: it picks the docs to check itself`);
+  if (opts.verbose && !affected) throw new UsageError('--verbose goes with --affected');
+  const since = opts.since ?? (affected ? undefined : opts.newSince);
   const changed = opts.staged || since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.cacheFile !== undefined && !opts.cache) throw new UsageError('--cache-file goes with --cache');
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
-  if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
+  if (!changed && named === undefined && ((!affected && !files.length) || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget, structure and vars run only when portable-doc.json sets a budget, kinds and vars.
   const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars' };
   const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
@@ -408,7 +420,18 @@ export async function run(args, given) {
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter((d) => !ownOf(d)?.excluded(d)) : [f])) : ['-'];
+  } else inputs = named === undefined ? (affected && !files.length ? ['.'] : files).flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter((d) => !ownOf(d)?.excluded(d)) : [f])) : ['-'];
+  if (affected) {
+    const got = affectedDocs(opts.affected, files, inputs);
+    base = newSince ? mergeBase(opts.newSince) : undefined;
+    const error = got.error ?? (newSince && base === undefined ? `--new-since ${shown(opts.newSince)}: no such commit in this checkout` : null);
+    if (error) {
+      io.stderr(`portable-doc check: ${error}\n`);
+      return 2;
+    }
+    inputs = got.docs.map((d) => d.file);
+    if (opts.verbose) io.stderr(affectedLines(opts.affected, got.docs));
+  }
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   // A baseline kept in a checked folder is not a doc.
   if (baselineFile !== undefined && inputs.some((f) => sameFile(f, baselineFile))) {

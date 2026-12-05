@@ -123,7 +123,11 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "list-lead-in",
               "footnote-overuse",
+              "heading-repeats-title",
+              "future-tense",
+              "latin-abbreviations",
               "api-endpoint-params",
               "alt-long",
               "terms"
@@ -265,6 +269,10 @@
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
         },
+        "listLeadIn": {
+          "type": "boolean",
+          "description": "true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset."
+        },
         "footnoteOveruse": {
           "type": "boolean",
           "description": "true to have footnote-overuse warn on a section with more than lint.maxNotesPerHundredWords footnotes per 100 words of its text and on a note of more than lint.maxNoteWords words or longer than the block citing it, content most readers skip. Off when unset."
@@ -280,6 +288,36 @@
           "minimum": 10,
           "maximum": 1000,
           "description": "The most words a footnote may hold before footnote-overuse warns (default 80)."
+        },
+        "headingRepeatsTitle": {
+          "type": "boolean",
+          "description": "true to have heading-repeats-title warn on a doc whose first block is a heading that only repeats its title, so pages show the same words twice; lint --fix removes it. The strict profile sets it. Off when unset."
+        },
+        "futureTense": {
+          "type": "boolean",
+          "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "latinAbbreviations": {
+          "type": "boolean",
+          "description": "true to have latin-abbreviations warn on e.g., i.e., etc., et al., cf., viz., vs. and via in English words, which many readers and translation tools stumble on; lint --fix writes the first five as plain words. Off when unset."
+        },
+        "latinKeep": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "e.g.",
+              "i.e.",
+              "etc.",
+              "vs.",
+              "cf.",
+              "et al.",
+              "viz.",
+              "via",
+              "eg.",
+              "ie."
+            ]
+          },
+          "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
         }
       },
       "additionalProperties": false,
@@ -605,7 +643,11 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "list-lead-in",
           "footnote-overuse",
+          "heading-repeats-title",
+          "future-tense",
+          "latin-abbreviations",
           "api-endpoint-params",
           "alt-long",
           "terms"
