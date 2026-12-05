@@ -22,7 +22,9 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'approvals'];
+// approvals: required, the doc globs check holds to an approval; approvers, the names approve takes.
+export const APPROVALS_KEYS = ['required', 'approvers'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -60,7 +62,7 @@ const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, approvals },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -209,5 +211,11 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (!isMap(translations)) throw bad('"translations" must be an object such as { "layout": "folders" }', ['translations']);
   for (const key of Object.keys(translations)) if (!TRANSLATION_KEYS.includes(key)) throw bad(`unknown key "translations.${shown(key)}"; the translations keys: ${TRANSLATION_KEYS.join(', ')}`, ['translations', key], closest(key, TRANSLATION_KEYS));
   if (translations.layout !== undefined && !TRANSLATION_LAYOUTS.includes(translations.layout)) throw bad(`"translations.layout" must be ${TRANSLATION_LAYOUTS.map((l) => `"${l}"`).join(' or ')}`, ['translations', 'layout']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl };
+  const approvals = data.approvals ?? null;
+  if (approvals !== null) {
+    if (!isMap(approvals)) throw bad('"approvals" must be an object such as { "required": ["policies/**"], "approvers": ["Ana"] }', ['approvals']);
+    for (const key of Object.keys(approvals)) if (!APPROVALS_KEYS.includes(key)) throw bad(`unknown key "approvals.${shown(key)}"; the approvals keys: ${APPROVALS_KEYS.join(', ')}`, ['approvals', key], closest(key, APPROVALS_KEYS));
+    for (const key of APPROVALS_KEYS) if (approvals[key] !== undefined && !strings(approvals[key])) throw bad(`"approvals.${key}" must be a list of ${key === 'required' ? 'doc globs, such as ["policies/**"]' : 'names, such as ["Ana"]'}`, ['approvals', key]);
+  }
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, approvals: approvals && { required: approvals.required ?? [], approvers: approvals.approvers ?? null } };
 }
