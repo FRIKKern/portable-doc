@@ -34,6 +34,7 @@ import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
+import { publishReadme } from '../publish-readme.js';
 import { MAX_ASSET_BYTES, existsInside, fileIdInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
@@ -50,6 +51,7 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to gitbook -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to vitepress -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish --readme <doc> [-o <file>] [--check] [--force]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -87,6 +89,13 @@ vitepress: <name>.md).
                             as a # heading, callouts as ::: tip, info, warning or danger, code tabs as ::: code-group,
                             tabs as sections, expandables as ::: details, the body in ::: v-pre so Vue reads no {{ }},
                             each local image under public/, and .vitepress/sidebar.json, the sidebar in outline order
+  --readme <doc>            write the repo's README.md (or -o <file>) from one doc, no folder and no --to: GitHub
+                            Markdown (callouts as alerts, diagrams as \`\`\`mermaid), the doc's title as its # heading, each
+                            relative link or image made to resolve from the README's folder (a link to a .json doc names
+                            its .md page), and a comment at its top naming the doc. The doc and the README must be inside
+                            the repo (the folder up from here holding .git, else this one) by real path; a README this
+                            did not write (no such comment) is replaced only with --force
+  --check                   with --readme: write nothing; exit 1 when the README differs from what would be written
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
@@ -134,10 +143,10 @@ when two notes share a title; notion: a link to a doc of the folder is the relat
 without its #anchor, as Notion's import links pages; starlight: its route, /folder/page/#anchor, lowercased, an index
 doc as its folder's; gitbook: the relative path of its page, ./page.md#anchor; vitepress: its clean
 route, /folder/page#anchor, an index doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
-Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
-2 usage error, unreadable folder or doc, or an output that cannot be written.`;
+Exit: 0 written (or listed, or stopped watching, or with --check up to date), 1 a doc is invalid or a file publish did
+not write is in the way, or with --check the README is stale, 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean', '--readme': 'readme=', '--check': 'check' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight', 'gitbook', 'vitepress'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -735,6 +744,8 @@ function withTagPages(docs, folder, given, io, tagged) {
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.readme !== undefined) return publishReadme(files, opts, io);
+  if (opts.check) throw new UsageError('--check goes with --readme');
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
   if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
@@ -989,5 +1000,14 @@ $ npx portable-doc publish content --to vitepress -o site
   newest version's pages under the latest folder (default \`latest/\`), and
   opens each older version's page with a warning callout linking to the same
   page in the newest version, when that has one.
+- \`--readme <doc>\` writes the repo's \`README.md\` (or \`-o <file>\`) from one
+  doc in GitHub Markdown: callouts as alerts, diagrams as mermaid fences, the
+  title as its \`#\` heading. Each relative link and image is made to resolve
+  from the README's folder (\`./setup.json\` in \`docs/intro.json\` becomes
+  \`./docs/setup.md\`, \`./img/a.png\` becomes \`./docs/img/a.png\`), and a
+  comment at its top names the doc. \`--check\` writes nothing and exits 1 when
+  the README is stale, for CI. A README with no such comment is replaced only
+  with \`--force\`; a doc or README outside the repo (by real path, so no
+  \`../\` or symlink out) is refused.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.`;
