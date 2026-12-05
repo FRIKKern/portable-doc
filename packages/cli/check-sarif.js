@@ -75,7 +75,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'hidden-characters', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -277,6 +277,10 @@ export const LINT_EXAMPLES = {
     config: { lint: { listSequence: true } },
     fails: [{ type: 'list', items: [[text('First, check the tide table.')], [text('Then, untie the boat.')], [text('Finally, leave the harbour.')]] }],
     fixed: [{ type: 'list', ordered: true, items: [[text('Check the tide table.')], [text('Untie the boat.')], [text('Leave the harbour.')]] }],
+  },
+  'hidden-characters': {
+    fails: [para('Check the tide tables\u200b before you sail.')],
+    fixed: [para('Check the tide tables before you sail.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

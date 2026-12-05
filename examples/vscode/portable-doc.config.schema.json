@@ -123,6 +123,7 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "hidden-characters",
               "alt-long",
               "terms"
             ]
@@ -587,6 +588,7 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "hidden-characters",
           "alt-long",
           "terms"
         ]

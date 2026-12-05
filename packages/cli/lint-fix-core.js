@@ -12,7 +12,8 @@
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
 // with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. A zero-width
+// character, soft hyphen or bidi control in prose is taken out (hidden-characters); one beside right-to-left text stays.
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
@@ -22,6 +23,7 @@ import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixListSequences } from './lint-list-sequence.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
+import { fixHidden } from './lint-hidden-chars.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
@@ -140,7 +142,9 @@ function pinLinked(blocks, counts) {
  * `left` holds the vague links left, with why.
  */
 export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, prose = {}, linkedTitle = undefined) {
-  // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
+  // First of all: it only takes characters out of words, and the fixes below then read the words as seen.
+  const hidden = skip.has('hidden-characters') ? [] : fixHidden(blocks, prose.lang);
+  // Before the rest, so the headings and lists it makes get the fixes below in this same pass and a second
   // finds nothing; its paths are the doc's as given, the paths after it the doc's with its blocks in.
   const literal = skip.has('literal-markdown') ? [] : fixLiteralMarkdown(blocks);
   // First, so its path is the doc's as given: the footnote block stays where it is.
@@ -199,6 +203,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of words) fixes.push(fix);
   for (const fix of lists) fixes.push(fix);
   for (const fix of literal) fixes.push(fix);
+  for (const fix of hidden) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
