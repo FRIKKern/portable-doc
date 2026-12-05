@@ -9,8 +9,9 @@ import { readConfig } from '../config.js';
 import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
 import { folderMoves, moveFiles, within } from '../rename-folder.js';
+import { numberPlan } from '../rename-number.js';
 import { retitle } from '../rename-title.js';
-import { UsageError, errorLine, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { UsageError, errorLine, jsonText, number, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { hrefTo as hrefFrom } from '../move-section-core.js';
 import { wikiTarget } from '../wikilink-links.js';
 import { wikiPages, wikilinks } from '../wikilinks.js';
@@ -24,6 +25,7 @@ export const summary = 'move or retitle a doc and rewrite every link to it acros
 export const MAX_DOCS = 10_000;
 export const MAX_DOC_BYTES = 32 * 1024 * 1024;
 export const usage = `Usage: portable-doc rename <old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run] [--force] [--json]
+       [<folder> --number [--width N]]
 
 Moves the doc, refusing to overwrite a file, and rewrites, in every doc under the root, each
 relative address to it (its #fragment kept, the path made relative to each linking doc) and each
@@ -43,13 +45,19 @@ as no file name changes. A new path inside the folder is refused, as is a file a
             less those portable-doc.json's exclude globs leave out
   --dry-run  print what would change; move and write nothing
   --force   with a folder, overwrite the files already at the new paths
+  --number  given one folder, rename each doc right in it (but index.json), and each subfolder whose name
+            starts with a number, to 01-, 02-, ... in reading order, keeping the rest of each name: first as
+            the folder's index.json links them, then by their old number, then the unnumbered docs by title.
+            Moves are ordered so none lands on a name still in use, and links are rewritten as for a move,
+            [[wikilinks]] by file name too
+  --width N  with --number, at least this many digits (default 2, at most 6)
   --json    print { moved: { from, to }, retitled: { from, to }, changed: [{ file, path, from, to }] },
-            moved only on a move and retitled only with --title; a folder adds files: [{ from, to }]
+            moved only on a move and retitled only with --title; a folder or --number adds files: [{ from, to }]
 A doc that would not validate after the change, or whose rewrite would change a value, refuses the
 move: nothing is written. At most ${MAX_DOCS} docs are read, each at most 32 MiB, else it stops.
 Exit: 0 renamed (or, with --dry-run, would be), 2 usage error, a refused rename or an unwritable file.`;
 
-export const flags = { '--root': 'root=', '--title': 'title=', '--dry-run': 'dryRun', '--force': 'force', '--json': 'json' };
+export const flags = { '--root': 'root=', '--title': 'title=', '--dry-run': 'dryRun', '--force': 'force', '--json': 'json', '--number': 'number', '--width': 'width=' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const baseOf = (file) => path.basename(file).replace(/\.json$/i, '');
@@ -100,42 +108,56 @@ export function rewriteMoves(docs, moves, more = () => []) {
  * rewriteMoves for the move of one doc, `oldAbs` to `newAbs`, and each [[wikilink]] naming it by file name.
  * The MCP rename_doc tool and the LSP file rename share it.
  */
-export function rewriteLinks(docs, oldAbs, newAbs) {
+export const rewriteLinks = (docs, oldAbs, newAbs) => rewriteRenames(docs, new Map([[oldAbs, newAbs]]));
+
+/** rewriteMoves for `moves`, and each [[wikilink]] naming a moved doc by a file name the move changes. */
+export function rewriteRenames(docs, moves) {
   const pages = wikiPages(docs);
-  const ownPage = pages.find((p) => p.file === oldAbs);
-  const own = docs.find((d) => d.file === oldAbs)?.doc;
-  const title = isMap(own) && typeof own.title === 'string' ? own.title.trim().toLowerCase() : '';
-  const newBase = baseOf(newAbs);
+  const byFile = new Map(docs.map((d) => [d.file, d.doc]));
+  const renamed = new Map();
+  for (const ownPage of pages) {
+    if (!moves.has(ownPage.file)) continue;
+    const own = byFile.get(ownPage.file);
+    const title = isMap(own) && typeof own.title === 'string' ? own.title.trim().toLowerCase() : '';
+    renamed.set(ownPage.base, (renamed.get(ownPage.base) ?? []).concat({ ownPage, title, newBase: baseOf(moves.get(ownPage.file)) }));
+  }
   const wikis = (doc) => {
     const places = [];
     for (const w of wikilinks(blocksOf(doc))) {
       const cut = w.target.indexOf('#');
       const page = (cut < 0 ? w.target : w.target.slice(0, cut)).trim();
-      if (page === '' || page.toLowerCase() === title || page.toLowerCase() !== ownPage.base) continue;
-      if (wikiTarget(page, pages, undefined)?.page !== ownPage || newBase === page) continue;
-      const next = newBase + (cut < 0 ? '' : w.target.slice(cut));
-      places.push({ path: w.path, from: w.href, to: `[[${next}]]`, set: () => w.set(next) });
+      for (const { ownPage, title, newBase } of renamed.get(page.toLowerCase()) ?? []) {
+        if (page === '' || page.toLowerCase() === title) continue;
+        if (wikiTarget(page, pages, undefined)?.page !== ownPage || newBase === page) continue;
+        const next = newBase + (cut < 0 ? '' : w.target.slice(cut));
+        places.push({ path: w.path, from: w.href, to: `[[${next}]]`, set: () => w.set(next) });
+      }
     }
     return places;
   };
-  return rewriteMoves(docs, new Map([[oldAbs, newAbs]]), wikis);
+  return rewriteMoves(docs, moves, wikis);
 }
 
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
   const title = opts.title;
+  const numbering = opts.number === true;
+  const width = number('--width', opts.width, { max: 6, fallback: 2 });
+  if (opts.width !== undefined && !numbering) throw new UsageError('--width is for --number');
+  if (numbering && (words.length !== 1 || !isFolder(words[0]))) throw new UsageError('--number takes one folder: rename <folder> --number');
+  if (numbering && (title !== undefined || opts.force)) throw new UsageError('--number renames a folder\'s docs; give --title and --force without it');
   if (title !== undefined && title.trim() === '') throw new UsageError('--title needs words');
-  if (words.length !== 2 && !(words.length === 1 && title !== undefined)) throw new UsageError('give the doc and its new path, a --title or both: rename <old.json> [<new.json>] [--title <title>]');
+  if (!numbering && words.length !== 2 && !(words.length === 1 && title !== undefined)) throw new UsageError('give the doc and its new path, a --title or both: rename <old.json> [<new.json>] [--title <title>]');
   const [from, to = from] = words;
-  const folder = words.length === 2 && isFolder(from);
+  const folder = (words.length === 2 || numbering) && isFolder(from);
   if (folder && title !== undefined) throw new UsageError('--title retitles one doc, not a folder');
   if (!folder && opts.force) throw new UsageError('--force is for moving a folder');
   if (!folder && ![from, to].every((f) => /\.json$/i.test(f))) throw new UsageError('both paths end in .json, or the first is a folder');
   const [oldAbs, newAbs] = [path.resolve(from), path.resolve(to)];
-  const moving = oldAbs !== newAbs;
+  const moving = oldAbs !== newAbs || numbering;
   if (!moving && title === undefined) throw new UsageError('the new path is the old one');
   const refuse = (why) => (io.stderr(`${why}\n`), 2);
-  if (folder && within(oldAbs, newAbs)) return refuse(`${shown(to)} is inside ${shown(from)}; a folder cannot move into itself`);
+  if (folder && !numbering && within(oldAbs, newAbs)) return refuse(`${shown(to)} is inside ${shown(from)}; a folder cannot move into itself`);
   if (!folder && moving && fs.existsSync(newAbs)) return refuse(`${shown(to)} is there already; rename does not overwrite it`);
   const root = opts.root ?? gitTop();
   if (!isFolder(root)) throw new UsageError(`--root ${shown(root)} is not a folder`);
@@ -155,9 +177,10 @@ export async function run(args, io) {
     // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
     if (!input.failure) docs.push({ file, doc: input.doc });
   }
-  const moves = folder ? folderMoves(docs, oldAbs, newAbs) : new Map([[oldAbs, newAbs]]);
+  const plan = numbering ? numberPlan(docs, oldAbs, width) : null;
+  const moves = plan ? plan.moves : folder ? folderMoves(docs, oldAbs, newAbs) : new Map([[oldAbs, newAbs]]);
   const afterOf = (file) => moves.get(file) ?? file;
-  const taken = folder && !opts.force ? Array.from(moves.values()).find((file) => fs.existsSync(file)) : undefined;
+  const taken = plan ? plan.taken : folder && !opts.force ? Array.from(moves.values()).find((file) => fs.existsSync(file)) : undefined;
   if (taken) return refuse(`${shown(path.relative('.', taken))} is there already; rename does not overwrite it without --force`);
   // A [[wikilink]] names a doc by title or file name, so an old title two docs answer to names neither for sure.
   const oldTitle = isMap(own?.doc) && typeof own.doc.title === 'string' ? own.doc.title.trim() : '';
@@ -165,7 +188,8 @@ export async function run(args, io) {
   if (twins.length > 1) return refuse(`[[${oldTitle}]] names ${twins.map((p) => shown(path.relative('.', p.file))).join(' and ')}, so its wikilinks cannot be told apart; nothing was changed`);
 
   // A folder keeps each file name, so a [[wikilink]] still names its doc and only addresses change.
-  const edits = !moving ? [] : folder ? rewriteMoves(docs, moves) : rewriteLinks(docs, oldAbs, newAbs);
+  // --number changes file names, so a [[wikilink]] by file name follows it.
+  const edits = !moving ? [] : numbering ? rewriteRenames(docs, moves) : folder ? rewriteMoves(docs, moves) : rewriteLinks(docs, oldAbs, newAbs);
   const changed = edits.flatMap((e) => e.places.map((p) => ({ file: path.relative('.', e.after), ...p })));
   const touched = new Set(edits.filter((e) => e.places.length > 0).map((e) => e.file));
   let retitled;
@@ -194,7 +218,8 @@ export async function run(args, io) {
   const dry = opts.dryRun ? ' (dry run)' : '';
   if (!opts.dryRun) {
     try {
-      if (folder) moveFiles(moves, oldAbs, newAbs, opts.force);
+      if (plan) moveFiles(plan.steps, oldAbs, oldAbs, false, plan.emptied);
+      else if (folder) moveFiles(moves, oldAbs, newAbs, opts.force);
       else if (moving) {
         fs.mkdirSync(path.dirname(newAbs), { recursive: true });
         fs.copyFileSync(oldAbs, newAbs, fs.constants.COPYFILE_EXCL);
@@ -206,9 +231,9 @@ export async function run(args, io) {
     }
   }
   const files = folder ? Array.from(moves, ([a, b]) => ({ from: path.relative('.', a), to: path.relative('.', b) })) : [];
-  if (opts.json) io.stdout(jsonText({ ...(moving ? { moved: { from, to } } : {}), ...(folder ? { files } : {}), ...(retitled ? { retitled } : {}), changed }));
+  if (opts.json) io.stdout(jsonText({ ...(moving && !numbering ? { moved: { from, to } } : {}), ...(folder ? { files } : {}), ...(retitled ? { retitled } : {}), changed }));
   else {
-    const head = [moving ? `${shown(from)} -> ${shown(to)}${dry}\n` : '', retitled ? `title: ${shown(retitled.from)} -> ${shown(retitled.to)}${dry}\n` : ''].join('');
+    const head = [numbering ? `${shown(from)}: ${files.length ? `${files.length} files renumbered` : 'already numbered in reading order'}${dry}\n` : moving ? `${shown(from)} -> ${shown(to)}${dry}\n` : '', retitled ? `title: ${shown(retitled.from)} -> ${shown(retitled.to)}${dry}\n` : ''].join('');
     const moveLines = files.map((f) => `  ${shown(f.from)} -> ${shown(f.to)}\n`).join('');
     io.stdout(head + moveLines + changed.map((c) => `${shown(c.file)}: ${shown(c.path)}: ${shown(c.from)} -> ${shown(c.to)}\n`).join(''));
   }
@@ -244,6 +269,19 @@ if their places changed. Wikilinks stay, as no file name changes. It prints
 a line per moved file before the rewritten addresses; \`--json\` adds
 \`files: [{ from, to }]\`. A new path inside the folder is refused, and so is
 a file already at a new path, unless \`--force\`.
+
+Docs ordered by name prefixes (\`01-intro.json\`, \`02-setup.json\`) need
+every later file renamed, and its links fixed, when one is inserted.
+\`rename <folder> --number\` renames each doc right in the folder (not
+\`index.json\`), and each subfolder whose name starts with a number, to
+\`01-\`, \`02-\` and on in reading order, keeping the rest of each name:
+first in the order the folder's \`index.json\` links them, then by their old
+number, then the unnumbered docs by title. \`--width 3\` gives \`001-\`. The
+moves are ordered so none lands on a name still in use (two docs swapping
+names go by a spare name), use \`git mv\` where git tracks the file, and
+rewrite every address and file-name \`[[wikilink]]\` to a renamed doc as a
+move does. A name it would take that another file holds is refused.
+\`--dry-run\` prints the renames and rewrites and writes nothing.
 
 Notes linked by title break when the title changes. \`--title <title>\`,
 with a new path or without one (\`rename notes/release.json --title "Launch

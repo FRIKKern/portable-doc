@@ -57,6 +57,7 @@ const ROWS = [
   ['duplicates', '--min-words', [dir], { min: 3, max: 1000 }],
   ['duplicates', '--similarity', [dir], { min: 0.5, max: 1, integer: false }],
   ['render', '--width', [file, '--format', 'text'], { min: 20, max: 1000 }],
+  ['rename', '--width', [dir, '--number', '--root', dir, '--dry-run'], { max: 6 }],
   ['render', '--heading-level', [file, '--format', 'slides'], { max: 6 }],
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],
   ['render', '--collapsible', [file, '--format', 'html', '--standalone'], { max: 6 }],

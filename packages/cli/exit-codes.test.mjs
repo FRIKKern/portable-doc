@@ -156,6 +156,7 @@ const NOT_DRIVEN = {
   book: 'an EPUB build and the built React package', bundle: 'a doc with files beside it and an output zip', feed: 'the built React package and an output folder', digest: 'a folder of dated docs and git history', report: 'an output file',
   convert: 'an output file', import: 'Markdown input and output files', init: 'a folder to set up', doctor: 'a git checkout, a config and a docs folder', new: 'templates and an output file',
   apply: 'an ops file', append: 'input on stdin and a doc it rewrites', merge: 'two docs and an output', 'merge-file': 'three docs as git merges them', 'move-section': 'two docs it rewrites', rename: 'docs it moves and relinks',
+  lock: 'a doc it rewrites (lock-cmd.test.mjs)', unlock: 'a doc it rewrites (lock-cmd.test.mjs)',
   relink: 'docs it rewrites', replace: 'docs it rewrites', translations: 'a folder of docs in several languages, and git for stale ones', terms: 'a folder and the portable-doc.json --write adds to', split: 'an output folder', publish: 'a folder of docs and a site folder', strings: 'a translation file',
   upgrade: 'docs with old names', ids: 'docs it rewrites', graph: 'a folder of linked docs', table: 'a doc with a table it rewrites',
 };

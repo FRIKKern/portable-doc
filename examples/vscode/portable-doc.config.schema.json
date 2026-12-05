@@ -138,6 +138,7 @@
               "hidden-characters",
               "banned-words",
               "heading-form",
+              "equation-description",
               "alt-long",
               "terms"
             ]
@@ -420,6 +421,10 @@
             }
           },
           "description": "The words and phrases banned-words names as an error wherever a reader meets them: text, headings, alt text, captions, link words and address paths, meta.title and meta.description. Off when unset."
+        },
+        "equationDescription": {
+          "type": "boolean",
+          "description": "true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -796,6 +801,7 @@
           "hidden-characters",
           "banned-words",
           "heading-form",
+          "equation-description",
           "alt-long",
           "terms"
         ]

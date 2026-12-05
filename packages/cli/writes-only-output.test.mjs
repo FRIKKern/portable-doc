@@ -53,6 +53,8 @@ const ROWS = [
   ['init', ['init', '.', '--yes'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['links', ['links', '--check', '--fix', 'guide.json'], ['guide.json']],
   ['lint', ['lint', 'messy.json', '--fix', '-o', 'out/lint.json'], ['out/']],
+  ['lock', ['lock', 'guide.json#install', '--section', '--reason', 'approved', '--date', '2026-12-01'], ['guide.json']],
+  ['unlock', ['unlock', 'guide.json', 'install'], ['guide.json']],
   ['merge', ['merge', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
   ['merge-file', ['merge-file', 'guide.json', 'guide.json', 'notes.json', '-o', 'out/merged.json'], ['out/']],
   ['move-section', ['move-section', 'guide.json', '#install', 'notes.json', '--root', '.'], ['guide.json', 'notes.json']],
