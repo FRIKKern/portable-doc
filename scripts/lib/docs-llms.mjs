@@ -17,6 +17,7 @@ const pagesIndex = [
   ['Specification', 'spec.html', 'the format, its block types and rules'],
   ['Reason codes', 'codes.html', 'every code the validator gives, and when'],
   ['Lint rules', 'lint-rules.html', 'every lint rule, with a failing example, its fix and whether lint --fix repairs it'],
+  ['Writing style', 'style-guide.html', 'the writing rules lint enforces for these docs, as lint --style-guide prints them from the site\'s portable-doc.json'],
   ['Recipes', 'recipes.html', 'task-first walk-throughs: a goal, its commands in order and what they print'],
   ['Command line', 'cli.html', 'the portable-doc command and what each subcommand does'],
   ['MCP server', 'mcp.html', 'the tools, prompts and resources an agent gets over MCP'],
