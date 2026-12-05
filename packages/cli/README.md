@@ -3763,6 +3763,19 @@ a line per moved file before the rewritten addresses; `--json` adds
 `files: [{ from, to }]`. A new path inside the folder is refused, and so is
 a file already at a new path, unless `--force`.
 
+Docs ordered by name prefixes (`01-intro.json`, `02-setup.json`) need
+every later file renamed, and its links fixed, when one is inserted.
+`rename <folder> --number` renames each doc right in the folder (not
+`index.json`), and each subfolder whose name starts with a number, to
+`01-`, `02-` and on in reading order, keeping the rest of each name:
+first in the order the folder's `index.json` links them, then by their old
+number, then the unnumbered docs by title. `--width 3` gives `001-`. The
+moves are ordered so none lands on a name still in use (two docs swapping
+names go by a spare name), use `git mv` where git tracks the file, and
+rewrite every address and file-name `[[wikilink]]` to a renamed doc as a
+move does. A name it would take that another file holds is refused.
+`--dry-run` prints the renames and rewrites and writes nothing.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
