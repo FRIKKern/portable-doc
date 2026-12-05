@@ -117,6 +117,10 @@ at a sentence end), versus and compare, and leaves et al., viz. and via to you.
 With lint.listLeadIn true, a list, checklist or table straight after its heading, or straight after
 another list or table, is list-lead-in (steps, contents, callouts and meta.kind reference or glossary
 docs aside); --fix leaves it: write a sentence before it, such as "You need the following:".
+With lint.imageFormat true, an image whose address ends in .bmp, .tif, .tiff, .heic or .heif (or a
+data: image of that type), or a GIF over lint.maxGifKB kilobytes (default 1024; a local file in the
+doc's folder, never fetched), is image-format; --fix leaves it: save a screenshot as PNG, a photo as
+WebP or JPEG, and make a large GIF a short video or a smaller image.
 An api-endpoint block whose path has a {placeholder} no path param documents, a param marked in
 path the path does not hold, a param with no description or type, or a method other than GET,
 POST, PUT, PATCH, DELETE, HEAD or OPTIONS in capitals is api-endpoint-params; --fix makes get GET and
@@ -151,7 +155,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
-             callout-empty, list-single-item, table-wide, image-heavy,
+             callout-empty, list-single-item, table-wide, image-heavy, image-format,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,

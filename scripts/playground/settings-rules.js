@@ -43,6 +43,7 @@ export const RULE_OPTIONS = {
   contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
+  'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
