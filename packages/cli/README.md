@@ -901,6 +901,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc becomes a directive. An expandable titled Notes is the speaker
   notes, a slide past 12 list items or 120 words goes on under its heading
   marked (continued), and an image with a width gets `w:N` in its alt text.
+- `--format markua -o chapter.md` writes the doc as Markua, the manuscript
+  markup Leanpub publishes books from: `#` headings (a level 1 heading is a
+  part, `{class: part}`, when `meta.kind` is `book`), `**` `*` `~~` marks and
+  links, an image or table with its figure's caption in a `{caption: …}` line,
+  code fences with its language and a `{title: …}` line for its file
+  name, callouts as `A>` asides for notes and `W>` `T>` `E>` `I>` blurbs for
+  warnings, tips, errors and info (`B>` for another tone), `>` quotes, lists
+  and `[^n]` footnotes. Doc text Markua would read as markup is escaped.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
