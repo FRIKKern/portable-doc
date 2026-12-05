@@ -6,6 +6,7 @@ import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
+import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { DATE_FORMATS } from './lint-dates.js';
@@ -91,6 +92,9 @@ export function configSchema() {
           maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           chartCaption: { type: 'boolean', description: 'true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset.' },
           listSequence: { type: 'boolean', description: 'true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset.' },
+          footnoteOveruse: { type: 'boolean', description: 'true to have footnote-overuse warn on a section with more than lint.maxNotesPerHundredWords footnotes per 100 words of its text and on a note of more than lint.maxNoteWords words or longer than the block citing it, content most readers skip. Off when unset.' },
+          maxNotesPerHundredWords: { type: 'number', minimum: PER_100_WORDS_RANGE[0], maximum: PER_100_WORDS_RANGE[1], description: 'The most footnotes a section may cite per 100 words of its text before footnote-overuse warns (default 1); a section under 100 words counts as 100.' },
+          maxNoteWords: range(10, 1000, 'The most words a footnote may hold before footnote-overuse warns (default 80).'),
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
