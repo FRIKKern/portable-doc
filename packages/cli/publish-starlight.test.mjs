@@ -195,3 +195,15 @@ test('--to starlight writes a line break in a table cell as <br />, which MDX re
   assert.doesNotMatch(mdx, /<br>/);
   assert.ok(toMarkdown({ blocks: [table] }).includes('| line one<br>line two |'));
 });
+
+test('--to starlight keeps a <br> in a code tab as written inside its fence, while a table cell break is still <br />', async () => {
+  const table = { type: 'table', head: ['A'], rows: [['line one\nline two']] };
+  const tabs = { type: 'code-tabs', tabs: [{ label: 'HTML', language: 'html', value: '<p>a<br>b</p>' }] };
+  const dir = folder({ 'src/index.json': { blocks: [tabs, table] } });
+  const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const mdx = read(dir, 'site/src/content/docs/index.mdx');
+  assert.ok(mdx.includes('```html\n<p>a<br>b</p>\n```'), mdx);
+  assert.doesNotMatch(mdx, /a<br \/>b/);
+  assert.ok(mdx.includes('| line one<br />line two |'), mdx);
+});

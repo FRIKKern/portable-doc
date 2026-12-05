@@ -22,6 +22,7 @@ import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { writeRecipes } from './lib/docs-recipes.mjs';
 import { writeManual } from './lib/docs-manual.mjs';
+import { writeWritingStyle } from './lib/docs-writing-style.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -164,7 +165,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}formats.html">Formats</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}writing-style.html">Writing style</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}formats.html">Formats</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
   <footer><a href="${base}manual.html">The whole manual on one page</a>, to read offline or print</footer>
 </body>
@@ -513,6 +514,7 @@ export function generateDocsSite(output = defaultOutput) {
       starters: writeStarters(staging, page, stamp),
       examples: writeExamples(staging, page, stamp),
       lintRules: writeLintRules(staging, page, stamp),
+      writingStyle: writeWritingStyle(staging, page, stamp, renderSpec),
       formats: writeFormats(staging, page, stamp),
       recipes: writeRecipes(staging, page, stamp),
     };

@@ -46,6 +46,7 @@ export const RULE_OPTIONS = {
   'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
   'heading-form': [{ key: 'headingForm', kind: 'choice', choices: HEADING_FORMS }],
+  'equation-description': [{ key: 'equationDescription', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
