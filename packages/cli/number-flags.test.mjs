@@ -25,6 +25,8 @@ fs.writeFileSync(outline, 'Plan\nGoals\n');
 // range as the command states it. `long`: an accepted value starts a server or watcher, so only refusals run.
 const ROWS = [
   ['accessibility', '--min', [dir], { min: 0, max: 100 }],
+  ['badge', '--ok', [file, '--metric', 'problems'], { min: 0 }],
+  ['badge', '--warn', [file, '--metric', 'problems'], { min: 0 }],
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],

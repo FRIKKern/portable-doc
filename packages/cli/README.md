@@ -106,6 +106,7 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -4220,6 +4221,26 @@ each doc that changed, largest change first. In JSON the data gains
 `changes: { docs, problems, deadLinks, words }`. A saved file from a newer
 version is read leniently, its unknown fields left; any other file is a
 usage error, exit 2. It cannot go with `--new-since`.
+
+## Badge
+
+```console
+$ npx portable-doc badge docs --metric problems --metric a11y -o badges
+badges/problems.svg  problems | 0
+badges/a11y.svg  accessibility | 100
+```
+
+Small flat SVG badges of a docs folder's health for a README, made in CI with no
+badge service: nothing is fetched or posted. `--metric` takes `docs`, `words`,
+`problems` (check's validate, lint and links, as `report` counts them),
+`links` (dead links) and `a11y` (the docs' average `accessibility` score);
+give it again for several badges, written to the folder `-o` names. Problems
+are green at 0, amber up to 10 and red past; dead links green at 0, amber up to
+2; accessibility green from 90, amber from 70; `--ok` and `--warn` move those
+limits. `--label` changes the left text. Text is measured with a fixed table
+for the badge's font, so the same folder gives the same bytes, and each badge
+has a title and `aria-label` for screen readers. Exit 0 written, 2 for a usage
+error or a doc that cannot be read.
 
 ## Watch
 
