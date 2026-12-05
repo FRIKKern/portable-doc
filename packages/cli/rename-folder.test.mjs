@@ -109,3 +109,20 @@ test('rename refuses to move a folder into itself, and onto files already there 
   assert.equal(forced.status, 0, forced.stderr);
   assert.equal(JSON.parse(fs.readFileSync(at('handbook/guides/b.json'), 'utf8')).title, 'B');
 });
+
+test('rename leaves a file where it is when the folder reaches it through a symlink that points outside', async (t) => {
+  const { dir, at } = repo();
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rename-outside-')));
+  t.after(() => [dir, outside].forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+  fs.mkdirSync(path.join(outside, 'some'));
+  fs.writeFileSync(path.join(outside, 'some/file.png'), 'outside');
+  fs.symlinkSync(outside, at('guides/home'), 'dir');
+  fs.writeFileSync(at('guides/d.json'), JSON.stringify({ title: 'D', blocks: [link('./home/some/file.png')] }));
+  const r = await call(['rename', at('guides'), at('handbook/guides'), '--root', dir, '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  const moved = JSON.parse(r.stdout).files.map((f) => f.from);
+  assert.ok(moved.includes(path.relative('.', at('guides/d.json'))), moved.join('\n'));
+  assert.ok(!moved.some((f) => f.includes('home')), moved.join('\n'));
+  assert.equal(fs.readFileSync(path.join(outside, 'some/file.png'), 'utf8'), 'outside');
+  assert.equal(fs.existsSync(at('handbook/guides/home')), false);
+});

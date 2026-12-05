@@ -9,6 +9,13 @@ import { addresses, isRelative, target } from './link-list.js';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const isFile = (file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+const real = (file) => {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return file;
+  }
+};
 
 /** Whether `file` is `folder` itself or lies under it. */
 export function within(folder, file) {
@@ -19,16 +26,18 @@ export function within(folder, file) {
 /**
  * Old absolute path to new for the move of the folder `from` to `to`: each doc in `docs` ([{ file, doc }]) under
  * it, and each file under it that a doc's relative address names (an image), at the same relative place under
- * `to`; in path order.
+ * `to`; in path order. A linked file whose folder lies outside `from` by its real path (through a symlinked
+ * subfolder) stays where it is: the move would take it out of its real place.
  */
 export function folderMoves(docs, from, to) {
   const files = new Set();
+  const realFrom = real(from);
   for (const { file, doc } of docs) {
     if (within(from, file)) files.add(file);
     for (const a of addresses(blocksOf(doc))) {
       if (!isRelative(a.href)) continue;
       const at = path.resolve(path.dirname(file), target(a.href));
-      if (within(from, at) && isFile(at)) files.add(at);
+      if (within(from, at) && isFile(at) && within(realFrom, real(path.dirname(at)))) files.add(at);
     }
   }
   return new Map(Array.from(files).sort().map((file) => [file, path.join(to, path.relative(from, file))]));
