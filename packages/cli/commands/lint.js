@@ -130,6 +130,9 @@ placeholder address, its words kept as plain text, and leaves one with no words 
 With lint.contractions use, avoid or consistent, a contraction (don't) or written-out form (do not)
 other than the team's, or under consistent the doc's less used one, is contractions; quotes, code and
 headings are left alone, and --fix writes the other form, but not an it's or I'd that may mean has or had.
+With lint.altRedundant true (the strict profile sets it), alt text opening on "Image of", "Picture of",
+"Screenshot of" or the like, or only "image", is alt-redundant, as screen readers already say "image";
+lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions are left alone.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -149,7 +152,7 @@ A note is read as import reads it, so block paths in the output are its imported
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
-             api-endpoint-params, video-captions, link-empty, contractions,
+             api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
@@ -173,7 +176,8 @@ A note is read as import reads it, so block paths in the output are its imported
              set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
-             (a "Figure 3:" label off), give a code block of two lines or more with no language
+             (a "Figure 3:" label off), take a leading "Image of" off alt (lint.altRedundant),
+             give a code block of two lines or more with no language
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
