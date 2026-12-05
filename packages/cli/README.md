@@ -48,7 +48,7 @@ published before `@portable-doc/cli`.
 | [`init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
+| [`config [folder or doc] [--json] [--key <dotted.key>] [--check] [--validate]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>] [--renumber-notes]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -453,6 +453,9 @@ $ npx portable-doc config --key lint.severity.long-paragraph
 lint.severity.long-paragraph = "error"  (portable-doc.json)
 $ npx portable-doc config --check
 portable-doc.json is valid
+$ npx portable-doc config --validate
+portable-doc.json:2:3: unknown key "lnit"; the keys: lint, exclude, ...; did you mean "lint"?
+...
 ```
 
 When a rule seems on or off for no reason, `config` says what set it: every
@@ -463,7 +466,11 @@ extends, `profile:strict`, `profile:relaxed` or `default`. `--json` prints
 exits 1 when it is unset. With no `portable-doc.json` it prints the defaults
 after a note; a file its reader refuses exits 2. `--check` only reads the file
 and its `extends` chain, and exits 1 with the reader's message, such as an
-unknown key, when it refuses it.
+unknown key, when it refuses it. `--validate` lists every problem of the file and the files its
+`extends` chain reaches, one `file:line:column: message` each with the closest known key, and exits 1
+with any: unknown keys, wrong types and values, unknown rules, missing paths and globs that never match.
+`--json` prints `{ file, valid, problems: [{ file, line, column, key, message, near }] }`. Other commands
+still stop at the first problem.
 
 ## Format
 
