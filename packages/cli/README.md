@@ -996,6 +996,15 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone --notes sidenotes` (or `meta.notes: "sidenotes"` in a doc)
+  writes each footnote again after the paragraph holding its marker, in an
+  `<aside role="note">` numbered like the marker, for long-form pages that
+  read better with notes beside the text. On screens wider than 72em CSS
+  places each aside in the right margin beside its paragraph, one that would
+  overlap an earlier note pushed below it, and hides the notes list when
+  every note has an aside; on narrower screens and in print the asides hide
+  and the notes list at the end shows. No script; markers keep linking to
+  the list. `--notes end`, the default, writes the list only.
 - `--standalone` pages let the reader tick off each step of a steps block
   as done, for long setup guides followed between the page and a terminal:
   each step gets a checkbox named "Mark step N as done", an "N of M done"
@@ -1151,6 +1160,16 @@ $ cat notes.json | npx portable-doc render --format text
   `references` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. `--latex-bib` with
   `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
+- `--cite` on a `--format html --standalone` page shows each marker's
+  reference in place: hovering over `[1]` or `(Knuth 1984)`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (`role="tooltip"`, named by
+  the marker's `aria-describedby`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. `--no-cite-popovers` leaves the plain links.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.

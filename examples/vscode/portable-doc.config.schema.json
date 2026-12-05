@@ -126,6 +126,7 @@
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
+              "latin-abbreviations",
               "link-target-mismatch",
               "alt-long",
               "terms"
@@ -290,6 +291,28 @@
         "futureTense": {
           "type": "boolean",
           "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "latinAbbreviations": {
+          "type": "boolean",
+          "description": "true to have latin-abbreviations warn on e.g., i.e., etc., et al., cf., viz., vs. and via in English words, which many readers and translation tools stumble on; lint --fix writes the first five as plain words. Off when unset."
+        },
+        "latinKeep": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "e.g.",
+              "i.e.",
+              "etc.",
+              "vs.",
+              "cf.",
+              "et al.",
+              "viz.",
+              "via",
+              "eg.",
+              "ie."
+            ]
+          },
+          "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
         },
         "linkTargetMismatch": {
           "type": "boolean",
@@ -622,6 +645,7 @@
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
+          "latin-abbreviations",
           "link-target-mismatch",
           "alt-long",
           "terms"
