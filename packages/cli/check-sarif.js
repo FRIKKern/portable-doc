@@ -72,6 +72,7 @@ export const LINT_OPTIONS = {
     { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
   ],
   'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
+  'video-captions': [{ key: 'videoCaptions', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a video with no captions track, or whose local .vtt or .srt captions file is missing, empty or does not parse, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -325,6 +326,12 @@ export const LINT_EXAMPLES = {
   'api-endpoint-params': {
     fails: [{ type: 'api-endpoint', method: 'get', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
     fixed: [{ type: 'api-endpoint', method: 'GET', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
+  },
+  'video-captions': {
+    options: { videoCaptions: true },
+    config: { lint: { videoCaptions: true } },
+    fails: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4' }],
+    fixed: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4', captions: [{ lang: 'en', label: 'English', src: 'https://example.com/harbour-tour.vtt' }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

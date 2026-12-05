@@ -16,7 +16,7 @@ export const profileSchema = {
   enum: PROFILE_NAMES,
   description:
     'relaxed or strict: the lint rules, severities and budget portable-doc init --profile writes into portable-doc.json, applied as config is; ' +
-    'relaxed leaves every lint rule a warning; strict makes heading-jump, image-alt, link-words and table-head errors, heading-case in sentence case and long-sentence warnings, turns section-empty and chart-caption on, with 800 words a section as its budget; ' +
+    'relaxed leaves every lint rule a warning; strict makes heading-jump, image-alt, link-words and table-head errors, heading-case in sentence case and long-sentence warnings, turns section-empty, chart-caption and video-captions on, with 800 words a section as its budget; ' +
     'config\'s own keys and each separate argument win over it',
 };
 
