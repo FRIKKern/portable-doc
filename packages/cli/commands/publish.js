@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, a Starlight content tree or a GitBook space, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, a Starlight content tree, a GitBook space or a VitePress site source, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -25,6 +25,7 @@ import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publis
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
 import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
 import { gitbookDoc, gitbookHref, gitbookPage, gitbookSummary } from '../publish-gitbook.js';
+import { vitepressDoc, vitepressPage, vitepressRoute, vitepressSidebar } from '../publish-vitepress.js';
 import { starlightAsset, starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
@@ -36,8 +37,8 @@ import { fillVars } from '../vars.js';
 import { MAX_ASSET_BYTES, existsInside, fileIdInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or a GitBook space: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--clean] [--watch [--prune]]
@@ -48,14 +49,16 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to gitbook -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to vitepress -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
 hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.md, a folder's index doc as its README.md;
 obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a clash in its folder;
 notion: <Title>.md, a subfolder as its index doc's <Title>.md with its docs in <Title>/, as Notion nests pages;
-starlight: src/content/docs/<name>.mdx; gitbook: <name>.md, a folder's index doc as its README.md).
-  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian|notion|starlight|gitbook>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+starlight: src/content/docs/<name>.mdx; gitbook: <name>.md, a folder's index doc as its README.md;
+vitepress: <name>.md).
+  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian|notion|starlight|gitbook|vitepress>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
@@ -79,7 +82,11 @@ starlight: src/content/docs/<name>.mdx; gitbook: <name>.md, a folder's index doc
                             gitbook: each page led by its title as a # heading, callouts as {% hint %}, tabs and code
                             tabs as {% tabs %}, expandables as <details>, each {% and {{ of the words escaped, each
                             local image under .gitbook/assets/, and SUMMARY.md: a link per page in outline order, a
-                            folder's pages nested under its index doc (listed in its place when it has none)
+                            folder's pages nested under its index doc (listed in its place when it has none);
+                            vitepress: front matter with the title and meta.description, each page led by its title
+                            as a # heading, callouts as ::: tip, info, warning or danger, code tabs as ::: code-group,
+                            tabs as sections, expandables as ::: details, the body in ::: v-pre so Vue reads no {{ }},
+                            each local image under public/, and .vitepress/sidebar.json, the sidebar in outline order
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
@@ -125,13 +132,14 @@ hugo: a link to a doc of the folder is {{< ref "/page.md#anchor" >}}; docsify: /
 obsidian: a link or [[wikilink]] to a doc of the folder is [[Title]], [[Title#Heading]] or [[Title|words]], folder/Title
 when two notes share a title; notion: a link to a doc of the folder is the relative path of its page, ../Title.md,
 without its #anchor, as Notion's import links pages; starlight: its route, /folder/page/#anchor, lowercased, an index
-doc as its folder's; gitbook: the relative path of its page, ./page.md#anchor). At most 10,000 docs; nothing outside the folder is read.
+doc as its folder's; gitbook: the relative path of its page, ./page.md#anchor; vitepress: its clean
+route, /folder/page#anchor, an index doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
 export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight', 'gitbook'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight', 'gitbook', 'vitepress'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 // --sitemap: the folder of the site source each site serves as its top.
@@ -332,8 +340,8 @@ function pageFiles(site, d, byFile, io) {
       for (const set of a.sets) set(href);
       continue;
     }
-    if (site.starlight) {
-      for (const set of a.sets) set(starlightRoute(to.id) + (hash === -1 ? '' : a.href.slice(hash)));
+    if (site.starlight || site.vitepress) {
+      for (const set of a.sets) set((site.starlight ? starlightRoute : vitepressRoute)(to.id) + (hash === -1 ? '' : a.href.slice(hash)));
       continue;
     }
     if (site.gitbook) {
@@ -367,12 +375,16 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.starlight && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file Astro would build as a page or run; not copied\n`);
+    } else if ((site.starlight || site.vitepress) && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file ${site.starlight ? 'Astro' : 'VitePress'} would build as a page or run; not copied\n`);
     else if (site.docsify || site.starlight) {
       // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));
       img.block.src = up.startsWith('../') ? up : `./${up}`;
+    } else if (site.vitepress) {
+      // VitePress serves public/ at the site's top.
+      files.push([`public/${posix(rel)}`, { from: real }]);
+      img.block.src = `/${posix(rel)}`;
     } else if (site.gitbook) {
       files.push([`.gitbook/assets/${posix(rel)}`, { from: real }]);
       img.block.src = gitbookHref(gitbookPage(d.id), `.gitbook/assets/${posix(rel)}`);
@@ -400,6 +412,8 @@ function pageFiles(site, d, byFile, io) {
     files.push([docsifyPage(d.id), { data: toMarkdown(doc, { callouts: 'github', frontMatter: true }) }]);
   } else if (site.gitbook) {
     files.push([gitbookPage(d.id), { data: gitbookDoc(blocksOf(copy), titleOf(d.doc, d.file)) }]);
+  } else if (site.vitepress) {
+    files.push([vitepressPage(d.id), { data: vitepressDoc(copy, titleOf(d.doc, d.file)) }]);
   } else if (site.starlight) {
     files.push([starlightPage(d.id), { data: starlightMdx(copy, titleOf(d.doc, d.file), site.weights.get(d.id)) }]);
   } else if (site.hugo) {
@@ -461,6 +475,7 @@ function siteFiles(site, docs, pages, io) {
   if (site.hugo || site.notion) return { planned, yml: null };
   if (site.starlight) return { planned: planned.set('starlight-sidebar.json', { data: starlightSidebar(nav) }), yml: null };
   if (site.gitbook) return { planned: planned.set('SUMMARY.md', { data: gitbookSummary(nav) }), yml: null };
+  if (site.vitepress) return { planned: planned.set('.vitepress/sidebar.json', { data: vitepressSidebar(nav) }), yml: null };
   if (site.obsidian) {
     // .obsidian/ is the vault's to edit once it is open: app.json is written when absent, or with --force.
     if (site.opts.force || !existsInside(site.out, '.obsidian/app.json')) planned.set('.obsidian/app.json', { data: APP_JSON });
@@ -664,7 +679,7 @@ function watchSite(site, docs, pages, list, io, hooks) {
   let ids = docs.map((d) => d.id).join('\n');
   const pageOf = (file) => {
     const id = posix(path.relative(site.folder, file)).replace(/\.json$/i, '');
-    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.starlight ? starlightPage(id) : site.docsify || site.gitbook ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : site.notion ? (site.tree.pages.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
+    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.starlight ? starlightPage(id) : site.vitepress ? vitepressPage(id) : site.docsify || site.gitbook ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : site.notion ? (site.tree.pages.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
   };
   // A saved .json doc of the folder; never one under the site folder, so publish's own writes start nothing.
   const pick = (rel) => {
@@ -722,7 +737,7 @@ export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.watch && opts.tagPages) throw new UsageError('--tag-pages lists every doc, so it does not go with --watch');
@@ -783,7 +798,7 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', gitbook: opts.to === 'gitbook', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest, config: readConfig(folder), tagged };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', gitbook: opts.to === 'gitbook', vitepress: opts.to === 'vitepress', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest, config: readConfig(folder), tagged };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
   const byFile = new Map(docs.map((d) => [d.file, d]));
   const heads = new Map(); // doc file -> the sha-256 of its id, title and headings, what a link to it follows
@@ -803,7 +818,7 @@ export async function run(args, io, hooks = {}) {
   }
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
   const app = planned.planned.has('.obsidian/app.json');
-  const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : site.gitbook ? 'SUMMARY.md' : 'sidebars.js')}`;
+  const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : site.gitbook ? 'SUMMARY.md' : site.vitepress ? '.vitepress/sidebar.json' : 'sidebars.js')}`;
   io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo || site.notion || (site.obsidian && !app) ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
   return opts.watch ? watchSite(site, docs, pages, list.map((f) => path.resolve(f)), io, hooks) : 0;
 }
@@ -821,6 +836,7 @@ $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to vitepress -o site
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -916,6 +932,20 @@ $ npx portable-doc publish content --to gitbook -o space
   \`.gitbook/assets/\`; and \`SUMMARY.md\`, a link per page in the outline's
   order, a folder's pages nested under its index doc. \`import\` reads the
   pages' GitBook blocks back.
+- \`--to vitepress\` writes a VitePress site source (no package is installed
+  and nothing is built): each doc as \`<name>.md\` (an index doc as its
+  folder's page, the top one the home page), with front matter holding its
+  title and \`meta.description\`, led by its title as a \`#\` heading;
+  callouts as \`::: tip\`, \`info\`, \`warning\` or \`danger\` containers with
+  the title after, code tabs as \`::: code-group\` with \`[label]\` after each
+  fence's language, tabs as sections, expandables as \`::: details\`, the rest
+  as \`render --format markdown\` writes it; the body in a \`::: v-pre\`
+  container so Vue reads no \`{{ }}\`, each \`<\` of the words as \`&lt;\` and
+  code holding an \`@include\` as HTML, so VitePress imports no file; a link
+  to a doc of the folder as its clean route, \`/folder/page#anchor\`; each
+  local image under \`public/\`; and \`.vitepress/sidebar.json\`, the
+  \`sidebar\` for \`.vitepress/config\` in the outline's order, a folder as a
+  group (the config is not written).
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only
