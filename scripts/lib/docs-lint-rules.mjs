@@ -45,7 +45,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,

@@ -8,6 +8,7 @@ import { kindsWrong } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { idStyleWrong } from './lint-id-style.js';
+import { LATIN_NAMES } from './lint-latin.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
@@ -25,7 +26,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'latinAbbreviations', 'latinKeep'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -97,6 +98,8 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.codeLong !== undefined && typeof lint.codeLong !== 'boolean') throw bad('"lint.codeLong" must be true or false', ['lint', 'codeLong']);
   if (lint.calloutOveruse !== undefined && typeof lint.calloutOveruse !== 'boolean') throw bad('"lint.calloutOveruse" must be true or false', ['lint', 'calloutOveruse']);
   if (lint.chartCaption !== undefined && typeof lint.chartCaption !== 'boolean') throw bad('"lint.chartCaption" must be true or false', ['lint', 'chartCaption']);
+  if (lint.latinAbbreviations !== undefined && typeof lint.latinAbbreviations !== 'boolean') throw bad('"lint.latinAbbreviations" must be true or false', ['lint', 'latinAbbreviations']);
+  if (lint.latinKeep !== undefined && !(Array.isArray(lint.latinKeep) && lint.latinKeep.every((k) => LATIN_NAMES.includes(k)))) throw bad(`"lint.latinKeep" must be a list of the abbreviations the team allows, of ${LATIN_NAMES.join(', ')}`, ['lint', 'latinKeep']);
   const [lowCallouts, highCallouts] = CALLOUT_SHARE_RANGE;
   if (lint.maxCalloutShare !== undefined && !(typeof lint.maxCalloutShare === 'number' && lint.maxCalloutShare >= lowCallouts && lint.maxCalloutShare <= highCallouts)) throw bad(`"lint.maxCalloutShare" must be a number from ${lowCallouts} to ${highCallouts}`, ['lint', 'maxCalloutShare']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);

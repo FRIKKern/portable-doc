@@ -8,6 +8,7 @@ import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
+import { LATIN_NAMES } from './lint-latin.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { MAX_ID_PATTERN } from './lint-id-style.js';
@@ -90,6 +91,8 @@ export function configSchema() {
           maxCalloutsPerSection: range(1, 50, 'The most callouts a section may hold before callout-overuse warns (default 2).'),
           maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           chartCaption: { type: 'boolean', description: 'true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset.' },
+          latinAbbreviations: { type: 'boolean', description: 'true to have latin-abbreviations warn on e.g., i.e., etc., et al., cf., viz., vs. and via in English words, which many readers and translation tools stumble on; lint --fix writes the first five as plain words. Off when unset.' },
+          latinKeep: { type: 'array', items: { enum: LATIN_NAMES }, description: 'The abbreviations latin-abbreviations leaves alone, such as ["vs."].' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
