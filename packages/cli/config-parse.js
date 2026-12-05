@@ -24,9 +24,12 @@ import { varsWrong } from './vars.js';
 import { HEADING_FORMS } from './lint-heading-form.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'approvals'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'approvals', 'site'];
 // approvals: required, the doc globs check holds to an approval; approvers, the names approve takes.
 export const APPROVALS_KEYS = ['required', 'approvers'];
+
+export const SITE_KEYS = ['feedback'];
+export const FEEDBACK_KEYS = ['email', 'issueUrl'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -61,10 +64,14 @@ const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 // issueUrl: an http or https address, {title}, {path} and {url} filled in (each URL-encoded) before it is parsed.
 const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && URL.canParse(v.replace(/\{(?:title|path|url)\}/g, 'x'));
+// site.feedback.issueUrl: an http, https or mailto address, {title}, {path}, {url} and {answer} filled in before it is parsed.
+const feedbackUrlOk = (v) => typeof v === 'string' && /^(?:https?:\/\/[^\s/?#]|mailto:[^\s?#])/i.test(v) && URL.canParse(v.replace(/\{(?:title|path|url|answer)\}/g, 'x'));
+// site.feedback.email: one plain address, no spaces and nothing a mailto: link would read as more than the address.
+const EMAIL = /^[^\s@?#&,;:<>"]+@[^\s@?#&,;:<>"/]+$/;
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, approvals },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, approvals, site },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -227,5 +234,18 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     for (const key of Object.keys(approvals)) if (!APPROVALS_KEYS.includes(key)) throw bad(`unknown key "approvals.${shown(key)}"; the approvals keys: ${APPROVALS_KEYS.join(', ')}`, ['approvals', key], closest(key, APPROVALS_KEYS));
     for (const key of APPROVALS_KEYS) if (approvals[key] !== undefined && !strings(approvals[key])) throw bad(`"approvals.${key}" must be a list of ${key === 'required' ? 'doc globs, such as ["policies/**"]' : 'names, such as ["Ana"]'}`, ['approvals', key]);
   }
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, approvals: approvals && { required: approvals.required ?? [], approvers: approvals.approvers ?? null } };
+  const site = data.site ?? null;
+  if (site !== null) {
+    if (!isMap(site)) throw bad('"site" must be an object such as { "feedback": { "email": "docs@example.com" } }', ['site']);
+    for (const key of Object.keys(site)) if (!SITE_KEYS.includes(key)) throw bad(`unknown key "site.${shown(key)}"; the site keys: ${SITE_KEYS.join(', ')}`, ['site', key], closest(key, SITE_KEYS));
+    const feedback = site.feedback;
+    if (feedback !== undefined) {
+      if (!isMap(feedback)) throw bad('"site.feedback" must be an object such as { "email": "docs@example.com" }', ['site', 'feedback']);
+      for (const key of Object.keys(feedback)) if (!FEEDBACK_KEYS.includes(key)) throw bad(`unknown key "site.feedback.${shown(key)}"; the site.feedback keys: ${FEEDBACK_KEYS.join(', ')}`, ['site', 'feedback', key], closest(key, FEEDBACK_KEYS));
+      if (Object.keys(feedback).length !== 1) throw bad('"site.feedback" must hold one of "email" or "issueUrl"', ['site', 'feedback']);
+      if (feedback.email !== undefined && !(typeof feedback.email === 'string' && EMAIL.test(feedback.email))) throw bad('"site.feedback.email" must be one email address, such as "docs@example.com"', ['site', 'feedback', 'email']);
+      if (feedback.issueUrl !== undefined && !feedbackUrlOk(feedback.issueUrl)) throw bad('"site.feedback.issueUrl" must be an http, https or mailto address, {title}, {path}, {url} and {answer} filled in, such as "https://forge.example.com/issues/new?title={title}%20{answer}"', ['site', 'feedback', 'issueUrl']);
+    }
+  }
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, approvals: approvals && { required: approvals.required ?? [], approvers: approvals.approvers ?? null }, site };
 }
