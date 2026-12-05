@@ -58,6 +58,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutsPerSection', type: 'whole number from 1 to 50', default: '2', meaning: 'The most callouts a section, from a heading to the next heading, may hold.', example: 3 },
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
+  'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -263,6 +264,12 @@ export const LINT_EXAMPLES = {
       para('Spring tides come with the new and the full moon, and neap tides between them.'),
       { type: 'callout', tone: 'warning', text: 'Never anchor in the channel.' },
     ],
+  },
+  'chart-caption': {
+    options: { chartCaption: true },
+    config: { lint: { chartCaption: true } },
+    fails: [{ type: 'chart', kind: 'line', series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { points: [0.6, 0.4, 0.5] }] }],
+    fixed: [{ type: 'chart', kind: 'line', caption: 'High and low water at the harbour, in metres', axes: { xLabels: ['Mon', 'Tue', 'Wed'] }, series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { label: 'Low water', points: [0.6, 0.4, 0.5] }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
