@@ -205,6 +205,16 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `[[target]]` it gives an address as `[words](address)`, so a site follows
   it; one it gives `null` stays `[[target]]`. A function, else a TypeError,
   and round-trip mode refuses it.
+  Style options (Markdown), so the output passes a repo's own Markdown
+  linter: `bullet` (`'-'`, `'*'` or `'+'`), `emphasis` (`'*'` or `'_'`),
+  `strong` (`'**'` or `'__'`), `headingStyle` (`'atx'`, or `'setext'` to
+  underline levels 1 and 2), `fence` (backticks, or `'~~~'`; longer when the
+  code holds the marker) and
+  `orderedNumbering` (`'increment'`, or `'one'` to number each item as the
+  first). An `_` mark that a letter touches is written with `*`. The
+  defaults (first named) write what it always has; each style reads back as
+  the same blocks. Another value is a TypeError, and round-trip mode refuses
+  all but the defaults.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

@@ -3,7 +3,7 @@
 // notes, pipelines, tables of contents, file trees, diffs, embeds.
 
 import { stringOf } from './number-text.js';
-import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, safeUrl, str, tableOut } from './util.js';
+import { asList, codeSpan, isMap, listIndent, maxOf, nonblank, paras, parasOf, safeUrl, str, tableOut } from './util.js';
 import { body, bodyOf, codeSource, linked } from './blocks-prose.js';
 import { fileOfDiff } from './fence-types-import.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -28,7 +28,7 @@ function section(b, ctx) {
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
 function terminal(b, ctx) {
-  const session = ctx.md ? sessionFence(b) : '';
+  const session = ctx.md ? sessionFence(b, ctx) : '';
   if (session) return session;
   const live = b.live === true || b.live === 'true' || b.live === 'live';
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
@@ -47,7 +47,7 @@ function codeTabs(b, ctx) {
     const list = asList(b.tabs).filter(isMap);
     return flavoredTabs(ctx, list.map((t) => {
       const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-      return { label: str(t.label), body: source.trim() === '' ? '' : fence(source, str(t.language)) };
+      return { label: str(t.label), body: source.trim() === '' ? '' : ctx.fence(source, str(t.language)) };
     }));
   }
   return parasOf(
@@ -55,7 +55,7 @@ function codeTabs(b, ctx) {
       .filter(isMap)
       .map((t) => {
         const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-        const src = source.trim() === '' ? '' : ctx.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
+        const src = source.trim() === '' ? '' : ctx.md ? ctx.fence(source, str(t.language)) : source.replace(/\n+$/, '');
         return paras(titled(ctx, str(t.label)), src);
       }),
   );
@@ -209,28 +209,28 @@ function paperLinks(b, ctx) {
 
 /* ── verbatim: file trees and diffs ── */
 
-const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? fence(source, lang) : source.replace(/\n+$/, ''));
+const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, ''));
 
 /** A title a fence's title="…" can hold: no quote, backtick or line break. */
 const fenceTitle = (title) => !/["`\r\n]/.test(title);
 
 /** A fence of `lang` with a title="…" attribute when `title` is not '' and a fence can hold it. */
-const titledFence = (source, lang, title) => {
-  const out = fence(source, lang);
-  return title === '' || !fenceTitle(title) ? out : out.replace(/^`+\S*/, (open) => `${open} title="${title}"`);
+const titledFence = (ctx, source, lang, title) => {
+  const out = ctx.fence(source, lang);
+  return title === '' || !fenceTitle(title) ? out : out.replace(/^(?:`+|~+)\S*/, (open) => `${open} title="${title}"`);
 };
 
 /**
  * A terminal of console code blocks alone, no footer and not live, as one ```console fence its commands
  * in it one after another, as import reads a shell session back (fence-types-import.js); else ''.
  */
-function sessionFence(b) {
+function sessionFence(b, ctx) {
   const children = asList(fieldOf(b, 'children'));
   if (!children.length || nonblank(b.footer) || (b.live != null && b.live !== false)) return '';
   if (!children.every((c) => isMap(c) && c.type === 'code' && str(fieldOf(c, 'lang')) === 'console' && codeSource(c).trim() !== '')) return '';
   const title = str(b.title);
   if (!fenceTitle(title)) return '';
-  return titledFence(children.map((c) => codeSource(c).replace(/\n+$/, '')).join('\n'), 'console', title);
+  return titledFence(ctx, children.map((c) => codeSource(c).replace(/\n+$/, '')).join('\n'), 'console', title);
 }
 
 const filetree = (b, ctx) => paras(verbatim(ctx, str(b.text), ''), ctx.text(str(b.legend)));
@@ -245,7 +245,7 @@ function diff(b, ctx) {
   const source = str(b.diff);
   // Markdown: a ```diff fence, as import reads one back (fence-types-import.js), the file in its
   // title when the diff's own header does not name it.
-  if (ctx.md && source.trim() !== '') return titledFence(source, 'diff', file === fileOfDiff(source) ? '' : file);
+  if (ctx.md && source.trim() !== '') return titledFence(ctx, source, 'diff', file === fileOfDiff(source) ? '' : file);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
   const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');

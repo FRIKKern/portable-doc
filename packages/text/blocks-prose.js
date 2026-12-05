@@ -14,7 +14,7 @@ import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-fl
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, cellWidth, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -50,8 +50,12 @@ function heading(b, ctx) {
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
   const offset = ctx.options.headingOffset ?? 0;
+  const depth = Math.min(level + offset, 6);
+  // toMarkdown's headingStyle 'setext': a level 1 or 2 heading as its line underlined with = or -.
+  const setext = ctx.style.headingStyle === 'setext' && depth <= 2 ? `${ctx.start(t)}${id}` : null;
+  const line = setext === null ? `${'#'.repeat(depth)} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}` : `${setext}\n${(depth === 1 ? '=' : '-').repeat(Math.max(3, cellWidth(setext)))}`;
   // flavor: 'myst': its id as an (id)= target on the line before it; 'jekyll': as {: #id } under it.
-  return `${mystTarget(ctx, b)}${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}${seen ? '' : jekyllHeadingId(ctx, b)}`;
+  return `${mystTarget(ctx, b)}${line}${seen ? '' : jekyllHeadingId(ctx, b)}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
@@ -112,7 +116,7 @@ function itemContent(item) {
  * more of them, its items and its start gone.
  */
 function quietList(body) {
-  const m = /^(?:[-*]|(\d{1,9})[.)])(?: +(.*))?$/.exec(body.split('\n')[0]);
+  const m = /^(?:[-*+]|(\d{1,9})[.)])(?: +(.*))?$/.exec(body.split('\n')[0]);
   return m !== null && ((m[1] !== undefined && Number(m[1]) !== 1) || (m[2] ?? '').trim() === '');
 }
 
@@ -200,10 +204,10 @@ export function codeSource(b) {
 function code(b, ctx) {
   const source = codeSource(b);
   const lang = str(fieldOf(b, 'lang'));
-  if (source.trim() === '') return ctx.md ? fence(source, lang) : '';
+  if (source.trim() === '') return ctx.md ? ctx.fence(source, lang) : '';
   const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : jekyllOf(ctx) ? jekyllCode(b, ctx, source, lang) : null;
   if (titled) return titled;
-  return ctx.md ? fence(source, lang) : source.replace(/\n+$/, '');
+  return ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, '');
 }
 
 const divider = (_b, ctx) => (ctx.md ? '---' : '§');
@@ -241,7 +245,7 @@ function image(b, ctx) {
 function caption(b, ctx) {
   // Markdown keeps it on one line, so the emphasis holds and import reads it back as the caption.
   const c = ctx.text(str(b.caption), { oneLine: ctx.md });
-  return c === '' ? '' : ctx.md ? `*${c}*` : c;
+  return c === '' ? '' : ctx.md ? ctx.em(c) : c;
 }
 
 const inlineImages = (ctx) => (ctx.options.images ?? 'inline') === 'inline';
@@ -251,7 +255,7 @@ const figure = (b, ctx) =>
 function diagram(b, ctx) {
   const source = str(b.source);
   // Like code, an empty diagram writes its empty fence in Markdown, so it round-trips.
-  const src = ctx.md ? fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
+  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
   return paras(src, caption(b, ctx));
 }
 
@@ -307,7 +311,7 @@ function preGateBadge(b, ctx) {
 function eyebrow(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: ctx.md }).trim();
   if (t === '') return '';
-  return (ctx.md ? `*${t}*` : ctx.wrap(t)) + blockIdOf(ctx, b);
+  return (ctx.md ? ctx.em(t) : ctx.wrap(t)) + blockIdOf(ctx, b);
 }
 
 export const proseHandlers = {

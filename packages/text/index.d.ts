@@ -99,6 +99,18 @@ export interface TextOptions {
    * strings (else a TypeError); round-trip mode refuses it, as the doc would not read back whole.
    */
   omitTypes?: readonly string[];
+  /** toMarkdown only: each bullet list item's marker; '-' (the default), '*' or '+'. Round-trip mode refuses all but '-'. */
+  bullet?: '-' | '*' | '+';
+  /** toMarkdown only: emphasis as *text* (the default) or _text_ (* still where a letter touches its outside). Round-trip mode refuses '_'. */
+  emphasis?: '*' | '_';
+  /** toMarkdown only: strong as **text** (the default) or __text__ (** still where a letter touches its outside). Round-trip mode refuses '__'. */
+  strong?: '**' | '__';
+  /** toMarkdown only: 'atx' (the default) writes # headings; 'setext' underlines levels 1 and 2 with = or -. Round-trip mode refuses 'setext'. */
+  headingStyle?: 'atx' | 'setext';
+  /** toMarkdown only: code fences of ``` (the default) or ~~~, longer than any run of the marker in the code. Round-trip mode refuses '~~~'. */
+  fence?: '```' | '~~~';
+  /** toMarkdown only: 'increment' (the default) numbers list items 1. 2. 3.; 'one' numbers each as the first. Round-trip mode refuses 'one'. */
+  orderedNumbering?: 'increment' | 'one';
   /**
    * toMarkdown and toPlainText: write each relative address (./a.json, ../b.json, /img/c.png,
    * ?tab=2) in links, images, actions, cards, video, reference links and link notes as the full

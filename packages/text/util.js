@@ -151,10 +151,11 @@ export function escLineStart(line) {
   return l.replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 }
 
-/** A fenced code block whose fence is longer than any backtick run inside. */
-export function fence(source, lang = '') {
-  const longest = maxOf((source.match(/`+/g) ?? []).map((r) => r.length), 0);
-  const f = '`'.repeat(Math.max(3, longest + 1));
+/** A fenced code block whose fence is longer than any run of its marker inside: ``` (the default) or toMarkdown's fence '~~~'. */
+export function fence(source, lang = '', marker = '```') {
+  const c = marker === '~~~' ? '~' : '`';
+  const longest = maxOf((source.match(c === '~' ? /~+/g : /`+/g) ?? []).map((r) => r.length), 0);
+  const f = c.repeat(Math.max(3, longest + 1));
   const info = str(lang).trim().split(/\s/)[0].replace(/[^\w+#.-]/g, '');
   const body = source.replace(/\n+$/, '');
   return body === '' ? `${f}${info}\n${f}` : `${f}${info}\n${body}\n${f}`;
@@ -186,10 +187,11 @@ export const paras = (...parts) => parasOf(parts);
  * first paragraph, `body` what nests under it (indented to the item's content
  * column), `loose` puts a blank line before the body.
  */
-export function listOut(items, { ordered = false, start = 1, task = false, wrap = 0, md = false } = {}) {
+export function listOut(items, { ordered = false, start = 1, task = false, wrap = 0, md = false, bullet = '-', one = false } = {}) {
   return items
     .map((item, i) => {
-      const marker = ordered ? `${start + i}.` : '-';
+      // toMarkdown's bullet ('-', '*' or '+') and orderedNumbering 'one': each item numbered as the first.
+      const marker = ordered ? `${one ? start : start + i}.` : bullet;
       const width = marker.length + 1;
       const box = task ? (item.checked ? '[x] ' : '[ ] ') : '';
       // With `wrap`, the head wraps so its first line, behind marker and box, fits; the rest hang under it.
