@@ -15,6 +15,7 @@ export const PANES = [
   ['table', 'Table grid'],
   ['move', 'Move handle on a list item or table row in the Render preview'],
   ['goto', 'Go to'],
+  ['commands', 'Commands'],
   ['link', 'Link picker'],
   ['present', 'Present slides'],
   ['shortcuts', 'This panel'],
@@ -22,6 +23,7 @@ export const PANES = [
 
 export const SHORTCUTS = [
   { pane: 'everywhere', keys: 'Mod+P', action: 'goto', does: 'Goes to a heading, block id or problem' },
+  { pane: 'everywhere', keys: 'Mod+Shift+P', action: 'commands', does: 'Lists every action by name, to run one' },
   { pane: 'page', keys: '?', action: 'shortcuts', does: 'Shows these shortcuts' },
   { pane: 'page', keys: 'Mod+K', action: 'link', does: 'Links the words selected in the preview to a heading, a folder doc or an address' },
   { pane: 'page', keys: 'Mod+B', action: 'bold', does: 'Makes the words selected in the preview bold; again, plain' },
@@ -55,6 +57,10 @@ export const SHORTCUTS = [
   { pane: 'goto', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
   { pane: 'goto', keys: 'Enter', action: 'pick', does: 'Selects its block in the JSON' },
   { pane: 'goto', keys: 'Escape', action: 'close', does: 'Closes Go to' },
+  { pane: 'commands', keys: 'ArrowUp', action: 'up', does: 'Picks the action above' },
+  { pane: 'commands', keys: 'ArrowDown', action: 'down', does: 'Picks the action below' },
+  { pane: 'commands', keys: 'Enter', action: 'pick', does: 'Runs it' },
+  { pane: 'commands', keys: 'Escape', action: 'close', does: 'Closes the commands' },
   { pane: 'link', keys: 'ArrowUp', action: 'up', does: 'Picks the entry above' },
   { pane: 'link', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
   { pane: 'link', keys: 'Enter', action: 'pick', does: 'Makes the selected words a link to it' },

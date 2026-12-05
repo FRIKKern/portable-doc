@@ -82,6 +82,7 @@ import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { tableActions } from './lsp-table.js';
 import { sortListActions } from './lsp-sort-list.js';
 import { listTableActions } from './lsp-list-table.js';
+import { tableChartActions } from './lsp-table-chart.js';
 import { splitParagraphActions } from './lsp-split-paragraph.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
@@ -410,7 +411,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...promoteHeadingActions(text, p), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...diffBlockActions(text, p), ...sortListActions(text, p), ...listTableActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...citationFixes(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...promoteHeadingActions(text, p), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...diffBlockActions(text, p), ...sortListActions(text, p), ...listTableActions(text, p), ...tableChartActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...citationFixes(text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

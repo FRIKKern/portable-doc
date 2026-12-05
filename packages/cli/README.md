@@ -49,7 +49,7 @@ published before `@portable-doc/cli`.
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
-| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>] [--renumber-notes]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -73,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`which <words> [file or folder...]`](#which) | find a doc by words of its title, an alias or a heading: its path and the best section's #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`duplicates <folder or file...> [--min-words <n>] [--similarity <n>] [--json]`](#duplicates) | group the paragraphs, list items and callouts copied across docs, word for word or nearly |
 | [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
@@ -521,6 +522,26 @@ adds an entry at the end. `--check` names each doc whose sections would move,
 with each moved heading's old and new path (such as `/blocks/7 -> /blocks/1: apple`),
 and exits 1; `--write` sorts the doc and lists the same lines under its name.
 
+`--renumber-notes` tidies footnotes after edits moved or removed text: it
+numbers each doc's notes by the order of their first `[n]` marker in reading
+order, so the text reads `[1]`, `[2]`, `[3]` again, rewrites every marker
+and puts the notes in that order (a note cited twice keeps one number), the
+same renumbering the lsp's Add footnote here does. Each note no marker cites is
+removed and named on stderr. A note's content, marks and id are kept, and a
+marker with no note stays as written. A doc with `meta.renumberNotes` true is
+renumbered on every `format` run without the flag. `--check` names each doc
+whose notes would change, with each marker's old and new number, and exits 1.
+
+```console
+$ npx portable-doc format --check --renumber-notes content/
+content/essay.json: notes would be renumbered
+  [3] -> [1]
+  [1] -> [2]
+  [5] -> [3]
+  note 2 removed, as no marker cites it: An early draft.
+  note 4 removed, as no marker cites it: See above.
+```
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, and nothing changed
@@ -540,7 +561,7 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
-| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move |
+| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move, or with `--renumber-notes` its notes would change |
 | 2 | a usage error, a `meta.sortSections` that is not 1 to 6, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
@@ -984,6 +1005,25 @@ $ cat notes.json | npx portable-doc render --format text
   One fixed script, which holds no doc text, adds the checkboxes, so with
   scripts off the steps render as before, and print leaves them out.
   `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
+- `--standalone --breadcrumbs` (or `meta.breadcrumbs: true` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its `index.json` doc's title, else its name title-cased, and links to that
+  doc's page (`index.html`, relative) when there is one. The page comes last
+  with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. `--no-breadcrumbs` turns it off.
+- `--standalone --collapsible 2` (or `meta.collapsible: 2` in a doc) folds
+  each section at that heading level, 1 to 6, from its heading to the next
+  heading at the same level or above, into a `<details>` whose summary is
+  the heading, id and all, so long reference pages and FAQs scan at a glance.
+  Sections start closed; `--open` starts them open. Expand all and Collapse
+  all buttons sit above the first section, and an `#anchor` in the address,
+  or a click on a contents or other link to a heading inside a closed
+  section, opens it first. One fixed script, which holds no doc text, adds
+  the buttons and the opening; with scripts off the sections still open and
+  close, and print opens them all.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -1111,6 +1151,16 @@ $ cat notes.json | npx portable-doc render --format text
   `references` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. `--latex-bib` with
   `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
+- `--cite` on a `--format html --standalone` page shows each marker's
+  reference in place: hovering over `[1]` or `(Knuth 1984)`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (`role="tooltip"`, named by
+  the marker's `aria-describedby`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. `--no-cite-popovers` leaves the plain links.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -2431,6 +2481,29 @@ doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
 machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
 `n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
 
+## Which
+
+```console
+$ npx portable-doc which "harbour notes" docs
+docs/notes.json  Harbour notes
+$ npx portable-doc which berths docs
+docs/guide.json#berths  Harbour guide
+```
+
+The doc a few words name, for scripts and people who know a doc by its title,
+not its path. Each doc under the folders (the current folder when none is
+given) is ranked by how well the words match its title, its `meta.aliases`
+and its headings, folded as `search` folds them: case and accents fold and
+common words such as `the` are left out. A word matches a word that is the
+same, that it starts, or that is one letter off. A title match weighs 3, an
+alias 2 and a heading 1, times the share of the words it holds, and at least
+half the words must match. It prints the best doc's path, or with a heading
+match its `path#anchor`, and its title. `--all` lists the best 10 with
+their scores, `--json` prints `[{ path, anchor, title, score }]`. No
+body text is matched, so a folder of 10,000 docs answers in well under a
+second. Exit 0 when a doc matches, 1 when none does, 2 for an
+unreadable file, bad JSON or a file that is not a doc.
+
 ## Related
 
 ```console
@@ -3095,6 +3168,14 @@ replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
 (`table report.json sales --from-csv sales.csv --write`): the first column the x labels, each other
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
 inside the doc's folder; a value that is not a number exits 1, naming its line and column.
+
+`--to-chart`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as `render --table-tools` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. `--from-chart` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.
 
 ## Apply
 
@@ -4446,7 +4527,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as `table --to-chart` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
