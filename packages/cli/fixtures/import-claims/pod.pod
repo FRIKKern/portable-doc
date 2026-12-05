@@ -1,0 +1,13 @@
+=head1 NAME
+
+Pack - fill a bag
+
+=over
+
+=item *
+
+Pack B<water> first; see L<perlpod>.
+
+=back
+
+=cut
