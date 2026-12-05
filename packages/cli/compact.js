@@ -7,10 +7,11 @@ import { placer, spotOf } from './check-sarif.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
-/** --format's value: 'compact', or one of `more` (check's markdown); undefined when not given; anything else a usage error. */
+/** --format's value: 'compact', or one of `more` (markdown, ndjson); undefined when not given; anything else a usage error. */
 export function formatOf(value, more = []) {
   if (value === undefined || value === 'compact' || more.includes(value)) return value;
-  throw new UsageError(`--format takes ${['compact', ...more].join(' or ')}, not ${shown(value)}`);
+  const all = ['compact', ...more];
+  throw new UsageError(`--format takes ${all.length > 2 ? `${all.slice(0, -1).join(', ')} or ${all.at(-1)}` : all.join(' or ')}, not ${shown(value)}`);
 }
 
 /** A file that cannot be read, parsed or taken as a doc, as a problem row: check read, its kind as the rule. */

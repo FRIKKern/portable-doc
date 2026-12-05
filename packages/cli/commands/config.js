@@ -36,13 +36,13 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, maxShare: null, idStyle: null,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, quotes: null, dash: null, maxShare: null, idStyle: null, sectionEmpty: false,
   },
   exclude: [],
   format: { canonical: false },
   budget: null,
   lsp: { onSave: [], overdue: 'warning', debounceMs: DEBOUNCE_MS, maxProblems: MAX_PROBLEMS },
-  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null, versions: null, editUrl: null,
+  baseline: null, templates: null, index: null, references: null, journal: null, kinds: null, versions: null, editUrl: null, issueUrl: null,
   translations: { layout: null },
 };
 // Objects shown as one value: lint.terms is the team's words, not settings of their own.
