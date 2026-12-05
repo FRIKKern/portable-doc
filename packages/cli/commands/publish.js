@@ -32,7 +32,7 @@ import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
-import { MAX_ASSET_BYTES, existsInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
+import { MAX_ASSET_BYTES, existsInside, fileIdInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
@@ -521,12 +521,19 @@ function withSitemap(site, docs, files) {
 
 /**
  * --clean: each file of the record that `keep` does not hold, as `stale`, or as `changed` when its bytes are not
- * what publish wrote (and no --force). Only a plain file inside the site folder, reached through no symlink.
+ * what publish wrote (and no --force). Only a plain file inside the site folder, reached through no symlink. One that
+ * is the same file as a kept one (a page renamed only by letter case, on a disk that folds case) is `same`: it stays.
  */
 function staleFiles(site, record, keep) {
   const realOut = realOf(site.out);
   const stale = [];
   const changed = [];
+  const same = [];
+  let kept; // which file each kept name is, read when first needed
+  const isKept = (rel) => {
+    kept ??= new Set([...keep].map((k) => fileIdInside(site.out, k)).filter((id) => id !== null));
+    return kept.has(fileIdInside(site.out, rel));
+  };
   for (const [rel, hash] of Object.entries(record)) {
     const norm = path.normalize(rel);
     // Only a path publish could have written: none with a dot name (.git/HEAD), whatever the record says.
@@ -535,12 +542,16 @@ function staleFiles(site, record, keep) {
     if (insideFolder(site.out, norm) !== path.join(realOut, norm)) continue;
     try {
       if (!isFileInside(site.out, norm)) continue; // gone or a folder
+      if (isKept(norm)) {
+        same.push(rel);
+        continue;
+      }
       (sha(readInside(site.out, norm, { max: MAX_ASSET_BYTES })) === hash || site.opts.force ? stale : changed).push(rel);
     } catch {
       continue;
     }
   }
-  return { stale, changed };
+  return { stale, changed, same };
 }
 
 /**
@@ -566,7 +577,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     if (!had.get(rel).equals(entry.bytes) && record[rel] !== sha(had.get(rel)) && !opts.force) blocked.push(rel);
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
-  let clean = { stale: [], changed: [] };
+  let clean = { stale: [], changed: [], same: [] };
   if (opts.clean && !existsInside(out, RECORD)) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
   else if (opts.clean) clean = staleFiles(site, record, new Set([...planned.keys(), site.ymlName]));
   for (const rel of clean.changed) io.stderr(`${shown(path.join(output, rel))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
@@ -577,6 +588,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   }
   if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), { code: 1, wrote: [] };
   const written = { ...record };
+  for (const rel of clean.same) delete written[rel]; // its file is a kept one's, under that one's name
   const wrote = [];
   const put = (rel, data) => {
     try {
