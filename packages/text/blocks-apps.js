@@ -4,7 +4,7 @@
 
 import { scaleOptions } from './form-scale.js';
 import { numberText } from './number-text.js';
-import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
+import { STATUS_ROLES, asList, capitalize, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
 import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
@@ -34,7 +34,7 @@ function chatToolDiff(b, ctx) {
   const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
   const head = `${verb} ${name}(+${added} −${removed})`;
   const rows = lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)).join('\n');
-  return paras(head, ctx.md ? fence(rows, 'diff') : rows);
+  return paras(head, ctx.md ? ctx.fence(rows, 'diff') : rows);
 }
 
 function chatTodo(b, ctx) {
@@ -206,7 +206,7 @@ function equation(b, ctx) {
   // flavor: 'myst': a {math} directive or role (myst-flavor.js).
   if (mystOf(ctx)) return mystEquation(b, tex);
   // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
-  return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
+  return b.display === true ? ctx.fence(tex, 'math') : `$${ctx.code(tex)}$`;
 }
 
 /* ── tasks ── */

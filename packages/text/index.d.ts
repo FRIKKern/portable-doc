@@ -42,6 +42,22 @@ export interface TextOptions {
    */
   callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
   /**
+   * toMarkdown only: the markers a repo's Markdown linter asks for. The first of each is the
+   * default, today's output. `emphasis` '_' and `strong` '__' fall back to * and ** for a pair whose
+   * end touches a word's letter; `heading` 'setext' underlines top-level levels 1 and 2 with === or
+   * --- (when no {#id} is written); `fence` is longer than any run of it in the code;
+   * `orderedNumbering` 'one' gives every item the list's start number. fromMarkdown reads each
+   * back as the same blocks. Another key or value is a TypeError.
+   */
+  style?: {
+    bullet?: '-' | '*' | '+';
+    emphasis?: '*' | '_';
+    strong?: '**' | '__';
+    heading?: 'atx' | 'setext';
+    fence?: '```' | '~~~';
+    orderedNumbering?: 'increment' | 'one';
+  };
+  /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
    * true, false, or 'toml' (Hugo's +++ form) or 'yaml' (---) to pick the form, else a TypeError;

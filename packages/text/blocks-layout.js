@@ -47,7 +47,7 @@ function codeTabs(b, ctx) {
     const list = asList(b.tabs).filter(isMap);
     return flavoredTabs(ctx, list.map((t) => {
       const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-      return { label: str(t.label), body: source.trim() === '' ? '' : fence(source, str(t.language)) };
+      return { label: str(t.label), body: source.trim() === '' ? '' : ctx.fence(source, str(t.language)) };
     }));
   }
   return parasOf(
@@ -55,7 +55,7 @@ function codeTabs(b, ctx) {
       .filter(isMap)
       .map((t) => {
         const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-        const src = source.trim() === '' ? '' : ctx.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
+        const src = source.trim() === '' ? '' : ctx.md ? ctx.fence(source, str(t.language)) : source.replace(/\n+$/, '');
         return paras(titled(ctx, str(t.label)), src);
       }),
   );
@@ -209,7 +209,7 @@ function paperLinks(b, ctx) {
 
 /* ── verbatim: file trees and diffs ── */
 
-const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? fence(source, lang) : source.replace(/\n+$/, ''));
+const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, ''));
 
 /** A title a fence's title="…" can hold: no quote, backtick or line break. */
 const fenceTitle = (title) => !/["`\r\n]/.test(title);
