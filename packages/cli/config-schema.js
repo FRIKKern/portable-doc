@@ -12,6 +12,7 @@ import { DATE_FORMATS } from './lint-dates.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { MAX_ID_PATTERN } from './lint-id-style.js';
 import { DASHES, QUOTES } from './lint-typography.js';
+import { CONTRACTION_STYLES } from './lint-contractions.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -92,6 +93,7 @@ export function configSchema() {
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
+          contractions: { enum: CONTRACTION_STYLES, description: 'How contractions warns on don\'t and do not: use (write contractions), avoid (write the words out) or consistent (the form most of the doc uses); off when unset.' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

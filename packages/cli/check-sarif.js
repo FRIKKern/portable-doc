@@ -58,6 +58,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutsPerSection', type: 'whole number from 1 to 50', default: '2', meaning: 'The most callouts a section, from a heading to the next heading, may hold.', example: 3 },
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
+  contractions: [{ key: 'contractions', type: '"use", "avoid" or "consistent"', default: 'unset: the rule is off', meaning: 'How the team writes don\'t and do not: use contractions, avoid them, or consistent, the form most of the doc uses (the one to start with); lint --fix rewrites to it, capitals and the doc\'s apostrophe kept, and leaves an it\'s that may be it has.', example: 'consistent' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -73,7 +74,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'contractions', 'terms', 'link-vague', 'id-style']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -263,6 +264,12 @@ export const LINT_EXAMPLES = {
       para('Spring tides come with the new and the full moon, and neap tides between them.'),
       { type: 'callout', tone: 'warning', text: 'Never anchor in the channel.' },
     ],
+  },
+  contractions: {
+    options: { contractions: 'avoid' },
+    config: { lint: { contractions: 'avoid' } },
+    fails: [para('Don\'t anchor in the channel.')],
+    fixed: [para('Do not anchor in the channel.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

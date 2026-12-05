@@ -121,6 +121,7 @@
               "section-empty",
               "code-long",
               "callout-overuse",
+              "contractions",
               "alt-long",
               "terms"
             ]
@@ -252,6 +253,14 @@
           "minimum": 0.05,
           "maximum": 0.9,
           "description": "The most of a doc's words its callouts may hold before callout-overuse warns (default 0.2)."
+        },
+        "contractions": {
+          "enum": [
+            "use",
+            "avoid",
+            "consistent"
+          ],
+          "description": "How contractions warns on don't and do not: use (write contractions), avoid (write the words out) or consistent (the form most of the doc uses); off when unset."
         }
       },
       "additionalProperties": false,
@@ -575,6 +584,7 @@
           "section-empty",
           "code-long",
           "callout-overuse",
+          "contractions",
           "alt-long",
           "terms"
         ]
