@@ -65,7 +65,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle and lint.sectionEmpty, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty and lint.listLeadIn, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }

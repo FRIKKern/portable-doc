@@ -49,6 +49,7 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table with no sentence before it, straight after a heading or another list or table, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -229,6 +230,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'list-lead-in': {
+    options: { listLeadIn: true },
+    config: { lint: { listLeadIn: true } },
+    fails: [heading(2, 'Before you sail'), { type: 'list', items: [[text('Check the tide tables.')], [text('Pack a life jacket.')]] }],
+    fixed: [heading(2, 'Before you sail'), para('Do these two things first:'), { type: 'list', items: [[text('Check the tide tables.')], [text('Pack a life jacket.')]] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

@@ -85,6 +85,9 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.listLeadIn true, a list, checklist or table straight after a heading or another list or
+table is list-lead-in (steps, contents, lists in a callout, the doc's first block and meta.kind
+reference or glossary docs left alone); --fix leaves it, so write a sentence that says what it lists.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -102,7 +105,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             alt-long, terms
+             list-lead-in, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "list-lead-in",
               "alt-long",
               "terms"
             ]
@@ -224,6 +225,10 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "listLeadIn": {
+          "type": "boolean",
+          "description": "true to have list-lead-in warn on a list, checklist or table with no sentence before it, straight after a heading or another list or table; steps, contents, lists in a callout and meta.kind reference or glossary docs are left alone. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -545,6 +550,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "list-lead-in",
           "alt-long",
           "terms"
         ]
