@@ -85,6 +85,9 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
+10 to 2000) is code-long, named with its count and language; one in an expandable or with
+meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
 With lint.imageFormat true, a BMP, TIFF or HEIC image (by its address's ending, or a data: image's
 MIME type), which most mail apps and some browsers cannot show, is image-format, named with PNG for a
 screenshot and WebP or JPEG for a photo, and so is a GIF over lint.maxGifKB kilobytes (default 1024;
@@ -106,7 +109,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             image-format, alt-long, terms
+             code-long, image-format, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

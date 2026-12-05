@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "code-long",
               "image-format",
               "alt-long",
               "terms"
@@ -225,6 +226,16 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "codeLong": {
+          "type": "boolean",
+          "description": "true to have code-long warn on a code or terminal block of more than lint.maxLines lines, a whole file pasted in that readers scroll past; one in an expandable or with meta.full true is left alone. Off when unset."
+        },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000,
+          "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
         },
         "imageFormat": {
           "type": "boolean",
@@ -556,6 +567,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "code-long",
           "image-format",
           "alt-long",
           "terms"
