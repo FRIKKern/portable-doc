@@ -9,7 +9,8 @@
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
-// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A code block
+// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
+// only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
 // with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
@@ -23,10 +24,12 @@ import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
+import { fixVagueLinks } from './lint-link-vague.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
 import { fixDates } from './lint-dates.js';
+import { fixTypography } from './lint-typography.js';
 
 // Word fix rounds at most: a terms list that turns words round in a ring ({ "a": "b", "b": "a" }) never settles.
 const WORD_ROUNDS = 8;
@@ -128,9 +131,12 @@ function pinLinked(blocks, counts) {
  * `headingCase` the team's heading case, 'sentence' or 'title' (none recased when unset);
  * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted);
  * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset);
- * `dates` { format, lang }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that form.
+ * `prose` { format, lang, quotes, dash }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that
+ * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography);
+ * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
+ * `left` holds the vague links left, with why.
  */
-export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, dates = {}) {
+export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, prose = {}, linkedTitle = undefined) {
   // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
   // finds nothing; its paths are the doc's as given, the paths after it the doc's with its blocks in.
   const literal = skip.has('literal-markdown') ? [] : fixLiteralMarkdown(blocks);
@@ -140,10 +146,12 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
+  // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
+  const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
-  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (dates.format !== undefined && !skip.has('date-format'));
+  const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography'));
   const before = wording ? anchors(outline(blocks)) : [];
   // Again until a round fixes nothing, so a second fix finds nothing: a recased heading can make a
   // term ("node setup" -> "Node Setup"), a term a doubled word, and "the the the" loses one word a round.
@@ -154,7 +162,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
       ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
       ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
       ...(skip.has('heading-punctuation') ? [] : fixHeadingPunctuation(blocks)),
-      ...(skip.has('date-format') ? [] : fixDates(blocks, dates.format, dates.lang)),
+      ...(skip.has('date-format') ? [] : fixDates(blocks, prose.format, prose.lang)),
+      ...(skip.has('typography') ? [] : fixTypography(blocks, prose)),
     ];
     if (!found.length) break;
     for (const fix of found) words.push(fix);
@@ -187,6 +196,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
+  for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: code.left };
+  return { blocks, fixes, left: [...vague.left, ...code.left] };
 }

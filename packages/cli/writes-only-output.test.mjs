@@ -57,6 +57,7 @@ const ROWS = [
   ['render', ['render', 'guide.json', '--format', 'markdown', '-o', 'out/guide.md'], ['out/']],
   ['replace', ['replace', 'tide', 'river', 'guide.json', '--write'], ['guide.json']],
   ['report', ['report', 'guide.json', 'notes.json', '-o', 'out/report.html', '--no-config'], ['out/']],
+  ['report', ['report', 'guide.json', 'notes.json', '--save', 'out/saved.json', '--no-config'], ['out/']],
   ['schema', ['schema', '-o', 'out/schema.json'], ['out/']],
   ['search', ['search', 'tide', 'guide.json', 'notes.json', '--index', 'out/search.json', '--update-index'], ['out/']],
   ['section', ['section', 'guide.json', '#install', '--replace', 'swap.md', '--write'], ['guide.json']],
@@ -71,10 +72,11 @@ const ROWS = [
   ['terms', ['terms', '--suggest', 'mail.md', '--write'], ['portable-doc.json']],
   ['toc', ['toc', 'guide.json', '--write'], ['guide.json']],
   ['upgrade', ['upgrade', 'old.json', '--write'], ['old.json']],
+  ['words', ['words', '.', '--unknown', '--write', 'known.txt'], ['known.txt'], { files: { 'portable-doc.json': JSON.stringify({ lint: { dictionaries: [['the', 'tide']] } }) } }],
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'tree', 'types', 'validate', 'vars', 'versions', 'words'];
+const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'tasks', 'translations', 'tree', 'types', 'validate', 'vars', 'versions'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
@@ -151,10 +153,11 @@ const allowedBy = (may) => (p) => p.startsWith('work/') && may.some((m) => (m.en
  * Run `act` with the cwd in a fresh work folder holding FILES, and HOME and TMPDIR in folders beside it,
  * and return { strays, wrote, status }: the changes outside `may`, and those inside it.
  */
-async function sealed(may, act, { git = false } = {}) {
+async function sealed(may, act, { git = false, files = {} } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'writes-only-')));
   const work = path.join(base, 'work');
-  for (const [name, body] of Object.entries(FILES)) {
+  // A row's own `files` go beside the samples, such as a portable-doc.json only it reads.
+  for (const [name, body] of Object.entries({ ...FILES, ...files })) {
     fs.mkdirSync(path.dirname(path.join(work, name)), { recursive: true });
     fs.writeFileSync(path.join(work, name), body);
   }

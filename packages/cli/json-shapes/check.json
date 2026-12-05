@@ -1,5 +1,5 @@
 {
-  "description": "check <folder> --json: one row per problem, from every check (with a baseline, --new-since or --profile, these rows are its problems field, beside baselined and fixed, old or profile)", "type": "array",
+  "description": "check <folder> --json: one row per problem, from every check (with a baseline, --new-since, --profile or --summary, these rows are its problems field, beside baselined and fixed, old, profile or summary)", "type": "array",
   "items": {
     "type": "object", "additionalProperties": false, "required": ["file", "check", "rule", "path", "message"],
     "properties": {
