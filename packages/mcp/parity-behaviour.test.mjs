@@ -204,6 +204,7 @@ const INTENDED = {
   config: 'config reads portable-doc.json and the files it extends from a folder and the tool the objects sent to it; config-tool.test.mjs writes the same objects to a folder and compares config --json with the tool\'s settings',
   cards: 'cards writes its block into the landing doc of the folder it reads; cards-tool.test.mjs writes the same docs to a fresh folder and compares the block cards writes with the tool\'s',
   book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
+  bundle: 'bundle writes a zip beside the doc and the tool returns its bytes as base64; bundle-tool.test.mjs writes the same doc and files to a folder and compares the zip bundle writes with the tool\'s, byte for byte',
 };
 
 test('every pair in parity.json has a sample here or a reason in INTENDED, and each shape it uses is listed', () => {

@@ -72,6 +72,7 @@
     "ids": { "tool": "ids", "flags": {
       "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--dedupe": { "none": "gap" }, "--rename": { "none": "gap" } } },
+    "bundle": { "tool": "bundle", "flags": { "--output": { "none": "file" }, "-o": { "none": "file" }, "--with-linked": "with_linked" } },
     "images": { "tool": "images", "flags": {
       "--json": { "none": "format" }, "--check": { "none": "file" }, "--sizes": { "none": "file" }, "--write": { "none": "file" }, "--root": { "none": "file" },
       "--extract": { "none": "file" }, "--allow-svg": { "none": "file" }, "--unused": { "none": "file" }, "--fix": { "none": "file" }, "--fill-alt": { "none": "file" } } },

@@ -60,6 +60,7 @@ export const EXAMPLES = {
   blame: { versions: [{ label: 'turn 1', doc: MOORINGS }, { label: 'turn 2', doc: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } }] },
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
+  bundle: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }, { id: 'logo', type: 'image', src: 'logo.png', alt: 'Harbour office' }] }, name: 'harbour/tides.json', files: [{ path: 'harbour/tide-chart.png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }] },
   cards: { docs: DOCS },
   check: { doc: TIDES },
   cite: {

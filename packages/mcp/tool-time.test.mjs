@@ -171,6 +171,7 @@ const ROWS = {
   format: (at) => ({ docs: at.list('docs'), indent: 8 }),
   anchors: (at) => ({ doc: at.doc, before: at.other }),
   assets: (at) => ({ doc: at.doc, name: 'guide/setup.json' }),
+  bundle: (at) => ({ doc: at.doc }),
   report: (at) => ({ docs: at.list('docs') }),
   inventory: (at) => ({ docs: at.list('docs') }),
   accessibility: (at) => ({ docs: at.list('docs') }),
