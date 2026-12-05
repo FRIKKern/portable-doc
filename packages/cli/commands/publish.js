@@ -139,6 +139,8 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const posix = (rel) => rel.split(path.sep).join('/');
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+// A path with a name that starts with a dot (.git, .github, ..): publish writes no page or image there.
+const dotted = (rel) => rel.split(/[\\/]/).some((name) => name.startsWith('.'));
 const decoded = (s) => {
   try {
     return decodeURIComponent(s);
@@ -259,14 +261,18 @@ function keepPages(site, docs, keys, pages) {
   for (const d of docs) {
     const was = last[d.id];
     if (!isMap(was) || was.key !== keys.get(d.file) || !Array.isArray(was.files) || site.tagged.has(d.file)) continue;
+    // The images this doc shows now, by real path inside the folder: the only files a kept page may copy.
+    const pics = new Set(images(blocksOf(d.doc)).flatMap((img) => (img.type !== 'field-image' && isRelative(img.src) ? [insideFolder(site.folder, path.resolve(path.dirname(d.file), target(img.src)))] : [])));
     const files = [];
-    for (const [rel, from] of was.files) {
-      // The record is a file in the site folder anyone can edit: a site path that leaves the site folder, or an
-      // image path that leaves the docs folder, is not taken, and the page is rendered again.
-      if (typeof rel !== 'string' || !inside(path.normalize(rel)) || insideFolder(site.out, rel) === null) continue;
+    for (const entry of was.files) {
+      // The record is a file in the site folder anyone can edit, so what it says is checked: a site path inside the
+      // site folder by real path, with no dot name (.git, .github); a copied file one of this doc's own images,
+      // to a site path of the same extension. Anything else is not taken, and the page is rendered again.
+      const [rel, from] = Array.isArray(entry) ? entry : [];
+      if (typeof rel !== 'string' || !inside(path.normalize(rel)) || dotted(rel) || insideFolder(site.out, rel) === null) continue;
       if (from !== null) {
         const at = typeof from === 'string' ? insideFolder(site.folder, from) : null;
-        if (at !== null) files.push([rel, { from: at }]);
+        if (at !== null && pics.has(at) && path.extname(rel).toLowerCase() === path.extname(at).toLowerCase()) files.push([rel, { from: at }]);
         continue;
       }
       try {
@@ -521,7 +527,8 @@ function staleFiles(site, record, keep) {
   const changed = [];
   for (const [rel, hash] of Object.entries(record)) {
     const norm = path.normalize(rel);
-    if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm)) continue;
+    // Only a path publish could have written: none with a dot name (.git/HEAD), whatever the record says.
+    if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm) || dotted(norm)) continue;
     // A symlink on its way, or at it: publish wrote none of those.
     if (insideFolder(site.out, norm) !== path.join(realOut, norm)) continue;
     try {

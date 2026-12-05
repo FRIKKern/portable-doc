@@ -11,7 +11,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const RAW_FS = /\bfrom\s*['"](?:node:)?fs(?:\/promises)?['"]|\brequire\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|\bimport\(\s*['"](?:node:)?fs(?:\/promises)?['"]|process\.binding\(\s*['"]fs['"]/;
+const FS = String.raw`['"\x60](?:node:)?fs(?:\/promises)?['"\x60]`;
+const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`].join('|'));
 
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
 const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'master-ref.js', 'rename-folder.js'];
@@ -101,7 +102,6 @@ const LEGACY = new Set([
   'doctor-files.js',
   'doctor-fix.js',
   'docx-import.js',
-  'docx.js',
   'dry-run.js',
   'enex-import.js',
   'epub-import.js',
@@ -203,7 +203,7 @@ function modules(dir = here, rel = '') {
     if (['node_modules', 'fixtures', '__snapshots__'].includes(e.name)) continue;
     const name = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) out.push(...modules(path.join(dir, e.name), name));
-    else if (/\.m?js$/.test(e.name) && !/\.test\.m?js$/.test(e.name)) out.push(name);
+    else if (/\.[cm]?js$/.test(e.name) && !/\.test\.[cm]?js$/.test(e.name)) out.push(name);
   }
   return out.sort();
 }
@@ -226,6 +226,7 @@ test('no CLI module outside the old list imports node:fs; files go through insid
 });
 
 test('the check catches each way to import node:fs', () => {
-  for (const line of [`import fs from 'node:fs';`, `import { readFileSync } from "fs";`, `import fsp from 'node:fs/promises';`, `const fs = require('fs');`, `await import('node:fs')`]) assert.match(line, RAW_FS, line);
+  for (const line of [`import fs from 'node:fs';`, `import { readFileSync } from "fs";`, `import fsp from 'node:fs/promises';`, `const fs = require('fs');`, `await import('node:fs')`, 'await import(`node:fs`)', `createRequire(import.meta.url)('node:fs')`, `process.getBuiltinModule('fs')`, `process.binding('fs')`]) assert.match(line, RAW_FS, line);
   assert.doesNotMatch(`import { readInside } from './inside-folder.js';`, RAW_FS);
+  assert.doesNotMatch(`const { version } = createRequire(import.meta.url)('../package.json');`, RAW_FS);
 });

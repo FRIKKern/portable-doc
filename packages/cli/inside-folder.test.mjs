@@ -94,6 +94,13 @@ test('writeInside writes inside, makes its folders, and never writes through a s
   assert.equal(fs.existsSync(path.join(root, 'victim.txt')), false);
   assert.equal(fs.existsSync(path.join(root, 'away/victim.txt')), false);
   assert.equal(code(() => mkdirInside(docs, 'out/deeper')), 'EOUTSIDE');
+  // A hard link to a file elsewhere is replaced, never written into; a FIFO is refused, not opened.
+  fs.linkSync(path.join(root, 'outside.txt'), path.join(docs, 'hard.txt'));
+  writeInside(docs, 'hard.txt', 'new');
+  assert.equal(fs.readFileSync(path.join(docs, 'hard.txt'), 'utf8'), 'new');
+  assert.equal(fs.readFileSync(path.join(root, 'outside.txt'), 'utf8'), 'SECRET');
+  if (process.platform !== 'win32' && spawnSync('mkfifo', [path.join(docs, 'pipe.md')]).status === 0) assert.equal(code(() => writeInside(docs, 'pipe.md', 'x')), 'ENOTFILE');
+  assert.deepEqual(fs.readdirSync(docs).filter((n) => n.endsWith('.tmp')), [], 'no temp file left');
   // A site folder not there yet is made.
   writeInside(path.join(root, 'site'), 'a/b.md', 'x');
   assert.equal(fs.readFileSync(path.join(root, 'site/a/b.md'), 'utf8'), 'x');

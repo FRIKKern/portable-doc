@@ -124,18 +124,30 @@ export function mkdirInside(root, p) {
 
 /**
  * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a file or a folder on the
- * way that leads out is EOUTSIDE, and so is a symlink at `p` itself). Missing folders, `root` too, are made.
+ * way that leads out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
+ * never into a hard link's other name. Missing folders, `root` too, are made.
  */
 export function writeInside(root, p, data) {
   const at = path.resolve(root, p);
   mkdirInside(root, path.dirname(at));
   const real = parentInside(root, at);
-  if (fs.lstatSync(real, { throwIfNoEntry: false })?.isSymbolicLink()) throw refused('EOUTSIDE', 'a symlink, not written through', p);
-  const fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0), 0o666);
+  const was = fs.lstatSync(real, { throwIfNoEntry: false });
+  if (was?.isSymbolicLink()) throw refused('EOUTSIDE', 'a symlink, not written through', p);
+  if (was && !was.isFile()) throw refused('ENOTFILE', 'not a plain file', p);
+  // Into a new file beside it, then renamed over it: a hard link to a file elsewhere is replaced, never written
+  // into, a FIFO is never opened, and the name never points anywhere half written.
+  const tmp = path.join(path.dirname(real), `.${path.basename(real)}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
+  const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), was ? was.mode & 0o777 : 0o666);
   try {
-    fs.writeFileSync(fd, data);
-  } finally {
-    fs.closeSync(fd);
+    try {
+      fs.writeFileSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, real);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
   }
 }
 
