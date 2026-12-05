@@ -58,7 +58,7 @@ function setUp(kind) {
 // cases too. lsp, preview and watch run until stopped, so they get those alone (watch also a missing folder).
 const SHAPES = {
   accessibility: [['F']], anchors: [['F']], append: [['F', '--from', 'C'], ['C', '--from', 'F']], approve: [['F', '--by', 'Ana'], ['--status', 'F']], bundle: [['F'], ['F', '-o', 'OUT/doc.pdoc.zip']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], badge: [['F', '--metric', 'problems'], ['F', '--metric', 'docs', '-o', 'OUT/docs.svg']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], cards: [['F']], faq: [['--from', 'F'], ['--from', 'F', '-o', 'OUT/faq.json']], changelog: [['F', '--since', 'HEAD']], check: [['F']], cite: [['F']], config: [['F']],
-  convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']],
+  convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']], meta: [['F', '--suggest-summary'], ['F', '--suggest-summary', '--write']],
   digest: [['F', '--since', '2026-11-01', '--base-url', 'https://example.com']], feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
   graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], inventory: [['F'], ['F', '-o', 'OUT/inventory.csv']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'merge-file': [['F', 'C', 'C'], ['C', 'F', 'C'], ['C', 'C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
