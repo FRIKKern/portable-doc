@@ -92,6 +92,7 @@ export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
   { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'maxWarnings', type: 'whole number from 0', default: 'unset: any warning fails', meaning: 'The most warnings check and lint let pass; one more fails the run, and errors fail as before; --max-warnings sets it for one run.' },
 ];
 
 /**
