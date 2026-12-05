@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FEEDBACK_KEYS, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, SITE_KEYS, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -173,6 +173,16 @@ export function configSchema() {
         required: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of the docs that need an approval, such as ["policies/**"]: check\'s approval check names each one unapproved, or changed since it was approved.' },
         approvers: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The names portable-doc approve --by takes; another name is refused. Unset: any name.' },
       }, 'Who approved a doc\'s exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.'),
+      site: object(SITE_KEYS, {
+        feedback: {
+          ...object(FEEDBACK_KEYS, {
+            email: { type: 'string', pattern: '^[^\\s@]+@[^\\s@]+$', description: 'The mail address the Yes and No links write to, such as "docs@example.com": each opens the reader\'s mail client with the answer and the page\'s title in the subject and its address in the body.' },
+            issueUrl: { type: 'string', pattern: '^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)', description: 'An http, https or mailto: address of the Yes and No links, {title} the doc\'s title, {path} its path from the repo\'s root, {url} the page\'s --base-url address and {answer} yes or no, each URL-encoded, such as "https://forge.example.com/issues/new?title={answer}:%20{title}&body={url}".' },
+          }, 'Where a page\'s "Was this page helpful?" Yes and No links go: one of email or issueUrl. Plain links; the page sends and tracks nothing. meta.feedback false leaves a page\'s prompt out.'),
+          minProperties: 1,
+          maxProperties: 1,
+        },
+      }, 'Settings for the pages render --standalone writes.'),
       vars: {
         type: 'object',
         propertyNames: { pattern: '^[A-Za-z0-9-]+$' },

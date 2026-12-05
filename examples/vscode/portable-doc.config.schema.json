@@ -683,6 +683,32 @@
         }
       },
       "additionalProperties": false
+    },
+    "site": {
+      "type": "object",
+      "description": "Settings for the pages render --standalone writes.",
+      "properties": {
+        "feedback": {
+          "type": "object",
+          "description": "Where a page's \"Was this page helpful?\" Yes and No links go: one of email or issueUrl. Plain links; the page sends and tracks nothing. meta.feedback false leaves a page's prompt out.",
+          "properties": {
+            "email": {
+              "type": "string",
+              "pattern": "^[^\\s@]+@[^\\s@]+$",
+              "description": "The mail address the Yes and No links write to, such as \"docs@example.com\": each opens the reader's mail client with the answer and the page's title in the subject and its address in the body."
+            },
+            "issueUrl": {
+              "type": "string",
+              "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)",
+              "description": "An http, https or mailto: address of the Yes and No links, {title} the doc's title, {path} its path from the repo's root, {url} the page's --base-url address and {answer} yes or no, each URL-encoded, such as \"https://forge.example.com/issues/new?title={answer}:%20{title}&body={url}\"."
+            }
+          },
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

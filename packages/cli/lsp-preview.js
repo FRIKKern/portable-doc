@@ -13,6 +13,7 @@ import { titleOf } from './commands/render.js';
 import { FORMATS, formatRow, orList } from './formats.js';
 import { pageLang } from './page-lang.js';
 import { footerFor, pageFooter } from './page-footer.js';
+import { feedbackFor } from './page-feedback.js';
 import { socialTags } from './social-meta.js';
 import { structuredData } from './structured-data.js';
 import { shown } from './words.js';
@@ -46,7 +47,13 @@ async function rendered(doc, format, file) {
     } catch {
       footer = pageFooter(doc, file);
     }
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: [socialTags(doc, { title, base: undefined, output: undefined }), structuredData(doc, file ?? '-', { title })].filter(Boolean).join('\n'), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
+    let feedback = null;
+    try {
+      feedback = feedbackFor(doc, file ?? '-', { title });
+    } catch {
+      /* a refused portable-doc.json leaves the prompt out, as it leaves the footer's links */
+    }
+    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: [socialTags(doc, { title, base: undefined, output: undefined }), structuredData(doc, file ?? '-', { title }), feedback?.style].filter(Boolean).join('\n'), theme: themeCss('auto'), footer: [feedback?.html, footer.html].filter(Boolean).join('\n'), printButton: true }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

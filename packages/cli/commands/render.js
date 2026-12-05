@@ -14,6 +14,7 @@ import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { languageParts, versionsOf } from '../page-languages.js';
 import { footerFor } from '../page-footer.js';
+import { feedbackFor } from '../page-feedback.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
@@ -380,8 +381,10 @@ export async function run(args, io) {
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT, tabbed && TABS_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE].filter(Boolean).join('\n');
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
+      // Was this page helpful? Yes and No links from portable-doc.json's site.feedback, closing the page before its footer.
+      const feedback = feedbackFor(doc, file, { title, url: pageUrl(opts.baseUrl, output) ?? '' });
+      const styled = [head, languages?.head, feedback?.style, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE].filter(Boolean).join('\n');
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: [feedback?.html, footer.html].filter(Boolean).join('\n'), printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -920,6 +923,15 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   \`--no-footer\` leaves the footer out.
+- With \`site.feedback\` in \`portable-doc.json\`, \`--standalone\` pages end, before
+  the footer, with "Was this page helpful?" and Yes and No links, in
+  \`meta.lang\`'s words (en, nb, de, fr, es). \`{ "email": "docs@example.com" }\`
+  makes them \`mailto:\` links whose subject holds the answer and the title;
+  \`{ "issueUrl": "https://forge.example.com/issues/new?title={answer}" }\`
+  (http, https or \`mailto:\`) fills \`{title}\`, \`{path}\`, \`{url}\` and
+  \`{answer}\` (yes or no), each URL-encoded. They open the reader's own mail
+  client or forge: the page sends nothing, tracks nothing and adds no script.
+  \`meta.feedback\` set to \`false\` leaves a page's prompt out; print hides it.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
