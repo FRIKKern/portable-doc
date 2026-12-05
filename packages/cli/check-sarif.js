@@ -49,6 +49,7 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -229,6 +230,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'chart-caption': {
+    options: { chartCaption: true },
+    config: { lint: { chartCaption: true } },
+    fails: [{ type: 'chart', kind: 'line', series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { points: [0.6, 0.4, 0.5] }] }],
+    fixed: [{ type: 'chart', kind: 'line', caption: 'High and low water at the harbour, in metres', axes: { xLabels: ['Mon', 'Tue', 'Wed'] }, series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { label: 'Low water', points: [0.6, 0.4, 0.5] }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
