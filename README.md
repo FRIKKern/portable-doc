@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 12 changes · Shell completion offers doc paths, a doc's #anchors, check rule and check ids and import formats through a hidden portable-doc __complete ([#2408](https://github.com/FRIKKern/portable-doc/pull/2408))
+- **Today** · 24 changes · portable-doc badge writes small flat SVG badges of a docs folder's docs, words, problems, dead links or accessibility score for a README, made offline with no badge service ([#2436](https://github.com/FRIKKern/portable-doc/pull/2436))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
