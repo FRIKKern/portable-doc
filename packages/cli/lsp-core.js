@@ -186,7 +186,8 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   const as = (check, severity, run) => problems(check, run).map((p) => ({ check, rule: p.rule, path: p.path, severity, message: p.message }));
   const found = [
     ...as('validate', ERROR, () => RUN.validate(file, doc)),
-    ...as('lint', WARNING, () => RUN.lint(file, doc, o)).map((p) => (o.severity?.[p.rule] === 'error' ? { ...p, severity: ERROR } : p)),
+    // A lint row's own severity (banned-words' error) holds unless lint.severity sets the rule's.
+    ...problems('lint', () => RUN.lint(file, doc, o)).map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: (o.severity?.[p.rule] ?? p.severity) === 'error' ? ERROR : WARNING, message: p.message })),
     ...as('budget', WARNING, () => budgetProblems(doc, text, file)),
   ];
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...dueProblems(doc, text), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));

@@ -134,6 +134,7 @@
               "contractions",
               "alt-redundant",
               "link-target-mismatch",
+              "banned-words",
               "alt-long",
               "terms"
             ]
@@ -359,6 +360,40 @@
         "linkTargetMismatch": {
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
+        },
+        "bannedWords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "word"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The word or phrase, matched as whole words, case aside."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is banned, given with each problem."
+              },
+              "allowIn": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Globs of the docs it may stand in, such as \"internal/**\"."
+              },
+              "inCode": {
+                "type": "boolean",
+                "description": "true to name it in code blocks and inline code too."
+              }
+            }
+          },
+          "description": "The words and phrases banned-words names as an error wherever a reader meets them: text, headings, alt text, captions, link words and address paths, meta.title and meta.description. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -695,6 +730,7 @@
           "contractions",
           "alt-redundant",
           "link-target-mismatch",
+          "banned-words",
           "alt-long",
           "terms"
         ]
