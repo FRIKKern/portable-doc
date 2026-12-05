@@ -124,6 +124,7 @@ const SKIP = {
   'portable-doc toc --check --since origin/main': 'needs git history',
   'portable-doc diff <file> --rev <ref> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--outputs] [--verbose]': 'needs git history',
   'portable-doc diff guide.json --rev HEAD~1': 'needs git history',
+  'portable-doc diff <file> --since-approval [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--verbose]': 'needs git history with an approval',
   'portable-doc diff --as-block <old> <new> [--language <lang>] [--into <doc> --after <block-id>]': 'its placeholders name no code blocks; the README line below runs it',
   'portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>': 'git runs it, with blobs',
   'portable-doc changelog docs --since v1.0 --format markdown': 'needs git history',

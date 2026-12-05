@@ -1,0 +1,16 @@
+{
+  "description": "preflight <folder> --json: each release area with its status, problem count and problems, and why when skipped",
+  "type": "object", "additionalProperties": false, "required": ["areas"],
+  "properties": {
+    "areas": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false, "required": ["name", "status", "count", "problems"], "properties": {
+        "name": {"enum": ["check", "links", "accessibility", "drafts", "reviews", "translations"]},
+        "status": {"enum": ["pass", "fail", "skipped"]},
+        "count": {"type": "integer"},
+        "problems": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["file", "path", "message"], "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}}}},
+        "reason": {"type": "string"}
+      }}
+    }
+  }
+}
