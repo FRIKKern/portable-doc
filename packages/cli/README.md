@@ -1452,6 +1452,15 @@ $ npx portable-doc publish content --to mdbook -o book
   newest version's pages under the latest folder (default `latest/`), and
   opens each older version's page with a warning callout linking to the same
   page in the newest version, when that has one.
+- `--readme <doc>` writes the repo's `README.md` (or `-o <file>`) from one
+  doc in GitHub Markdown: callouts as alerts, diagrams as mermaid fences, the
+  title as its `#` heading. Each relative link and image is made to resolve
+  from the README's folder (`./setup.json` in `docs/intro.json` becomes
+  `./docs/setup.md`, `./img/a.png` becomes `./docs/img/a.png`), and a
+  comment at its top names the doc. `--check` writes nothing and exits 1 when
+  the README is stale, for CI. A README with no such comment is replaced only
+  with `--force`; a doc or README outside the repo (by real path, so no
+  `../` or symlink out) is refused.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 
