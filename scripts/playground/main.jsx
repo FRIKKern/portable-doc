@@ -55,6 +55,7 @@ import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } fr
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
 import { linkEdit, linkTargets } from './link-picker.js';
+import { MARK_KEYS, markEdit } from './format-keys.js';
 import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
@@ -623,6 +624,13 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         const words = previewWords();
         return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
       }
+      // Ctrl+B, I, E or Shift+X (Cmd on a Mac) with words selected in the preview toggles their mark; with none, the browser's own.
+      const format = event.defaultPrevented ? null : pageActionOf(event, MAC);
+      const selected = Object.hasOwn(MARK_KEYS, format ?? '') ? previewWords() : null;
+      if (selected) {
+        event.preventDefault();
+        return formatWords.current(selected, format);
+      }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
       setShowKeys(true);
@@ -1086,6 +1094,17 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (made.error) return setStatus(`Cannot link: ${made.error}.`);
     replaceRange(area, made.start, made.end, made.text);
     setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  // A formatting key's toggle on the selected words, through the browser's own edit, so one Undo takes it back.
+  const formatWords = useRef(null);
+  formatWords.current = (at, action) => {
+    const area = editor.current;
+    if (!area || editingMarkdown) return setStatus('Cannot format while editing as Markdown: switch to Edit as JSON first.');
+    const made = markEdit(area.value, { ...at, action });
+    if (made.error) return setStatus(`Cannot format: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    const { label } = MARK_KEYS[action];
+    setStatus(made.on ? `Marked “${at.words}” ${label}.` : `Took ${label} off “${at.words}”.`);
   };
   const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
