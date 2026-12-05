@@ -992,6 +992,15 @@ $ cat notes.json | npx portable-doc render --format text
 - `--format text --width 72` wraps the plain text at 72 cells; the width is a
   whole number from 20 to 1000. Either flag with another format is a usage
   error (exit 2), as is a width outside that range.
+- `--format markdown --wrap 80` wraps paragraphs, list items and quotes at
+  80 columns, so Markdown kept in git diffs line by line. It breaks only at
+  spaces, never inside a link's text and address, a code span or an image, nor
+  before a word that would open a block; continuation lines keep their list or
+  quote indent; headings, tables and code stay whole. Wide CJK characters and
+  emoji count as two columns, as `--width` counts them. `import` reads the
+  wrapped Markdown back as the same blocks and words. The width is 0 (no
+  wrapping, the default) or 40 to 200; it works with `--flavor`, not with
+  `--round-trip`.
 - `--links reference` (markdown) writes `[the docs][1]` with `[1]: address`
   under the text; `--links notes` (text) writes `the docs [1]` and a numbered
   note per address. `--images alt` writes each image as its alt text alone,
