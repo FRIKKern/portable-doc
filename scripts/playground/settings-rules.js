@@ -29,6 +29,8 @@ export const RULE_OPTIONS = {
   'id-style': [{ key: 'idStyle', kind: 'text' }],
   typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
   'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
+  'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
+  'callout-overuse': [{ key: 'calloutOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxCalloutsPerSection', kind: 'number' }, { key: 'maxCalloutShare', kind: 'number' }],
   'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
 };
 

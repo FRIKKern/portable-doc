@@ -85,6 +85,13 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
+10 to 2000) is code-long, named with its count and language; one in an expandable or with
+meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
+With lint.calloutOveruse true, a section (heading to next heading) of more than
+lint.maxCalloutsPerSection callouts (default 2) and a doc whose callouts hold more than
+lint.maxCalloutShare of its words (default 0.2) are callout-overuse; --fix leaves it: keep the
+warning and danger callouts and turn info or note callouts into plain paragraphs.
 With lint.chartCaption true (the strict profile sets it), a chart, bar-chart or diagram with no
 caption (its own or its figure's), a chart of two series or more with an unlabelled series, and a line
 or bars chart with no axis labels are chart-caption; --fix leaves it, as the words need a person.
@@ -105,7 +112,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             chart-caption, alt-long, terms
+             code-long, callout-overuse, chart-caption, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

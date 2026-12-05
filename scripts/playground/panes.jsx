@@ -37,6 +37,8 @@ const TABS = [
 const LABELS = Object.fromEntries(TABS);
 // The tabs that list rather than write the doc: nothing to copy or download from them.
 const LISTS = ['changes', 'blocks', 'lint', 'check', 'readability'];
+/** The output tabs that write the doc in a format (HTML, Markdown, Text and the rest), as a share link's view names them. */
+export const FORMAT_TABS = TABS.map(([id]) => id).filter((id) => id !== 'render' && !LISTS.includes(id));
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
 const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
@@ -177,7 +179,7 @@ export function Blocks({ view, onJump }) {
  * With Citations on, the output tabs write `view.out` (the doc with its citations as references, cite.js) and Check
  * adds `view.citeRows`; `citeRowsOf(doc)` gives those rows for the doc as it was opened.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, tabRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null }) {
   const [tab, setTab] = useState('render');
   // What the output tabs write: the doc with its citations as references when Citations is on.
   const out = view.out ?? view.doc;
@@ -238,6 +240,8 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     onDownload?.();
   };
   if (downloadRef) downloadRef.current = download;
+  // The open tab and its setter, for a share link's view.
+  if (tabRef) tabRef.current = { tab, setTab };
   if (compareRef) {
     compareRef.current = (made) => {
       setOther(made);

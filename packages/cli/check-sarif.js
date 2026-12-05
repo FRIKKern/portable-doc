@@ -49,6 +49,15 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'code-long': [
+    { key: 'codeLong', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a code or terminal block of more than lint.maxLines lines is named; one in an expandable or with meta.full true is left alone.', example: true },
+    { key: 'maxLines', type: 'whole number from 10 to 2000', default: '60', meaning: 'The most lines a code or terminal block may hold.', example: 100 },
+  ],
+  'callout-overuse': [
+    { key: 'calloutOveruse', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a section of more than lint.maxCalloutsPerSection callouts and a doc whose callouts hold more than lint.maxCalloutShare of its words are named.', example: true },
+    { key: 'maxCalloutsPerSection', type: 'whole number from 1 to 50', default: '2', meaning: 'The most callouts a section, from a heading to the next heading, may hold.', example: 3 },
+    { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
+  ],
   'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
@@ -230,6 +239,31 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'code-long': {
+    options: { codeLong: true, maxLines: 10 },
+    config: { lint: { codeLong: true, maxLines: 10 } },
+    fails: [{ type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7', '  source: harbour office', 'boats:', '  - Kari', '  - Ola', '  - Sigrid', '  - Tor', '  - Ingrid', '  - Per'].join('\n') }],
+    fixed: [
+      { type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7'].join('\n') },
+      para('The rest is in ', link('https://example.com/harbour/tides.yaml', 'the full tides.yaml'), '.'),
+    ],
+  },
+  'callout-overuse': {
+    options: { calloutOveruse: true },
+    config: { lint: { calloutOveruse: true } },
+    fails: [
+      heading(2, 'Tides'),
+      { type: 'callout', tone: 'note', text: 'The tide tables list high and low water for each day at the harbour office.' },
+      { type: 'callout', tone: 'note', text: 'Spring tides come with the new and the full moon, and neap tides between them.' },
+      { type: 'callout', tone: 'warning', text: 'Never anchor in the channel.' },
+    ],
+    fixed: [
+      heading(2, 'Tides'),
+      para('The tide tables list high and low water for each day at the harbour office.'),
+      para('Spring tides come with the new and the full moon, and neap tides between them.'),
+      { type: 'callout', tone: 'warning', text: 'Never anchor in the channel.' },
+    ],
   },
   'chart-caption': {
     options: { chartCaption: true },

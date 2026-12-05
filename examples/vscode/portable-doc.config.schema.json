@@ -119,6 +119,8 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "code-long",
+              "callout-overuse",
               "chart-caption",
               "alt-long",
               "terms"
@@ -225,6 +227,32 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "codeLong": {
+          "type": "boolean",
+          "description": "true to have code-long warn on a code or terminal block of more than lint.maxLines lines, a whole file pasted in that readers scroll past; one in an expandable or with meta.full true is left alone. Off when unset."
+        },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000,
+          "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "calloutOveruse": {
+          "type": "boolean",
+          "description": "true to have callout-overuse warn on a section with more than lint.maxCalloutsPerSection callouts and on a doc whose callouts hold more than lint.maxCalloutShare of its words, so readers learn to skip them. Off when unset."
+        },
+        "maxCalloutsPerSection": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "The most callouts a section may hold before callout-overuse warns (default 2)."
+        },
+        "maxCalloutShare": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.9,
+          "description": "The most of a doc's words its callouts may hold before callout-overuse warns (default 0.2)."
         },
         "chartCaption": {
           "type": "boolean",
@@ -550,6 +578,8 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "code-long",
+          "callout-overuse",
           "chart-caption",
           "alt-long",
           "terms"

@@ -16,6 +16,7 @@ import { footerFor } from '../page-footer.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
+import { structuredData } from '../structured-data.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -31,7 +32,9 @@ import { backToTopParts, markSections, wantsBackToTop } from '../render-back-to-
 import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
+import { addSrcset } from '../render-srcset.js';
 import { NOTE_SCRIPT, NOTE_STYLE, markNotes } from '../render-note-popovers.js';
+import { STEP_SCRIPT, STEP_STYLE, stepBlocks, wantsStepChecks } from '../render-step-checks.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -55,7 +58,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -77,6 +80,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         it only images wider than the text column do, and meta.imageZoom false stops it
   --no-note-popovers    with --standalone: footnote markers stay plain text, with no popover showing
                         their note in place; the notes list at the end is there either way
+  --no-step-checks      with --standalone: steps get no checkboxes to tick them off as done, kept in
+                        the reader's browser; meta.stepChecks false does the same
   --no-print-button     with --standalone: no "Print or save as PDF" button at the top of the page
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
@@ -94,6 +99,7 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         doc's last commit, else its file's time), no Edit this page link (editUrl in
                         portable-doc.json) and no Report a problem link (its issueUrl); a template's
                         {{updated}} and {{editUrl}} are then empty
+  --no-structured-data  with --standalone: no JSON-LD TechArticle and BreadcrumbList in the <head>
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --wrap <n>            with --format markdown: wrap paragraphs, list items and quotes at n columns,
@@ -145,7 +151,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -168,6 +174,7 @@ export async function run(args, io) {
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
   if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
   if (opts.noNotePopovers && (!opts.standalone || format !== 'html')) throw new UsageError('--no-note-popovers is for --format html --standalone');
+  if (opts.noStepChecks && (!opts.standalone || format !== 'html')) throw new UsageError('--no-step-checks is for --format html --standalone');
   if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
@@ -177,6 +184,7 @@ export async function run(args, io) {
   if (themeProblem) throw new UsageError(themeProblem);
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.noFooter && !opts.standalone && opts.template === undefined) throw new UsageError('--no-footer is for --standalone or --template');
+  if (opts.noStructuredData && (!opts.standalone || format !== 'html')) throw new UsageError('--no-structured-data is for --format html --standalone');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
@@ -289,12 +297,16 @@ export async function run(args, io) {
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
+    // A local image with @2x or -800w variants beside the doc's file gets a srcset; from stdin there is no folder to look in.
+    if (opts.standalone && files[0] && files[0] !== '-') out = addSrcset(out, path.dirname(path.resolve(files[0]))).html;
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
     out = zoomed.html;
     // Each [n] marker whose note is listed links to it and shows the note in a popover on hover, focus or a tap.
     const notes = opts.standalone && !opts.noNotePopovers ? markNotes(out) : { html: out, count: 0 };
     out = notes.html;
+    // Each step of a steps block gets a checkbox the reader ticks off, kept in their browser (meta.stepChecks false stops it).
+    const stepChecks = opts.standalone && !opts.noStepChecks && wantsStepChecks(doc) && stepBlocks(out) > 0;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-', { title: titleOf(doc, files[0]), url: pageUrl(opts.baseUrl, output) ?? '' });
     if (opts.standalone) {
       const css = stylesheet();
@@ -303,15 +315,17 @@ export async function run(args, io) {
       const date = typeof doc?.meta?.date === 'string' ? doc.meta.date.trim() : '';
       const pageParts = { title, date, header: opts.printHeader, footer: opts.printFooter };
       const print = opts.print ? { style: printStyle(breakAt, pageParts), cover: printCover(doc, title) } : undefined;
-      const head = socialTags(doc, { title, base: opts.baseUrl, output });
+      const social = socialTags(doc, { title, base: opts.baseUrl, output });
+      // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
+      const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
       if (backToTop) out = markSections(out);
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
       // Back to top has no script; it goes first so its anchor tops the page.
       const extras = [backToTop, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT].filter(Boolean);
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, stepChecks && STEP_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE].filter(Boolean).join('\n');
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, stepChecks && STEP_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -678,6 +692,18 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one \`<script type="application/ld+json">\` for search
+  engines: a TechArticle with the \`headline\` (the title), \`description\`
+  (\`meta.summary\`, else \`meta.description\`, else the excerpt),
+  \`datePublished\` (\`meta.date\`, else the doc's first commit),
+  \`dateModified\` (\`meta.updated\`, else \`meta.date\`, else the footer's
+  date), \`author\` as a Person per \`meta.author\`, \`inLanguage\` from
+  \`meta.lang\` and \`url\` with
+  \`--base-url\`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  \`index.json\` doc's title, else its own name. Every value is JSON-escaped
+  with \`<\` as \`\\u003c\`, so doc text cannot close the script; nothing is
+  fetched. \`--no-structured-data\` leaves it out.
 - \`--standalone --print\` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, \`meta.author\` and \`meta.date\`. Each h1 and h2 starts a
@@ -767,6 +793,15 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   \`--no-note-popovers\` leaves the markers as plain text.
+- \`--standalone\` pages let the reader tick off each step of a steps block
+  as done, for long setup guides followed between the page and a terminal:
+  each step gets a checkbox named "Mark step N as done", an "N of M done"
+  line and a Reset button sit above the steps, and ticked steps are muted.
+  The ticks are kept in the reader's own browser, for that page and block,
+  and nothing is sent; where storage is blocked they last for the visit.
+  One fixed script, which holds no doc text, adds the checkboxes, so with
+  scripts off the steps render as before, and print leaves them out.
+  \`--no-step-checks\`, or \`meta.stepChecks: false\` in a doc, turns it off.
 - \`--standalone\` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules

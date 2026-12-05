@@ -68,6 +68,7 @@ published before `@portable-doc/cli`.
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
+| [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -873,6 +874,18 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one `<script type="application/ld+json">` for search
+  engines: a TechArticle with the `headline` (the title), `description`
+  (`meta.summary`, else `meta.description`, else the excerpt),
+  `datePublished` (`meta.date`, else the doc's first commit),
+  `dateModified` (`meta.updated`, else `meta.date`, else the footer's
+  date), `author` as a Person per `meta.author`, `inLanguage` from
+  `meta.lang` and `url` with
+  `--base-url`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  `index.json` doc's title, else its own name. Every value is JSON-escaped
+  with `<` as `\u003c`, so doc text cannot close the script; nothing is
+  fetched. `--no-structured-data` leaves it out.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
@@ -962,6 +975,15 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone` pages let the reader tick off each step of a steps block
+  as done, for long setup guides followed between the page and a terminal:
+  each step gets a checkbox named "Mark step N as done", an "N of M done"
+  line and a Reset button sit above the steps, and ticked steps are muted.
+  The ticks are kept in the reader's own browser, for that page and block,
+  and nothing is sent; where storage is blocked they last for the visit.
+  One fixed script, which holds no doc text, adds the checkboxes, so with
+  scripts off the steps render as before, and print leaves them out.
+  `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -2163,6 +2185,28 @@ file in the working tree and says to `git add` it again. `hook install
 $ npx portable-doc toc --check --since origin/main
 docs/guide.json: toc out of date at /blocks/1; run portable-doc toc --write
 ```
+
+## Cards
+
+```console
+$ npx portable-doc cards docs
+docs/index.json: 2 cards, written
+$ npx portable-doc cards docs --check
+docs/index.json: 2 cards, up to date
+```
+
+A landing page of cards for a folder, kept in step with it. Each doc in the
+folder and each subfolder gets one card in a `cards` block of the landing
+doc (`index.json` in the folder, or `-o`): the doc's title, its
+`meta.summary` or else its first 25 words as `excerpt` gives them, its
+`meta.image` when set, and a relative link to it. A subfolder's card takes
+the title of its `index.json`, else the folder's name. Docs with
+`meta.draft` true are left out. A missing landing doc is made, titled with
+the folder's name. The block carries `meta.generated`, so a refresh replaces
+only it: the rest of the doc, written by hand, is kept. `--depth N` lists
+docs N folders down; `--sort title` orders the cards by title, else they
+follow `meta.order`, then the path. `--check` writes nothing and exits 1
+when the block is missing or out of date, for CI.
 
 ## Tree
 

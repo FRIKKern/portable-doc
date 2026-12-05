@@ -11,6 +11,8 @@ import { calloutEmptyProblems, singleItemProblems } from './lint-callout-list.js
 import { caseProblems, insecureProblems } from './lint-case.js';
 import { chartCaptionProblems } from './lint-chart-caption.js';
 import { codeLanguageProblems, headingPunctuationProblems } from './lint-code-heading.js';
+import { calloutOveruseProblems } from './lint-callout-overuse.js';
+import { codeLongProblems } from './lint-code-long.js';
 import { dateProblems } from './lint-dates.js';
 import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
@@ -29,7 +31,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'chart-caption', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -156,11 +158,14 @@ export function footnoteProblems(blocks, paths, show = String) {
  * words that may be bold (emphasis-overuse, off when unset); `idStyle` the form block ids take, kebab, snake or an anchored
  * regular expression, each other id named (id-style, off when unset); `quotes` and `dash` the team's quotes and
  * dash (lint-typography.js QUOTES, DASHES), spacing, dashes and quotes set otherwise named (typography, off when quotes is unset); `sectionEmpty` true to name each heading with nothing under it
- * before the next heading (section-empty, off unless true; a `meta`.kind index doc gives none); `chartCaption` true to name each chart or diagram
+ * before the next heading (section-empty, off unless true; a `meta`.kind index doc gives none); `codeLong` true to name each code or terminal block
+ * of more than `maxLines` lines, none in an expandable or with meta.full true (code-long, off unless true); `calloutOveruse` true to name each
+ * section of more than `maxCalloutsPerSection` callouts and a doc whose callouts hold more than `maxCalloutShare` of its words
+ * (callout-overuse, off unless true); `chartCaption` true to name each chart or diagram
  * with no caption, unnamed series or axis labels (chart-caption, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, chartCaption, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -305,6 +310,10 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('typography');
   for (const p of sectionEmptyProblems(byPath, sectionEmpty, meta, show)) out.push(p);
   mark('section-empty');
+  for (const p of codeLongProblems(byPath, codeLong, maxLines, show)) out.push(p);
+  mark('code-long');
+  for (const p of calloutOveruseProblems(blocks, byPath, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, show)) out.push(p);
+  mark('callout-overuse');
   for (const p of chartCaptionProblems(byPath, chartCaption)) out.push(p);
   mark('chart-caption');
   for (const [path, b] of byPath) {
