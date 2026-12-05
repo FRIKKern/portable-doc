@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 93 changes · One folder-containment helper: publish --incremental, lint --fix, master-ref and rename read and write only inside the folder ([#2617](https://github.com/FRIKKern/portable-doc/pull/2617))
+- **Today** · 102 changes · Standalone pages highlight the section a link pointed to: the :target heading or block and the block after it fade from a theme colour over 2 s and keep a left rule ([#2675](https://github.com/FRIKKern/portable-doc/pull/2675))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change

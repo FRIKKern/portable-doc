@@ -85,6 +85,7 @@ export const LINT_OPTIONS = {
   ],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
+  'banned-words': [{ key: 'bannedWords', type: 'list of { word, reason?, allowIn?, inCode? }', default: 'unset: the rule is off', meaning: 'The words and phrases the team must never publish, each named as an error with its reason, case aside; allowIn the globs of docs it may stand in, inCode true to name it in code too.', example: [{ word: 'Project Falcon', reason: 'unreleased', allowIn: ['internal/**'] }] }],
   'time-relative': [
     { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a word that goes stale, such as "currently", "soon" or "next month", is named in a sentence with no ISO date or version.', example: true },
     { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words named, for docs in other languages or the team\'s own.', example: ['for now'] },
@@ -382,6 +383,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { headingForm: 'consistent' } },
     fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
     fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
+  },
+  'banned-words': {
+    options: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] },
+    config: { lint: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] } },
+    fails: [para('Project Falcon ships to the harbour office in May.')],
+    fixed: [para('The new tide planner ships to the harbour office in May.')],
   },
   'time-relative': {
     options: { timeRelative: true },

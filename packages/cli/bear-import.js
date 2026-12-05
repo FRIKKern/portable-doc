@@ -10,6 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { entryWriter } from './inside-folder.js';
 import { meterFor } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { slug } from './anchors.js';
@@ -122,6 +123,8 @@ export function importBear(file, folder, { ids = false, limits } = {}) {
     return { error: { kind: 'write', message: `cannot write: ${writeWords(error)}` }, output: shown(folder) };
   }
   const docs = [];
+  // Every name comes from the backup: written only inside the folder, never twice (inside-folder.js).
+  const write = entryWriter(folder);
   for (const note of notes) {
     const tags = tagsAndLinks(note.doc, byTitle, note.meter);
     const had = Array.isArray(note.doc.meta.tags) ? note.doc.meta.tags : [];
@@ -130,11 +133,10 @@ export function importBear(file, folder, { ids = false, limits } = {}) {
     const target = path.join(folder, `${note.name}.json`);
     let at = target;
     try {
-      fs.writeFileSync(target, jsonText(note.doc));
+      write(`${note.name}.json`, jsonText(note.doc));
       for (const asset of note.assets) {
-        at = path.join(folder, asset.name);
-        fs.mkdirSync(path.dirname(at), { recursive: true });
-        fs.writeFileSync(at, asset.data);
+        at = path.join(folder, String(asset.name));
+        write(asset.name, asset.data);
       }
     } catch (e) {
       return { error: { kind: 'write', message: `cannot write: ${writeWords(e)}` }, output: shown(at) };

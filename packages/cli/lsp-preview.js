@@ -16,6 +16,7 @@ import { footerFor, pageFooter } from './page-footer.js';
 import { socialTags } from './social-meta.js';
 import { structuredData } from './structured-data.js';
 import { shown } from './words.js';
+import { printLinks, printLinksStyle } from './render-print-links.js';
 
 export const PREVIEW = 'portable-doc.preview';
 export const PREVIEW_CHANGED = 'portable-doc/previewChanged';
@@ -46,7 +47,10 @@ async function rendered(doc, format, file) {
     } catch {
       footer = pageFooter(doc, file);
     }
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: [socialTags(doc, { title, base: undefined, output: undefined }), structuredData(doc, file ?? '-', { title })].filter(Boolean).join('\n'), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
+    // Printed, the page shows its web links' addresses, as render's default page does.
+    const linked = printLinks(r.html);
+    const linkStyle = linked.count > 0 && `<style>\n${printLinksStyle()}\n</style>`;
+    return { output: standalonePage({ title, css, body: linked.html, ...pageLang(doc), head: [socialTags(doc, { title, base: undefined, output: undefined }), structuredData(doc, file ?? '-', { title }), linkStyle].filter(Boolean).join('\n'), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

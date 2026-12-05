@@ -38,8 +38,8 @@ test('the table has one row per rule in the metadata, each saying what it flags'
   for (const rule of RULES) assert.equal(meaningOf(rule), LINT_RULES[rule][0], rule);
 });
 
-test('the table edits the options the rule metadata lists, all but terms (a word map, edited in the text)', () => {
-  const keys = (table) => Object.entries(table).filter(([rule]) => rule !== 'terms').map(([rule, options]) => [rule, options.map((o) => o.key)]).sort();
+test('the table edits the options the rule metadata lists, all but terms and banned-words (edited in the text)', () => {
+  const keys = (table) => Object.entries(table).filter(([rule]) => rule !== 'terms' && rule !== 'banned-words').map(([rule, options]) => [rule, options.map((o) => o.key)]).sort();
   assert.deepEqual(keys(RULE_OPTIONS), keys(LINT_OPTIONS));
   assert.deepEqual(optionOf('', 'long-sentence'), [{ key: 'maxSentenceWords', kind: 'number', value: '' }]);
   assert.deepEqual(optionOf('', 'image-alt'), []);
