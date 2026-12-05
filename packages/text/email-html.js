@@ -9,7 +9,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
-import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
+import { chatApprovalOf, chatDiffOf, chatPlanOf, chatQuestionOf, chatThinkingLabel, chatTodoCount, chatTodosOf, groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -41,6 +41,7 @@ const S = {
   details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
   summary: 'cursor:pointer;font-weight:bold',
   detailsBody: 'margin-top:8px',
+  aside: `margin:0 0 16px;padding:2px 0 2px 16px;border-left:3px solid ${RULE};font-family:${FONT};font-size:15px;font-style:italic;color:${MUTED}`,
 };
 const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
 
@@ -220,6 +221,46 @@ function taskBlock(b) {
   return head + counts + groups.map(({ label, rows }) => tag('p', S.p, `<strong>${escapeHtml(label)}</strong> (${rows.length})`) + tag('ul', S.tasks, items(rows))).join('');
 }
 
+/* ── an agent session's chat blocks, read as plain text and Markdown read them (blocks-apps.js) ── */
+
+const oneLine = (s) => escapeHtml(s.replace(/\s+/g, ' ').trim());
+const chatHead = (title, status) => tag('p', S.p, `<strong>${oneLine(title)}</strong> — ${oneLine(status)}`);
+const DIFF_INK = { '+': TONES.success, '-': TONES.danger };
+
+function chatBlock(b) {
+  switch (b.type) {
+    case 'chat-plan': {
+      const p = chatPlanOf(b);
+      return chatHead(p.title, p.status) + (p.preview ? tag('p', S.p, escapeHtml(p.preview).replace(/\r\n?|\n/g, '<br>')) : '');
+    }
+    case 'chat-todo': {
+      const todos = chatTodosOf(b);
+      const head = tag('p', S.p, `<strong>Update todos</strong>${escapeHtml(chatTodoCount(todos))}`);
+      if (!todos.length) return head + tag('p', S.p, 'no items');
+      const item = (t) => tag('li', S.li, `${t.done ? '☑' : '☐'} ${oneLine(t.content)}${t.active ? `<br>→ ${oneLine(t.active)}` : ''}`);
+      return head + tag('ul', S.tasks, todos.map(item).join(''));
+    }
+    case 'chat-approval': {
+      const a = chatApprovalOf(b);
+      return tag('p', S.p, [`<strong>${oneLine(a.title)}</strong>`, a.summary && oneLine(a.summary), oneLine(a.status)].filter(Boolean).join(' — '));
+    }
+    case 'chat-question': {
+      const { status, questions } = chatQuestionOf(b);
+      const options = (q) => (q.options.length ? tag('ul', S.list, q.options.map((o) => tag('li', S.li, oneLine(o))).join('')) : '');
+      const list = questions.map((q) => tag('li', S.li, `<span>${oneLine(q.question || 'Options')}</span>${options(q)}`)).join('');
+      return chatHead('Question', status) + (list ? tag('ul', S.list, list) : tag('p', S.p, 'no question'));
+    }
+    case 'chat-thinking': return tag('p', S.aside, escapeHtml(chatThinkingLabel(b)));
+    default: {
+      const d = chatDiffOf(b);
+      if (d === null) return '';
+      const rows = d.rows.split('\n').map((r) => (DIFF_INK[r[0]] ? `<span style="color:${DIFF_INK[r[0]]}">${escapeHtml(r)}</span>` : escapeHtml(r))).join('\n');
+      const name = d.file ? `<code style="${S.code}">${escapeHtml(d.file)}</code> ` : '';
+      return tag('p', S.p, `${d.verb} ${name}(+${d.added} −${d.removed})`) + tag('pre', S.pre, `<code>${rows}</code>`);
+    }
+  }
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -241,6 +282,7 @@ function block(b, depth) {
     case 'table': return table(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
+    case 'chat-plan': case 'chat-todo': case 'chat-approval': case 'chat-question': case 'chat-thinking': case 'chat-tool-diff': return chatBlock(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
