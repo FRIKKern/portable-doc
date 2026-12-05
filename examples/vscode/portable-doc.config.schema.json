@@ -123,6 +123,7 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "future-tense",
               "alt-long",
               "terms"
             ]
@@ -262,6 +263,10 @@
         "listSequence": {
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
+        },
+        "futureTense": {
+          "type": "boolean",
+          "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -587,6 +592,7 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "future-tense",
           "alt-long",
           "terms"
         ]

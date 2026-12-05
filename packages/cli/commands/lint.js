@@ -98,6 +98,10 @@ or bars chart with no axis labels are chart-caption; --fix leaves it, as the wor
 With lint.listSequence true, a bullet list of three or more items that reads as steps in order
 (two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
 step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
+With lint.futureTense true, "will" before a verb in English text ("the command will print", "you will
+see") is future-tense; quotes and a sentence about a real future event (a date, a version, "next
+release", "in the future", "later") are left alone. --fix writes the present after you, we, they or
+a singular subject ("the command prints", "you see") and leaves the rest, such as "it will be created".
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -115,7 +119,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, callout-overuse, chart-caption, list-sequence, alt-long, terms
+             code-long, callout-overuse, chart-caption, list-sequence, future-tense, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
