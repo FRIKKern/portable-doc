@@ -99,7 +99,8 @@ export async function createMissing(inputs, io, { dryRun = false, template, near
       io.stdout(`created ${shown(p.shownAt)}\n`);
     } catch (error) {
       failed = true;
-      io.stderr(`${shown(p.shownAt)}: cannot write: ${writeWords(error)}\n`);
+      const why = error.code === 'EEXIST' ? 'a file is there already; not overwritten' : error.code === 'EOUTSIDE' ? 'not inside the folder' : writeWords(error);
+      io.stderr(`${shown(p.shownAt)}: cannot write: ${why}\n`);
     }
   }
   const n = dryRun ? made.length : written;
