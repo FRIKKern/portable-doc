@@ -975,6 +975,16 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone` lets readers tick off the steps of a steps block as they
+  follow a long setup guide: each step gets a checkbox labelled "Mark step N
+  as done", the block gets an "N of M done" line above it and a Reset button,
+  and a ticked step is muted. The ticks are kept in that reader's browser
+  storage under the page's path and the block's id (else its place on the
+  page), so they are there when the reader comes back; nothing is sent
+  anywhere. With storage blocked the checkboxes work until the page closes.
+  One small fixed script, which holds no doc text, shows the controls, so
+  with scripts off and in print the steps are as before.
+  `--no-step-checks` or `meta.stepChecks: false` leaves them out.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
