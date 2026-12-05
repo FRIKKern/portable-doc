@@ -68,6 +68,8 @@ const ROWS = [
   ['stats', '--near', [file, '--no-config'], {}],
   ['stats', '--depth', [file, '--by', 'folder'], {}],
   ['toc', '--depth', [file], { max: 6 }],
+  ['tags', '--top', [dir, '--suggest'], { max: 10 }],
+  ['tags', '--min-score', [dir, '--suggest'], { min: 0, max: 1, integer: false }],
   ['tree', '--depth', [file], {}],
   ['validate', '--max-errors', [file], { max: 1000 }],
   ['watch', '--max-words', [dir, '--no-config'], { min: 20, long: true }],
