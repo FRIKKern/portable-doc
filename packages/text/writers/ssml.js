@@ -43,6 +43,9 @@ export const keeps = {
     anchors: {
       noAnchors: 'speech has no anchors: it is heard, not linked into',
     },
+    'block-coverage': {
+      excused: [['code', 'speech says a code block as its language and line count, never its source: code read out sign by sign helps no listener']],
+    },
     'block-ids': {
       noAnchors: 'speech has no anchors: it is heard, not linked into',
     },

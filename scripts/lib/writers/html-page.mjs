@@ -17,6 +17,15 @@ export const keeps = {
     anchors: {
       withAnchors: (blocks) => renderPage(blocks, { headingIds: true }),
     },
+    'block-coverage': {
+      excused: [
+        ...['arrayOf', 'codelist', 'composite', 'embed', 'field-boolean', 'field-color', 'field-datetime', 'field-image', 'field-reference', 'field-select', 'field-slug', 'field-string', 'field-text', 'localizedText'].map((type) => [
+          type,
+          'the core renderer has no field or embed emitter (@portable-doc/react/field-blocks and /embed are opt-in): the block is its Unsupported block placeholder; the HTML with field and embed blocks writer writes it',
+        ]),
+        ['master-ref', "React has no master-ref emitter, so the block is its Unsupported block placeholder; Barkpark's renderer is its source (Z9), so it comes there first"],
+      ],
+    },
     'block-ids': {
       excused: [
         ['block', "the page is the renderer's HTML, which writes an id on a heading only"],
