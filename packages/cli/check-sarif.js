@@ -65,6 +65,8 @@ export const LINT_OPTIONS = {
     { key: 'maxNotesPerHundredWords', type: 'number from 0.1 to 20', default: '1', meaning: 'The most footnotes a section, from a heading to the next heading, may cite per 100 words of its text; a section under 100 words counts as 100.', example: 2 },
     { key: 'maxNoteWords', type: 'whole number from 10 to 1000', default: '80', meaning: 'The most words a footnote may hold.', example: 120 },
   ],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
+  'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -80,7 +82,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -288,6 +290,20 @@ export const LINT_EXAMPLES = {
     config: { lint: { footnoteOveruse: true } },
     fails: [para('The harbour closes at dusk.[1]'), { type: 'footnote', notes: [{ text: 'In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.' }] }],
     fixed: [para('The harbour closes at dusk. In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.')],
+  },
+  // The doc's title is not a block: lint takes it as an option, and the lsp and docs examples write it as the doc's title.
+  'heading-repeats-title': {
+    title: 'Tide tables',
+    options: { headingRepeatsTitle: true, title: 'Tide tables' },
+    config: { lint: { headingRepeatsTitle: true } },
+    fails: [heading(1, 'Tide Tables'), para('The tide tables list high and low water for each day.')],
+    fixed: [para('The tide tables list high and low water for each day.')],
+  },
+  'future-tense': {
+    options: { futureTense: true },
+    config: { lint: { futureTense: true } },
+    fails: [para('The command will print the tide tables.')],
+    fixed: [para('The command prints the tide tables.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

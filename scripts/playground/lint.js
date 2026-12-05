@@ -5,6 +5,7 @@ import { validate } from '@portable-doc/validate';
 import { withSeverity } from '../../packages/cli/config-parse.js';
 import { lint } from '../../packages/cli/lint-core.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
+import { fixTitleHeading, titleOf } from '../../packages/cli/lint-heading-title.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { blocksOf } from './parse.js';
@@ -20,7 +21,7 @@ export const MAX_PROBLEMS = 1000;
  * `linkedAnchors`, the links of its docs that reach each #name (folder-links.js linkedHere).
  */
 export function lintOf(doc, cap = MAX_PROBLEMS, options = {}) {
-  const all = lint(blocksOf(doc), String, { ...options, meta: Array.isArray(doc) ? undefined : doc?.meta }).filter((p) => !options.skip?.has(p.rule));
+  const all = lint(blocksOf(doc), String, { ...options, meta: Array.isArray(doc) ? undefined : doc?.meta, title: titleOf(doc) }).filter((p) => !options.skip?.has(p.rule));
   const list = withSeverity(all.slice(0, cap), options.severity).map((p) => ({ ...p, path: inDoc(doc, p.path) }));
   return { list, more: all.length - list.length };
 }
@@ -39,18 +40,20 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang), `quotes` and `dash` (typography), `idStyle` (each id renamed, its #links with it), `listSequence` (a bullet list read as steps made numbered) and the folder's `linkedAnchors` when given, and with `footnotes` each
+ * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang), `quotes` and `dash` (typography), `futureTense` (future-tense), `idStyle` (each id renamed, its #links with it), `listSequence` (a bullet list read as steps made numbered), `headingRepeatsTitle` (a first heading that only repeats the title removed) and the folder's `linkedAnchors` when given, and with `footnotes` each
  * footnote no marker uses removed and the rest renumbered, as --fix-footnotes does. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, quotes, dash, idStyle, listSequence, footnotes = false, linkedAnchors } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, quotes, dash, futureTense, idStyle, listSequence, headingRepeatsTitle, footnotes = false, linkedAnchors } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, tags, skip);
   for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, idStyle, skip).fixes) fixes.push(f);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, quotes, dash, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, quotes, dash, futureTense, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
+  // After fixDoc, so its paths are the doc's as given: the heading it removes is the first block.
+  for (const f of fixTitleHeading(Array.isArray(copy) ? copy : copy.blocks, { on: headingRepeatsTitle, title: titleOf(copy), linked: linkedAnchors }, skip).fixes) fixes.push(f);
   if (!fixes.length) return { doc, fixes: [] };
   const checked = validate(copy);
   if (!checked.ok) {
