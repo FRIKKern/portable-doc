@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress or azure-devops-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source or an Azure DevOps wiki: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress, azure-devops-wiki or mdbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source, an Azure DevOps wiki or an mdBook source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1273,6 +1273,7 @@ $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
 $ npx portable-doc publish content --to vitepress -o site
 $ npx portable-doc publish content --to azure-devops-wiki -o wiki
+$ npx portable-doc publish content --to mdbook -o book
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1391,6 +1392,17 @@ $ npx portable-doc publish content --to azure-devops-wiki -o wiki
   a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
   local image under `.attachments/`; and a `.order` file per folder, its
   pages in the outline's order.
+- `--to mdbook` writes an mdBook source, ready for `mdbook build` (mdbook
+  is not run): each doc as `src/<name>.md` (a folder's index doc as its
+  `README.md`), led by its title as a `#` heading, as `render --format
+  markdown` writes it, callouts as quotes with a bold tone label (mdBook has
+  no admonitions without plugins), each `{{#` of the doc's words escaped so
+  mdBook includes no file; a link to a doc of the folder as the relative path
+  of its chapter; each local image under `src/` beside its page;
+  `src/SUMMARY.md`, the top index doc as the introduction, then a link per
+  page in the outline's order, a folder's pages nested under its index doc;
+  and `book.toml` with the top index doc's title (else the folder's name),
+  `meta.author` as `authors` and `meta.lang` as `language`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
