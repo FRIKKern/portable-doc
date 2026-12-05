@@ -46,10 +46,11 @@ import { spellingProblems } from './lint-spelling.js';
 import { imageHeavyProblems, tableWideProblems } from './lint-table-image.js';
 import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
+import { timeRelativeProblems } from './lint-time-relative.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'equation-description', 'action-label', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'equation-description', 'action-label', 'time-relative', 'alt-long', 'terms'];
 
 /**
  * The rules whose problems on a block depend on that block alone (and the options and the doc's meta), so a run over
@@ -208,10 +209,12 @@ export function footnoteProblems(blocks, paths, show = String) {
  * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `bannedWords` the words the team must not
  * publish, [{ word, reason?, allowIn?, inCode? }], each use named as an error, none in a doc an allowIn glob takes (banned-words,
  * off when unset). `equationDescription` true to name each display equation with no alt, caption or paragraph beside it saying
- * what it is (equation-description, off unless true). `mark(rule)`, when
+ * what it is (equation-description, off unless true). `timeRelative` true to name each word that goes stale ("currently", "new", "next month")
+ * in a sentence with no ISO date or version number, `timeRelativeAdd` and `timeRelativeRemove` changing the list, a non-English
+ * `meta`.lang doc getting the add list only (time-relative, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, bannedWords, headingForm, equationDescription, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, given, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, bannedWords, headingForm, equationDescription, timeRelative, timeRelativeAdd, timeRelativeRemove, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, given, mark = () => {} } = {}) {
   const out = [];
   // A rule whose problems `given` (a Map) holds was checked already (check --cache's sections): its list stands in for its run.
   const own = (rule) => {
@@ -406,6 +409,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('equation-description');
   for (const p of actionLabelProblems(byPath, isVague, show)) out.push(p);
   mark('action-label');
+  for (const p of timeRelativeProblems(blocks, { on: timeRelative, add: timeRelativeAdd, remove: timeRelativeRemove, lang: isMap(meta) ? meta.lang : undefined }, show)) out.push(p);
+  mark('time-relative');
   if (own('alt-long')) for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
