@@ -32,6 +32,7 @@ import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
+import { publishReadme } from '../publish-readme.js';
 import { MAX_ASSET_BYTES, existsInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
@@ -46,6 +47,7 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish --readme <doc> [-o <file>] [--check] [--force]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -80,7 +82,15 @@ starlight: src/content/docs/<name>.mdx).
                             docsify: the site's name (default: the folder's name)
   --docsify-ids             docsify: a link to a heading as page.md?id=anchor, the form Docsify scrolls to (default #anchor)
   --version <version>       antora: the component version (default ~, a versionless component)
-  -o, --output <folder>     the site folder to write (notion: or a .zip file)
+  --readme <doc>            write the repo's README.md (or -o <file>) from one doc instead of a site: GitHub-flavoured
+                            Markdown (callouts as alerts, diagrams as mermaid fences) led by a comment naming the doc,
+                            each relative link or image path set to resolve from the README's folder, a link to a .json
+                            doc as its .md; an address that leaves the repo is left as written and named. The repo is the
+                            nearest folder up that holds .git, else the working folder; a README outside it, or one with
+                            no such comment (hand-written), is not written unless --force
+  --check                   with --readme: write nothing; exit 1 when the README is missing or differs from what it
+                            would write
+  -o, --output <folder>     the site folder to write (notion: or a .zip file; --readme: the README file)
   --force                   overwrite a file publish did not write, or one changed since it wrote it
   --dry-run                 list each file it would write; write nothing
   --clean                   also delete each file the last publish wrote (as .portable-doc-publish lists it) that this
@@ -120,10 +130,11 @@ obsidian: a link or [[wikilink]] to a doc of the folder is [[Title]], [[Title#He
 when two notes share a title; notion: a link to a doc of the folder is the relative path of its page, ../Title.md,
 without its #anchor, as Notion's import links pages; starlight: its route, /folder/page/#anchor, lowercased, an index
 doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
-Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
+Exit: 0 written (or listed, or stopped watching, or the README is current), 1 a doc is invalid, a file publish did not
+write is in the way or --check found the README stale,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean', '--readme': 'readme=', '--check': 'check' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -692,6 +703,8 @@ function withTagPages(docs, folder, given, io, tagged) {
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.readme !== undefined) return publishReadme(files, opts, io);
+  if (opts.check) throw new UsageError('--check goes with --readme');
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
   if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
@@ -792,6 +805,8 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish --readme docs/index.json
+$ npx portable-doc publish --readme docs/index.json --check
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -876,6 +891,18 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and \`starlight-sidebar.json\`, the
   \`sidebar\` to give \`starlight()\` in \`astro.config.mjs\` (the config is
   not written).
+- \`--readme <doc>\` writes the repo's \`README.md\` (or \`-o <file>\`) from
+  one doc instead of a site, so the README and a docs page cannot drift:
+  GitHub-flavoured Markdown (callouts as \`> [!NOTE]\` alerts, diagrams as
+  mermaid fences), led by a comment naming the doc. Each relative
+  link and image path is set to resolve from the README's folder
+  (\`./img/a.png\` in \`docs/intro.json\` becomes \`./docs/img/a.png\`), and a
+  link to a \`.json\` doc points at its \`.md\`; an address that leaves the
+  repo is left as written and named. The repo is the nearest folder up that
+  holds \`.git\`, else the working folder: a README outside it, or through a
+  symlink that leads out, is refused, and so is one without the generated
+  comment (a hand-written README) unless \`--force\`. \`--check\` writes
+  nothing and exits 1 when the README is missing or stale, for CI.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only

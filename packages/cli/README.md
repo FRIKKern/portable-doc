@@ -1259,6 +1259,8 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish --readme docs/index.json
+$ npx portable-doc publish --readme docs/index.json --check
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1343,6 +1345,18 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and `starlight-sidebar.json`, the
   `sidebar` to give `starlight()` in `astro.config.mjs` (the config is
   not written).
+- `--readme <doc>` writes the repo's `README.md` (or `-o <file>`) from
+  one doc instead of a site, so the README and a docs page cannot drift:
+  GitHub-flavoured Markdown (callouts as `> [!NOTE]` alerts, diagrams as
+  mermaid fences), led by a comment naming the doc. Each relative
+  link and image path is set to resolve from the README's folder
+  (`./img/a.png` in `docs/intro.json` becomes `./docs/img/a.png`), and a
+  link to a `.json` doc points at its `.md`; an address that leaves the
+  repo is left as written and named. The repo is the nearest folder up that
+  holds `.git`, else the working folder: a README outside it, or through a
+  symlink that leads out, is refused, and so is one without the generated
+  comment (a hand-written README) unless `--force`. `--check` writes
+  nothing and exits 1 when the README is missing or stale, for CI.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
