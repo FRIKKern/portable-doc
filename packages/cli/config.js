@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // portable-doc.json: a team's lint choices and folders to skip, read once from the nearest file
 // between the working folder and the git root, with each file above it layered under it, so they need not be typed on every run.
+// It is JSONC, as editors read settings files: comments and trailing commas are allowed (config-jsonc.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROFILES, mergeUnder, withSources } from './config-extends.js';
+import { parseJsonc } from './config-jsonc.js';
 import { parseConfig as parseWith } from './config-parse.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { limitsOf } from './lint-table-image.js';
@@ -110,7 +112,7 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   const name = file ? shown(path.relative(process.cwd(), file) || file) : '--config-profile';
   let data = {};
   try {
-    if (file) data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (file) data = parseJsonc(fs.readFileSync(file, 'utf8'));
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
@@ -275,7 +277,7 @@ function sharedConfig(root, dir) {
     const name = nameOf(real);
     let data;
     try {
-      data = JSON.parse(fs.readFileSync(real, 'utf8'));
+      data = parseJsonc(fs.readFileSync(real, 'utf8'));
     } catch (error) {
       throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
     }
