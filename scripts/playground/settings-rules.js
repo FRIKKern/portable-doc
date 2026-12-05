@@ -4,6 +4,7 @@
 // CLI's strict reader then checks it. Plain functions: the tests run them without a browser.
 import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
+import { HEADING_FORMS } from '../../packages/cli/lint-heading-form.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
 import { profileOf, settingsText } from './settings-profile.js';
@@ -30,6 +31,7 @@ export const RULE_OPTIONS = {
   typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
   'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
   'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
+  'heading-form': [{ key: 'headingForm', kind: 'choice', choices: HEADING_FORMS }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

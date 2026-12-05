@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "heading-form",
               "alt-long",
               "terms"
             ]
@@ -235,6 +236,14 @@
           "minimum": 10,
           "maximum": 2000,
           "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "headingForm": {
+          "enum": [
+            "imperative",
+            "gerund",
+            "consistent"
+          ],
+          "description": "The form heading-form holds sibling headings to, read from each one's first word: imperative (Install the CLI), gerund (Installing the CLI) or consistent (each group's majority); headings of neither form (Overview) are left alone. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -557,6 +566,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "heading-form",
           "alt-long",
           "terms"
         ]

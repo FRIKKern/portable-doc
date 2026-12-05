@@ -12,6 +12,7 @@ import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
+import { HEADING_FORMS } from './lint-heading-form.js';
 import { DASHES, QUOTES } from './lint-typography.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
@@ -24,7 +25,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'headingForm'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -94,6 +95,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (idStyleBad) throw bad(`"lint.idStyle" ${shown(idStyleBad)}`, ['lint', 'idStyle']);
   if (lint.sectionEmpty !== undefined && typeof lint.sectionEmpty !== 'boolean') throw bad('"lint.sectionEmpty" must be true or false', ['lint', 'sectionEmpty']);
   if (lint.codeLong !== undefined && typeof lint.codeLong !== 'boolean') throw bad('"lint.codeLong" must be true or false', ['lint', 'codeLong']);
+  if (lint.headingForm !== undefined && !HEADING_FORMS.includes(lint.headingForm)) throw bad('"lint.headingForm" must be "imperative", "gerund" or "consistent"', ['lint', 'headingForm']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;

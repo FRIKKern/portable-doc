@@ -53,6 +53,7 @@ export const LINT_OPTIONS = {
     { key: 'codeLong', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a code or terminal block of more than lint.maxLines lines is named; one in an expandable or with meta.full true is left alone.', example: true },
     { key: 'maxLines', type: 'whole number from 10 to 2000', default: '60', meaning: 'The most lines a code or terminal block may hold.', example: 100 },
   ],
+  'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with; consistent takes each group\'s majority.', example: 'consistent' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -242,6 +243,12 @@ export const LINT_EXAMPLES = {
       { type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7'].join('\n') },
       para('The rest is in ', link('https://example.com/harbour/tides.yaml', 'the full tides.yaml'), '.'),
     ],
+  },
+  'heading-form': {
+    options: { headingForm: 'consistent' },
+    config: { lint: { headingForm: 'consistent' } },
+    fails: [heading(2, 'Check the tides'), para('The harbour office posts the tide tables each morning.'), heading(2, 'Reading the tables'), para('High water comes first, then low water.'), heading(2, 'Plan a trip'), para('Leave on the falling tide.')],
+    fixed: [heading(2, 'Check the tides'), para('The harbour office posts the tide tables each morning.'), heading(2, 'Read the tables'), para('High water comes first, then low water.'), heading(2, 'Plan a trip'), para('Leave on the falling tide.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
