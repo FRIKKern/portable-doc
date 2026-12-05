@@ -2531,6 +2531,17 @@ rows carry `owner` and `due` when the item names them, and `--markdown`
 names them after the file. `--check --overdue` exits 1 only while an item is
 overdue.
 
+`--ics` turns the action items into a calendar file, so they show up in
+Outlook, Google Calendar or Apple Calendar: one to-do (an iCalendar VTODO)
+per open item with a due date, `--all` adds the open items with none.
+Each to-do has the item's words, its due day, the doc's title and heading,
+the doc's `meta.tags` as categories and the owner as `X-OWNER`; with
+`--base-url` its page's address too. `-o tasks.ics` writes the file.
+Its UIDs come from each doc's path and the item's id (else its block path)
+and its DTSTAMP from the newest doc's last git commit, so a second run gives
+the same file and a calendar that imports it again updates the to-dos rather
+than doubling them. `--owner ana --ics` makes one person's calendar.
+
 ## Words
 
 ```console
