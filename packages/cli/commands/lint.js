@@ -124,6 +124,12 @@ adds a path param stub (type string, its description to write) for each placehol
 With lint.videoCaptions true (the strict profile sets it), a video with no captions track, and a
 local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse, are
 video-captions; meta.silent true exempts a video with no speech; --fix leaves it.
+A link to no address, "#", "#!" or javascript:void(0), or with only zero-width characters for
+words, is link-empty (a link around an image with alt text has words); --fix unwraps one with a
+placeholder address, its words kept as plain text, and leaves one with no words to keep.
+With lint.contractions use, avoid or consistent, a contraction (don't) or written-out form (do not)
+other than the team's, or under consistent the doc's less used one, is contractions; quotes, code and
+headings are left alone, and --fix writes the other form, but not an it's or I'd that may mean has or had.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -143,7 +149,8 @@ A note is read as import reads it, so block paths in the output are its imported
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
-             api-endpoint-params, video-captions, alt-long, terms
+             api-endpoint-params, video-captions, link-empty, contractions,
+             alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -157,6 +164,7 @@ A note is read as import reads it, so block paths in the output are its imported
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              make a list of one item a paragraph (its marks and id kept),
              make a bullet list read as steps (lint.listSequence) numbered, a leading "First, " off,
+             write don't or do not as lint.contractions asks, capitals and apostrophe kept,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
@@ -169,7 +177,8 @@ A note is read as import reads it, so block paths in the output are its imported
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
-             naming each one left and why,
+             naming each one left and why, unwrap a link to no address, "#", "#!" or
+             javascript:void(0), keeping its words as plain text,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
