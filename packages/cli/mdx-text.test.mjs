@@ -35,7 +35,7 @@ test('publish --to starlight copies only image files: no .mkd, .mdown or other p
 });
 
 test('starlight front matter writes C1 controls, DEL and U+FFFE as escapes YAML reads', () => {
-  const mdx = starlightMdx({ title: 'a\u0085b\u007f\ufffe', meta: { description: 'c\u009fd' }, blocks: [] }, 'a', 1);
+  const mdx = starlightMdx({ meta: { description: 'c\u009fd' }, blocks: [] }, 'a\u0085b\u007f\ufffe', 1);
   assert.doesNotMatch(mdx, /[\x7f-\x9f\ufffe]/);
   assert.match(mdx, /title: "a\\u0085b\\u007f\\ufffe"/);
 });
