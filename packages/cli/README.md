@@ -4669,9 +4669,12 @@ under the workspace folder, each relative link to it (its `#anchor` kept, the pa
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as `search` folds
-them (`cafe` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (`#api`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as `search`
+folds them (`cafe` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time

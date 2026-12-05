@@ -111,8 +111,10 @@ after initialized and again for each file changed on disk. At most 5,000 docs, 5
 A folder with check --cache's .portable-doc-cache.json gives each unchanged doc's problems from it
 without checking that doc again, and keeps each doc it checks there, written at most once a minute
 and on shutdown, so the next check --cache gains too; one from another version is ignored.
-Workspace symbols find headings across the folder: each heading of a doc under it whose text holds
-the query (case and accents folded, as search folds them), with its file and line, at most 200. The
+Workspace symbols find headings, doc titles, block ids (with their type) and tags (each once, with
+its count of docs, at its first use) across the folder that match the query (case and accents
+folded, as search folds them): the name itself, then its start, a word start, anywhere, then its
+letters in order, headings and titles first on a tie, with file and line, at most 200. The
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
@@ -308,9 +310,12 @@ under the workspace folder, each relative link to it (its \`#anchor\` kept, the 
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as \`search\` folds
-them (\`cafe\` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (\`#api\`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as \`search\`
+folds them (\`cafe\` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
