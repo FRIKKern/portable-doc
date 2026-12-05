@@ -73,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`which <words> [file or folder...]`](#which) | find a doc by words of its title, an alias or a heading: its path and the best section's #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`duplicates <folder or file...> [--min-words <n>] [--similarity <n>] [--json]`](#duplicates) | group the paragraphs, list items and callouts copied across docs, word for word or nearly |
 | [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
@@ -2439,6 +2440,29 @@ doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
 `127.0.0.1` or `localhost` (403 otherwise, so a page that points its own name at this
 machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
 `n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
+
+## Which
+
+```console
+$ npx portable-doc which "harbour notes" docs
+docs/notes.json  Harbour notes
+$ npx portable-doc which berths docs
+docs/guide.json#berths  Harbour guide
+```
+
+The doc a few words name, for scripts and people who know a doc by its title,
+not its path. Each doc under the folders (the current folder when none is
+given) is ranked by how well the words match its title, its `meta.aliases`
+and its headings, folded as `search` folds them: case and accents fold and
+common words such as `the` are left out. A word matches a word that is the
+same, that it starts, or that is one letter off. A title match weighs 3, an
+alias 2 and a heading 1, times the share of the words it holds, and at least
+half the words must match. It prints the best doc's path, or with a heading
+match its `path#anchor`, and its title. `--all` lists the best 10 with
+their scores, `--json` prints `[{ path, anchor, title, score }]`. No
+body text is matched, so a folder of 10,000 docs answers in well under a
+second. Exit 0 when a doc matches, 1 when none does, 2 for an
+unreadable file, bad JSON or a file that is not a doc.
 
 ## Related
 

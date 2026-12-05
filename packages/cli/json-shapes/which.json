@@ -1,0 +1,9 @@
+{
+  "description": "which <words> <folder> --json: the best doc, or with --all the best 10, best first", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["path", "anchor", "title", "score"],
+    "properties": {
+      "path": {"type": "string"}, "anchor": {"type": ["string", "null"]}, "title": {"type": "string"}, "score": {"type": "number"}
+    }
+  }
+}
