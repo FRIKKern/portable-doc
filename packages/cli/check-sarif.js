@@ -93,6 +93,7 @@ export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
   { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'maxWarnings', type: 'whole number from 0', default: 'unset: any warning fails', meaning: 'The most warnings check and lint let pass; one more fails the run, and errors fail as before; --max-warnings sets it for one run.' },
 ];
 
 /**
@@ -100,7 +101,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant', 'hidden-characters']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -376,6 +377,7 @@ export const LINT_EXAMPLES = {
     fails: [para('The load sits on the beam.'), { type: 'equation', tex: 'E = mc^2', display: true }, para('Check it before each lift.')],
     fixed: [para('The energy of the load is given by:'), { type: 'equation', tex: 'E = mc^2', display: true }, para('Check it before each lift.')],
   },
+  'hidden-characters': { fails: [para('Check the tide tab\u200bles before you sail.')], fixed: [para('Check the tide tables before you sail.')] },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
