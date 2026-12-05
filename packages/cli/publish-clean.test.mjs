@@ -130,3 +130,22 @@ test('--clean goes without --watch and without a .zip', async () => {
     assert.match(r.stderr, words);
   }
 });
+
+// On a case-insensitive disk (the macOS and Windows default) Setup.md and setup.md are one file: deleting the old
+// name would take the new page with it.
+const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-case-'));
+made.push(probe);
+const caseless = fs.existsSync(probe.replace(/[a-z]+$/i, (n) => n.toUpperCase()));
+
+test('--clean keeps a page renamed only by letter case', { skip: !caseless && 'the disk tells letter case apart' }, async () => {
+  const dir = folder();
+  await publish(dir);
+  fs.renameSync(path.join(dir, 'src', 'setup.json'), path.join(dir, 'src', 'Setup.json'));
+  const r = await publish(dir, '--clean');
+  assert.ok(has(dir, 'docs/Setup.md'), 'the page stays');
+  assert.match(fs.readFileSync(at(dir, 'docs/Setup.md'), 'utf8'), /Bring a rope\./);
+  assert.doesNotMatch(r.stdout, /deleted/);
+  const record = JSON.parse(fs.readFileSync(at(dir, '.portable-doc-publish'), 'utf8')).files;
+  assert.ok(record['docs/Setup.md']);
+  assert.equal(record['docs/setup.md'], undefined);
+});

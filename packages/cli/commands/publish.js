@@ -518,19 +518,40 @@ function staleFiles(site, record, keep) {
   const realOut = realOf(site.out);
   const stale = [];
   const changed = [];
+  const same = [];
+  let kept = null; // dev:ino of each kept file there, asked once: on a case-insensitive disk Setup.md is setup.md
+  const keptFile = (st) => {
+    if (kept === null) {
+      kept = new Set();
+      for (const rel of keep) {
+        try {
+          const k = fs.lstatSync(path.join(site.out, rel));
+          kept.add(`${k.dev}:${k.ino}`);
+        } catch {
+          /* not there yet */
+        }
+      }
+    }
+    return kept.has(`${st.dev}:${st.ino}`);
+  };
   for (const [rel, hash] of Object.entries(record)) {
     const norm = path.normalize(rel);
     if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm)) continue;
     const at = path.join(site.out, norm);
     if (realOf(path.dirname(at)) !== path.join(realOut, path.dirname(norm))) continue; // a folder on its way is a symlink
     try {
-      if (!fs.lstatSync(at).isFile()) continue; // gone, a folder or a symlink: publish wrote none of those
+      const st = fs.lstatSync(at);
+      if (!st.isFile()) continue; // gone, a folder or a symlink: publish wrote none of those
+      if (keptFile(st)) {
+        same.push(rel); // a page renamed only by letter case: the planned page is this very file
+        continue;
+      }
       (sha(fs.readFileSync(at)) === hash || site.opts.force ? stale : changed).push(rel);
     } catch {
       continue;
     }
   }
-  return { stale, changed };
+  return { stale, changed, same };
 }
 
 /**
@@ -556,7 +577,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     if (!had.get(rel).equals(entry.bytes) && record[rel] !== sha(had.get(rel)) && !opts.force) blocked.push(rel);
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
-  let clean = { stale: [], changed: [] };
+  let clean = { stale: [], changed: [], same: [] };
   if (opts.clean && !fs.existsSync(path.join(out, RECORD))) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
   else if (opts.clean) clean = staleFiles(site, record, new Set([...planned.keys(), site.ymlName]));
   for (const rel of clean.changed) io.stderr(`${shown(path.join(output, rel))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
@@ -587,6 +608,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     }
     written[rel] = sha(entry.bytes);
   }
+  for (const rel of clean.same) delete written[rel]; // the file stays, under the name this publish wrote
   // --clean: a file the last publish wrote and this one did not goes, and each folder it leaves empty, up to the site folder.
   let failed = false;
   for (const rel of clean.stale) {
