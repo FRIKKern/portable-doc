@@ -101,19 +101,39 @@ function stats(b, ctx) {
 
 /* ── duel, lineage ── */
 
-function duel(b, ctx) {
-  const a = shown(get(b, 'legendA'));
-  const z = shown(get(b, 'legendB'));
-  const rows = asList(get(b, 'rows'))
+/**
+ * A duel as every text writer reads it: its two legends and the rows that hold words, each as
+ * { label, a, b, delta, row } with a value's unit after it (row is the row as stored); null when a
+ * legend is blank or no row holds words, as the React duel shows nothing then. Email reads it too.
+ */
+export function duelRows(b) {
+  const legendA = shown(get(b, 'legendA'));
+  const legendB = shown(get(b, 'legendB'));
+  const kept = asList(get(b, 'rows'))
     .filter(isMap)
     .filter((r) => ['label', 'valueA', 'valueB'].some((k) => shown(get(r, k)) !== ''));
-  if (!rows.length || a === '' || z === '') return noData('duel');
+  if (!kept.length || legendA === '' || legendB === '') return null;
   const withUnit = (r, k) => [shown(get(r, k)), shown(get(r, 'unit'))].filter(Boolean).join(' ');
-  const hasDelta = rows.some((r) => shown(get(r, 'delta')) !== '');
-  const head = ['', a, z, ...(hasDelta ? ['Change'] : [])].map((s) => one(ctx, s));
-  const body = rows.map((r) => [shown(get(r, 'label')), withUnit(r, 'valueA'), withUnit(r, 'valueB'), ...(hasDelta ? [shown(get(r, 'delta'))] : [])].map((s) => one(ctx, s)));
+  const rows = kept.map((r) => ({ label: shown(get(r, 'label')), a: withUnit(r, 'valueA'), b: withUnit(r, 'valueB'), delta: shown(get(r, 'delta')), row: r }));
+  return { legendA, legendB, rows, hasDelta: rows.some((r) => r.delta !== '') };
+}
+
+// Markdown writes a duel as a table: a column for the row label, one per legend, a Change column when
+// a row has one. Plain text, and chat through it, writes a line per row with each value after its legend,
+// so the pairing reads in any font, not only when the columns line up.
+function duel(b, ctx) {
+  const d = duelRows(b);
+  if (d === null) return noData('duel');
   const isDatum = (r) => shown(get(r, 'valueA')) !== '' || shown(get(r, 'valueB')) !== '';
-  return paras(tableOut(head, body, ctx.md), sources(ctx, rows, shown(get(b, 'sourceDefault')), isDatum));
+  const notes = sources(ctx, d.rows.map((r) => r.row), shown(get(b, 'sourceDefault')), isDatum);
+  if (!ctx.md) {
+    const pair = (legend, value) => (value === '' ? '' : `${legend}: ${value}`);
+    const line = (r) => [r.label, [pair(d.legendA, r.a), pair(d.legendB, r.b), pair('Change', r.delta)].filter(Boolean).join(' · ')].filter(Boolean).join(' — ');
+    return paras(ctx.list(d.rows.map((r) => ({ head: one(ctx, line(r)) }))), notes);
+  }
+  const head = ['', d.legendA, d.legendB, ...(d.hasDelta ? ['Change'] : [])].map((s) => one(ctx, s));
+  const body = d.rows.map((r) => [r.label, r.a, r.b, ...(d.hasDelta ? [r.delta] : [])].map((s) => one(ctx, s)));
+  return paras(tableOut(head, body, ctx.md), notes);
 }
 
 function lineage(b, ctx) {
