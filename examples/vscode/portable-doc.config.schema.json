@@ -127,6 +127,7 @@
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "action-label",
               "alt-long",
               "terms"
             ]
@@ -641,6 +642,7 @@
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "action-label",
           "alt-long",
           "terms"
         ]

@@ -315,6 +315,10 @@ export const LINT_EXAMPLES = {
     fails: [para('Check the tide tables, e.g. the harbour office board, before you sail.')],
     fixed: [para('Check the tide tables, for example the harbour office board, before you sail.')],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a berth', href: '' }],
+    fixed: [{ type: 'action', label: 'Book a berth', href: 'https://example.com/berths', priority: 'primary' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],

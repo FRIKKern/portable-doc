@@ -204,6 +204,8 @@ const TEXT = {
   table,
   footnote: (b) => footnotes(b).join('\n'),
   divider: () => '──────────',
+  // An action: a link of its label, as the page's button is; an unsafe address leaves the label alone.
+  action: (b) => inline(MRKDWN, { type: 'link', href: str(b.href), children: [oneLine(str(b.label))] }).trim(),
 };
 for (const t of ['h1', 'h2', 'h3']) TEXT[t] = TEXT.heading;
 for (const t of ['ingress', 'eyebrow']) TEXT[t] = TEXT.paragraph;

@@ -27,6 +27,8 @@ const S = {
   li: 'margin:4pt 0 0',
   quote: `margin:22px 0;padding:2px 0 2px 16px;border-left:3px solid ${ACCENT};color:${INK};font-size:19px;font-style:italic`,
   link: `color:${ACCENT};text-decoration:underline`,
+  button: `display:inline-block;padding:10px 20px;border:2px solid ${ACCENT};border-radius:6px;background:${ACCENT};color:#ffffff;font-weight:600;text-decoration:none`,
+  buttonSecondary: `display:inline-block;padding:10px 20px;border:2px solid ${ACCENT};border-radius:6px;background:#ffffff;color:${ACCENT};font-weight:600;text-decoration:none`,
   code: `background:${TINT};padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:0.88em`,
   pre: `margin:0 0 16px;padding:12px 16px;background:${TINT};border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;white-space:pre-wrap;color:${INK}`,
   hr: `border:none;border-top:1px solid ${RULE};margin:30px 0 26px`,
@@ -181,12 +183,14 @@ function image(b) {
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
 
-// An action: a link of its label, as the page's button is; its label alone when the address is not http, https or mailto.
+// An action: a link of its label styled as the page's button, filled for priority primary and outlined
+// for any other; its label alone when the address is not http, https or mailto.
 function action(b) {
   const label = escapeHtml(str(b.label).trim());
   if (label === '') return '';
   const href = emailHref(str(b.href));
-  return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${S.link}">${label}</a>`);
+  const style = b.priority === 'primary' ? S.button : S.buttonSecondary;
+  return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${style}">${label}</a>`);
 }
 
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
