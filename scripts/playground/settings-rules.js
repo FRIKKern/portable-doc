@@ -29,6 +29,7 @@ export const RULE_OPTIONS = {
   'id-style': [{ key: 'idStyle', kind: 'text' }],
   typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
   'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
+  'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

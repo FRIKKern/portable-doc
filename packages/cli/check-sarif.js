@@ -49,6 +49,11 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'time-relative': [
+    { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether words that go stale, such as currently, recently, new, soon and next month, are named in a sentence with no ISO date or version number.', example: true },
+    { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words or phrases to name; in a doc whose meta.lang is not English, the only ones.', example: ['right now'] },
+    { key: 'timeRelativeRemove', type: 'list of words or phrases', default: 'none', meaning: 'Words or phrases of the bundled English list to leave alone.', example: ['new'] },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -229,6 +234,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'time-relative': {
+    options: { timeRelative: true },
+    config: { lint: { timeRelative: true } },
+    fails: [para('The harbour office is currently closed on Sundays.')],
+    fixed: [para('As of 2026-12-04, the harbour office is closed on Sundays.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

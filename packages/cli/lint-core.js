@@ -25,10 +25,11 @@ import { spellingProblems } from './lint-spelling.js';
 import { imageHeavyProblems, tableWideProblems } from './lint-table-image.js';
 import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
+import { timeRelativeProblems } from './lint-time-relative.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'time-relative', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -155,10 +156,12 @@ export function footnoteProblems(blocks, paths, show = String) {
  * words that may be bold (emphasis-overuse, off when unset); `idStyle` the form block ids take, kebab, snake or an anchored
  * regular expression, each other id named (id-style, off when unset); `quotes` and `dash` the team's quotes and
  * dash (lint-typography.js QUOTES, DASHES), spacing, dashes and quotes set otherwise named (typography, off when quotes is unset); `sectionEmpty` true to name each heading with nothing under it
- * before the next heading (section-empty, off unless true; a `meta`.kind index doc gives none). `mark(rule)`, when
+ * before the next heading (section-empty, off unless true; a `meta`.kind index doc gives none); `timeRelative` true to name words that go stale
+ * (lint-time-relative.js TIME_WORDS in an English doc, with `timeRelativeAdd` in and `timeRelativeRemove` out) in a sentence with no ISO date or
+ * version (time-relative, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, timeRelative, timeRelativeAdd, timeRelativeRemove, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -303,6 +306,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('typography');
   for (const p of sectionEmptyProblems(byPath, sectionEmpty, meta, show)) out.push(p);
   mark('section-empty');
+  for (const p of timeRelativeProblems(blocks, timeRelative, isMap(meta) ? meta.lang : undefined, timeRelativeAdd, timeRelativeRemove, show)) out.push(p);
+  mark('time-relative');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
