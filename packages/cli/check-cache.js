@@ -62,7 +62,7 @@ export function openCache(file, settings, docs, withLinks, io) {
   const key = withLinks ? hash(JSON.stringify(docs.map((d) => [path.resolve(d.file), [...anchorsOf(d.doc)].sort()]))) : old.links;
   const files = new Set(docs.map((d) => path.resolve(d.file)));
   const inside = (d) => links(blocksOf(d.doc)).every((l) => !isRelative(l.href) || files.has(resolved(d.file, l.href)));
-  // image-heavy weighs a doc's local image files, which its bytes do not show: such a doc is linted again.
+  // image-heavy and image-format weigh a doc's local image files, which its bytes do not show: such a doc is linted again.
   const weighs = (d) => {
     let local = false;
     eachBlock(blocksOf(d.doc), (b) => void (local ||= isRelative(srcOf(b) ?? '')));

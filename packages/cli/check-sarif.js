@@ -49,6 +49,10 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'image-format': [
+    { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether BMP, TIFF and HEIC images, and GIFs over lint.maxGifKB, are named with the format to save them as.', example: true },
+    { key: 'maxGifKB', type: 'whole number from 50 to 20000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, or a data: image.', example: 2048 },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -229,6 +233,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'image-format': {
+    options: { imageFormat: true },
+    config: { lint: { imageFormat: true } },
+    fails: [{ type: 'image', src: 'settings-screen.bmp', alt: 'The settings screen with Sync turned on' }],
+    fixed: [{ type: 'image', src: 'settings-screen.png', alt: 'The settings screen with Sync turned on' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

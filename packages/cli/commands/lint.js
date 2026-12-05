@@ -85,6 +85,10 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.imageFormat true, a BMP, TIFF or HEIC image (by its address's ending, or a data: image's
+MIME type), which most mail apps and some browsers cannot show, is image-format, named with PNG for a
+screenshot and WebP or JPEG for a photo, and so is a GIF over lint.maxGifKB kilobytes (default 1024;
+a local file in the doc's folder or a data: image, web GIFs not fetched); --fix converts no image.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -102,7 +106,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             alt-long, terms
+             image-format, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

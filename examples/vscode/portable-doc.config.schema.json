@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "image-format",
               "alt-long",
               "terms"
             ]
@@ -224,6 +225,16 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "imageFormat": {
+          "type": "boolean",
+          "description": "true to have image-format warn on a BMP, TIFF or HEIC image, which most mail apps and some browsers cannot show, and on a GIF over lint.maxGifKB kilobytes, each with the format to save it as. Off when unset."
+        },
+        "maxGifKB": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 20000,
+          "description": "The most kilobytes a GIF may weigh before image-format warns (default 1024): a local file in the doc's folder, or a data: image."
         }
       },
       "additionalProperties": false,
@@ -545,6 +556,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "image-format",
           "alt-long",
           "terms"
         ]
