@@ -3317,6 +3317,16 @@ as JSON, its required fields filled with plain values, that `validate` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.
 
+`--usage [folder]` turns to the docs: in one pass over every doc under the
+folder (the current one by default), nested blocks included, it counts each
+block type, each inline mark and each field in use (such as `table.spans` or
+`image.darkSrc`), most used first, with the number of docs using each, so a
+team knows what its docs depend on before it changes a writer, a theme or the
+spec. An alias such as `h2` is counted under its current type, with a note.
+`--where table.spans` lists the file and block path of each use of a type,
+field or mark, and exits 1 when no doc uses it; `--unused` lists the spec's
+block types no doc uses. `--json` gives `{ blocks, marks, fields }`.
+
 ## Schema
 
 ```console
