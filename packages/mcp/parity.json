@@ -28,6 +28,7 @@
     "book": { "tool": "book", "flags": {
       "--title": "title", "--author": "author", "--cover": "cover", "--lang": "lang", "--date": "date", "--output": { "none": "file" }, "-o": { "none": "file" },
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
+    "bundle": { "tool": "bundle", "flags": { "--output": { "none": "file" }, "-o": { "none": "file" }, "--with-linked": { "none": "gap" } } },
     "translations": { "tool": "translations", "flags": { "--source": "source", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "formats": { "tool": "formats", "flags": { "--json": { "none": "format" }, "--reads": { "none": "format" }, "--writes": { "none": "format" } } },
     "config": { "tool": "config", "flags": { "--json": { "none": "format" }, "--key": { "none": "format" }, "--check": { "none": "format" }, "--validate": { "none": "format" } } },

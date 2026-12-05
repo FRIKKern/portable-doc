@@ -58,6 +58,7 @@ const SAMPLES = {
   assets: { args: { name: ['guide/setup.json'] } },
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   blame: { base: { versions: [{ label: 'before', doc: { blocks: DOC.blocks.slice(0, 3) } }, { label: 'after', doc: DOC }] }, args: { section: ['start'] } },
+  bundle: { args: { name: ['guide/setup.json'], files: [[{ path: 'guide/chart.png', data: PNG }]] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
   check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]], kinds: [{ rfc: { match: 'rfcs/**', sections: [{ heading: 'Problem' }] } }], name: ['rfcs/0001.json'], vars: [{ product: 'Acme' }] } },
   cards: { base: { docs: NAMED } },

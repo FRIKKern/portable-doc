@@ -15,23 +15,27 @@ export function variantOf(name) {
   return m ? `${m[1]}${m[4]}` : null;
 }
 
-/** The variants beside the image file `file`, as [{ name, x }] and [{ name, w }] sorted by size; none when its folder cannot be read. */
-export function variantFiles(file) {
-  const own = path.basename(file);
+/** The variants of the image named `own` among the file names `names` (one folder's), as variantFiles gives them. */
+export function variantsAmong(names, own) {
   const found = { density: [], widths: [] };
-  let names;
-  try {
-    names = fs.readdirSync(path.dirname(file), { withFileTypes: true });
-  } catch {
-    return found;
-  }
-  for (const e of names) {
-    const m = VARIANT.exec(e.name);
-    if (!m || `${m[1]}${m[4]}` !== own || !(e.isFile() || e.isSymbolicLink())) continue;
-    if (m[2]) found.density.push({ name: e.name, x: Number(m[2]) });
-    else found.widths.push({ name: e.name, w: Number(m[3]) });
+  for (const name of names) {
+    const m = VARIANT.exec(name);
+    if (!m || `${m[1]}${m[4]}` !== own) continue;
+    if (m[2]) found.density.push({ name, x: Number(m[2]) });
+    else found.widths.push({ name, w: Number(m[3]) });
   }
   found.density.sort((a, b) => a.x - b.x);
   found.widths.sort((a, b) => a.w - b.w);
   return found;
+}
+
+/** The variants beside the image file `file`, as [{ name, x }] and [{ name, w }] sorted by size; none when its folder cannot be read. */
+export function variantFiles(file) {
+  let names;
+  try {
+    names = fs.readdirSync(path.dirname(file), { withFileTypes: true });
+  } catch {
+    return { density: [], widths: [] };
+  }
+  return variantsAmong(names.filter((e) => e.isFile() || e.isSymbolicLink()).map((e) => e.name), path.basename(file));
 }
