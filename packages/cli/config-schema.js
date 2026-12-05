@@ -44,6 +44,7 @@ export function configSchema() {
           only: { ...rules, description: 'The only lint rules to run.' },
           maxWords: whole(20, 'The most words a paragraph may have before long-paragraph warns.'),
           maxSentenceWords: whole(10, 'The most words a sentence may have before long-sentence warns.'),
+          maxWarnings: whole(0, 'The most warnings check and lint let pass; one more fails the run, as --max-warnings does. Errors fail as before.'),
           terms: {
             description: 'The team\'s words, { "e-mail": "email" }, or the path of a JSON file holding them, from this file\'s folder.',
             anyOf: [{ type: 'string', minLength: 1 }, { type: 'object', additionalProperties: { type: 'string', minLength: 1 } }],
