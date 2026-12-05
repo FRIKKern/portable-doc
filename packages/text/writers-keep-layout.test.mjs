@@ -120,9 +120,9 @@ const textOf = (writes, output) => (TEXT[writes] ?? ((o) => o))(output).replace(
 const CELL = /class="bp-cols__c"/g;
 const SIDE = { html: CELL, mjml: CELL, revealjs: CELL };
 const canon = (x) => JSON.stringify(x, (_, v) => (isMap(v) && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
-/** `href` where it first is in `output` (as written, or with Typst's escaped slashes) with the two characters a link's form opens with before it. */
+/** `href` where it first is in `output` (as written, or with Typst's escaped slashes) with the two characters a link's form opens with before it, or the one when it opens the output (Slack's <). */
 function linkForm(output, href) {
-  for (const form of [href, href.replace('://', ':\\//')]) if (output.indexOf(form) > 1) return output.slice(output.indexOf(form) - 2, output.indexOf(form) + form.length);
+  for (const form of [href, href.replace('://', ':\\//')]) if (output.indexOf(form) > 0) return output.slice(Math.max(0, output.indexOf(form) - 2), output.indexOf(form) + form.length);
   return null;
 }
 

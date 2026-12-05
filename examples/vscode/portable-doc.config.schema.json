@@ -142,6 +142,7 @@
               "link-target-mismatch",
               "hidden-characters",
               "heading-form",
+              "action-label",
               "alt-long",
               "terms"
             ]
@@ -747,6 +748,7 @@
           "link-target-mismatch",
           "hidden-characters",
           "heading-form",
+          "action-label",
           "alt-long",
           "terms"
         ]

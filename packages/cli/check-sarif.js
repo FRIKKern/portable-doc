@@ -378,6 +378,10 @@ export const LINT_EXAMPLES = {
     fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
     fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a harbour tour', href: 'javascript:book()' }],
+    fixed: [{ type: 'action', label: 'Book a harbour tour', href: 'https://example.com/harbour-tour' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
