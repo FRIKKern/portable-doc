@@ -172,6 +172,44 @@ test('the MCP depth limit and redact agree: the CLI refuses what checkDoc refuse
   assert.ok(!fs.existsSync(path.join(tmp, 'deep-array-out.json')));
 });
 
+test('shape keys are read too: an email or token in id, lang or type is taken out and found by --check', async () => {
+  const GHP = `ghp_${'A1b2C3d4E5f6G7h8I9j0'.repeat(2)}`;
+  const doc = { blocks: [{ type: 'heading', level: 2, id: EMAIL, text: 'x' }, { type: 'code', lang: GHP, code: 'x' }, { type: GHP, content: [t('hi')] }] };
+  const { doc: out, findings } = redactDoc(doc);
+  const text = JSON.stringify(out);
+  assert.ok(!text.includes(EMAIL) && !text.includes('A1b2C3d4'), text);
+  assert.deepEqual(findings.map((f) => f.path), ['/blocks/0/id', '/blocks/1/lang', '/blocks/2/type']);
+  const file = path.join(tmp, 'shape.json');
+  fs.writeFileSync(file, JSON.stringify(doc));
+  assert.equal((await call([file, '--check'])).status, 1);
+});
+
+test('a private key block is taken out whole: PGP blocks, and a key with no END line to the end of its string', () => {
+  const pgp = '-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGXyz0123456789\n-----END PGP PRIVATE KEY BLOCK-----';
+  const open = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0123456789abcdef';
+  const out = JSON.stringify(redactDoc({ blocks: [{ type: 'paragraph', text: `key ${pgp} end` }, { type: 'paragraph', text: open }] }).doc);
+  for (const kept of ['lQOYBGXyz', 'MIIEowIBAAKCAQEA', 'PRIVATE KEY']) assert.ok(!out.includes(kept), `${kept} is kept`);
+  assert.ok(out.includes(' end'), 'the text after the END line stays');
+});
+
+test('a doc that is itself private is refused, unless private is kept', () => {
+  const doc = { type: 'doc', role: 'private', blocks: [{ type: 'paragraph', text: 'gate code' }] };
+  assert.throws(() => redactDoc(doc), RedactRefused);
+  assert.ok(JSON.stringify(redactDoc(doc, { keep: ['private'] }).doc).includes('gate code'));
+});
+
+test('a folder with one doc refused writes none of its docs', async () => {
+  const dir = path.join(tmp, 'mixed');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify({ blocks: [{ type: 'paragraph', text: `mail ${EMAIL}` }] }));
+  fs.writeFileSync(path.join(dir, 'b.json'), JSON.stringify(nested('object', 1001)));
+  const out = path.join(tmp, 'mixed-out');
+  const r = await call([dir, '-o', out]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /nothing written/);
+  assert.ok(!fs.existsSync(path.join(out, 'a.json')) && !fs.existsSync(path.join(out, 'b.json')), 'nothing is written');
+});
+
 test('a 4 MB run is scanned in linear time', () => {
   const MB = 1024 * 1024;
   const runs = ['a'.repeat(MB), `${'a.'.repeat(MB / 4)}@${'b-'.repeat(MB / 4)}`, '+1 '.repeat(MB / 3), `eyJ${'a'.repeat(MB)}`, 'http://'.repeat(MB / 7)];

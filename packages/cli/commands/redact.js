@@ -35,8 +35,8 @@ what was found. Strings in portable-doc.json's redact.allow, and hosts in lint.a
   --keep <kinds>  leave these kinds, comma-separated: ${KINDS.join(', ')}
   --json          print a JSON list of { file, path, kind, length }
 Exit: 0 listed or written, 1 found with --check, 2 usage error, unreadable file, bad JSON, not a doc,
-a doc nested deeper than MAX_VALUE_DEPTH (1,000) levels, which is refused and not written, or a doc
-that cannot be written.`;
+a doc nested deeper than MAX_VALUE_DEPTH (1,000) levels or itself private, which is refused, or a doc
+that cannot be written. When any doc of a folder is refused or unreadable, none is written.`;
 
 export const flags = { '-o': 'out=', '--check': 'check', '--keep': 'keep=', '--json': 'json' };
 
@@ -47,7 +47,7 @@ const ADDRESS = new Set(['href', 'src', 'poster', 'url']);
 const SECRET = new RegExp(`(?<![\\w-])(?:${[
   '(?:AKIA|ASIA)[A-Z0-9]{16}', 'gh[pousr]_[A-Za-z0-9]{36,255}', 'github_pat_\\w{22,255}', 'xox[abprs]-[A-Za-z0-9-]{10,255}',
   '[rs]k_(?:live|test)_[A-Za-z0-9]{16,255}', 'sk-[\\w-]{20,255}', 'AIza[\\w-]{35}', 'glpat-[\\w-]{20,255}', 'npm_[A-Za-z0-9]{36}',
-  'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{8,}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----',
+  'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.[\\w-]{8,}', '-----BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-----',
 ].join('|')})`, 'g');
 const PHONE = /(?<![\w+])(?:\+\d[\d ().-]{6,22}\d|\(\d{2,4}\) ?\d{3,4}[-. ]\d{4})(?!\d)/g;
 const URL_IN_TEXT = /(?<![\w.+-])(?:https?|ftp):\/\/[^\s<>"'`]{1,2048}/gi;
@@ -99,6 +99,7 @@ export class RedactRefused extends Error {
  */
 export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}) {
   if (walkDepth(input) > MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
+  if (!keep.includes('private') && isPrivate(input)) throw new RedactRefused('the doc itself is private; nothing of it can go out', 'bad_argument');
   const doc = structuredClone(input);
   const deeper = (depth) => {
     if (depth >= MAX_VALUE_DEPTH) throw new RedactRefused(`nested deeper than ${MAX_VALUE_DEPTH} levels`, 'too_large');
@@ -156,8 +157,9 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
     const lastEnd = text.lastIndexOf('-----END');
     each(SECRET, (m) => {
       let end = m.index + m[0].length;
-      if (m[0].startsWith('-----BEGIN') && lastEnd >= end) {
-        const close = text.indexOf('-----', text.indexOf('-----END', end) + 8);
+      if (m[0].startsWith('-----BEGIN')) {
+        // To the end of its -----END line, or with no END after it, to the end of the string: never a key body left in.
+        const close = lastEnd >= end ? text.indexOf('-----', text.indexOf('-----END', end) + 8) : -1;
         end = close === -1 ? text.length : close + 5;
       } else {
         // A token longer than its pattern's bound is taken to its end, not cut with its tail left in.
@@ -237,7 +239,11 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
         findings.push({ path: at, kind: 'private', length: JSON.stringify(x).length });
         continue;
       }
-      if (PLAIN.has(k) && typeof x === 'string') continue;
+      // A shape key (type, id, lang...) is read too: redact does not validate, so any text can sit there.
+      if (PLAIN.has(k) && typeof x === 'string') {
+        v[k] = words(x, at, false);
+        continue;
+      }
       if (k === 'marks' && Array.isArray(x)) {
         const marks = [];
         x.forEach((m, j) => {
@@ -278,6 +284,7 @@ export async function run(args, io) {
   const config = readConfig(folder ? input : path.dirname(path.resolve(input)));
   const options = { keep, allow: config?.redact?.allow ?? [], allowHosts: config?.lint?.allowHosts ?? [] };
   const rows = [];
+  const writes = [];
   let code = 0;
   for (const file of folder ? jsonFiles(input, config) : [input]) {
     const loaded = await loadDoc(file, io);
@@ -298,8 +305,11 @@ export async function run(args, io) {
     }
     const { doc, findings } = redacted;
     for (const f of findings) rows.push({ file: loaded.name, ...f });
-    if (opts.out === undefined) continue;
-    const out = folder ? path.join(opts.out, path.relative(input, file)) : opts.out;
+    if (opts.out !== undefined) writes.push([folder ? path.join(opts.out, path.relative(input, file)) : opts.out, doc]);
+  }
+  // Every doc read and redacted to the end before any is written: one refused leaves the whole output unwritten.
+  if (code && writes.length) io.stderr(`portable-doc redact: nothing written, as not every doc could be redacted\n`);
+  for (const [out, doc] of code ? [] : writes) {
     try {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, jsonText(doc));
