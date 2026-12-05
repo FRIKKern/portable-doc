@@ -1815,6 +1815,8 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
 | `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
+| `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
+| `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
