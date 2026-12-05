@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "equation-description",
               "alt-long",
               "terms"
             ]
@@ -235,6 +236,10 @@
           "minimum": 10,
           "maximum": 2000,
           "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "equationDescription": {
+          "type": "boolean",
+          "description": "true to have equation-description warn on a display equation with no caption or alt and no paragraph just before or after it saying what it is (one before ending in a colon, or the sentence touching it naming the equation, formula or \"where\"). Off when unset."
         }
       },
       "additionalProperties": false,
@@ -557,6 +562,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "equation-description",
           "alt-long",
           "terms"
         ]

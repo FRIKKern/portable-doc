@@ -53,6 +53,7 @@ export const LINT_OPTIONS = {
     { key: 'codeLong', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a code or terminal block of more than lint.maxLines lines is named; one in an expandable or with meta.full true is left alone.', example: true },
     { key: 'maxLines', type: 'whole number from 10 to 2000', default: '60', meaning: 'The most lines a code or terminal block may hold.', example: 100 },
   ],
+  'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no caption or alt and no paragraph beside it saying what it is is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -242,6 +243,12 @@ export const LINT_EXAMPLES = {
       { type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7'].join('\n') },
       para('The rest is in ', link('https://example.com/harbour/tides.yaml', 'the full tides.yaml'), '.'),
     ],
+  },
+  'equation-description': {
+    options: { equationDescription: true },
+    config: { lint: { equationDescription: true } },
+    fails: [para('The tide rises twice a day.'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Tables list high water for each day.')],
+    fixed: [para('The height of the tide is given by:'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('where A is half the tidal range and t the hours since high water.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
