@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromRdoc: RDoc markup reads as a doc, its addresses pass safeUrl and safeImageUrl, directives are never
+// followed, the words of the file stay words, and hostile inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/rdoc.js';
+import { fromRdoc } from './rdoc-import.js';
+
+const t = (value) => ({ type: 'text', value });
+const strong = (value) => ({ type: 'strong', children: [t(value)] });
+const em = (value) => ({ type: 'em', children: [t(value)] });
+const code = (value) => ({ type: 'code', value });
+const link = (href, value) => ({ type: 'link', href, children: [t(value)] });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+
+const FILE = `= Field guide
+
+== Set up
+
+*Bold* _italic_ +code+ and <b>more bold</b> <i>more italic</i> <em>stressed words</em> <tt>tt code</tt> <code>a code</code> in snake_case_words.
+See {the map}[https://example.com/map], Ruby[https://ruby-lang.org], https://example.com/a. and link:doc/setup.rdoc here.
+http://example.com/logo.png
+
+* one
+  - inner
+    1. first
+    a. lettered
+* two
+
+[tent] a shelter
+  that stands
+[stove] cooks
+  pot:: a vessel
+  pan:: flat
+
+    def pack
+      bag << "tent"
+    end
+
+---
+:include: other.rdoc
+:call-seq:
+  pack(bag) -> bag
+:include: more.rdoc
+\\*not bold* and \\{x}[rdoc-ref:Foo]
+`;
+
+test('an RDoc file reads as headings, both forms of every mark, nested lists, both label forms, code, a divider and each link form', () => {
+  const { doc, notices } = fromRdoc(FILE);
+  assert.equal(validate(doc).ok, true, JSON.stringify(validate(doc)));
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'heading', 'paragraph', 'image', 'list', 'list', 'code', 'divider', 'paragraph', 'paragraph', 'code', 'paragraph', 'paragraph']);
+  const [h1, h2, para, image, bullets, labels, verbatim, , include, callSeq, signature, include2, escaped] = doc.blocks;
+  assert.deepEqual(h1, { type: 'heading', level: 1, content: [t('Field guide')] });
+  assert.equal(h2.level, 2);
+  assert.deepEqual(para.content, [
+    strong('Bold'), t(' '), em('italic'), t(' '), code('code'), t(' and '),
+    strong('more bold'), t(' '), em('more italic'), t(' '), em('stressed words'), t(' '), code('tt code'), t(' '), code('a code'),
+    t(' in snake_case_words. See '), link('https://example.com/map', 'the map'), t(', '), link('https://ruby-lang.org', 'Ruby'),
+    t(', '), link('https://example.com/a', 'https://example.com/a'), t('. and '), link('./doc/setup.rdoc', 'doc/setup.rdoc'), t(' here.'),
+  ]);
+  assert.deepEqual(image, { type: 'image', src: 'http://example.com/logo.png' });
+  assert.deepEqual(bullets, {
+    type: 'list', ordered: false,
+    items: [
+      { content: [t('one')], children: [{ type: 'list', ordered: false, items: [{ content: [t('inner')], children: [{ type: 'list', ordered: true, items: [[t('first')], [t('lettered')]] }] }] }] },
+      [t('two')],
+    ],
+  });
+  assert.deepEqual(labels, {
+    type: 'list', ordered: false,
+    items: [
+      [strong('tent'), t(': a shelter that stands')],
+      { content: [strong('stove'), t(': cooks')], children: [{ type: 'list', ordered: false, items: [[strong('pot'), t(': a vessel')], [strong('pan'), t(': flat')]] }] },
+    ],
+  });
+  assert.deepEqual(verbatim, { type: 'code', value: 'def pack\n  bag << "tent"\nend' });
+  assert.deepEqual(include.content, [t(':include: other.rdoc')]);
+  assert.deepEqual(callSeq.content, [t(':call-seq:')]);
+  assert.deepEqual(signature, { type: 'code', value: 'pack(bag) -> bag' });
+  assert.deepEqual(include2.content, [t(':include: more.rdoc')]);
+  assert.deepEqual(escaped.content, [t('*not bold* and {x}[rdoc-ref:Foo]')]);
+  assert.deepEqual(notices.map(({ code, kind, count, line, path }) => ({ code, kind, count, line, path })), [
+    { code: 'markup_kept_as_text', kind: 'include', count: 2, line: 26, path: '/blocks/8' },
+    { code: 'markup_kept_as_text', kind: 'call-seq', count: 1, line: 27, path: '/blocks/9' },
+  ]);
+});
+
+test('an :include: line gives one notice and reads no file', async () => {
+  const fs = await import('node:fs');
+  const seen = [];
+  const read = fs.readFileSync;
+  fs.default.readFileSync = (...a) => (seen.push(a[0]), read(...a));
+  try {
+    const { doc, notices } = fromRdoc(':include: /etc/passwd\n');
+    assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t(':include: /etc/passwd')] }]);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].kind, 'include');
+  } finally {
+    fs.default.readFileSync = read;
+  }
+  assert.deepEqual(seen, []);
+});
+
+test('an unsafe address, or a link: path out of the folder, is kept as words, never a link or an image', () => {
+  const { doc } = fromRdoc('{bad}[javascript:alert(1)] evil[javascript:x] link:../secret link:/etc/passwd link:../x.png array[0]\n');
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  assert.deepEqual(doc.blocks[0].content, [t('bad evil link:../secret link:/etc/passwd link:../x.png array[0]')]);
+});
+
+test('{ } < > in the file stay text, as written', () => {
+  const { doc } = fromRdoc('= <i>{h}</i\n\nA { brace } and <script>alert(1)</script> and <b>{x} <y></b>.\n\n* <x> {y}\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks[0].content, [t('<i>{h}</i')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <script>alert(1)</script> and '), { type: 'strong', children: [t('{x} <y>')] }, t('.')]);
+  assert.deepEqual(doc.blocks[2].items, [[t('<x> {y}')]]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'list']);
+  assert.deepEqual(format.ends, ['rdoc']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['60,000 nested list indents', `${' '.repeat(60_000)}* top\n${Array.from({ length: 60_000 }, (_, i) => `${' '.repeat(1 + (i % 100))}* word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
+    ['100,000 unclosed *bold runs', `${'*word '.repeat(50_000)}\n\n${'*word\n\n'.repeat(50_000)}`, { budget: 500_000 }, 'word'],
+    ['20,000 nested {[ ]} link brackets', `${'{[word '.repeat(20_000)}${']}'.repeat(20_000)}\n\n${'{word [\n\n'.repeat(20_000)}`, { budget: 800_000 }, 'word'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromRdoc(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ['*a ', '_a ', '+a ', '<b>a ', '<tt>', '{a ', '{a}[', 'a[', 'a[b ', 'http:// ', 'link:', '\\', '* *a\n', '[a', 'a:: ', ':a: ', '=', '  a\n', '-*a']) {
+    const { doc } = underBudget(1000, () => fromRdoc(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', '=', '= ', '======= x', '*', '* ', '-', '1.', 'a.', '[]', '[a]', '::', 'a::', ':a:', '---', '  ', '  x', '{}[]', '{}[http://x]', '<b></b>', '<tt> </tt>', 'link:', 'http://', '\\', 'x\\']) {
+    assert.equal(validate(fromRdoc(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});

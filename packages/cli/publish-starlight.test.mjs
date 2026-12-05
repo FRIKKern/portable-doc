@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { toMarkdown } from '@portable-doc/text';
 import { main } from './index.js';
 
 const t = (value, href) => ({ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) });
@@ -182,4 +183,27 @@ test('--to starlight escapes every { } < > of the doc outside code: table cells,
   assert.match(mdx, /f\(\{x: 1\}\);/);
   assert.ok(mdx.includes('<code>{"\\u007ba\\u007d \\u003cb\\u003e"}</code>'), mdx);
   assert.doesNotMatch(mdx, /\r/);
+});
+
+test('--to starlight writes a line break in a table cell as <br />, which MDX reads as closed; plain Markdown keeps <br>', async () => {
+  const table = { type: 'table', head: ['A'], rows: [['line one\nline two']] };
+  const dir = folder({ 'src/index.json': { blocks: [table] } });
+  const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const mdx = read(dir, 'site/src/content/docs/index.mdx');
+  assert.ok(mdx.includes('| line one<br />line two |'), mdx);
+  assert.doesNotMatch(mdx, /<br>/);
+  assert.ok(toMarkdown({ blocks: [table] }).includes('| line one<br>line two |'));
+});
+
+test('--to starlight keeps a <br> in a code tab as written inside its fence, while a table cell break is still <br />', async () => {
+  const table = { type: 'table', head: ['A'], rows: [['line one\nline two']] };
+  const tabs = { type: 'code-tabs', tabs: [{ label: 'HTML', language: 'html', value: '<p>a<br>b</p>' }] };
+  const dir = folder({ 'src/index.json': { blocks: [tabs, table] } });
+  const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const mdx = read(dir, 'site/src/content/docs/index.mdx');
+  assert.ok(mdx.includes('```html\n<p>a<br>b</p>\n```'), mdx);
+  assert.doesNotMatch(mdx, /a<br \/>b/);
+  assert.ok(mdx.includes('| line one<br />line two |'), mdx);
 });

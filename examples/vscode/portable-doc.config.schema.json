@@ -26,11 +26,6 @@
           "minimum": 10,
           "description": "The most words a sentence may have before long-sentence warns."
         },
-        "maxWarnings": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "The most warnings check and lint let pass; one more fails the run, as --max-warnings does. Errors fail as before."
-        },
         "terms": {
           "description": "The team's words, { \"e-mail\": \"email\" }, or the path of a JSON file holding them, from this file's folder.",
           "anyOf": [
@@ -141,7 +136,11 @@
               "alt-redundant",
               "link-target-mismatch",
               "hidden-characters",
+              "banned-words",
               "heading-form",
+              "equation-description",
+              "action-label",
+              "time-relative",
               "alt-long",
               "terms"
             ]
@@ -378,6 +377,11 @@
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         },
+        "maxWarnings": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most warnings check and lint let pass; one more fails the run, as --max-warnings does. Errors fail as before."
+        },
         "headingForm": {
           "enum": [
             "imperative",
@@ -385,6 +389,64 @@
             "consistent"
           ],
           "description": "The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset."
+        },
+        "bannedWords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "word"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The word or phrase, matched as whole words, case aside."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is banned, given with each problem."
+              },
+              "allowIn": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Globs of the docs it may stand in, such as \"internal/**\"."
+              },
+              "inCode": {
+                "type": "boolean",
+                "description": "true to name it in code blocks and inline code too."
+              }
+            }
+          },
+          "description": "The words and phrases banned-words names as an error wherever a reader meets them: text, headings, alt text, captions, link words and address paths, meta.title and meta.description. Off when unset."
+        },
+        "equationDescription": {
+          "type": "boolean",
+          "description": "true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset."
+        },
+        "timeRelative": {
+          "type": "boolean",
+          "description": "true to have time-relative warn on a word that goes stale as time passes, such as currently, recently, new, soon or next month, in a sentence with no ISO date or version number; code, quotes, headings and link words are left alone. Off when unset."
+        },
+        "timeRelativeAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More words time-relative names, such as \"as yet\"; a doc whose meta.lang is not English gets only these."
+        },
+        "timeRelativeRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Words time-relative leaves alone, from its list or lint.timeRelativeAdd, such as \"new\"."
         }
       },
       "additionalProperties": false,
@@ -683,6 +745,19 @@
         }
       },
       "additionalProperties": false
+    },
+    "preflight": {
+      "type": "object",
+      "description": "What portable-doc preflight holds a docs release to.",
+      "properties": {
+        "minA11y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The accessibility score, 0 to 100, under which portable-doc preflight fails a doc. 80 by default."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
@@ -746,7 +821,11 @@
           "alt-redundant",
           "link-target-mismatch",
           "hidden-characters",
+          "banned-words",
           "heading-form",
+          "equation-description",
+          "action-label",
+          "time-relative",
           "alt-long",
           "terms"
         ]

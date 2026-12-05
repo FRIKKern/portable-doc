@@ -33,11 +33,11 @@ export function folderMoves(docs, from, to) {
 }
 
 /**
- * Moves each file to its new path, with git mv where git tracks it, then removes the folders under `from` the move
- * left empty. Each old path lies inside `from` and each new one inside `to` by real path (moveInside): a symlink
+ * Moves each file to its new path, with git mv where git tracks it, then removes the empty folders under each of
+ * `emptied` (default `from` itself), and each of them when it is left empty. Each old path lies inside `from` and each new one inside `to` by real path (moveInside): a symlink
  * on either side that leads out is refused (EOUTSIDE) before anything moves.
  */
-export function moveFiles(moves, from, to, force) {
+export function moveFiles(moves, from, to, force, emptied = [from]) {
   // Every move checked before the first: a refusal leaves the folder as it was.
   for (const [old, next] of moves) {
     if (insideFolder(from, old) === null || insideFolder(to, next) === null) throw Object.assign(new Error(`${old} -> ${next} leaves the folder by a symlink`), { code: 'EOUTSIDE' });
@@ -54,5 +54,5 @@ export function moveFiles(moves, from, to, force) {
     for (const entry of listInside(from, dir)) if (entry.isDirectory()) prune(path.join(dir, entry.name));
     if (listInside(from, dir).length === 0) rmdirInside(from, dir, { self: true });
   };
-  if (existsInside(from, from, { self: true })) prune(from);
+  for (const dir of emptied) if (existsInside(from, dir, { self: true })) prune(dir);
 }

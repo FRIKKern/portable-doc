@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromVimwiki: a VimWiki page reads as a doc with its %title and :tags:, its addresses pass safeUrl and
+// safeImageUrl, the words of the page stay words, and hostile inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/vimwiki.js';
+import { fromVimwiki } from './vimwiki-import.js';
+
+const t = (value) => ({ type: 'text', value });
+const strong = (value) => ({ type: 'strong', children: [t(value)] });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+const plainOf = (b) => strings(b.content).join('');
+
+const PAGE = `%title Field guide
+%nohtml
+%template trail
+:camping:gear:
+
+= Set up =
+
+*Bold _and italic_ done* and ~~gone~~ \`mono\` ^up^ ,,down,, in snake_case_words.
+See [[Camp Site]], [[Camp Map|the map]], [[maps/North Ridge]], [[#Set up]] and https://example.com/a.
+{{images/map.png|The map}}
+
+- one
+  * [X] packed
+  * [.] half
+  * [o] most
+  * [ ] none
+- two
+  1. [O] nearly
+
+Tent:: a shelter
+Stove:: cooks
+:: and warms
+
+| Name | Count |
+|------|-------|
+| beans | [[Pack|4]] |
+
+{{{python
+print("{x}")
+}}}
+
+> Leave no trace
+> behind you.
+
+----
+`;
+
+test('a VimWiki page reads as a title, tags, headings, marks, links, an image, lists with task states, definitions, a table, code, a quote and a divider', () => {
+  const { doc, notices } = fromVimwiki(PAGE);
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, 'Field guide');
+  assert.deepEqual(doc.meta, { tags: ['camping', 'gear'] });
+  assert.equal(JSON.stringify(doc).includes('trail'), false, '%nohtml and %template are left out');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'image', 'list', 'list', 'table', 'code', 'blockquote', 'divider']);
+  const [heading, para, image, list, defs, table, code, quote] = doc.blocks;
+  assert.deepEqual(heading, { type: 'heading', level: 1, content: [t('Set up')] });
+  assert.deepEqual(para.content, [
+    { type: 'strong', children: [t('Bold '), { type: 'em', children: [t('and italic')] }, t(' done')] },
+    t(' and '),
+    { type: 'strikethrough', children: [t('gone')] },
+    t(' '),
+    { type: 'code', value: 'mono' },
+    t(' '),
+    { type: 'text', value: 'up', marks: ['sup'] },
+    t(' '),
+    { type: 'text', value: 'down', marks: ['sub'] },
+    t(' in snake_case_words. See '),
+    { type: 'link', href: './camp-site.json', children: [t('Camp Site')] },
+    t(', '),
+    { type: 'link', href: './camp-map.json', children: [t('the map')] },
+    t(', '),
+    { type: 'link', href: './maps/north-ridge.json', children: [t('maps/North Ridge')] },
+    t(', '),
+    { type: 'link', href: '#set-up', children: [t('#Set up')] },
+    t(' and '),
+    { type: 'link', href: 'https://example.com/a', children: [t('https://example.com/a')] },
+    t('.'),
+  ]);
+  assert.deepEqual(image, { type: 'image', src: 'images/map.png', alt: 'The map' });
+  assert.equal(list.ordered, false);
+  assert.deepEqual(list.items.map((i) => i.content), [[t('one')], [t('two')]]);
+  const [boxes] = list.items[0].children;
+  assert.equal(boxes.task, true);
+  assert.deepEqual(boxes.items, [
+    { content: [t('packed')], checked: true },
+    { content: [t('half')], checked: false },
+    { content: [t('most')], checked: false },
+    { content: [t('none')], checked: false },
+  ]);
+  assert.deepEqual(list.items[1].children, [{ type: 'list', ordered: true, task: true, items: [{ content: [t('nearly')], checked: false }] }]);
+  assert.deepEqual(defs, { type: 'list', ordered: false, items: [[strong('Tent'), t(': a shelter')], [strong('Stove'), t(': cooks; and warms')]] });
+  assert.deepEqual(table, { type: 'table', head: [[t('Name')], [t('Count')]], rows: [[[t('beans')], [{ type: 'link', href: './pack.json', children: [t('4')] }]]] });
+  assert.deepEqual(code, { type: 'code', value: 'print("{x}")', lang: 'python' });
+  assert.deepEqual(quote, { type: 'blockquote', content: [t('Leave no trace behind you.')] });
+});
+
+test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
+  const { doc } = fromVimwiki('[[javascript:alert(1)|bad]] [[../secret|up]] [[/etc/passwd|root]] {{../x.png|out}} {{/etc/x.png|abs}} {{javascript:x.png|js}}\n');
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  assert.equal(plainOf(doc.blocks[0]), 'bad up root out abs js');
+});
+
+test('{ } < > in the page stay text, as written', () => {
+  const { doc } = fromVimwiki('%title <b>{x}</b>\n\n== <i>{h}</i> ==\n\nA { brace } and <script>alert(1)</script> and *<i>*.\n\n| <x> | {y} |\n');
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, '<b>{x}</b>');
+  assert.deepEqual(doc.blocks[0].content, [t('<i>{h}</i>')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <script>alert(1)</script> and '), strong('<i>'), t('.')]);
+  assert.deepEqual(doc.blocks[2].rows, [[[t('<x>')], [t('{y}')]]]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Packing');
+  assert.deepEqual(doc.meta.tags, ['trip', 'gear']);
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'list']);
+  assert.deepEqual(format.ends, ['vimwiki'], 'the .wiki ending stays with the wiki formats that share it');
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['60,000 nested list indents', `${' '.repeat(60_000)}- top\n${Array.from({ length: 60_000 }, (_, i) => `${' '.repeat(1 + (i % 100))}- word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
+    ['100,000 unclosed * runs', `${'*word '.repeat(50_000)}\n\n${'*word\n\n'.repeat(50_000)}`, { budget: 500_000 }, 'word'],
+    ['an unclosed {{{ of 1 MB', `{{{\n${'some code here\n'.repeat(70_000)}`, { budget: 500_000 }, 'some code here'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromVimwiki(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ['*a ', '_a ', '~~a ', '^a ', ',,a ', '`a ', '[[a ', '{{a ', '{{{a ', 'http:// ', '|[[', '|-', '{{{\n', '- *a\n', 'a:: ', '> *a\n', ':a', '=']) {
+    const { doc } = underBudget(1000, () => fromVimwiki(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', '=', '= =', '======= x =======', '-', '- [X]', '* [ ]', '|', '|-|', '||', '{{{', '}}}', '[[]]', '[[|]]', '{{}}', '{{|}}', '::', 'a::', ':: b', '::a::', '%title', '%date', '----', '[[#]]', '>', '    ']) {
+    assert.equal(validate(fromVimwiki(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});
