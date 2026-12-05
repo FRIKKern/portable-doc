@@ -187,6 +187,16 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   anything but a bullet list is set off from its toggle line by a blank line.
   `fromMarkdown` reads the callouts and expandables back. It takes no
   `callouts`, and round-trip mode refuses it.
+  `toMarkdown(doc, { style: { bullet: '*', emphasis: '_' } })` writes the
+  markers a repo's Markdown linter asks for: `bullet` `-` (the default), `*`
+  or `+`; `emphasis` `*` or `_`; `strong` `**` or `__`; `heading` `atx` or
+  `setext` (`===` or `---` under levels 1 and 2); `fence` backticks or `~~~`,
+  longer than any run of its mark in the code; `orderedNumbering` `increment`
+  or `one` (every item the list's first number). An `_` or `__` beside a
+  letter or digit, where it could not open or close, is written with `*`. A
+  key left out keeps its default, so no style writes the same Markdown, and
+  `fromMarkdown` reads every style back as the same blocks. Another key or
+  value is a TypeError, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

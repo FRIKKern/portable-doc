@@ -14,7 +14,7 @@ import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-fl
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, cellWidth, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -50,8 +50,15 @@ function heading(b, ctx) {
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
   const offset = ctx.options.headingOffset ?? 0;
+  const depth = Math.min(level + offset, 6);
   // flavor: 'myst': its id as an (id)= target on the line before it; 'jekyll': as {: #id } under it.
-  return `${mystTarget(ctx, b)}${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}${seen ? '' : jekyllHeadingId(ctx, b)}`;
+  const after = seen ? '' : jekyllHeadingId(ctx, b);
+  // toMarkdown's style heading 'setext': levels 1 and 2 underlined, the text escaped as a line's start.
+  if (ctx.setext && depth <= 2 && after === '') {
+    const line = `${ctx.start(t)}${id}`;
+    return `${mystTarget(ctx, b)}${line}\n${(depth === 1 ? '=' : '-').repeat(Math.max(3, cellWidth(line)))}`;
+  }
+  return `${mystTarget(ctx, b)}${'#'.repeat(depth)} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}${after}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
@@ -170,8 +177,8 @@ function callout(b, ctx) {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
     return quote(paras([`[!${ALERTS[tone] ?? 'NOTE'}]`, title].filter(Boolean).join('\n'), within.wrap(content), rest));
   }
-  const head = ctx.md ? `**${label}:**` : `${label}:`;
-  const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
+  const head = ctx.md ? ctx.bold(`${label}:`) : `${label}:`;
+  const after = (inner) => (inner === '' ? head.replace(/:([*_]*)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
   // Its content after the label, then each block of its body: a callout imported from Markdown carries both.
   // The label and content wrap; the body's blocks wrap (or not) by their own kind.
   const out = content === '' ? after(rest) : paras(within.wrap(after(content)), rest);
@@ -200,10 +207,10 @@ export function codeSource(b) {
 function code(b, ctx) {
   const source = codeSource(b);
   const lang = str(fieldOf(b, 'lang'));
-  if (source.trim() === '') return ctx.md ? fence(source, lang) : '';
+  if (source.trim() === '') return ctx.md ? ctx.fence(source, lang) : '';
   const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : jekyllOf(ctx) ? jekyllCode(b, ctx, source, lang) : null;
   if (titled) return titled;
-  return ctx.md ? fence(source, lang) : source.replace(/\n+$/, '');
+  return ctx.md ? ctx.fence(source, lang) : source.replace(/\n+$/, '');
 }
 
 const divider = (_b, ctx) => (ctx.md ? '---' : '§');
@@ -251,7 +258,7 @@ const figure = (b, ctx) =>
 function diagram(b, ctx) {
   const source = str(b.source);
   // Like code, an empty diagram writes its empty fence in Markdown, so it round-trips.
-  const src = ctx.md ? fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
+  const src = ctx.md ? ctx.fence(source, 'mermaid') : source.trim() === '' ? '' : source.replace(/\n+$/, '');
   return paras(src, caption(b, ctx));
 }
 
@@ -307,7 +314,7 @@ function preGateBadge(b, ctx) {
 function eyebrow(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: ctx.md }).trim();
   if (t === '') return '';
-  return (ctx.md ? `*${t}*` : ctx.wrap(t)) + blockIdOf(ctx, b);
+  return (ctx.md ? ctx.em(t) : ctx.wrap(t)) + blockIdOf(ctx, b);
 }
 
 export const proseHandlers = {

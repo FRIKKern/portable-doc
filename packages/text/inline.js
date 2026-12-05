@@ -198,21 +198,29 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, style) {
   let out = '';
   let pending = '';
   const stack = [];
+  // toMarkdown's style picks the emphasis and strong markers; each _ pair written, [opener, closer, length].
+  const open = style ? { strong: style.strong, em: style.emphasis, strike: '~~' } : OPEN;
+  let unders = [];
+  // A link written over again (a wikilink, a MyST role) moves what was in it: its _ pairs are dropped.
+  const rewrote = (from) => (unders = unders.filter((u) => u[0] < from));
   const close = (m) => {
-    if (m.url === undefined) return void (out += OPEN[m.key]);
+    if (m.url === undefined) {
+      if (open[m.key][0] === '_') unders.push([m.at, out.length, open[m.key].length]);
+      return void (out += open[m.key]);
+    }
     // flavor: 'hugo': a link to a relative .json doc is Hugo's ref to its page.
     const shortcode = md && page ? page(m.url) : null;
     if (shortcode) return void (out += `](${shortcode})`);
     // flavor: 'obsidian': a link to a relative .json doc is a wikilink to its note.
     const wiki = md && obsidian && !ref ? wikiOfLink(out.slice(m.start), m.url) : null;
-    if (wiki) return void (out = out.slice(0, m.start - 1) + wiki);
+    if (wiki) return void (rewrote(m.start - 1), (out = out.slice(0, m.start - 1) + wiki));
     // flavor: 'myst': a #link to a heading's target as {ref}, a link to a relative .json doc as {doc}.
     const role = md && myst && !ref ? mystLink(out.slice(m.start), m.url, myst.ids) : null;
-    if (role) return void (out = out.slice(0, m.start - 1) + role);
+    if (role) return void (rewrote(m.start - 1), (out = out.slice(0, m.start - 1) + role));
     const url = fullUrl(m.url, base);
     if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
@@ -240,8 +248,8 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
         if (md) out = escapeBang(out) + '[';
         stack.push({ ...m, start: out.length });
       } else {
-        out += OPEN[m.key];
-        stack.push(m);
+        stack.push({ ...m, at: out.length });
+        out += open[m.key];
       }
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
@@ -252,6 +260,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     pending = trail;
   }
   while (stack.length) close(stack.pop());
+  // An _ run beside a letter, a digit or another _ can neither open nor close: that pair is written with *.
+  const beside = (c) => c !== undefined && /[\p{L}\p{N}_]/u.test(c);
+  for (const [a, b, n] of unders) {
+    if (!beside(out[a - 1]) && !beside(out[b + n])) continue;
+    const star = '*'.repeat(n);
+    out = out.slice(0, a) + star + out.slice(a + n, b) + star + out.slice(b + n);
+  }
   return out + pending;
 }
 
@@ -273,12 +288,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * With `jekyll` (flavor 'jekyll'), Markdown escapes what kramdown would read as a table, maths, attributes or a definition.
  * With `gitlab` (flavor 'gitlab'), Markdown escapes what GitLab would read as maths, an include or front matter.
  * With `notion` (flavor 'notion'), Markdown escapes what Notion would read as maths or a toggle.
+ * With `style` (toMarkdown's style), Markdown writes emphasis and strong with its markers.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, jekyll = false, gitlab = false, notion = false, style = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
   const esc = myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart;
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, style).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? esc(flat) : flat;

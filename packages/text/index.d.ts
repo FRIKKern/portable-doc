@@ -75,6 +75,21 @@ export interface TextOptions {
   hugoNotice?: 'notice' | 'alert' | 'hint' | 'admonition' | 'callout';
   /** With flavor 'hugo': code with a filename as {{< highlight lang "title=…" >}}; default false, a fence. */
   hugoHighlight?: boolean;
+  /**
+   * toMarkdown only: the markers readable Markdown writes, so it passes a repo's Markdown linter.
+   * Each key left out keeps its default (the first choice), so no style writes the same Markdown;
+   * an _ or __ beside a letter or digit is written with * instead. Fence '~~~' is longer than any
+   * ~ run in the code; heading 'setext' underlines levels 1 and 2; orderedNumbering 'one' gives
+   * every item the list's first number. Another key or value is a TypeError; round-trip mode refuses it.
+   */
+  style?: {
+    bullet?: '-' | '*' | '+';
+    emphasis?: '*' | '_';
+    strong?: '**' | '__';
+    heading?: 'atx' | 'setext';
+    fence?: '```' | '~~~';
+    orderedNumbering?: 'increment' | 'one';
+  };
   /** With flavor 'jekyll': the front matter's layout, such as 'post'; default the meta's layout, else 'page'. */
   jekyllLayout?: string;
   /**
