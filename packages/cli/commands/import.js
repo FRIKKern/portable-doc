@@ -269,6 +269,7 @@ ${wrapped(FILE_IDS.map((id, i) => (i < FILE_IDS.length - 1 ? `${id},` : id)), ' 
   --all-cells           with a notebook: read every cell as written, its remove-* and hide-* tags ignored
   --outliner            read Markdown as a Logseq or Roam page's outline, though it does not look like one
   --thread <ts>         with a Slack channel export: only the message with that ts and its replies
+  --conversation <id>   with a ChatGPT or Claude export: only the conversation with that id, or that title
   --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
@@ -304,7 +305,7 @@ An <aside> callout is a callout, its first emoji its tone (else info), in any im
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--force': 'force', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--force': 'force', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks', '--thread': 'thread=', '--conversation': 'conversation=' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -554,6 +555,12 @@ async function runParsed(files, opts, io) {
   // A Slack export's day is an array of messages, which the TiddlyWiki and Roam checks below would take.
   const slack = fromRow ? fromRow.id === 'slack' : /\.(?:json|slack)$/i.test(sniffed) && !isFolder(files[0]) && formatOf(files[0], head(files[0]), TEXT_READS)?.id === 'slack';
   if (opts.thread !== undefined && !slack) throw new UsageError('--thread goes with a Slack channel export (.json)');
+  // A .json row Node runs, told by its root (a chat export), is asked before TiddlyWiki and Roam, which take an array of objects with a title.
+  const early = !slack && /\.json$/i.test(sniffed) && !isFolder(files[0]) ? INPUT_FORMATS.find((row) => row.module && row.root && row.ends.includes('json') && row.root(head(files[0]), 'json')) : undefined;
+  if (early) {
+    picked(early.id);
+    return (await import(`../${early.module}`))[early.run](files[0], output, opts, io);
+  }
   if (!slack && /\.(?:json|html?)$/i.test(sniffed) && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
     if (tiddlywiki.isTiddlyWiki(files[0])) {

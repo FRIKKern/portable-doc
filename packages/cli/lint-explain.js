@@ -43,8 +43,10 @@ export function explainText(name, json) {
   const ex = LINT_EXAMPLES[info.rule];
   const problems = lint(structuredClone(ex.fails), shown, ex.options ?? {});
   const command = `portable-doc lint doc.json${ex.flags ? ` ${ex.flags}` : ''}`;
-  if (json) return jsonText({ ...info, example: { command, config: ex.config ?? null, fails: { blocks: ex.fails }, problems, fixed: { blocks: ex.fixed } } });
-  const doc = (blocks) => JSON.stringify({ blocks }, null, 2);
+  // The example's doc: its blocks, under its title when it has one (heading-repeats-title).
+  const docOf = (blocks) => (ex.title === undefined ? { blocks } : { title: ex.title, blocks });
+  if (json) return jsonText({ ...info, example: { command, config: ex.config ?? null, fails: docOf(ex.fails), problems, fixed: docOf(ex.fixed) } });
+  const doc = (blocks) => JSON.stringify(docOf(blocks), null, 2);
   return [
     `${info.rule}: ${info.short}.`,
     `Fix: ${info.help}`,

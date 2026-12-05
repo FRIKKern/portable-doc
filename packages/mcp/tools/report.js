@@ -11,6 +11,7 @@ import { anchorsOf } from '../../cli/doc-anchors.js';
 import { stats } from '../../cli/doc-stats.js';
 import { orphansOf } from '../../cli/graph-map.js';
 import { links } from '../../cli/link-list.js';
+import { compareReports, readSaved, savedReport } from '../../cli/report-compare.js';
 import { shown } from '../../cli/words.js';
 import { isName } from '../graph.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
@@ -28,7 +29,9 @@ export const readme =
   '`{ summary: { docs, problems: { validate, lint, links }, orphans, dead_links }, docs: [{ name, title, words, minutes, problems, links_in, links_out }], dead_links: [{ name, path, href }], orphans: [name...] }`, ' +
   'the data `portable-doc report --json --no-config` gives for the same docs written as files named `name`: each doc\'s problems as `check` lists them (`{ check, rule, path, message }`, lint with its default choices), ' +
   'its words and minutes as `stats` counts them, its links in and out as `graph` links the docs; a dead link is a `#name` the doc lacks, or a relative address to no doc sent or to a `#name` that doc lacks; ' +
-  'nothing is read from disk and no address is fetched; a name that is not a relative `.json` path, a name used twice, or a `doc` that is not a doc is `InvalidParams` |';
+  'optional `save` (`true` adds `saved`, the report object `portable-doc report --save` writes for these docs, `name` as its `file`, to keep and send back later as `compare`), ' +
+  'optional `compare` (a saved report, as `save` gives it or `report --save` writes it: adds `changes`, `{ docs: { added, removed }, problems: { new, fixed }, deadLinks: { new, fixed }, words: { before, after, docs } }`, what `report --compare --json` gives against it, docs matched by `name`); ' +
+  'nothing is read from disk and no address is fetched; a name that is not a relative `.json` path, a name used twice, a `doc` that is not a doc, or a `compare` that is not a saved report is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,
@@ -37,7 +40,9 @@ export const schema = {
     'Gives { summary: { docs, problems: { validate, lint, links }, orphans, dead_links }, docs: [{ name, title, words, minutes, problems: [{ check, rule, path, message }], links_in, links_out }], dead_links: [{ name, path, href }], orphans: [name...] }: ' +
     'problems as the check tool lists them (lint with its default choices), words and minutes as the stats tool counts them, links_in and links_out as the graph tool links the docs, ' +
     'dead_links each #name link the doc lacks and each relative address that names no doc sent or a #name that doc lacks, orphans the docs no other doc links to. Nothing is read from disk and no address is fetched. ' +
-    'Fix a problem with one apply_ops edit to the block at its path. A name that is not a relative .json path or a name used twice is InvalidParams.',
+    'Fix a problem with one apply_ops edit to the block at its path. save: true adds saved, the object portable-doc report --save writes, to keep and send back as compare next time; ' +
+    'compare (a saved report) adds changes, as report --compare --json gives them: docs added and removed, problems new and fixed, dead links new and fixed, words before and after per doc. ' +
+    'A name that is not a relative .json path, a name used twice or a compare that is not a saved report is InvalidParams.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -53,6 +58,8 @@ export const schema = {
         },
         description: 'The docs to report on, in order',
       },
+      save: { type: 'boolean', description: 'Also give saved, the report as portable-doc report --save writes it, to send back as compare later' },
+      compare: { type: 'object', description: 'A saved report (save\'s saved, or a file report --save wrote, as an object): also give changes since it' },
     },
     required: ['docs'],
     additionalProperties: false,
@@ -74,15 +81,18 @@ function reaches(name, href, byName, cache) {
   return fragment(href) === '' || anchorsFor(at, byName, cache).has(fragment(href));
 }
 
-/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. */
-function deadLinks(name, doc, byName, cache) {
+/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. The inventory tool counts them too. */
+export function deadLinks(name, doc, byName, cache) {
   const all = links(blocksOf(doc));
   const names = all.some((l) => l.href.startsWith('#')) ? anchorsFor(name, byName, cache) : new Set();
   return all.filter((l) => (l.href.startsWith('#') ? !ownFound(names, l.href) : isRelative(l.href) && !reaches(name, l.href, byName, cache))).map((l) => ({ path: l.path, href: l.href }));
 }
 
 export function handler(args, size) {
-  const { docs } = args;
+  const { docs, save, compare } = args;
+  if (save !== undefined && typeof save !== 'boolean') throw bad('save must be true or false');
+  const old = compare === undefined ? null : readSaved(compare);
+  if (compare !== undefined && !old) throw bad('compare must be a saved report: an object of kind "portable-doc report", as save gives it or report --save writes it');
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_REPORT_DOCS) throw bad(`docs must be an array of 1 to ${MAX_REPORT_DOCS} { name, doc } entries`);
   const byName = new Map();
   docs.forEach((entry, i) => {
@@ -112,5 +122,18 @@ export function handler(args, size) {
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   const orphans = orphansOf([...byName.keys()], list);
-  return result({ summary: { docs: rows.length, problems, orphans: orphans.length, dead_links: dead.length }, docs: rows, dead_links: dead, orphans }, false, 'report');
+  const out = { summary: { docs: rows.length, problems, orphans: orphans.length, dead_links: dead.length }, docs: rows, dead_links: dead, orphans };
+  if (save || old) {
+    // The data report --json gives for these docs, each name its file: what --save keeps and --compare reads.
+    const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.name, path: p.path, message: p.message })));
+    const data = {
+      summary: { docs: rows.length, problems, orphans: orphans.length, deadLinks: deadLinks.length },
+      docs: rows.map((r) => ({ file: r.name, title: r.title, words: r.words, minutes: r.minutes, problems: r.problems, in: r.links_in, out: r.links_out })),
+      deadLinks,
+      orphans,
+    };
+    if (save) out.saved = savedReport(data);
+    if (old) out.changes = compareReports(old, data);
+  }
+  return result(out, false, 'report');
 }

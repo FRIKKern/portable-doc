@@ -1775,6 +1775,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
+| `chat-export` | ChatGPT or Claude conversation export | `.json` | `../cli/import-formats/chat-export.js` | no |
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
 | `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |

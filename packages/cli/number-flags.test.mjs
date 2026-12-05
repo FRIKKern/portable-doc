@@ -25,7 +25,10 @@ fs.writeFileSync(outline, 'Plan\nGoals\n');
 // range as the command states it. `long`: an accepted value starts a server or watcher, so only refusals run.
 const ROWS = [
   ['accessibility', '--min', [dir], { min: 0, max: 100 }],
+  ['badge', '--ok', [file, '--metric', 'problems'], { min: 0 }],
+  ['badge', '--warn', [file, '--metric', 'problems'], { min: 0 }],
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
+  ['cards', '--depth', [dir, '--check'], { max: 10 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
   ['excerpt', '--words', [file], { max: 500 }],
@@ -53,6 +56,8 @@ const ROWS = [
   ['render', '--width', [file, '--format', 'text'], { min: 20, max: 1000 }],
   ['render', '--heading-level', [file, '--format', 'slides'], { max: 6 }],
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],
+  ['render', '--collapsible', [file, '--format', 'html', '--standalone'], { max: 6 }],
+  ['render', '--wrap', [file], { min: 0, max: 200 }],
   ['render', '--max-words', [file, '--format', 'chunks'], { max: 100000 }],
   ['search', '--limit', ['boat', dir], {}],
   ['search', '--port', [dir, '--serve'], { min: 0, max: 65535, long: true }],
