@@ -30,14 +30,14 @@ const ESCAPE = /[\u001b\u009b]/;
 // Each command's sample run: C a doc, D a second doc unlike it, OUT/ the run's own folder. lsp, preview,
 // watch and hook run until stopped or touch the working repository, so they get --help alone.
 const SAMPLES = {
-  anchors: ['C'], apply: ['C', '--ops', 'D'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], bundle: ['C', '-o', 'OUT/tide.pdoc.zip'], changelog: ['C', '--since', 'HEAD'], check: ['C'], cite: ['C'], codes: [], completion: ['bash'], config: ['OUT/'],
+  accessibility: ['C'], anchors: ['C'], append: ['C', '--from', 'D'], apply: ['C', '--ops', 'D'], badge: ['C', '--metric', 'problems'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], cards: ['OUT/'], bundle: ['C', '-o', 'OUT/tide.pdoc.zip'], changelog: ['C', '--since', 'HEAD'], check: ['C'], cite: ['C'], codes: [], completion: ['bash'], config: ['OUT/'],
   convert: ['C', 'OUT/out.md'], diff: ['C', 'D'], digest: ['C', '--since', '2026-11-01', '--base-url', 'https://example.com'], doctor: ['C'], excerpt: ['C'], explain: ['C'], feed: ['C', '--base-url', 'https://example.com'],
   formats: [], find: ['tide', 'C'], format: ['C'], get: ['C', '/blocks/0'], graph: ['C'], history: ['C'], ids: ['C'], images: ['C'], import: ['C'],
-  index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'], 'merge-file': ['C', 'C', 'D', '-o', 'OUT/merged.json'],
+  index: ['C', '-o', 'OUT/search.json'], inventory: ['C'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'], 'merge-file': ['C', 'C', 'D', '-o', 'OUT/merged.json'],
   'move-section': ['C', 'Tide', 'D'], new: ['OUT/new.json'], outline: ['C'], post: ['C', '--to', 'slack'], publish: ['C', '--to', 'mkdocs', '-o', 'OUT/site'],
   relink: ['./a.json', './b.json', 'C'], rename: ['C', 'OUT/renamed.json'], render: ['C', '--format', 'markdown'], replace: ['Tide', 'Ebb', 'C'], report: ['C'],
   schema: [], search: ['tide', 'C'], section: ['C', 'Tide'], set: ['C', '/blocks/1', 'text=Ebb'], split: ['C', '-o', 'OUT/parts'], stats: ['C'],
-  strings: ['export', 'C', '--to', 'nb'], table: ['C', 'p', 'transpose'], tags: ['C'], related: ['C'], redact: ['C'], tasks: ['C'], terms: ['--suggest', 'C'], toc: ['C'], tree: ['C'], types: [], upgrade: ['C'], validate: ['C'], vars: ['C'], versions: ['OUT/'], words: ['C'],
+  strings: ['export', 'C', '--to', 'nb'], table: ['C', 'p', 'transpose'], tags: ['C'], related: ['C'], duplicates: ['C'], redact: ['C'], tasks: ['C'], terms: ['--suggest', 'C'], toc: ['C'], translations: ['OUT/'], tree: ['C'], types: [], upgrade: ['C'], validate: ['C'], vars: ['C'], versions: ['OUT/'], words: ['C'],
 };
 const HELP_ONLY = ['hook', 'lsp', 'preview', 'watch'];
 

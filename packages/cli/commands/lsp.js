@@ -122,6 +122,8 @@ which returns each linking place (doc, line, link words). At most 5,000 docs, ea
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
+On a code block followed by another in its list, Compare with next code block inserts after the
+second the diff block diff --as-block gives for the two.
 An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
 overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
 due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
@@ -152,6 +154,9 @@ With portable-doc.json's "references" doc, a [@key] citation completes after [@ 
 each with its entry's first words, filtered as typed; hover on a key shows its entry's full line; and a
 key with no entry gets a Warning, code citation-missing, with a quick fix to the closest key. The doc
 is read under 32 MiB, again only when it changes on disk; keys are read as check's links check reads them.
+With portable-doc.json's "vars", each {{name}} it defines gets an inlay hint of its value ("= 2.3"),
+typing {{ completes the var names with their values, and check's vars problems (an unknown name, with the
+closest var) are Warnings; {{name}} in code gets nothing, as check reads vars. A changed config shows at once.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
   --baseline <file>  hold every doc's problems against this baseline instead of portable-doc.json's
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
@@ -319,7 +324,9 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
 the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+are counted, and a doc over 32 MiB gets none. On a code block followed by
+another in its list, Compare with next code block inserts after the second the
+\`diff\` block \`diff --as-block\` gives for the two. On a list of two or more items the actions
 Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
 \`find\` folds it, numbers by value; each item moves with its nested lists, marks and
 \`checked\` state, and an ordered list keeps its \`start\`. An unchecked item whose \`due:\` date, read
@@ -352,5 +359,9 @@ citation offers each key of that doc with its entry's first words (\`Lamport, L.
 line; and a key with no entry gets a Warning, code \`citation-missing\`, with a
 quick fix to the closest key (\`lamprt1994\` to \`lamport1994\`). Keys are read as
 \`check\`'s links check reads them; the doc is read only under 32 MiB, and again
-only when it changes on disk. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+only when it changes on disk. With \`"vars"\` in \`portable-doc.json\`, each
+\`{{name}}\` it defines gets an inlay hint of its value (\`= 2.3\`), typing
+\`{{\` completes the var names with their values, and \`check\`'s vars problems
+(\`unknown-var\`, naming the closest var) are Warnings; a \`{{name}}\` in code
+gets nothing, as \`check\` reads vars. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
