@@ -121,3 +121,11 @@ test('a 1 MB doc with 200 entries is matched in linear time', () => {
   assert.ok(JSON.stringify(blocks).length > 1_000_000);
   assert.equal(underBudget(1500, () => bannedWordProblems(blocks, links(blocks), { bannedWords: words })).length, 14000);
 });
+
+test('check keeps banned-words an error with no lint.severity, so check --fail-on error fails on it', async () => {
+  const r = await cli({ lint: { bannedWords: falcon } }, ['check', 'docs', '--fail-on', 'error']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /docs\/guide\.json: error lint banned-words at /);
+  const warned = await cli({ lint: { bannedWords: falcon, severity: { 'banned-words': 'warning' } } }, ['check', 'docs', '--fail-on', 'error']);
+  assert.doesNotMatch(warned.stdout, /error lint banned-words/, 'lint.severity still sets it');
+});
