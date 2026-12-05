@@ -63,8 +63,8 @@ const SHAPES = {
   graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], inventory: [['F'], ['F', '-o', 'OUT/inventory.csv']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'merge-file': [['F', 'C', 'C'], ['C', 'F', 'C'], ['C', 'C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
-  replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
-  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', 'prices', 'transpose']], tags: [['F']], related: [['F']], duplicates: [['F']], redact: [['F']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']], translations: [['F']],
+  replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], which: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
+  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', 'prices', 'transpose']], tags: [['F']], related: [['F']], duplicates: [['F']], redact: [['F']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']], translations: [['F']], preflight: [['F']],
   tree: [['F']], upgrade: [['F']], validate: [['F']], vars: [['F']], versions: [['F']], words: [['F']], watch: [['missing']],
 };
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.

@@ -12,6 +12,7 @@ import { LINT_KEYS, parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
+import { fixTitleHeading } from '../../packages/cli/lint-heading-title.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { shown } from '../../packages/cli/words.js';
@@ -26,7 +27,8 @@ const escapeHtml = (value) => String(value)
   .replaceAll('"', '&quot;');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const json = (blocks) => JSON.stringify({ blocks }, null, 2);
+// An example's doc: its blocks, under its title when it has one (heading-repeats-title).
+const json = (blocks, title) => JSON.stringify(title === undefined ? { blocks } : { title, blocks }, null, 2);
 
 /**
  * One rule's example worked through: { rule, lines (what lint prints for the failing doc), fixes
@@ -45,7 +47,8 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, listSequence: options.listSequence, contractions: options.contractions }).fixes) fixes.push(f);
+  for (const f of fixTitleHeading(fixing, { on: options.headingRepeatsTitle, title: options.title }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,
@@ -116,8 +119,8 @@ export function lintRulesBody(rules = RULES) {
       : '<p><strong>lint --fix leaves it to you</strong>: the words are yours to choose.</p>';
     const id = escapeHtml(rule);
     return `<section class="rule" id="${id}"><h2><a href="#${id}"><code>${id}</code></a></h2><p>${escapeHtml(meaning)}.</p><p>Fix: ${escapeHtml(help)}</p>${optionsHtml(rule)}`
-      + `<h3>Fails</h3>${config}<pre class="source"><code>${escapeHtml(json(example.fails))}</code></pre><p><code>${escapeHtml(command)}</code> prints:</p><pre class="source"><code>${escapeHtml(worked.lines.join('\n'))}</code></pre>`
-      + `<h3>Fixed</h3><pre class="source"><code>${escapeHtml(json(example.fixed))}</code></pre>${fix}</section>`;
+      + `<h3>Fails</h3>${config}<pre class="source"><code>${escapeHtml(json(example.fails, example.title))}</code></pre><p><code>${escapeHtml(command)}</code> prints:</p><pre class="source"><code>${escapeHtml(worked.lines.join('\n'))}</code></pre>`
+      + `<h3>Fixed</h3><pre class="source"><code>${escapeHtml(json(example.fixed, example.title))}</code></pre>${fix}</section>`;
   }).join('');
   return `<h1>Lint rules</h1><p class="lede">What <code>portable-doc lint</code>, <code>check</code> and the MCP lint tool flag in a doc the schema accepts. Each rule has its own anchor, so a message can link straight to it: <code>lint-rules.html#table-head</code>. The lint lines below come from running lint on each example when this page is built, and each <code>portable-doc.json</code> snippet passes the config reader.</p><nav class="contents" aria-label="Rules"><ul>${contents}</ul></nav>`
     + `<section id="options"><h2><a href="#options">Keys for every rule</a></h2><p>Under <code>"lint"</code> in <code>portable-doc.json</code>, beside each rule's own keys below:</p>${optionRows(LINT_ALL_OPTIONS)}</section>${sections}`;

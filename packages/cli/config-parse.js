@@ -5,30 +5,36 @@
 import { BUDGET_KEYS, budgetWrong } from './budget.js';
 import { closest } from './closest.js';
 import { kindsWrong } from './kinds.js';
+import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
+import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { idStyleWrong } from './lint-id-style.js';
+import { LATIN_NAMES } from './lint-latin.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { LIMITS } from './lint-table-image.js';
 import { DATE_FORMATS } from './lint-dates.js';
 import { termsWrong } from './lint-terms.js';
 import { DASHES, QUOTES } from './lint-typography.js';
+import { CONTRACTION_STYLES } from './lint-contractions.js';
 import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'preflight'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'listLeadIn', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions', 'contractions'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
 export const TRANSLATION_KEYS = ['layout'];
+// preflight.minA11y: the accessibility score each doc must reach for preflight's accessibility area to pass.
+export const PREFLIGHT_KEYS = ['minA11y'];
 // translations.layout: guide.nb.json beside guide.json, or top-level folders named by language tags.
 export const TRANSLATION_LAYOUTS = ['suffix', 'folders'];
 export const LSP_KEYS = ['onSave', 'overdue', 'debounceMs', 'maxProblems'];
@@ -56,7 +62,7 @@ const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, preflight },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -94,6 +100,21 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (idStyleBad) throw bad(`"lint.idStyle" ${shown(idStyleBad)}`, ['lint', 'idStyle']);
   if (lint.sectionEmpty !== undefined && typeof lint.sectionEmpty !== 'boolean') throw bad('"lint.sectionEmpty" must be true or false', ['lint', 'sectionEmpty']);
   if (lint.codeLong !== undefined && typeof lint.codeLong !== 'boolean') throw bad('"lint.codeLong" must be true or false', ['lint', 'codeLong']);
+  if (lint.headingRepeatsTitle !== undefined && typeof lint.headingRepeatsTitle !== 'boolean') throw bad('"lint.headingRepeatsTitle" must be true or false', ['lint', 'headingRepeatsTitle']);
+  if (lint.calloutOveruse !== undefined && typeof lint.calloutOveruse !== 'boolean') throw bad('"lint.calloutOveruse" must be true or false', ['lint', 'calloutOveruse']);
+  if (lint.chartCaption !== undefined && typeof lint.chartCaption !== 'boolean') throw bad('"lint.chartCaption" must be true or false', ['lint', 'chartCaption']);
+  if (lint.futureTense !== undefined && typeof lint.futureTense !== 'boolean') throw bad('"lint.futureTense" must be true or false', ['lint', 'futureTense']);
+  if (lint.latinAbbreviations !== undefined && typeof lint.latinAbbreviations !== 'boolean') throw bad('"lint.latinAbbreviations" must be true or false', ['lint', 'latinAbbreviations']);
+  if (lint.latinKeep !== undefined && !(Array.isArray(lint.latinKeep) && lint.latinKeep.every((k) => LATIN_NAMES.includes(k)))) throw bad(`"lint.latinKeep" must be a list of the abbreviations the team allows, of ${LATIN_NAMES.join(', ')}`, ['lint', 'latinKeep']);
+  if (lint.listLeadIn !== undefined && typeof lint.listLeadIn !== 'boolean') throw bad('"lint.listLeadIn" must be true or false', ['lint', 'listLeadIn']);
+  const [lowCallouts, highCallouts] = CALLOUT_SHARE_RANGE;
+  if (lint.maxCalloutShare !== undefined && !(typeof lint.maxCalloutShare === 'number' && lint.maxCalloutShare >= lowCallouts && lint.maxCalloutShare <= highCallouts)) throw bad(`"lint.maxCalloutShare" must be a number from ${lowCallouts} to ${highCallouts}`, ['lint', 'maxCalloutShare']);
+  if (lint.listSequence !== undefined && typeof lint.listSequence !== 'boolean') throw bad('"lint.listSequence" must be true or false', ['lint', 'listSequence']);
+  if (lint.footnoteOveruse !== undefined && typeof lint.footnoteOveruse !== 'boolean') throw bad('"lint.footnoteOveruse" must be true or false', ['lint', 'footnoteOveruse']);
+  if (lint.videoCaptions !== undefined && typeof lint.videoCaptions !== 'boolean') throw bad('"lint.videoCaptions" must be true or false', ['lint', 'videoCaptions']);
+  const [lowRate, highRate] = PER_100_WORDS_RANGE;
+  if (lint.maxNotesPerHundredWords !== undefined && !(typeof lint.maxNotesPerHundredWords === 'number' && lint.maxNotesPerHundredWords >= lowRate && lint.maxNotesPerHundredWords <= highRate)) throw bad(`"lint.maxNotesPerHundredWords" must be a number from ${lowRate} to ${highRate}`, ['lint', 'maxNotesPerHundredWords']);
+  if (lint.contractions !== undefined && !CONTRACTION_STYLES.includes(lint.contractions)) throw bad('"lint.contractions" must be "use", "avoid" or "consistent"', ['lint', 'contractions']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
@@ -187,5 +208,9 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (!isMap(translations)) throw bad('"translations" must be an object such as { "layout": "folders" }', ['translations']);
   for (const key of Object.keys(translations)) if (!TRANSLATION_KEYS.includes(key)) throw bad(`unknown key "translations.${shown(key)}"; the translations keys: ${TRANSLATION_KEYS.join(', ')}`, ['translations', key], closest(key, TRANSLATION_KEYS));
   if (translations.layout !== undefined && !TRANSLATION_LAYOUTS.includes(translations.layout)) throw bad(`"translations.layout" must be ${TRANSLATION_LAYOUTS.map((l) => `"${l}"`).join(' or ')}`, ['translations', 'layout']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl };
+  const preflight = data.preflight ?? {};
+  if (!isMap(preflight)) throw bad('"preflight" must be an object such as { "minA11y": 90 }', ['preflight']);
+  for (const key of Object.keys(preflight)) if (!PREFLIGHT_KEYS.includes(key)) throw bad(`unknown key "preflight.${shown(key)}"; the preflight keys: ${PREFLIGHT_KEYS.join(', ')}`, ['preflight', key], closest(key, PREFLIGHT_KEYS));
+  if (preflight.minA11y !== undefined && !(Number.isInteger(preflight.minA11y) && preflight.minA11y >= 0 && preflight.minA11y <= 100)) throw bad('"preflight.minA11y" must be a whole number from 0 to 100, such as 90', ['preflight', 'minA11y']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, preflight };
 }
