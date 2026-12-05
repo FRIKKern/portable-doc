@@ -3745,15 +3745,6 @@ a line per moved file before the rewritten addresses; `--json` adds
 `files: [{ from, to }]`. A new path inside the folder is refused, and so is
 a file already at a new path, unless `--force`.
 
-Docs ordered by file name prefixes (`01-intro.json`, `02-setup.json`) need
-renaming whenever one is added. `rename <folder> --number` numbers the
-folder's docs, and the folders in it that already have a number, in
-reading order: the order the folder's `index.json` or `README.json` links
-them, then by their old number, then by title. Each keeps the rest of its
-name; `--width 3` gives `001-`. Every address and `[[wikilink]]` to a
-renamed file is rewritten, a rename waits until the file whose name it
-takes has moved, and `--dry-run` lists the renames and writes nothing.
-
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read

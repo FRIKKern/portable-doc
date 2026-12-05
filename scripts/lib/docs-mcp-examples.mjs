@@ -99,7 +99,6 @@ export const EXAMPLES = {
   render: { doc: MOORINGS, format: 'markdown' },
   replace: { doc: MOORINGS, old: 'north', new: 'south' },
   related: { docs: DOCS, top: 2 },
-  suggest: { docs: [...DOCS, { name: 'berths.json', doc: { ...MOORINGS, title: 'Berths', meta: { tags: ['harbour'] } } }], what: 'tags', min_score: 0 },
   duplicates: { docs: DOCS, min_words: 5 },
   report: { docs: DOCS },
   inventory: { docs: DOCS },
