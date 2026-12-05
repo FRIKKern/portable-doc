@@ -24,6 +24,7 @@ const ROWS = [
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
   ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['cards', ['cards', '.', '-o', 'out/index.json'], ['out/']],
+  ['faq', ['faq', '--from', 'faq.csv', '-o', 'out/faq.json'], ['out/']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
@@ -121,6 +122,7 @@ const FILES = {
   'page.md': `# Page\n\nHello [guide](./guide.json).\n\n![dot](data:image/png;base64,${png.toString('base64')})\n`,
   'prices.json': JSON.stringify({ blocks: [{ type: 'table', id: 'prices', head: [text('Item'), text('Price')], rows: [[text('Rope'), text('12')], [text('Buoy'), text('9')]] }] }),
   'swap.md': 'Run the river tool instead.\n',
+  'faq.csv': 'question,answer\nHow do I book a berth?,Use the [booking page](https://example.com/berths).\nWhen is the fuel dock open?,Weekdays 8 to 18.\n',
   'mail.md': 'Send an email. Read the email. Answer the email. Skip the e-mail.\n',
   'img/a.png': png,
 };

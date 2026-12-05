@@ -69,6 +69,7 @@ published before `@portable-doc/cli`.
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
+| [`faq --from <file.csv> [-o file] [--question-col name] [--answer-col name] [--group-col name]`](#faq) | build an FAQ doc from a question and answer CSV: each row a question heading, its answer read as Markdown |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -2272,6 +2273,24 @@ only it: the rest of the doc, written by hand, is kept. `--depth N` lists
 docs N folders down; `--sort title` orders the cards by title, else they
 follow `meta.order`, then the path. `--check` writes nothing and exits 1
 when the block is missing or out of date, for CI.
+
+## FAQ
+
+```console
+$ npx portable-doc faq --from faq.csv -o faq.json
+faq.json: 2 questions, written
+```
+
+A support team's FAQ spreadsheet as a docs page. `--from` names a CSV inside
+the folder, read as `import` reads one (RFC 4180 quoting, its first row the
+column names, at most 5,000 rows). Each row becomes a level-2 heading, the
+question, with its answer under it read as Markdown, so links, lists and code
+in a cell come through. The doc has `meta.kind` `faq`. The columns are
+`question` and `answer`, in any case, or the ones `--question-col` and
+`--answer-col` name. With `--group-col` the questions go under a level-2
+heading per group, at level 3; rows with no group go under Other. A question
+asked twice is merged into the first, its answer added, with a note on
+stderr; a row with no answer is named on stderr and left out.
 
 ## Tree
 
