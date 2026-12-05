@@ -2,6 +2,7 @@
 // Data blocks: stats, charts, heatmaps, comparisons, gauges, routes, tables
 // and sheets. A picture turns into its numbers: a small table or list.
 
+import { criteriaRows } from './criteria-rows.js';
 import { numberText, stringOf } from './number-text.js';
 import { asList, fmtNum, isMap, maxOf, paras, str, tableOut } from './util.js';
 import { titled } from './blocks-layout.js';
@@ -220,14 +221,13 @@ function barChart(b, ctx) {
   return ctx.list(bars.map((bar) => ({ head: one(ctx, `${shown(get(bar, 'label'))}: ${fmtNum(numeric(get(bar, 'value')) ?? 0)}`) })));
 }
 
+// A checklist: each criterion boxed met or not ([x] / [ ]), its met/total and detail under it,
+// after one "3 of 5 met" line, so the status is in the words, never in a bar's colour alone.
 function criteriaProgress(b, ctx) {
-  let rows = asList(get(b, 'rows')).filter(isMap);
+  const { rows, line } = criteriaRows(b);
   if (!rows.length) return noData('criteria-progress');
-  const count = (r, k) => numeric(get(r, k)) ?? 0;
-  if (get(b, 'detail') === 'total') {
-    rows = [{ label: 'Total', met: rows.reduce((a, r) => a + count(r, 'met'), 0), total: rows.reduce((a, r) => a + count(r, 'total'), 0) }];
-  }
-  return ctx.list(rows.map((r) => ({ head: one(ctx, `${shown(get(r, 'label'))}: ${fmtNum(count(r, 'met'))}/${fmtNum(count(r, 'total'))}`) })));
+  const items = rows.map((r) => ({ head: one(ctx, `${r.label}: ${r.digits}`), checked: r.done, body: r.detail && one(ctx, r.detail) }));
+  return paras(line, ctx.list(items, { task: true }));
 }
 
 function route(b, ctx) {

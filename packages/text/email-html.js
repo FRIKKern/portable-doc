@@ -7,6 +7,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
+import { criteriaRows } from './criteria-rows.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 
@@ -25,6 +26,8 @@ const S = {
   p: `margin:0 0 16px;font-family:${FONT};font-size:17px;line-height:1.55;color:${INK}`,
   list: `margin:0 0 24px;padding-left:24px;font-family:${FONT};color:${INK};line-height:1.7`,
   li: 'margin:4pt 0 0',
+  checklist: `margin:0 0 24px;padding-left:0;list-style:none;font-family:${FONT};color:${INK};line-height:1.7`,
+  check: 'margin:4pt 0 0',
   quote: `margin:22px 0;padding:2px 0 2px 16px;border-left:3px solid ${ACCENT};color:${INK};font-size:19px;font-style:italic`,
   link: `color:${ACCENT};text-decoration:underline`,
   code: `background:${TINT};padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:0.88em`,
@@ -203,6 +206,19 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// A checklist under its "3 of 5 met" line: each criterion a ☑ or ☐ box with "met" or "not met" for a
+// screen reader, its met/total, and its detail below. The box's mark carries the status, not a colour.
+function criteria(b) {
+  const { rows, line } = criteriaRows(b);
+  if (!rows.length) return '';
+  const item = (r) => {
+    const box = `<span role="img" aria-label="${r.done ? 'met' : 'not met'}">${r.done ? '&#9745;' : '&#9744;'}</span>`;
+    const detail = r.detail ? `<br><span style="color:${MUTED}">${escapeHtml(r.detail)}</span>` : '';
+    return tag('li', S.check, `${box}&nbsp; ${escapeHtml(r.label)}: ${escapeHtml(r.digits)}${detail}`);
+  };
+  return tag('p', S.p, escapeHtml(line)) + tag('ul', S.checklist, rows.map(item).join(''));
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +239,7 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'criteria-progress': return criteria(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
