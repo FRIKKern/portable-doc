@@ -19,6 +19,8 @@ const ROWS = [
   ['anchors', ['anchors', 'guide.json', '--since', 'HEAD', '--redirects', 'out/map.json'], ['out/', '.git/'], { git: 'commit' }],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
+  ['badge', ['badge', 'guide.json', '--metric', 'problems', '-o', 'out/problems.svg'], ['out/']],
+  ['badge', ['badge', 'guide.json', '--metric', 'docs,a11y', '-o', 'out/badges'], ['out/']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
   ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
