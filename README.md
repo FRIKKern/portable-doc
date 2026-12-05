@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 71 changes · Every spec block type is written by every writer in the registry, or its writer declares the drop with why: writers-block-coverage names a block that vanishes, with a writer-by-block matrix ([#2552](https://github.com/FRIKKern/portable-doc/pull/2552))
+- **Today** · 75 changes · portable-doc.json may hold // and /* */ comments and trailing commas (JSONC), with error lines and columns from the file as written; lint --suggest-config --write and terms --write add keys in place so comments stay, and init marks portable-doc.json as JSONC for VS Code ([#2572](https://github.com/FRIKKern/portable-doc/pull/2572))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
