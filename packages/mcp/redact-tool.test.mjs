@@ -9,6 +9,7 @@ import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { main } from '../cli/index.js';
 import { callTool } from './tools.js';
+import { handler } from './tools/redact.js';
 
 const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
 const DOC = {
@@ -51,4 +52,19 @@ test('redact keeps a kind and an allowed string, and refuses an unknown kind', a
   const kept = await callTool({}, 'redact', { doc: DOC, keep: ['private', 'secret', 'host'], allow: ['ana@harbour.example'] });
   assert.deepEqual(kept.structuredContent.findings.map((f) => f.kind), ['phone']);
   await assert.rejects(callTool({}, 'redact', { doc: DOC, keep: ['names'] }), (e) => e.code === ErrorCode.InvalidParams && /keep must be/.test(e.message));
+});
+
+// A doc whose block holds an email `levels` objects deep.
+function deepDoc(levels) {
+  let v = { note: 'write to ana@harbour.example' };
+  for (let i = 0; i < levels; i++) v = { inner: v };
+  return { blocks: [{ type: 'paragraph', text: 'Hello.', meta: v }] };
+}
+
+test('redact refuses a doc nested past MAX_VALUE_DEPTH, never passing its deep text on', async () => {
+  await assert.rejects(callTool({}, 'redact', { doc: deepDoc(1001) }), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message) && !e.message.includes('ana@'));
+  // The handler stays closed by itself, should the size check ever miss the depth.
+  await assert.rejects(async () => handler({ doc: deepDoc(1001) }, {}), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message));
+  const ok = handler({ doc: deepDoc(990) }, {});
+  assert.ok(!JSON.stringify(ok).includes('ana@harbour.example'));
 });

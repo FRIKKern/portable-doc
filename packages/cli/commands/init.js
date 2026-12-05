@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc init`: set a repo up in one step: portable-doc.json, the pre-commit hook, the editor's
-// schema setting and a starter doc. Each step says what it wrote or why it skipped; nothing is overwritten without --yes.
+// schema setting and a starter doc, or with --template a docs repo's shape (init-templates.js). Each step says what it wrote or why it skipped; nothing is overwritten without --yes.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, parseConfig } from '../config.js';
+import { hasComments, parseJsonc } from '../config-jsonc.js';
 import { PROFILES, loadProfile, mergeUnder, profileKeys } from '../profiles.js';
-import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
+import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
+import { TEMPLATES } from '../init-templates.js';
+import { fillTemplate } from '../templates.js';
 import { shown } from '../words.js';
 import { hookFile, isOurs, writeHook } from './hook.js';
-import { starter } from './new.js';
+import { starter, takeSets } from './new.js';
 import { docSchema } from './schema.js';
 
 export const order = 1.1;
-export const synopsis = '[folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]';
+export const synopsis = '[folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]';
 export const summary = 'set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc';
-export const usage = `Usage: portable-doc init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes] [--json]
+export const usage = `Usage: portable-doc init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes] [--json]
 
 Sets the folder (default the working one) up for PortableDoc, one step at a time; each prints
 what it wrote, or why it skipped: already there.
@@ -23,7 +26,8 @@ what it wrote, or why it skipped: already there.
   hook     the pre-commit hook "hook install --check" writes; outside git it skips
   schema   portable-doc.schema.json, what "portable-doc schema" prints
   editor   a json.schemas entry in .vscode/settings.json mapping the docs' .json files to that
-           schema, kept beside the file's other keys; a file that is not plain JSON is refused
+           schema, and portable-doc.json read as JSONC (comments allowed), kept beside the
+           file's other keys; a file that is not plain JSON is refused
   doc      a starter doc, index.json, when the docs folder is missing or empty
   --docs <folder>   the docs folder, inside the folder (default docs)
   --profile <name>  config from a profile, merged under the keys a portable-doc.json there has,
@@ -32,16 +36,23 @@ what it wrote, or why it skipped: already there.
                     errors, heading-case in sentence case and long-sentence as warnings, 800 words
                     a section, and a hook refusing only the problems a commit adds), or a team's
                     own profile file, a portable-doc.json the config reader takes
+  --template <name>  a docs repo's shape in place of the doc step: under the docs folder its folders, an
+                    index with cards, a guide with steps, a glossary and an FAQ or endpoint; portable-doc.json
+                    from the strict profile with site settings (index search.json, root true); and the publish
+                    step, package.json's docs:check and docs:publish scripts. The templates:
+${Object.entries(TEMPLATES).map(([name, t]) => `                      ${name}: ${t.about}; publish --to ${t.publish}`).join('\n')}
+  --set <NAME=VALUE>  with --template, fill each {{NAME}} in its docs; project defaults to the folder's name
   --force           with --profile, the profile's value wins over a key the file has
   --no-hook         skip the hook
   --no-editor       skip the schema and the editor setting
-  --yes             overwrite portable-doc.json (with --profile it is merged instead) and the
-                    schema file, and add our lines to the end of a pre-commit hook that is not ours
+  --yes             overwrite portable-doc.json (with --profile it is merged instead), the
+                    schema file and a template's files, and add our lines to the end of a pre-commit
+                    hook that is not ours
   --json            print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused;
                     with --profile also profile: { name, keys: [{ key, value, does }] }
 Exit: 0 each step wrote or skipped, 1 a step was refused, 2 usage error or a file that cannot be written.`;
 
-export const flags = { '--docs': 'docs=', '--profile': 'profile=', '--force': 'force', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
+export const flags = { '--docs': 'docs=', '--profile': 'profile=', '--template': 'template=', '--set': 'set=', '--force': 'force', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
 
 export const DEFAULTS = PROFILES.relaxed.config;
 export const SCHEMA_FILE = 'portable-doc.schema.json';
@@ -58,9 +69,12 @@ export function writeOnce(file, text, yes) {
 /** --profile's config step: the profile merged under the file's own keys (`force`: the profile's win), checked by the config reader. */
 function profileStep(file, profile, force) {
   let own = {};
+  let comments = false;
   if (fs.existsSync(file)) {
     try {
-      own = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const text = fs.readFileSync(file, 'utf8');
+      own = parseJsonc(text);
+      comments = hasComments(text);
     } catch {
       return { done: 'refused', why: 'not plain JSON; fix it, or merge the profile by hand' };
     }
@@ -74,6 +88,7 @@ function profileStep(file, profile, force) {
   }
   const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --force takes the profile's` : null;
   if (fs.existsSync(file) && JSON.stringify(config) === JSON.stringify(own)) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  if (comments) return { done: 'refused', why: 'it has comments, which merging would lose; merge the profile by hand' };
   fs.writeFileSync(file, jsonText(config));
   return { done: 'wrote', why: keptWhy };
 }
@@ -100,9 +115,14 @@ export function editorStep(file, docs) {
     if (!isMap(settings) || !(settings['json.schemas'] === undefined || Array.isArray(settings['json.schemas']))) return { done: 'refused', why: 'not an object with a json.schemas list; add the entry by hand' };
   }
   const list = settings['json.schemas'] ?? [];
-  if (list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0]))) return { done: 'skipped', why: 'already there' };
+  const mapped = list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0]));
+  // VS Code reads portable-doc.json as JSONC, so its comments are not marked as errors; an association there is kept.
+  const associations = settings['files.associations'] ?? {};
+  const jsonc = !isMap(associations) || Object.hasOwn(associations, CONFIG_FILE);
+  if (mapped && jsonc) return { done: 'skipped', why: 'already there' };
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': [...list, entry] }, null, 2)}\n`);
+  const more = jsonc ? {} : { 'files.associations': { ...associations, [CONFIG_FILE]: 'jsonc' } };
+  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': mapped ? list : [...list, entry], ...more }, null, 2)}\n`);
   return { done: 'wrote' };
 }
 
@@ -114,8 +134,48 @@ export function docStep(folder) {
   return { file, done: 'wrote' };
 }
 
+/** --template's steps: its docs under `dir`/`docs`, `values` filled, then package.json's scripts; a UsageError naming the templates. */
+function templateSteps(name, dir, docs, values, yes) {
+  if (!Object.hasOwn(TEMPLATES, name)) {
+    const near = closest(name, Object.keys(TEMPLATES));
+    throw new UsageError(`no template ${shown(name)}${near ? `; did you mean ${near}?` : ''}; the templates: ${Object.keys(TEMPLATES).join(', ')}`);
+  }
+  const t = TEMPLATES[name];
+  const write = (file, text) => () => ({ file, ...writeOnce(file, text, yes) });
+  const folder = shellWord(docs);
+  const scripts = { 'docs:check': `portable-doc check ${folder}`, 'docs:publish': `portable-doc publish ${folder} --to ${t.publish} -o site` };
+  const pkg = path.join(dir, 'package.json');
+  return [
+    ...Object.entries(t.docs).map(([file, doc]) => ['doc', write(path.join(dir, docs, file), jsonText(fillTemplate(doc, values).doc))]),
+    ['publish', () => ({ file: pkg, ...scriptsStep(pkg, scripts, yes) })],
+  ];
+}
+
+/** `word` as one shell word in an npm script: bare when plain, else in double quotes (sh and cmd both read those). */
+const shellWord = (word) => (/^[\w./-]+$/.test(word) ? word : `"${word.replace(/["\\$`]/g, '\\$&')}"`);
+
+/** The publish step: `scripts` added to package.json, its other keys and scripts kept; a script of ours it has differently is kept without `yes`. */
+function scriptsStep(file, scripts, yes) {
+  if (!fs.existsSync(file)) return writeOnce(file, jsonText({ private: true, scripts }), yes);
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { done: 'refused', why: 'not plain JSON; add the docs:check and docs:publish scripts by hand' };
+  }
+  if (!isMap(pkg) || !(pkg.scripts === undefined || isMap(pkg.scripts))) return { done: 'refused', why: 'not an object with a scripts object; add the scripts by hand' };
+  const own = pkg.scripts ?? {};
+  const add = Object.keys(scripts).filter((key) => own[key] !== scripts[key] && (yes || !Object.hasOwn(own, key)));
+  const kept = Object.keys(scripts).filter((key) => Object.hasOwn(own, key) && own[key] !== scripts[key] && !yes);
+  const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --yes takes ours` : null;
+  if (!add.length) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  fs.writeFileSync(file, jsonText({ ...pkg, scripts: { ...own, ...Object.fromEntries(add.map((key) => [key, scripts[key]])) } }));
+  return { done: 'wrote', why: keptWhy };
+}
+
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { sets, rest } = takeSets(args);
+  const { files, opts } = parseArgs(flags, rest);
   if (files.length > 1) throw new UsageError('init takes one folder');
   if (files[0] === '-') throw new UsageError('init sets up a folder; it does not read stdin');
   const dir = path.resolve(files[0] ?? '.');
@@ -123,17 +183,21 @@ export async function run(args, io) {
   const docs = path.relative(dir, path.resolve(dir, opts.docs ?? 'docs')).split(path.sep).join('/');
   if (docs === '' || docs === '..' || docs.startsWith('../') || path.isAbsolute(docs)) throw new UsageError('--docs names a folder inside the folder set up');
   if (opts.force && opts.profile === undefined) throw new UsageError('--force goes with --profile');
+  if (opts.template !== undefined && opts.profile !== undefined) throw new UsageError('--template sets its own config; leave out --profile');
+  if (sets.size && opts.template === undefined) throw new UsageError('--set goes with --template');
   const profile = opts.profile === undefined ? null : loadProfile(opts.profile);
+  const shape = opts.template === undefined ? null : templateSteps(opts.template, dir, docs, { project: path.basename(dir), ...Object.fromEntries(sets) }, opts.yes);
+  const config = shape ? { ...PROFILES.strict.config, index: 'search.json', root: true } : DEFAULTS;
   const configFile = path.join(dir, CONFIG_FILE);
   const steps = [];
   const plan = [
-    ['config', () => ({ file: configFile, ...(profile ? profileStep(configFile, profile, opts.force) : writeOnce(configFile, jsonText(DEFAULTS), opts.yes)) })],
-    ...(opts.noHook ? [] : [['hook', () => hookStep(dir, opts.yes, profile?.newOnly)]]),
+    ['config', () => ({ file: configFile, ...(profile ? profileStep(configFile, profile, opts.force) : writeOnce(configFile, jsonText(config), opts.yes)) })],
+    ...(opts.noHook ? [] : [['hook', () => hookStep(dir, opts.yes, shape ? PROFILES.strict.newOnly : profile?.newOnly)]]),
     ...(opts.noEditor ? [] : [
       ['schema', () => ({ file: path.join(dir, SCHEMA_FILE), ...writeOnce(path.join(dir, SCHEMA_FILE), jsonText(docSchema()), opts.yes) })],
       ['editor', () => ({ file: path.join(dir, '.vscode', 'settings.json'), ...editorStep(path.join(dir, '.vscode', 'settings.json'), docs) })],
     ]),
-    ['doc', () => docStep(path.join(dir, docs))],
+    ...(shape ?? [['doc', () => docStep(path.join(dir, docs))]]),
   ];
   const named = (file) => (file === null ? null : shown(path.relative(process.cwd(), file) || file));
   for (const [step, act] of plan) {
@@ -198,4 +262,15 @@ words a top-level section, and writes the pre-commit hook in its
 \`check\` as errors under both. A path names a team's own profile, a
 \`portable-doc.json\` the config reader takes; an unknown key in it is a usage
 error naming the key. \`--json\` then adds \`profile: { name, keys: [{ key,
-value, does }] }\`.`;
+value, does }] }\`.
+
+\`--template <name>\` starts a docs repo from a working shape in place of the
+starter doc: \`docs-site\` writes \`guides/\`, \`reference/\` and \`faq/\` under the
+docs folder, an \`index.json\` whose cards link a guide with steps, a glossary
+and an FAQ; \`handbook\` and \`api-reference\` do the same for a team handbook
+and an API reference (with an \`api-endpoint\` doc). \`portable-doc.json\` gets
+the strict profile and site settings (\`index\` and \`root\`), and
+\`package.json\` \`docs:check\` and \`docs:publish\` scripts. \`--set NAME=VALUE\`
+fills each \`{{NAME}}\` in the docs; \`project\` defaults to the folder's name.
+No prompt is asked, an existing file is kept without \`--yes\`, and the result
+passes \`check\`. An unknown name lists the templates.`;

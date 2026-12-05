@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+// render --format markua: the Markua writer (markua.js) pins its manuscript form, its one escape, and
+// its writer file's row (writers/markua.js).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { keeps, toMarkua, writer } from './writers/markua.js';
+
+const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
+const p = (...content) => ({ type: 'paragraph', content });
+
+const DOC = {
+  title: 'Field guide',
+  blocks: [
+    { type: 'heading', level: 2, content: [t('Getting started')] },
+    p(t('Read '), t('this', 'strong'), t(', '), t('then', 'em'), t(' run '), t('npm test', 'code'), t(' and skip '), t('that', 'strike'), t(', see '), t('the site', { type: 'link', href: 'https://example.com/docs' }), t(' and a note[1].')),
+    { type: 'figure', caption: 'The map', child: { type: 'image', src: 'images/map.png', alt: 'A map of the park' } },
+    { type: 'figure', caption: 'Opening hours', child: { type: 'table', head: ['Day', 'Hours'], rows: [['Monday', '9–5'], ['Sunday', 'closed']] } },
+    { type: 'code', lang: 'js', filename: 'app.js', value: 'console.log(1);\n' },
+    ...['note', 'warning', 'tip', 'error', 'info', 'peace'].map((tone) => ({ type: 'callout', tone, content: [t(`A ${tone} here.`)] })),
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The rangers' },
+    // The spec has no definition-list block: an imported one is a list of terms.
+    { type: 'list', ordered: true, items: [{ content: [t('Pack')], children: [{ type: 'list', items: ['Water', 'Map'] }] }, 'Walk'] },
+    { type: 'divider' },
+    { type: 'footnote', notes: [{ text: 'Seen at dawn.' }] },
+  ],
+};
+
+const EXPECTED = `# Field guide
+
+## Getting started
+
+Read **this**, *then* run \`npm test\` and skip ~~that~~, see [the site](https://example.com/docs) and a note[^1].
+
+{alt: "A map of the park", caption: "The map"}
+![A map of the park](images/map.png)
+
+{caption: "Opening hours"}
+| Day | Hours |
+| --- | --- |
+| Monday | 9–5 |
+| Sunday | closed |
+
+{title: "app.js"}
+\`\`\`js
+console.log(1);
+\`\`\`
+
+A> **Info**
+A>
+A> A note here.
+
+W> **Warning**
+W>
+W> A warning here.
+
+T> **Success**
+T>
+T> A tip here.
+
+E> **Danger**
+E>
+E> A error here.
+
+I> **Info**
+I>
+I> A info here.
+
+B> **Peace**
+B>
+B> A peace here.
+
+> Leave no trace.
+> — The rangers
+
+1. Pack
+   - Water
+   - Map
+2. Walk
+
+* * *
+
+[^1]: Seen at dawn.
+`;
+
+test('a doc writes the expected Markua: headings, marks, a captioned image and table, titled code, each callout tone, a quote, a list and a footnote', () => {
+  assert.equal(toMarkua(DOC), EXPECTED);
+});
+
+test('doc text holding { } < > and other markup is escaped, so it stays text', () => {
+  const out = toMarkua([p(t('{class: part} <b>x</b> {i: y} [z](w) *a* # A> W>')), { type: 'heading', level: 2, content: [t('{#id} <hr>')] }, { type: 'figure', caption: 'a "b" {c}', child: { type: 'image', src: 'a.png', alt: '<x>' } }]);
+  assert.equal(out, [
+    '\\{class: part\\} \\<b\\>x\\</b\\> \\{i: y\\} \\[z\\](w) \\*a\\* \\# A\\> W\\>',
+    '## \\{\\#id\\} \\<hr\\>',
+    '{alt: "\\<x\\>", caption: "a \\"b\\" \\{c\\}"}\n![\\<x\\>](a.png)',
+  ].join('\n\n') + '\n');
+  // A line of text that would open a list, a numbered item, a definition or a break stays text.
+  assert.equal(toMarkua([p(t('- a\n2026. b\n: c\n---'))]), '\\- a\n2026\\. b\n\\: c\n\\---\n');
+  // A link to an unsafe address is its words alone.
+  assert.equal(toMarkua([p(t('go', { type: 'link', href: 'javascript:alert(1)' }))]), 'go\n');
+});
+
+test('a level 1 heading is a part in a book doc, whose title Leanpub holds', () => {
+  const h = (level, value) => ({ type: 'heading', level, content: [t(value)] });
+  assert.equal(toMarkua({ title: 'Trails', meta: { kind: 'book' }, blocks: [h(1, 'North'), h(2, 'Lakes')] }), '{class: part}\n# North\n\n## Lakes\n');
+  assert.equal(toMarkua({ title: 'Trails', blocks: [h(1, 'Trails'), h(2, 'Lakes')] }), '# Trails\n\n## Lakes\n');
+});
+
+test('an empty doc writes nothing, and a doc writes the same text twice', () => {
+  assert.equal(toMarkua([]), '');
+  assert.equal(toMarkua([{ type: 'paragraph', content: [] }, { type: 'table', head: [], rows: [] }, { type: 'code', lang: '', value: '' }]), '');
+  assert.equal(toMarkua(DOC), toMarkua(structuredClone(DOC)));
+});
+
+test('the writer file is render --format markua and the Markua registry writer, with its keeps', () => {
+  assert.equal(writer.format.name, 'markua');
+  assert.equal(writer.format.write(DOC), EXPECTED);
+  assert.deepEqual(writer.registry.map((w) => [w.name, w.writes, w.write(DOC.blocks).output]), [['Markua', 'markua', toMarkua(DOC.blocks)]]);
+  assert.deepEqual(Object.keys(keeps), ['Markua']);
+});

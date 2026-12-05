@@ -10,10 +10,12 @@ import path from 'node:path';
 import { LINT_RULES, pointerOffsets } from './check-sarif.js';
 import { settingsOf } from './commands/config.js';
 import { CONFIG_FILE, configChain, parseConfig } from './config.js';
+import { blankJsonc } from './config-jsonc.js';
 import { configSchema } from './config-schema.js';
 import { RULES } from './lint-core.js';
 import { lineStarts, offsetAt, positionAt, rangeAt } from './lsp-text.js';
 import { shown } from './words.js';
+import { markdownCode } from './markdown-text.js';
 
 /** The most bytes of portable-doc.json the server reads; a bigger one gets no diagnostics. */
 export const CONFIG_MAX = 1024 * 1024;
@@ -50,7 +52,7 @@ export function configDiagnostics(data, text, body, shift, file) {
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const valueAt = (data, at) => at.reduce((v, k) => (isMap(v) || Array.isArray(v) ? v[k] : undefined), data);
-const inline = (value) => `\`${shown(JSON.stringify(value))}\``;
+const inline = (value) => markdownCode(shown(JSON.stringify(value)));
 
 /** Where `from`, a source of withSources, is, as a hover or hint names it from `real` (the open file's real path). */
 const sourceLabel = (from, real) => (from === real ? 'this file' : from.startsWith('profile:') ? `profile ${from.slice('profile:'.length)}` : shown(path.relative(path.dirname(real), from) || from));
@@ -158,7 +160,7 @@ function meaningOf(at) {
 
 /** The hover on a key of a portable-doc.json's text: its meaning, default and effective value with its source; null off a key. */
 export function configHover(text, position, file) {
-  const body = text.replace(/^\uFEFF/, '');
+  const body = blankJsonc(text.replace(/^\uFEFF/, ''));
   const shift = text.length - body.length;
   const starts = lineStarts(text);
   const offset = offsetAt(text, starts, position) - shift;
@@ -170,7 +172,7 @@ export function configHover(text, position, file) {
   const meaning = meaningOf(at);
   if (meaning === null) return null;
   const key = at.join('.');
-  const lines = [`**\`${key}\`**`, meaning];
+  const lines = [`**${markdownCode(key)}**`, meaning];
   const fallback = settingsOf(null).find((r) => r.key === key);
   if (fallback) lines.push(`Default: ${fallback.value === null ? 'unset' : inline(fallback.value)}`);
   let data;
@@ -202,7 +204,7 @@ export function configHover(text, position, file) {
 
 /** Completion in a portable-doc.json's text: the keys of the object `position` is in, with their meanings; rule names in a lint.ignore or lint.only list; null elsewhere. */
 export function configCompletion(text, position) {
-  const body = text.replace(/^\uFEFF/, '');
+  const body = blankJsonc(text.replace(/^\uFEFF/, ''));
   const shift = text.length - body.length;
   const starts = lineStarts(text);
   const offset = offsetAt(text, starts, position) - shift;

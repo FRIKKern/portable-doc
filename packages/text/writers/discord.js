@@ -51,6 +51,12 @@ export const keeps = {
       // No bold in the format: the summary is the first line, the body after it.
       marks: { mark: /^[ \t]*(\S.*)$/m },
     },
+    'eyebrow-badge': {
+      drops: [
+        ['tone', "a badge's colour: its tone is written as a word in its brackets, so no meaning rides on colour alone"],
+        ['anchor', "a badge's placement: under the byline or in the flow, a layout a chat message has no place for"],
+      ],
+    },
     'link-words': {
       excused: [
         ['tel', 'the email and chat writers link only http, https and mailto (emailHref in email-html.js), as a mail or chat app may not dial: a tel: link is its words, and in MJML and reveal.js the address after them'],

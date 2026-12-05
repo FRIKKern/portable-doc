@@ -17,6 +17,10 @@ export const PROFILES = {
       lint: {
         headingCase: 'sentence',
         sectionEmpty: true,
+        chartCaption: true,
+        headingRepeatsTitle: true,
+        videoCaptions: true,
+        altRedundant: true,
         severity: { 'heading-jump': 'error', 'image-alt': 'error', 'link-words': 'error', 'table-head': 'error', 'long-sentence': 'warning', 'heading-case': 'warning' },
       },
       exclude: [],

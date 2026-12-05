@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+// link-empty: a link that leads nowhere (no address, "#", "#!" or javascript:void(0), as a paste or an
+// unfinished edit leaves) or shows nothing to click (only zero-width characters for words; a link with no
+// words at all is link-words'). lint --fix unwraps a link with a placeholder address, its words kept as plain
+// text; a link with no words to keep, and a block's own href, are left to the writer. No file or process
+// access, so the playground bundles it.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { eachBlock, markHref } from './block-walk.js';
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isLinkMark = (m) => m === 'link' || (isMap(m) && m.type === 'link');
+// Characters that take no room on the page: whitespace, a soft hyphen, zero-width spaces and joiners, the word joiner, the BOM.
+const INVISIBLE = /[\s\u00ad\u180e\u200b-\u200d\u2060\ufeff]/gu;
+const flat = (v, depth = 0) => (depth >= MAX_VALUE_DEPTH ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map((x) => flat(x, depth + 1)).join('') : isMap(v) ? (typeof v.value === 'string' ? v.value : typeof v.text === 'string' ? v.text : flat(v.children, depth + 1)) : '');
+// Does an inline tree hold an image with alt text: words a screen reader says for the link.
+const hasAlt = (v, depth = 0) => depth < MAX_VALUE_DEPTH && (Array.isArray(v) ? v.some((x) => hasAlt(x, depth + 1)) : isMap(v) && ((v.type === 'image' && typeof v.alt === 'string' && v.alt.trim() !== '') || hasAlt(v.children, depth + 1)));
+const hrefOf = (n) => {
+  const href = (isMap(n.attrs) ? n.attrs.href : undefined) ?? n.href;
+  return typeof href === 'string' ? href : '';
+};
+// A leaf a link mark makes a link: not a link node, with a link mark on it.
+const marked = (x) => isMap(x) && x.type !== 'link' && markHref(x) !== null;
+
+/** Is `href` a placeholder that leads nowhere: empty or whitespace, "#", "#!" or javascript:void(0). */
+export const isPlaceholder = (href) => {
+  const h = href.trim();
+  return h === '' || h === '#' || h === '#!' || /^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test(h);
+};
+
+/** Are `words` there but invisible: only whitespace and zero-width characters, and not none at all. */
+export const isInvisible = (words) => words.trim() !== '' && words.replace(INVISIBLE, '') === '';
+
+// Each link under `blocks`, in document order: { path, href, words, image, list, from, to, node }. A link node
+// or a run of neighbouring leaves under one link mark in an inline list has its list and places, to unwrap; a
+// block's own href (a card's, a button's) has words null and is only told.
+function eachLink(blocks, visit) {
+  const paths = new Set();
+  eachBlock(blocks, (_, path) => paths.add(path));
+  eachBlock(blocks, (block, path) => {
+    // A nested block is skipped here: eachBlock visits it with its own path.
+    const walk = (v, at, depth) => {
+      if (depth >= MAX_VALUE_DEPTH) return;
+      if (Array.isArray(v)) {
+        for (let i = 0; i < v.length; i++) {
+          const x = v[i];
+          if (paths.has(`${at}/${i}`)) continue;
+          if (isMap(x) && x.type === 'link') visit({ path, href: hrefOf(x), words: flat(x.children), image: hasAlt(x.children), list: v, from: i, to: i, node: x });
+          else if (marked(x)) {
+            let to = i;
+            while (marked(v[to + 1]) && markHref(v[to + 1]) === markHref(x)) to++;
+            const run = v.slice(i, to + 1);
+            visit({ path, href: markHref(x), words: flat(run), image: hasAlt(run), list: v, from: i, to });
+            i = to;
+          } else walk(x, `${at}/${i}`, depth + 1);
+        }
+        return;
+      }
+      if (!isMap(v)) return;
+      if (v.type === 'link' && v !== block) return void visit({ path, href: hrefOf(v), words: flat(v.children), image: hasAlt(v.children) });
+      if (v === block && typeof v.href === 'string') visit({ path, href: v.href, words: null, type: v.type });
+      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && !paths.has(`${at}/${k}`)) walk(x, `${at}/${k}`, depth + 1);
+    };
+    walk(block, path, 0);
+  });
+}
+
+const where = (href, show) => (href.trim() === '' ? '(no address)' : `"${show(href.trim())}"`);
+
+/** link-empty's problems under `blocks`, in document order: { rule, path, message }. */
+export function linkEmptyProblems(blocks, show = String) {
+  const out = [];
+  eachLink(blocks, (l) => {
+    const said = l.words === null ? '' : l.words.trim();
+    if (isPlaceholder(l.href)) {
+      const what = l.words === null ? `the ${typeof l.type === 'string' ? `${show(l.type)} ` : ''}block's link` : said && !isInvisible(said) ? `the link "${show(said)}"` : 'the link';
+      out.push({ rule: 'link-empty', path: l.path, message: `${what} goes to ${where(l.href, show)}, a placeholder that leads nowhere; give it its address or remove the link` });
+    } else if (l.words !== null && isInvisible(l.words) && !l.image) {
+      out.push({ rule: 'link-empty', path: l.path, message: `the link to ${show(l.href)} has only invisible characters for words, so there is nothing to click; give it words that say where it goes` });
+    }
+  });
+  return out;
+}
+
+/**
+ * link-empty's fix, in place: each link node or link-marked run with a placeholder address and words to show (or an
+ * image with alt) is unwrapped, its words left as plain text with their other marks. A link node with marks of its own,
+ * one with no words and a block's own href are left. Returns the fixes, { rule, path, message }, in document order.
+ */
+export function fixEmptyLinks(blocks) {
+  const found = [];
+  eachLink(blocks, (l) => {
+    if (!l.list || !isPlaceholder(l.href) || (!l.image && (l.words.trim() === '' || isInvisible(l.words)))) return;
+    if (l.node && (!Array.isArray(l.node.children) || (Array.isArray(l.node.marks) && l.node.marks.length))) return;
+    found.push(l);
+  });
+  // Last first, so unwrapping one leaves the places of the ones before it in its list as they were.
+  for (const l of [...found].reverse()) {
+    if (l.node) {
+      // One at a time, last first, not spread into the call: a link may hold any number of children.
+      l.list.splice(l.from, 1);
+      for (let k = l.node.children.length - 1; k >= 0; k--) l.list.splice(l.from, 0, l.node.children[k]);
+    } else
+      for (const leaf of l.list.slice(l.from, l.to + 1)) {
+        leaf.marks.splice(leaf.marks.findIndex(isLinkMark), 1);
+        if (!leaf.marks.length) delete leaf.marks;
+      }
+  }
+  return found.map((l) => ({ rule: 'link-empty', path: l.path, message: `link to ${l.href.trim() || '(no address)'} -> plain text` }));
+}
