@@ -32,6 +32,7 @@ import { backToTopParts, markSections, wantsBackToTop } from '../render-back-to-
 import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
+import { addSrcset } from '../render-srcset.js';
 import { NOTE_SCRIPT, NOTE_STYLE, markNotes } from '../render-note-popovers.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
@@ -292,6 +293,8 @@ export async function run(args, io) {
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
+    // A local image with @2x or -800w variants beside the doc's file gets a srcset; from stdin there is no folder to look in.
+    if (opts.standalone && files[0] && files[0] !== '-') out = addSrcset(out, path.dirname(path.resolve(files[0]))).html;
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
     out = zoomed.html;
