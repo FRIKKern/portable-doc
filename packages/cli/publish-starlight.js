@@ -98,9 +98,10 @@ export function starlightMdx(doc, title, order) {
     if (isCodeText(node)) return walk({ ...node, value: `${key}k${codes.push(node.value) - 1}y`, marks: asList(node.marks).filter((m) => !isCode(m)) });
     return Object.fromEntries(Object.entries(node).map(([k, v]) => [esc(lf(k)), walk(v)]));
   };
-  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was.
+  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was. A table cell's line
+  // break is the writer's <br> (every < of the doc is a token here), written <br /> since MDX wants each tag closed.
   const write = (blocks) =>
-    toMarkdown({ blocks }).trimEnd().replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
+    toMarkdown({ blocks }).trimEnd().replace(/<br>/g, '<br />').replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
       const rest = lead.replace(/[^\s>]/g, ' ');
       return parts[Number(n)].split('\n').map((line, i) => (i === 0 ? lead + line : line === '' ? rest.trimEnd() : rest + line)).join('\n');
     });
