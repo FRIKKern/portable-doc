@@ -67,6 +67,7 @@ export const LINT_OPTIONS = {
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'video-captions': [{ key: 'videoCaptions', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a video with no captions track, or whose local .vtt or .srt captions file is missing, empty or does not parse, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -304,6 +305,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { futureTense: true } },
     fails: [para('The command will print the tide tables.')],
     fixed: [para('The command prints the tide tables.')],
+  },
+  'video-captions': {
+    options: { videoCaptions: true },
+    config: { lint: { videoCaptions: true } },
+    fails: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4' }],
+    fixed: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4', captions: [{ lang: 'en', label: 'English', src: 'https://example.com/harbour-tour.vtt' }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
