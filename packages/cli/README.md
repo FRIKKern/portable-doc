@@ -45,7 +45,7 @@ published before `@portable-doc/cli`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
@@ -264,6 +264,17 @@ words a top-level section, and writes the pre-commit hook in its
 `portable-doc.json` the config reader takes; an unknown key in it is a usage
 error naming the key. `--json` then adds `profile: { name, keys: [{ key,
 value, does }] }`.
+
+`--template <name>` starts a docs repo from a working shape in place of the
+starter doc: `docs-site` writes `guides/`, `reference/` and `faq/` under the
+docs folder, an `index.json` whose cards link a guide with steps, a glossary
+and an FAQ; `handbook` and `api-reference` do the same for a team handbook
+and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
+the strict profile and site settings (`index` and `root`), and
+`package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
+fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
+No prompt is asked, an existing file is kept without `--yes`, and the result
+passes `check`. An unknown name lists the templates.
 
 ## Doctor
 
