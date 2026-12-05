@@ -90,6 +90,15 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `{#install}`, the anchor the React renderer's `headingIds` gives it, so a
   Hugo, Pandoc or kramdown page keeps its links; a boolean, and round-trip
   mode refuses it.
+  `toMarkdown(doc, { style: { bullet: '*', emphasis: '_', heading: 'setext' } })`
+  writes the markers a repo's own Markdown linter asks for: `bullet` `-`, `*`
+  or `+`; `emphasis` `*` or `_`; `strong` `**` or `__` (a run that would touch
+  a letter keeps asterisks, as underscores mid-word emphasize nothing);
+  `heading` `atx` or `setext` (`===` and `---` under levels 1 and 2);
+  `fence` backticks (the default) or `~~~` (longer than any run in the code); and
+  `orderedNumbering` `increment` or `one` (`1.` for every item). Each key may
+  be left out, the defaults writing what no style writes; round-trip mode
+  takes it too, and every choice reads back as the same blocks.
   `toMarkdown(doc, { frontMatter: true })` opens readable Markdown with the
   doc's title and string meta as a `---` block, as round-trip mode writes it,
   for a Hugo, Jekyll or Astro page; a value it cannot write is left out. A

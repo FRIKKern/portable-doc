@@ -78,6 +78,22 @@ export interface TextOptions {
   /** With flavor 'jekyll': the front matter's layout, such as 'post'; default the meta's layout, else 'page'. */
   jekyllLayout?: string;
   /**
+   * toMarkdown only: the markers to write, so the Markdown passes a repo's own linter. bullet '-'
+   * (default), '*' or '+'; emphasis '*' or '_'; strong '**' or '__' (an underscore run that would
+   * touch a letter is written with asterisks); heading 'atx' or 'setext' (=== and --- under levels 1
+   * and 2); fence '```' or '~~~' (longer than any run of it in the code); orderedNumbering
+   * 'increment' (1. 2. 3.) or 'one' (each item its list's first number). An unknown key or value is a
+   * TypeError. Round-trip mode takes it: every choice reads back as the same blocks.
+   */
+  style?: {
+    bullet?: '-' | '*' | '+';
+    emphasis?: '*' | '_';
+    strong?: '**' | '__';
+    heading?: 'atx' | 'setext';
+    fence?: '```' | '~~~';
+    orderedNumbering?: 'increment' | 'one';
+  };
+  /**
    * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it,
    * with or without a leading #, else the top-level heading /blocks/<n> points at) and the blocks under it, up to the next heading of the same or a higher level, as the React
    * renderer's section option cuts it; '' when no top-level heading has it. A string (else a
