@@ -83,6 +83,7 @@ const CASES = [
   ...read('anchors'),
   ...read('words'),
   ...read('excerpt'),
+  ...read('meta', ['--suggest-summary']),
   ...read('tasks'),
   ...read('tags'),
   ...read('related'),
