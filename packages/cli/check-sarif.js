@@ -79,6 +79,7 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, caption or paragraph beside it saying what it is, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
@@ -353,6 +354,12 @@ export const LINT_EXAMPLES = {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
   },
+  'link-target-mismatch': {
+    options: { linkTargetMismatch: true },
+    config: { lint: { linkTargetMismatch: true } },
+    fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+    fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+  },
   'equation-description': {
     options: { equationDescription: true },
     config: { lint: { equationDescription: true } },
@@ -408,6 +415,11 @@ function rulesOf(checks) {
   if (checks.includes('vars')) {
     out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
     out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
+  }
+  if (checks.includes('master')) {
+    out.push({ check: 'master', rule: 'master-missing', short: 'A master-ref names a master doc that is not there', help: 'Point master at the master doc\'s relative address, or add the doc.' });
+    out.push({ check: 'master', rule: 'master-outdated', short: 'A doc is derived from an older version of its master', help: 'Bring the doc up to the master\'s meta.version, then set the master-ref\'s version to it.' });
+    out.push({ check: 'master', rule: 'master-outside', short: 'A master-ref names a master outside the doc\'s folder', help: 'Name a master inside the doc\'s folder, as a relative address such as ./templates/policy.json.' });
   }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });

@@ -99,7 +99,7 @@ test('check --only with --skip, an unknown name, or a rule whose check does not 
   const cases = [
     [['--only', 'lint', '--skip', 'links'], /--only and --skip cannot be used together/],
     [['--rule', 'headin-jump'], /unknown rule "?headin-jump"? in --rule\. Did you mean heading-jump\?/],
-    [['--only', 'linkz'], /unknown check "?linkz"? in --only; the checks: validate, lint, links, budget, structure, image-size, vars, stubs\. Did you mean links\?/],
+    [['--only', 'linkz'], /unknown check "?linkz"? in --only; the checks: validate, lint, links, budget, structure, image-size, vars, master, stubs\. Did you mean links\?/],
     [['--only', 'links', '--rule', 'heading-jump'], /--rule heading-jump is a lint rule, and lint does not run/],
     [['--rule', 'doc-words'], /--rule doc-words is a budget rule, and budget does not run: portable-doc\.json sets no budget/],
     [['--only', 'budget'], /--only budget runs nothing/],

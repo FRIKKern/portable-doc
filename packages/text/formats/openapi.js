@@ -14,7 +14,7 @@ export const format = {
   read: (text, { name, limits } = {}) => fromOpenApi(text, limits, { title: stem(name) }),
   help: `An OpenAPI 3 description (a .json whose root has openapi: 3.x; convert --from openapi) imports as a reference doc:
 info's title, version, description (Markdown) and servers (as text) first; a heading per tag, a heading per operation
-under it with its description, METHOD /path as code, Parameters, Request body and Responses tables and each example as
-json code. A $ref is followed only inside the file; any other stays as text with a notice, never read or fetched.`,
+under it with its description, an api-endpoint block (method, path, params with type and description), Request body
+and Responses tables and each example as json code. A $ref is followed only inside the file; any other stays as text with a notice, never read or fetched.`,
   sample: '{"openapi": "3.0.3", "info": {"title": "Pets", "version": "1.0"}, "paths": {"/pets": {"get": {"summary": "List pets", "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}], "responses": {"200": {"description": "The pets"}}}}}}',
 };

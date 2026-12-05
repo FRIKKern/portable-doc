@@ -20,7 +20,7 @@ import { titleOf } from '../lint-heading-title.js';
 import { localCaptionsText, localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
-import { fixTarget, idMoves, linkedByFile, loadFixed } from '../lint-fix.js';
+import { blocksByFile, fixTarget, idMoves, linkedByFile, loadFixed, targetDocOf } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -133,6 +133,9 @@ headings are left alone, and --fix writes the other form, but not an it's or I'd
 With lint.altRedundant true (the strict profile sets it), alt text opening on "Image of", "Picture of",
 "Screenshot of" or the like, or only "image", is alt-redundant, as screen readers already say "image";
 lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions are left alone.
+With lint.linkTargetMismatch true, a #name link whose words name another heading than the one it
+reaches ("see Installation" linking #configuration) is link-target-mismatch; see, the, section,
+chapter and quotes aside. A ./doc.json#name link is read against that doc when it is linted too.
 With lint.equationDescription true, a display equation with no alt or caption and no paragraph beside it
 saying what it is (one before ending on a colon, or a sentence touching it saying equation, formula or
 where) is equation-description; inline math is left alone. No fix writes the words.
@@ -156,7 +159,7 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             equation-description, alt-long, terms
+             link-target-mismatch, equation-description, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -291,6 +294,8 @@ export async function run(args, given) {
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // A folder or more than one doc with link-target-mismatch on: a ./doc.json#name link is read against that doc when it is among them.
+  const byFile = !one && o.linkTargetMismatch === true && !ignore.has('link-target-mismatch') ? await blocksByFile(inputs, io) : null;
   // heading-repeats-title's fix keeps a heading any doc in the folder links to, so one doc fixed with it on reads its folder's links.
   const titleBy = target && one && inputs[0] !== '-' && o.headingRepeatsTitle === true && !ignore.has('heading-repeats-title') ? await linkedByFile([...new Set([inputs[0], ...docsAndNotes(path.dirname(inputs[0]), config)].map((f) => path.resolve(f)))], io) : null;
   const titleLinked = (file) => titleBy?.get(path.resolve(file)) ?? linkedAnchors(file);
@@ -317,7 +322,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), targetDoc: targetDocOf(byFile, file), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
     stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;

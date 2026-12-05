@@ -31,6 +31,7 @@ import { links } from './link-list.js';
 import { linkEmptyProblems } from './lint-link-empty.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { listLeadInProblems } from './lint-list-leadin.js';
+import { linkMismatchProblems } from './lint-link-mismatch.js';
 import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
 import { proseSentences } from './readability.js';
@@ -43,7 +44,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'equation-description', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'equation-description', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -186,11 +187,13 @@ export function footnoteProblems(blocks, paths, show = String) {
  * checked (api-endpoint-params). `videoCaptions` true to name each video with no captions track, none with meta.silent
  * true, and each local .vtt or .srt track `captionsText(src)` finds missing (null), empty or not parsing (video-captions, off unless true). A link to no address, "#", "#!" or
  * javascript:void(0), or with only zero-width characters for words, is link-empty. `altRedundant` true to name each image whose alt opens on "Image of"
- * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true). `equationDescription` true to name each display
+ * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true); `linkTargetMismatch` true to name each internal link
+ * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
+ * when that doc is linted with this one (link-target-mismatch, off unless true). `equationDescription` true to name each display
  * equation with no alt, caption or paragraph beside it saying what it is (equation-description, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, equationDescription, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, equationDescription, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -363,6 +366,9 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('contractions');
   for (const p of altRedundantProblems(byPath, { altRedundant, altRedundantAdd, altRedundantRemove }, show)) out.push(p);
   mark('alt-redundant');
+  // Vague words (here, read more) are link-vague's.
+  for (const p of linkMismatchProblems(blocks, linked, { on: linkTargetMismatch, targetDoc, skip: (l) => isVague(l.text) }, show)) out.push(p);
+  mark('link-target-mismatch');
   for (const p of equationDescriptionProblems(byPath, equationDescription)) out.push(p);
   mark('equation-description');
   for (const [path, b] of byPath) {
