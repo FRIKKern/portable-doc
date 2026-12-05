@@ -15,7 +15,7 @@ const FS = String.raw`['"\x60](?:node:)?fs(?:\/promises)?['"\x60]`;
 const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`, String.raw`\(\s*${FS}\s*\)`].join('|'));
 
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
-const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'master-ref.js', 'rename-folder.js'];
+const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'lsp-complete-links.js', 'lsp-heading-rename.js', 'lsp-link-hover.js', 'lsp-move-section.js', 'lsp-rename-file.js', 'master-ref.js', 'rename-folder.js'];
 
 // Modules that keep node:fs to find and stat files (the config search walks up from the working folder) but read
 // no file's contents with it: every read goes through readInside.
@@ -137,16 +137,11 @@ const LEGACY = new Set([
   'lsp-baseline.js',
   'lsp-cache.js',
   'lsp-citations.js',
-  'lsp-complete-links.js',
   'lsp-due.js',
   'lsp-fix-all-folder.js',
   'lsp-fix-links-folder.js',
-  'lsp-heading-rename.js',
   'lsp-image-hover.js',
-  'lsp-link-hover.js',
-  'lsp-move-section.js',
   'lsp-navigate.js',
-  'lsp-rename-file.js',
   'lsp-rename-tag.js',
   'lsp-rename-title.js',
   'lsp-report.js',
