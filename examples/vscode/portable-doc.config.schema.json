@@ -134,6 +134,7 @@
               "contractions",
               "alt-redundant",
               "link-target-mismatch",
+              "heading-form",
               "alt-long",
               "terms"
             ]
@@ -359,6 +360,14 @@
         "linkTargetMismatch": {
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
+        },
+        "headingForm": {
+          "enum": [
+            "imperative",
+            "gerund",
+            "consistent"
+          ],
+          "description": "The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -718,6 +727,7 @@
           "contractions",
           "alt-redundant",
           "link-target-mismatch",
+          "heading-form",
           "alt-long",
           "terms"
         ]
