@@ -33,10 +33,11 @@ const kind = (c) => (c === '\u00ad' ? 'a soft hyphen' : BIDI.test(c) ? 'a bidi c
 export const isRtl = (lang) => typeof lang === 'string' && RTL_LANGS.has(lang.toLowerCase().split(/[-_]/)[0]);
 
 // Each hidden character of `s` to tell: { c, at } (at counted in characters from 1). A joiner that writes an
-// emoji or another script is kept, and a bidi control in right-to-left words or a right-to-left doc.
+// emoji or another script is kept, and a bidi control in right-to-left words or a right-to-left doc; code
+// (`bidiOnly`) names every bidi control, Hebrew in a comment or not, for they can make it run other than it reads.
 function hidden(s, rtl, bidiOnly = false) {
   const chars = [...s];
-  const keepBidi = rtl || RTL.test(s);
+  const keepBidi = !bidiOnly && (rtl || RTL.test(s));
   const out = [];
   chars.forEach((c, i) => {
     if (!HIDDEN.test(c)) return;
