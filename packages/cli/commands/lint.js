@@ -114,6 +114,9 @@ With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz.
 English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
 lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
 at a sentence end), versus and compare, and leaves et al., viz. and via to you.
+With lint.altRedundant true (the strict profile sets it), alt text opening on "Image of", "Picture of",
+"Screenshot of" or the like, or only "image", is alt-redundant, as screen readers already say "image";
+lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions are left alone.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -132,7 +135,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, alt-long, terms
+             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, alt-redundant, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -154,7 +157,8 @@ A note is read as import reads it, so block paths in the output are its imported
              set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
-             (a "Figure 3:" label off), give a code block of two lines or more with no language
+             (a "Figure 3:" label off), take a leading "Image of" off alt (lint.altRedundant),
+             give a code block of two lines or more with no language
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),

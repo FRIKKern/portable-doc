@@ -127,6 +127,7 @@
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "alt-redundant",
               "alt-long",
               "terms"
             ]
@@ -312,6 +313,26 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "altRedundant": {
+          "type": "boolean",
+          "description": "true to have alt-redundant warn on alt text that opens on \"Image of\", \"Screenshot of\" or the like, or is only \"image\", which screen readers already announce; lint --fix takes the phrase off. The strict profile sets it. Off when unset."
+        },
+        "altRedundantAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More phrases alt-redundant names at the start of alt text, such as \"diagram of\"."
+        },
+        "altRedundantRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Phrases alt-redundant leaves alone, from its list or lint.altRedundantAdd, such as \"icon of\"."
         }
       },
       "additionalProperties": false,
@@ -641,6 +662,7 @@
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "alt-redundant",
           "alt-long",
           "terms"
         ]
