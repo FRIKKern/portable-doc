@@ -41,7 +41,6 @@ const GAPS = [
   { what: 'a card', why: 'the email writer has no form for a card yet: the whole card, its title, action and media too, is left out', within: 'bp-card' },
   { what: 'a field block', why: 'the email writer has no form for a field block yet: its label and value, an image too, are left out', within: 'bp-field' },
   { what: 'a lineage', why: 'the email writer has no form for a lineage yet: its nodes, their source links too, are left out', within: 'bp-lineage' },
-  { what: 'paper links', why: "the email writer has no form for a paper-links block yet: its title and each paper's link are left out", within: 'bp-plinks' },
   { what: 'a heading at level 4 to 6', why: "the page's heading is the twin of Barkpark's (compose.ex), which writes h1 to h3 and any other level as h2; the email keeps h4 to h6, the same words", level: true },
 ];
 const ROWS = [...INTENDED, ...GAPS];

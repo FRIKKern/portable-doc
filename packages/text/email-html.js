@@ -8,6 +8,7 @@ import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
+import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
 import { texText } from './tex-text.js';
 import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
@@ -191,6 +192,20 @@ function action(b) {
   return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${S.link}">${label}</a>`);
 }
 
+// Paper links as the page's list of them: its title as a heading, its description, then each paper's
+// title, a link when its address is http, https or mailto, with its description and why it matters.
+function paperLinks(b) {
+  const items = paperLinkRefs(b).map(({ href, title, description, reason }) => {
+    const to = emailHref(href);
+    const head = to === null ? escapeHtml(title) : `<a href="${escapeHtml(to)}" style="${S.link}">${escapeHtml(title)}</a>`;
+    const rest = [description, reason && `Why it matters: ${reason}`].filter(Boolean).map(escapeHtml).join(' ');
+    return tag('li', S.li, `<span>${head}${rest ? ` — ${rest}` : ''}</span>`);
+  });
+  if (!items.length) return '';
+  const intro = nonblank(b.description) ? tag('p', S.p, escapeHtml(nonblank(b.description))) : '';
+  return tag('h2', S.h2, escapeHtml(paperLinksTitle(b))) + intro + tag('ul', S.list, items.join(''));
+}
+
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
 const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
@@ -241,6 +256,7 @@ function block(b, depth) {
     case 'table': return table(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
+    case 'paper-links': return paperLinks(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
