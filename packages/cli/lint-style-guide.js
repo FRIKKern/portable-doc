@@ -52,11 +52,14 @@ function offWhy(rule, lint, skip) {
   return set === undefined || set === false ? `off until portable-doc.json sets ${needs}` : null;
 }
 
+// A rule whose rows carry their own severity when lint.severity does not set it (lint-banned-words.js).
+const OWN_SEVERITY = { 'banned-words': 'error' };
+
 /** The rule's own section: what it flags, its fix, severity, options, the team's words, and an example failing and passing. */
 function ruleBlocks(rule, lint) {
   const info = ruleInfo(rule);
   const ex = LINT_EXAMPLES[rule];
-  const blocks = [heading(3, rule), para(`${info.short}.`), para(info.help), para(`Severity: ${lint.severity?.[rule] ?? 'warning'}.`)];
+  const blocks = [heading(3, rule), para(`${info.short}.`), para(info.help), para(`Severity: ${lint.severity?.[rule] ?? OWN_SEVERITY[rule] ?? 'warning'}.`)];
   for (const option of LINT_OPTIONS[rule] ?? []) if (!(rule === 'terms' && option.key === 'terms')) blocks.push(para(optionLine(option, lint)));
   if (rule === 'terms' && lint.terms && typeof lint.terms === 'object') {
     blocks.push(para('The team writes:'), { type: 'table', head: [cell('Instead of'), cell('Write')], rows: Object.entries(lint.terms).map(([from, to]) => [cell(from), cell(String(to))]) });
