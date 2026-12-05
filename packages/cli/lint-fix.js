@@ -52,13 +52,21 @@ export function fixTarget(opts, files, one) {
  * import reads them; stdin and a file that does not read as a doc add no links.
  */
 export async function linkedByFile(files, io) {
-  const docs = [];
+  return anchorLinks([...(await blocksByFile(files, io))].map(([name, blocks]) => ({ name, blocks })), resolved);
+}
+
+/** Each of `files`' resolved path to its doc's blocks, notes read as import reads them; stdin and a file that does not read as a doc left out. */
+export async function blocksByFile(files, io) {
+  const out = new Map();
   for (const file of new Set(files)) {
     const loaded = file === '-' ? null : await load(file, io, { markdown: true });
-    if (loaded && !loaded.failure && isRenderable(loaded.doc)) docs.push({ name: path.resolve(file), blocks: Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks });
+    if (loaded && !loaded.failure && isRenderable(loaded.doc)) out.set(path.resolve(file), Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks);
   }
-  return anchorLinks(docs, resolved);
+  return out;
 }
+
+/** link-target-mismatch over a run of more than one doc: for the doc at `file`, the blocks of the doc of `byFile` (blocksByFile) a relative link goes to, as links --check resolves it. */
+export const targetDocOf = (byFile, file) => (file === '-' || !byFile ? undefined : (href) => byFile.get(resolved(path.resolve(file), href)));
 
 /**
  * id-style over a run of more than one doc: each of `files`' resolved path to { renames: [{ from, to }], keys }, the ids

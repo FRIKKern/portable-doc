@@ -72,6 +72,7 @@ export const LINT_OPTIONS = {
     { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
   ],
   'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -321,6 +322,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { listLeadIn: true } },
     fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
     fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
+  },
+  'link-target-mismatch': {
+    options: { linkTargetMismatch: true },
+    config: { lint: { linkTargetMismatch: true } },
+    fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+    fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

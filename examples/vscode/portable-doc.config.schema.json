@@ -128,6 +128,7 @@
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -317,6 +318,10 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -647,6 +652,7 @@
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]
