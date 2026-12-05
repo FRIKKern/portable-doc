@@ -10,6 +10,7 @@ import path from 'node:path';
 import { LINT_RULES, pointerOffsets } from './check-sarif.js';
 import { settingsOf } from './commands/config.js';
 import { CONFIG_FILE, configChain, parseConfig } from './config.js';
+import { blankJsonc } from './config-jsonc.js';
 import { configSchema } from './config-schema.js';
 import { RULES } from './lint-core.js';
 import { lineStarts, offsetAt, positionAt, rangeAt } from './lsp-text.js';
@@ -158,7 +159,7 @@ function meaningOf(at) {
 
 /** The hover on a key of a portable-doc.json's text: its meaning, default and effective value with its source; null off a key. */
 export function configHover(text, position, file) {
-  const body = text.replace(/^\uFEFF/, '');
+  const body = blankJsonc(text.replace(/^\uFEFF/, ''));
   const shift = text.length - body.length;
   const starts = lineStarts(text);
   const offset = offsetAt(text, starts, position) - shift;
@@ -202,7 +203,7 @@ export function configHover(text, position, file) {
 
 /** Completion in a portable-doc.json's text: the keys of the object `position` is in, with their meanings; rule names in a lint.ignore or lint.only list; null elsewhere. */
 export function configCompletion(text, position) {
-  const body = text.replace(/^\uFEFF/, '');
+  const body = blankJsonc(text.replace(/^\uFEFF/, ''));
   const shift = text.length - body.length;
   const starts = lineStarts(text);
   const offset = offsetAt(text, starts, position) - shift;

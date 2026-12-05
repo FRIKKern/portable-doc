@@ -50,6 +50,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('footnote-overuse')], /^footnote-overuse\s{3,}With portable-doc\.json lint\.footnoteOveruse true, a section .*\(off until portable-doc\.json sets lint\.footnoteOveruse\)$/);
   assert.match(lines[RULES.indexOf('heading-repeats-title')], /^heading-repeats-title\s+--fix\s+With portable-doc\.json lint\.headingRepeatsTitle true .*\(off until portable-doc\.json sets lint\.headingRepeatsTitle\)$/);
   assert.match(lines[RULES.indexOf('latin-abbreviations')], /^latin-abbreviations\s+--fix\s+With portable-doc\.json lint\.latinAbbreviations true, .*\(off until portable-doc\.json sets lint\.latinAbbreviations\)$/);
+  assert.match(lines[RULES.indexOf('image-format')], /^image-format\s{3,}With portable-doc\.json lint\.imageFormat true, an image is BMP, TIFF, HEIC or HEIF .*\(off until portable-doc\.json sets lint\.imageFormat\)$/);
   assert.match(lines[RULES.indexOf('list-lead-in')], /^list-lead-in\s{3,}With portable-doc\.json lint\.listLeadIn true, a list, checklist or table .*\(off until portable-doc\.json sets lint\.listLeadIn\)$/);
   assert.match(lines[RULES.indexOf('video-captions')], /^video-captions\s{3,}A video has no captions track .*\(off until portable-doc\.json sets lint\.videoCaptions\)$/);
   assert.match(lines[RULES.indexOf('contractions')], /^contractions\s+--fix\s+With portable-doc\.json lint\.contractions set, a contraction .*\(off until portable-doc\.json sets lint\.contractions\)$/);
