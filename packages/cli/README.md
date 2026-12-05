@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or a GitBook space: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or azure-devops-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or an Azure DevOps wiki: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1262,6 +1262,7 @@ $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to azure-devops-wiki -o wiki
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1357,6 +1358,15 @@ $ npx portable-doc publish content --to gitbook -o space
   `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
   order, a folder's pages nested under its index doc. `import` reads the
   pages' GitBook blocks back.
+- `--to azure-devops-wiki` writes the git tree of an Azure DevOps wiki:
+  each doc as `<Page-Name>.md`, its title with spaces as hyphens and
+  `-` `%` `#` encoded, a subfolder as its index doc's page with its
+  docs in a folder of that name; contents blocks as `[[_TOC_]]`, diagrams
+  as `::: mermaid`, the rest as `render --format markdown` writes it, each
+  line-leading `:::` and `#<digits>` of the doc's words escaped; a link to
+  a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
+  local image under `.attachments/`; and a `.order` file per folder, its
+  pages in the outline's order.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
