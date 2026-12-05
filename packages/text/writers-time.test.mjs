@@ -4,8 +4,8 @@
 // output per block: fine on the shared cases, minutes on a 500-page manual. Each writer in the
 // registry (scripts/lib/writers.mjs) writes three docs, 20,000 top-level blocks cycled from the shared
 // cases, one table of 2,000 rows by 20 columns, and 5,000 footnotes with 5,000 #links, each within its
-// CPU budget (scripts/lib/cpu-budget.mjs). And its time on the 20,000 blocks is under three times its
-// time on the first 10,000 of them, so doubling the doc does not quadruple the work.
+// CPU budget (scripts/lib/cpu-budget.mjs). And its time on the 20,000 blocks is under eight times its
+// time on the first 5,000 of them, so four times the doc does not take sixteen times the work.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
@@ -26,10 +26,15 @@ const LIMITS = {
 const EXCUSED = [];
 // Under this many ms on the bigger doc, the growth check passes: a few ms of noise is no square.
 const FLOOR_MS = 100;
-const GROWTH = 3;
+// The growth check sets a doc SPREAD times as big against its first part: linear work takes SPREAD
+// times as long, a square SPREAD * SPREAD. GROWTH sits halfway between on a log scale, a factor 2
+// from each. A spread of 2 left only a factor 1.5 (2, 3, 4): one collection pause on a busy runner
+// tripled a time (HTML once: 47 ms on 10,000 blocks, 143 ms on 20,000; Slack 142 ms and 435 ms).
+const SPREAD = 4;
+const GROWTH = 8;
 // Rounds of the growth check before it fails, the best time of each size kept: a collection pause
 // (CPU time counts the collector's threads) can slow one run, a square slows every one.
-const ROUNDS = 3;
+const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
 const cpuMs = (work) => {
@@ -51,7 +56,7 @@ const renamed = (x, round) =>
 const pool = (await fixtureCases()).flatMap((c) => c.blocks).filter((b) => b && typeof b === 'object' && JSON.stringify(b).length <= 4_000);
 const mixed = (n, from = pool) => Array.from({ length: n }, (_, i) => renamed(from[i % from.length], Math.floor(i / from.length)));
 
-const HALF = mixed(BLOCKS / 2);
+const PART = mixed(BLOCKS / SPREAD);
 const WHOLE = mixed(BLOCKS);
 const WHOLE_NAME = `${BLOCKS.toLocaleString('en')} mixed blocks`;
 const DOCS = {
@@ -72,7 +77,7 @@ function notesDoc(n) {
 }
 
 /**
- * Fails naming `name` when `write` on `big` takes GROWTH times or more its time on `small` (half of it),
+ * Fails naming `name` when `write` on `big` takes GROWTH times or more its time on `small` (its first 1/SPREAD),
  * once over `floor` ms: the best time of each over up to ROUNDS rounds. `bigMs`, a time already
  * measured on `big`, is its first.
  */
@@ -85,20 +90,20 @@ function nearLinear(name, write, small, big, { floor = FLOOR_MS, bigMs } = {}) {
     if (round > 1 || bigMs === undefined) b = Math.min(b, cpuMs(() => write(big)));
     if (b < floor || b < GROWTH * a) return;
   }
-  assert.fail(`${name}: ${Math.round(a)} ms of CPU on ${small.length} blocks, ${Math.round(b)} ms on ${big.length}; doubling the doc may take under ${GROWTH} times as long`);
+  assert.fail(`${name}: ${Math.round(a)} ms of CPU on ${small.length} blocks, ${Math.round(b)} ms on ${big.length}; ${big.length / small.length} times the blocks may take under ${GROWTH} times as long`);
 }
 
 /** Every check this test makes of `writer`: each doc within its budget, then near-linear growth. */
 function holds(writer) {
   const limit = LIMITS[writer.name]?.[0] ?? DEFAULT_MS;
   // Warm: the first run of a writer compiles it, which is no part of its growth.
-  writer.write(HALF.slice(0, 500));
+  writer.write(PART.slice(0, 500));
   const took = {};
   for (const [what, blocks] of Object.entries(DOCS)) {
     took[what] = cpuMs(() => writer.write(blocks));
     withinBudget(limit, took[what] * 1000, `${writer.name} on ${what}`);
   }
-  nearLinear(writer.name, writer.write, HALF, WHOLE, { bigMs: took[WHOLE_NAME] });
+  nearLinear(writer.name, writer.write, PART, WHOLE, { bigMs: took[WHOLE_NAME] });
 }
 
 test('the docs are as big as they say', () => {
@@ -134,9 +139,9 @@ test('a writer that rebuilds its output per block fails, named', () => {
     return out;
   };
   const para = (n) => Array.from({ length: n }, (_, i) => ({ type: 'paragraph', text: `Paragraph number ${i} of the planted doc, long enough to count.` }));
-  assert.throws(() => nearLinear('planted', rebuilds, para(2_000), para(4_000), { floor: 20 }), /^AssertionError.*planted: .* doubling the doc/s);
+  assert.throws(() => nearLinear('planted', rebuilds, para(4_000 / SPREAD), para(4_000), { floor: 20 }), /^AssertionError.*planted: .* 4 times the blocks may take under 8 times/s);
   // The same doc written once, by a join, passes.
-  nearLinear('joined', (blocks) => blocks.map((b) => `${b.type} ${b.text}`).join('\n'), para(2_000), para(4_000), { floor: 20 });
+  nearLinear('joined', (blocks) => blocks.map((b) => `${b.type} ${b.text}`).join('\n'), para(4_000 / SPREAD), para(4_000), { floor: 20 });
 });
 
 for (const writer of WRITERS) {
