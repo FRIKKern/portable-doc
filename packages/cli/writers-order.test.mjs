@@ -160,8 +160,12 @@ test('each pins file is a golden\'s or one of the docs above, so a golden taken 
   const stale = fs.readdirSync(PINS).filter((f) => !docs.has(f));
   if (WRITE_PINS) for (const f of stale) fs.rmSync(new URL(f, PINS));
   else assert.deepEqual(stale, [], `pins with no golden in ${PINS_SHOWN}; a golden was taken out or renamed`);
-  // No skip-pass: every doc has its file.
+  // No skip-pass: every doc has its file, and every line in it is one a test above checks.
   for (const doc of docs) assert.ok(fs.existsSync(new URL(doc, PINS)), `${PINS_SHOWN}${doc} is missing`);
+  for (const f of fs.readdirSync(PINS).filter((name) => docs.has(name))) {
+    const strange = fs.readFileSync(new URL(f, PINS), 'utf8').split('\n').filter(Boolean).filter((line) => !/^(format|writer|options|print) [^=]+=/.test(line));
+    assert.deepEqual(strange, [], `${PINS_SHOWN}${f} holds lines no test checks`);
+  }
 });
 
 const ROWS_DIGEST = '6cebac8aee343c0cf6e9c703d4218a547fb1a6f52146b1c59357ba73972f5f0d';
