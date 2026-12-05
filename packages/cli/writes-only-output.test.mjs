@@ -20,6 +20,8 @@ const ROWS = [
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
   ['approve', ['approve', 'guide.json', '--by', 'Ana'], ['guide.json']],
+  ['lock', ['lock', 'guide.json#/blocks/0', '--reason', 'approved'], ['guide.json']],
+  ['unlock', ['unlock', 'guide.json#/blocks/0'], ['guide.json']],
   ['badge', ['badge', 'guide.json', '--metric', 'problems', '-o', 'out/problems.svg'], ['out/']],
   ['badge', ['badge', 'guide.json', '--metric', 'docs,a11y', '-o', 'out/badges'], ['out/']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],

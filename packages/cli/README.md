@@ -110,6 +110,8 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
+| [`lock <file#target> [--section] [--reason <text>] [--date <date>] [--list]`](#locking-blocks) | freeze a block or a whole section, named by anchor, id or path, with a reason; or list the locked blocks |
+| [`unlock <file#target> [--section]`](#unlocking-blocks) | take a lock off a block or a whole section, and its recorded reason |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
@@ -4403,6 +4405,40 @@ takes that is unapproved or stale, with who approved it and when
 (`--skip approval` leaves it out). This is a record, not a signature:
 nothing is signed or sent anywhere, and whoever can edit a doc can edit its
 record, so pair it with your forge's reviews.
+
+## Locking blocks
+
+```console
+$ npx portable-doc lock 'guide.json#install' --section --reason 'approved by counsel'
+guide.json: locked 4 blocks at install
+$ npx portable-doc lock --list .
+```
+
+Approved legal or policy text is frozen by setting `locked` on its blocks;
+`lock` does that without hand-editing JSON. `lock guide.json#legal` sets
+`locked: true` on the block the target names: a heading's `#anchor` (as
+`render --heading-ids` writes it), any block's id, or a block path such as
+`guide.json#/blocks/4`. `--section` locks the heading and every block up to
+the next heading as high, as `section` cuts it. `--reason` keeps why in
+`meta.locks`, keyed by the block's id (its path when it has none), as
+`{ reason, date }` (`--date` sets the day, today when not given), which the
+editor's hover on a locked block shows. A target the doc has not exits 2 and
+names the closest. `unlock guide.json#legal` (`--section` for the whole
+section) takes the locks and their reasons off again. `lock --list docs`
+names every locked block under the folder with its doc, path, first words
+and reason.
+
+## Unlocking blocks
+
+```console
+$ npx portable-doc unlock 'guide.json#install' --section
+guide.json: unlocked 4 blocks at install
+```
+
+`unlock` takes off what `lock` put on: `locked` on the block the target
+names (a heading's `#anchor`, a block id or a block path), or with
+`--section` on every block of that heading's section, and their entries in
+`meta.locks`. A target the doc has not exits 2 and names the closest.
 
 ## Report
 
