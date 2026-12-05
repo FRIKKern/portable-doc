@@ -718,6 +718,32 @@
         }
       },
       "additionalProperties": false
+    },
+    "site": {
+      "type": "object",
+      "description": "Settings for the pages render --standalone writes.",
+      "properties": {
+        "feedback": {
+          "type": "object",
+          "description": "A \"Was this page helpful?\" prompt at the end of each render --standalone page, its Yes and No plain links from one of these; the page sends nothing. meta.feedback false leaves it off a doc.",
+          "properties": {
+            "email": {
+              "type": "string",
+              "pattern": "^[^\\s@?#&,;:<>\"]+@[^\\s@?#&,;:<>\"/]+$",
+              "description": "The address Yes and No write to: a mailto: link whose subject is the page's title and the answer."
+            },
+            "issueUrl": {
+              "type": "string",
+              "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)",
+              "description": "An http, https or mailto address Yes and No open, {title} the doc's title, {path} its path from the repo's root, {url} the page's --base-url address and {answer} the answer, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}%20{answer}\"."
+            }
+          },
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

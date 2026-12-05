@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, SITE_KEYS, FEEDBACK_KEYS, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -197,6 +197,16 @@ export function configSchema() {
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
       editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
       issueUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', description: 'An http or https address of a page\'s Report a problem with this page link, {title} the doc\'s title, {path} its path from the repo\'s root and {url} the page\'s --base-url address, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}&body={url}": render --standalone shows it beside Edit this page.' },
+      site: object(SITE_KEYS, {
+        feedback: {
+          ...object(FEEDBACK_KEYS, {
+            email: { type: 'string', pattern: '^[^\\s@?#&,;:<>"]+@[^\\s@?#&,;:<>"/]+$', description: 'The address Yes and No write to: a mailto: link whose subject is the page\'s title and the answer.' },
+            issueUrl: { type: 'string', pattern: '^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)', description: 'An http, https or mailto address Yes and No open, {title} the doc\'s title, {path} its path from the repo\'s root, {url} the page\'s --base-url address and {answer} the answer, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}%20{answer}".' },
+          }, 'A "Was this page helpful?" prompt at the end of each render --standalone page, its Yes and No plain links from one of these; the page sends nothing. meta.feedback false leaves it off a doc.'),
+          minProperties: 1,
+          maxProperties: 1,
+        },
+      }, 'Settings for the pages render --standalone writes.'),
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },
