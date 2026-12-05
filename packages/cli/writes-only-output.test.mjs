@@ -72,6 +72,8 @@ const ROWS = [
   ['table', ['table', 'prices.json', 'prices', 'sort', 'Price', '--write'], ['prices.json']],
   ['related', ['related', 'guide.json', 'notes.json', '--write'], ['guide.json', 'notes.json']],
   ['redact', ['redact', 'guide.json', '-o', 'out/guide.json'], ['out/']],
+  ['lock', ['lock', 'guide.json#install', '--section', '--reason', 'approved'], ['guide.json']],
+  ['unlock', ['unlock', 'locked.json#top'], ['locked.json'], { files: { 'locked.json': JSON.stringify({ meta: { locks: { top: { reason: 'approved' } } }, blocks: [{ type: 'heading', id: 'top', level: 1, text: 'Top', locked: true }] }) } }],
   ['tags', ['tags', '--rename', 'harbour', 'port', 'notes.json', '--write'], ['notes.json']],
   ['tags', ['tags', '.', '--index', '--out', 'out'], ['out/']],
   ['tasks', ['tasks', 'guide.json', '--ics', '-o', 'out/tasks.ics'], ['out/']],

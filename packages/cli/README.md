@@ -92,6 +92,8 @@ published before `@portable-doc/cli`.
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
+| [`lock <file>#<block> [--section] [--reason <text>] [--list]`](#lock) | lock a block, or a heading's whole section, so approved text stays as it is, with the reason kept; or list the locked blocks |
+| [`unlock <file>#<block> [--section]`](#unlock) | unlock a block, or a heading's whole section, locked by lock, and drop its kept reason |
 | [`append <doc> [--from <file>] [--under <heading>]`](#append) | add Markdown, HTML or text from stdin or a file to a doc, at its end or under a named heading |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`table <file> <id-or-path> <action>`](#table) | sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates |
@@ -3073,6 +3075,39 @@ get fresh ids, never one the doc has, each named on stderr with the import's
 notices. A result that does not validate is refused, exit 1, and nothing is
 written. The new doc goes to stdout, to `-o`, or back to the file with
 `--write`.
+
+## Lock
+
+```console
+$ npx portable-doc lock guide.json#install --section --reason "Approved by counsel"
+guide.json: locked 2 blocks at install, reason kept
+$ npx portable-doc lock --list docs
+no locked blocks
+$ npx portable-doc unlock guide.json#install --section
+guide.json: unlocked 2 blocks at install
+```
+
+Approved legal or policy text is frozen by setting `locked` on its blocks, which
+the editor's `lsp` then warns on when edited. `lock` sets it without editing JSON:
+on one block, named after the `#` by a heading's anchor or id (as `section` names
+it), any block's id or a block path such as `/blocks/4`, or with `--section` on the
+heading and every block of its section. `--reason` keeps why in `meta.locks`, under
+the block's id (else its path), with the day (`--date YYYY-MM-DD`, default today).
+A name the doc has not exits 2 and names the closest. The doc is rewritten as
+`format` lays it out, and only when it still validates. `unlock` takes the lock
+and its reason off again. `lock --list` prints each locked block in the docs or
+folders given, with its doc, path, first words and reason.
+
+## Unlock
+
+```console
+$ npx portable-doc unlock guide.json#install
+guide.json: nothing to unlock, 1 block at install not locked
+```
+
+`unlock` takes `locked` off a block that `lock` locked, named the same way, or
+with `--section` off the heading and every block of its section, and drops its
+reason from `meta.locks`. A block not locked is left as it is.
 
 ## Append
 
