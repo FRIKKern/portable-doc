@@ -173,24 +173,34 @@ function card(b, ctx) {
 
 /* ── pipeline and stage ── */
 
+/**
+ * A pipeline's nodes in order as the React renderer reads them (core.ts pnodeShown): each its title,
+ * kind and notes (detail, files, source text); a node with none of them is left out. The email and
+ * chat writers read it too.
+ */
+export const pipelineNodes = (b) =>
+  asList(isMap(b) ? b.nodes : undefined)
+    .map((n) => (isMap(n) ? n : {}))
+    .map((n) => ({ title: str(n.title), kind: str(n.kind), notes: [str(n.detail), str(n.files), typeof n.source === 'string' ? n.source : ''].filter(Boolean) }))
+    .filter((n) => n.title !== '' || n.kind !== '' || n.notes.length);
+
 function nodeLine(n, ctx) {
-  const title = titled(ctx, str(n.title));
-  const kind = ctx.text(str(n.kind), { oneLine: true });
+  const title = titled(ctx, n.title);
+  const kind = ctx.text(n.kind, { oneLine: true });
   const head = [title, kind && `(${kind})`].filter(Boolean).join(' ');
-  const rest = [str(n.detail), str(n.files), typeof n.source === 'string' ? n.source : '']
-    .filter(Boolean)
-    .map((s) => ctx.text(s, { oneLine: true }));
+  const rest = n.notes.map((s) => ctx.text(s, { oneLine: true }));
   return [head, rest.join(' · ')].filter(Boolean).join(' — ');
 }
 
-const pipeline = (b, ctx) => ctx.list(shown(asList(b.nodes).map((n) => nodeLine(isMap(n) ? n : {}, ctx))), { ordered: true });
+const pipeline = (b, ctx) => ctx.list(shown(pipelineNodes(b).map((n) => nodeLine(n, ctx))), { ordered: true });
 
 function stage(b, ctx) {
   const field = (name) => {
     const els = isMap(b.slots) ? asList(b.slots[name]) : [];
     return els.length ? els.map((e) => (isMap(e) ? str(e.text) : str(e))).join('') : b[name];
   };
-  return nodeLine({ kind: field('kind'), title: field('title'), detail: field('detail'), files: b.files, source: b.source }, ctx);
+  const [node] = pipelineNodes({ nodes: [{ kind: field('kind'), title: field('title'), detail: field('detail'), files: b.files, source: b.source }] });
+  return node ? nodeLine(node, ctx) : '';
 }
 
 /* ── paper links ── */

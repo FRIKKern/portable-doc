@@ -40,16 +40,23 @@ function sourceRef(ref) {
   return null;
 }
 
-/** One "Source: …" line for the datum-bearing items, deduped in first-use order. */
-function sources(ctx, items, dflt, isDatum) {
+/** The distinct source refs of the datum-bearing items, in first-use order: each { raw, label, href }. */
+export function sourceRefs(items, dflt, isDatum) {
   const seen = new Map();
   for (const it of items) {
     if (!isDatum(it)) continue;
     const ref = sourceRef(shown(get(it, 'source')) || dflt);
     if (ref && !seen.has(ref.raw)) seen.set(ref.raw, ref);
   }
-  if (!seen.size) return '';
-  const refs = [...seen.values()].map((r) => (r.href === null ? one(ctx, r.label) : ctx.md ? ctx.link(one(ctx, r.label), r.href) : r.href));
+  return [...seen.values()];
+}
+
+/** One "Source: …" line for the datum-bearing items, deduped in first-use order. */
+const sources = (ctx, items, dflt, isDatum) => refsLine(ctx, sourceRefs(items, dflt, isDatum));
+
+function refsLine(ctx, found) {
+  if (!found.length) return '';
+  const refs = found.map((r) => (r.href === null ? one(ctx, r.label) : ctx.md ? ctx.link(one(ctx, r.label), r.href) : r.href));
   return `${refs.length > 1 ? 'Sources' : 'Source'}: ${refs.join(' · ')}`;
 }
 
@@ -101,19 +108,30 @@ function stats(b, ctx) {
 
 /* ── duel, lineage ── */
 
-function duel(b, ctx) {
+/**
+ * A duel as the React renderer reads it (dataviz.ts duel): its two legends, its rows with a label
+ * or a value, each value with its unit, a Change column when any row has a delta, and its source
+ * refs; null when a legend or every row is missing. The email and chat writers read it too.
+ */
+export function duelOf(b) {
   const a = shown(get(b, 'legendA'));
   const z = shown(get(b, 'legendB'));
-  const rows = asList(get(b, 'rows'))
+  const kept = asList(get(b, 'rows'))
     .filter(isMap)
     .filter((r) => ['label', 'valueA', 'valueB'].some((k) => shown(get(r, k)) !== ''));
-  if (!rows.length || a === '' || z === '') return noData('duel');
+  if (!kept.length || a === '' || z === '') return null;
   const withUnit = (r, k) => [shown(get(r, k)), shown(get(r, 'unit'))].filter(Boolean).join(' ');
-  const hasDelta = rows.some((r) => shown(get(r, 'delta')) !== '');
-  const head = ['', a, z, ...(hasDelta ? ['Change'] : [])].map((s) => one(ctx, s));
-  const body = rows.map((r) => [shown(get(r, 'label')), withUnit(r, 'valueA'), withUnit(r, 'valueB'), ...(hasDelta ? [shown(get(r, 'delta'))] : [])].map((s) => one(ctx, s)));
+  const rows = kept.map((r) => ({ label: shown(get(r, 'label')), valueA: withUnit(r, 'valueA'), valueB: withUnit(r, 'valueB'), delta: shown(get(r, 'delta')) }));
   const isDatum = (r) => shown(get(r, 'valueA')) !== '' || shown(get(r, 'valueB')) !== '';
-  return paras(tableOut(head, body, ctx.md), sources(ctx, rows, shown(get(b, 'sourceDefault')), isDatum));
+  return { a, z, rows, hasDelta: rows.some((r) => r.delta !== ''), refs: sourceRefs(kept, shown(get(b, 'sourceDefault')), isDatum) };
+}
+
+function duel(b, ctx) {
+  const d = duelOf(b);
+  if (d === null) return noData('duel');
+  const head = ['', d.a, d.z, ...(d.hasDelta ? ['Change'] : [])].map((s) => one(ctx, s));
+  const body = d.rows.map((r) => [r.label, r.valueA, r.valueB, ...(d.hasDelta ? [r.delta] : [])].map((s) => one(ctx, s)));
+  return paras(tableOut(head, body, ctx.md), refsLine(ctx, d.refs));
 }
 
 function lineage(b, ctx) {

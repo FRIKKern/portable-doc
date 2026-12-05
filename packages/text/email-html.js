@@ -11,6 +11,8 @@ import { fieldOf } from './read-aliases.js';
 import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
 import { texText } from './tex-text.js';
 import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
+import { duelOf } from './blocks-data.js';
+import { pipelineNodes } from './blocks-layout.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -220,6 +222,29 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+const words = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+
+// A duel as the page's comparison table: a blank corner, then its two legends (and Change when a row
+// has a delta) over one row per label, then its sources, an https one a link as on the page.
+function duel(b) {
+  const d = duelOf(b);
+  if (d === null) return '';
+  const head = ['', d.a, d.z, ...(d.hasDelta ? ['Change'] : [])];
+  const rows = d.rows.map((r) => [r.label, r.valueA, r.valueB, ...(d.hasDelta ? [r.delta] : [])]);
+  if (!d.refs.length) return table({ head, rows });
+  const refs = d.refs.flatMap((r, i) => [...(i ? [words(' · ')] : []), words(r.label, r.href === null ? undefined : [{ type: 'link', href: r.href }])]);
+  return table({ head, rows }) + tag('p', S.p, inline([words(`${d.refs.length > 1 ? 'Sources' : 'Source'}: `), ...refs]));
+}
+
+// A pipeline as an ordered list of its stages in order: each title bold, its kind in brackets, its notes after a dash.
+function pipeline(b, depth) {
+  const items = pipelineNodes(b).map((n) => {
+    const rest = [n.kind && `(${n.kind})`, n.notes.length ? `— ${n.notes.join(' · ')}` : ''].filter(Boolean).join(' ');
+    return { content: [...(n.title ? [words(n.title, ['bold'])] : []), ...(rest ? [words(n.title ? ` ${rest}` : rest)] : [])] };
+  });
+  return list({ items }, depth, true);
+}
+
 /**
  * A task board or list's stored snapshot (never a query): the list's title and counts, then each
  * status as a bold label and count over its tasks, each ticked (☑) when done, else a box (☐).
@@ -257,6 +282,8 @@ function block(b, depth) {
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
+    case 'duel': return duel(b);
+    case 'pipeline': return pipeline(b, depth);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

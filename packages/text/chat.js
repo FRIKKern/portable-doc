@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
-// Headings become bold lines, tables aligned text in a code fence, images their alt and address,
-// a terminal its title, its code in a fence and its footer.
+// Headings become bold lines, tables aligned text in a code fence, a duel a list item per row,
+// images their alt and address, a terminal its title, its code in a fence and its footer.
 // Any other block (a diagram, a stat, tabs, steps, a footnote) is its words as the plain-text
 // writer (toPlainText) writes them, escaped, so the word test (writers-keep-words.test.mjs) holds
 // these messages to the same words.
@@ -15,6 +15,7 @@ import { emailHref } from './email-html.js';
 import { codeValue, inlineText, leafValue } from './inline.js';
 import { texText } from './tex-text.js';
 import { toPlainText } from './index.js';
+import { duelOf } from './blocks-data.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -143,6 +144,17 @@ function table(f, b) {
   return { fence: '', lines };
 }
 
+// Chat has no tables, and a duel's aligned columns lose their blank corner there: each row is a
+// list item, its label bold, then each legend with its value (and its change), then its sources.
+function duel(f, b) {
+  const d = duelOf(b);
+  if (d === null) return asText(f, b);
+  const pair = (legend, value) => value && `${f.esc(legend)}: ${f.esc(value)}`;
+  const rows = d.rows.map((r) => `${f.bullet} ${[r.label && f.bold(f.esc(r.label)), [pair(d.a, r.valueA), pair(d.z, r.valueB), pair('Change', r.delta)].filter(Boolean).join(' · ')].filter(Boolean).join(' — ')}`);
+  const refs = d.refs.map((r) => (r.href === null ? f.esc(r.label) : f.link(f.url(r.href), f.esc(r.label))));
+  return [...rows, ...(refs.length ? [`${refs.length > 1 ? 'Sources' : 'Source'}: ${refs.join(' · ')}`] : [])].join('\n');
+}
+
 function block(f, b, depth = 0) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
   const type = str(b.type);
@@ -180,6 +192,7 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    case 'duel': return duel(f, b);
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
