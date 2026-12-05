@@ -12,14 +12,16 @@
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
 // with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. A link to no
-// address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. An api-endpoint
+// method in lower case is uppercased, and a {placeholder} of its path no param names gets a path param stub.
+// A link to no address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
+import { fixApiEndpoints } from './lint-api-endpoint.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixListSequences } from './lint-list-sequence.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
@@ -161,6 +163,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const unwrapped = skip.has('link-empty') ? [] : fixEmptyLinks(blocks);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
+  // Before empty paragraphs go too; it only sets a method and adds params, so it moves no block.
+  const endpoints = skip.has('api-endpoint-params') ? [] : fixApiEndpoints(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography')) || (prose.futureTense === true && !skip.has('future-tense')) || (prose.latinAbbreviations === true && !skip.has('latin-abbreviations'));
   const before = wording ? anchors(outline(blocks)) : [];
@@ -214,5 +218,6 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of unwrapped) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
+  for (const fix of endpoints) fixes.push(fix);
   return { blocks, fixes, left: [...vague.left, ...code.left] };
 }
