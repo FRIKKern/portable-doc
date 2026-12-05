@@ -17,7 +17,9 @@ export function readBaseline(file) {
     // As itself in its folder by real path: a baseline that is a symlink out of it is not read.
     data = JSON.parse(readInside(path.dirname(path.resolve(file)), path.resolve(file), { encoding: 'utf8', max: MAX_ASSET_BYTES }));
   } catch (error) {
-    return { error: `${shown(file)}: cannot be read as a baseline (${shown(error.message)}); check --write-baseline ${shown(file)} writes one` };
+    // Not the parser's message: it quotes the file's first bytes, and a config can name any file as its baseline.
+    const why = error instanceof SyntaxError ? 'not JSON' : shown(error.message);
+    return { error: `${shown(file)}: cannot be read as a baseline (${why}); check --write-baseline ${shown(file)} writes one` };
   }
   return baselineOf(data, file);
 }
