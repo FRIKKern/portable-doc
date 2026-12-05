@@ -22,7 +22,7 @@ import { UsageError } from './usage-error.js';
 import { varsWrong } from './vars.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal', 'extends', 'kinds', 'redact', 'versions', 'vars', 'root', 'editUrl', 'translations', 'issueUrl', 'codelists'];
 // redact: allow, the strings portable-doc redact never takes out.
 export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
@@ -57,10 +57,12 @@ const ALLOW_HOST = /^(?:(?:\*\.)?[^\s/:*@?#[\]]+|\[[0-9a-f:.]+\])$/i;
 const editUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && v.includes('{path}') && URL.canParse(v.replaceAll('{path}', 'x'));
 // issueUrl: an http or https address, {title}, {path} and {url} filled in (each URL-encoded) before it is parsed.
 const issueUrlOk = (v) => typeof v === 'string' && /^https?:\/\/[^\s/?#]/i.test(v) && URL.canParse(v.replace(/\{(?:title|path|url)\}/g, 'x'));
+// A codelists file: a path from this file's folder, never from the root nor an address; codelists.js reads it inside the repo only.
+const relPath = (v) => typeof v === 'string' && v !== '' && !/^([a-z][a-z\d+.-]*:|[\\/])/i.test(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions, vars, editUrl, translations, issueUrl, codelists },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -204,9 +206,12 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   // issueUrl: where a page's Report a problem link goes, {title}, {path} and {url} the page's own.
   const issueUrl = data.issueUrl ?? null;
   if (issueUrl !== null && !issueUrlOk(issueUrl)) throw bad('"issueUrl" must be an http or https address, {title}, {path} and {url} filled in, such as "https://forge.example.com/issues/new?title={title}"', ['issueUrl']);
+  // codelists: each codelist id to the JSON file of its [{ code, label }], which render and check read (codelists.js).
+  const codelists = data.codelists ?? null;
+  if (codelists !== null && !(isMap(codelists) && Object.values(codelists).every(relPath))) throw bad('"codelists" must map each codelist id to a JSON file in the repo, from this file\'s folder, such as { "countries": "codelists/countries.json" }', ['codelists']);
   const translations = data.translations ?? {};
   if (!isMap(translations)) throw bad('"translations" must be an object such as { "layout": "folders" }', ['translations']);
   for (const key of Object.keys(translations)) if (!TRANSLATION_KEYS.includes(key)) throw bad(`unknown key "translations.${shown(key)}"; the translations keys: ${TRANSLATION_KEYS.join(', ')}`, ['translations', key], closest(key, TRANSLATION_KEYS));
   if (translations.layout !== undefined && !TRANSLATION_LAYOUTS.includes(translations.layout)) throw bad(`"translations.layout" must be ${TRANSLATION_LAYOUTS.map((l) => `"${l}"`).join(' or ')}`, ['translations', 'layout']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl };
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, kinds, redact, versions: versions && { folders: versions.folders, latest: versions.latest ?? 'latest' }, vars, editUrl, translations, issueUrl, codelists };
 }

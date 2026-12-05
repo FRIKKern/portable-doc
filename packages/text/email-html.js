@@ -9,7 +9,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
-import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
+import { codelistText, groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -241,6 +241,8 @@ function block(b, depth) {
     case 'table': return table(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
+    // A codelist value as plain text writes it: "Country: Norway (NO)".
+    case 'codelist': return tag('p', S.p, escapeHtml(nonblank(b.label) === '' ? codelistText(b) : `${nonblank(b.label)}: ${codelistText(b)}`));
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

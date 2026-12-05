@@ -23,6 +23,7 @@ import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
+import { withCodelistLabels } from '../codelists.js';
 import { varsFor } from '../config.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
@@ -278,6 +279,8 @@ export async function run(args, io) {
   let doc = fillVars(input.doc, varsFor(io.varsFrom ?? files[0] ?? '-')).doc;
   // Each master-ref is a line "Based on <master title> v<version>" linking the master, in every format.
   doc = withBasedOn(doc, files[0] ?? '-');
+  // A codelist value with no stored label takes its list's label, from portable-doc.json's codelists.
+  doc = withCodelistLabels(doc, io.varsFrom ?? files[0] ?? '-');
   if (opts.section !== undefined) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;

@@ -4076,6 +4076,15 @@ runs when a doc holds a master-ref, or when `--only` or `--rule` names it;
 Policy template v2.0.0" (the master's title) linking it,
 and `links` and `graph` count it as a link.
 
+A `codelist` block holds a value from a controlled list. When
+portable-doc.json's `codelists` maps a list's id to a JSON file of
+`[{ "code": "NO", "label": "Norway" }]` in the repo (read, never fetched; at
+most 1 MB), `codelist` reports `codelist-unknown` for a value not in its list
+and `codelist-label` for a stored label the list labels otherwise. It runs
+when a doc holds a codelist and `codelists` is set; `--skip codelist` leaves
+it out. `render` fills a missing label from the list, and every text format
+writes the value as its label and code, "Norway (NO)".
+
 ```json
 { "vars": { "product": "Acme", "version": "2.3" } }
 ```

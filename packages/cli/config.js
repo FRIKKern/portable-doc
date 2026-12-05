@@ -69,7 +69,8 @@ export function kindsOf(config) {
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
  * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
- * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. versions is
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. codelists maps each codelist id to its
+ * list file, resolved from the file's folder (codelists.js reads it), null when unset. versions is
  * { folders, latest }, the version folders from the file's folder (each must be one), oldest first, null when unset. extends, a profile or a shared
  * file (sharedConfig), is merged under the file's own keys first, so every reader gets the merged settings. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  * Each portable-doc.json above the nearest, up to the git root or one saying "root": true, is layered under it (layered).
@@ -135,7 +136,7 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
     }
     if (!stat?.isDirectory()) throw Object.assign(new UsageError(`${name}: versions.folders names ${shown(folder)}, which is not a folder`), { at: ['versions', 'folders'] });
   }
-  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }), layers };
+  const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), codelists: parsed.codelists && Object.fromEntries(Object.entries(parsed.codelists).map(([id, p]) => [id, at(p)])), ...(profile === undefined ? {} : { profile }), layers };
   return { config, sources };
 }
 
@@ -283,6 +284,7 @@ function sharedConfig(root, dir) {
     const moved = (p) => path.relative(dir, path.resolve(path.dirname(real), p)) || '.';
     const out = { ...data };
     for (const key of PATH_KEYS) if (typeof out[key] === 'string') out[key] = moved(out[key]);
+    if (isMap(out.codelists)) out.codelists = Object.fromEntries(Object.entries(out.codelists).map(([id, p]) => [id, typeof p === 'string' ? moved(p) : p]));
     if (out.lint?.terms !== undefined || out.lint?.dictionaries !== undefined) {
       out.lint = { ...out.lint, ...(lint.terms === undefined ? {} : { terms: lint.terms }) };
       if (out.lint.dictionaries) out.lint.dictionaries = out.lint.dictionaries.map((d) => (typeof d === 'string' ? moved(d) : d));

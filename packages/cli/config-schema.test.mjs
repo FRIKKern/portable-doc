@@ -36,6 +36,7 @@ const every = {
   root: true,
   editUrl: 'https://forge.example.com/edit/main/{path}',
   issueUrl: 'https://forge.example.com/issues/new?title={title}&body={url}',
+  codelists: { countries: 'codelists/countries.json' },
 };
 const keys = (o) => Object.keys(o).sort();
 
