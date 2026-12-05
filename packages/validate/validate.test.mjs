@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
 
@@ -522,7 +523,7 @@ test(`100,000 too_deep siblings give the first ${MAX_ERRORS} errors and more: 99
   const started = process.cpuUsage();
   const result = validate(doc);
   const { user, system } = process.cpuUsage(started);
-  assert.ok((user + system) / 1000 < 1000, `${Math.round((user + system) / 1000)} ms of CPU`);
+  withinBudget(1000, user + system, '100,000 too_deep siblings');
   assert.equal(MAX_ERRORS, 1000);
   assert.equal(result.errors.length, MAX_ERRORS);
   assert.equal(result.more, 100_000 - MAX_ERRORS);
