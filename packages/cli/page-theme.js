@@ -2,7 +2,9 @@
 // `portable-doc render --format html --standalone --theme <t> --css <file>`: the page's colours, fonts and
 // spacing as CSS custom properties (--pd-*), a light and a dark set. auto follows the reader's
 // prefers-color-scheme, light and dark force one, print is the light set with the print rules (as --print
-// writes them) on screen too. Code blocks, callouts, tables and the contents list read only the properties,
+// writes them) on screen too, contrast is black on white at 7:1 or more with underlined links, bordered code
+// and callouts and thick focus outlines; auto turns to it under prefers-contrast: more, and under
+// forced-colors: active every page takes the system's colours. Code blocks, callouts, tables and the contents list read only the properties,
 // so a team stylesheet (--css, inlined after this sheet) overrides any of them. --template pages get the
 // same sheet as {{themeCss}}.
 
@@ -12,7 +14,7 @@ import { printStyle } from './print-page.js';
 import { readWords } from './shared.js';
 import { shown } from './words.js';
 
-export const THEMES = ['light', 'dark', 'auto', 'print'];
+export const THEMES = ['light', 'dark', 'auto', 'print', 'contrast'];
 
 const TONES = ['info', 'success', 'warning', 'danger', 'neutral'];
 
@@ -30,6 +32,11 @@ export const PALETTES = {
   },
   print: {
     bg: '#ffffff', 'bg-deep': '#f2f2f2', ink: '#000000', 'ink-soft': '#3d3d3d', accent: '#1a1a80', rule: '#999999', 'code-bg': '#f2f2f2', 'code-ink': '#000000',
+    'info-bg': '#ffffff', 'info-fg': '#000000', 'success-bg': '#ffffff', 'success-fg': '#000000', 'warning-bg': '#ffffff', 'warning-fg': '#000000',
+    'danger-bg': '#ffffff', 'danger-fg': '#000000', 'neutral-bg': '#ffffff', 'neutral-fg': '#000000',
+  },
+  contrast: {
+    bg: '#ffffff', 'bg-deep': '#ffffff', ink: '#000000', 'ink-soft': '#000000', accent: '#00008b', rule: '#000000', 'code-bg': '#ffffff', 'code-ink': '#000000',
     'info-bg': '#ffffff', 'info-fg': '#000000', 'success-bg': '#ffffff', 'success-fg': '#000000', 'warning-bg': '#ffffff', 'warning-fg': '#000000',
     'danger-bg': '#ffffff', 'danger-fg': '#000000', 'neutral-bg': '#ffffff', 'neutral-fg': '#000000',
   },
@@ -65,13 +72,37 @@ ${TONES.map((t) => `  --bp-tone-${t}-bg: var(--pd-${t}-bg); --bp-tone-${t}-fg: v
 .bp-paper-surface th { background: var(--pd-bg-deep); }
 nav, .pd-contents { color: var(--pd-ink); font-family: var(--pd-font); }`;
 
-/** The theme's stylesheet: the properties (dark under prefers-color-scheme for auto), then the rules reading them. */
+// The contrast theme's rules on top: links underlined, code, callouts and tables bordered rather than tinted,
+// focus outlines thick.
+const CONTRAST_RULES = `.bp-paper-surface a, nav a, .pd-contents a { text-decoration: underline; text-decoration-thickness: 0.12em; text-underline-offset: 0.18em; }
+.bp-paper-surface pre, .bp-paper-surface .bp-codeblock, .bp-paper-surface .bp-callout { border: 2px solid var(--pd-rule); background: var(--pd-bg); color: var(--pd-ink); }
+.bp-paper-surface th { background: var(--pd-bg); }
+:focus-visible, a:focus, button:focus, summary:focus { outline: 3px solid var(--pd-ink); outline-offset: 2px; }`;
+
+const indented = (css) => css.replace(/^/gm, '  ');
+
+// Under forced colours the system's colours come through: the properties name system colour keywords, and
+// no background image stays behind the text.
+const SYSTEM = {
+  bg: 'Canvas', 'bg-deep': 'Canvas', ink: 'CanvasText', 'ink-soft': 'CanvasText', accent: 'LinkText', rule: 'CanvasText', 'code-bg': 'Canvas', 'code-ink': 'CanvasText',
+  ...Object.fromEntries(TONES.flatMap((t) => [[`${t}-bg`, 'Canvas'], [`${t}-fg`, 'CanvasText']])),
+};
+const FORCED = `@media (forced-colors: active) {\n  :root {\n${props(SYSTEM, '    ')}\n  }\n  * { background-image: none !important; }\n${indented(CONTRAST_RULES)}\n}`;
+
+/**
+ * The theme's stylesheet: the properties (for auto, dark under prefers-color-scheme and contrast under
+ * prefers-contrast: more), then the rules reading them; contrast and auto end with the forced-colors block.
+ */
 export function themeCss(theme = 'auto', breakAt = 2) {
   const set = theme === 'auto' ? 'light' : theme;
   const scheme = theme === 'dark' ? 'dark' : 'light';
   let css = `:root {\n  color-scheme: ${scheme};\n${SHARED}\n${props(PALETTES[set])}\n}\n`;
   if (theme === 'auto') css += `@media (prefers-color-scheme: dark) {\n  :root {\n    color-scheme: dark;\n${props(PALETTES.dark, '    ')}\n  }\n}\n`;
+  if (theme === 'auto') css += `@media (prefers-contrast: more) {\n  :root {\n    color-scheme: light;\n${props(PALETTES.contrast, '    ')}\n  }\n}\n`;
   css += RULES;
+  if (theme === 'contrast') css += `\n${CONTRAST_RULES}`;
+  if (theme === 'auto') css += `\n@media (prefers-contrast: more) {\n${indented(CONTRAST_RULES)}\n}`;
+  if (theme === 'auto' || theme === 'contrast') css += `\n${FORCED}`;
   // print: the rules --print writes for paper, on screen as well; the cover still only where --print puts one.
   if (theme === 'print') css += `\n${printStyle(breakAt).replace(/^@media screen \{[^}]*\}\s*\}\n/, '').replace('@media print {', '@media screen, print {')}`;
   return css;
@@ -82,7 +113,7 @@ export function themeError(opts, format) {
   const given = opts.theme !== undefined ? '--theme' : opts.css !== undefined ? '--css' : null;
   if (given === null) return null;
   if (format !== 'html' || (!opts.standalone && opts.template === undefined)) return `${given} is for --format html with --standalone or --template`;
-  if (opts.theme !== undefined && !THEMES.includes(opts.theme)) return `--theme must be light, dark, auto or print, not "${shown(opts.theme)}"`;
+  if (opts.theme !== undefined && !THEMES.includes(opts.theme)) return `--theme must be light, dark, auto, print or contrast, not "${shown(opts.theme)}"`;
   return null;
 }
 
