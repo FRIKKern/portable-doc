@@ -5,11 +5,11 @@
 // after file.json#, that doc's anchors read from disk. The folder listing reads at most MAX_LISTED_DOCS names and is kept
 // until forget() (each change); another doc is read only when its anchors are asked for and it is at most MAX_DOC_BYTES.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { anchorKeys } from './anchor-key.js';
 import { eachBlock, outline } from './commands/outline.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
+import { listInside, readInside, under } from './inside-folder.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { scan } from './lsp-complete.js';
 import { lineStarts, offsetAt, parseText, positionAt } from './lsp-text.js';
@@ -45,7 +45,7 @@ function listDocs(root) {
   const walk = (dir) => {
     let entries;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = listInside(root, dir);
     } catch {
       return;
     }
@@ -86,11 +86,11 @@ export function linkCompleter(roots = () => []) {
     const rel = path.relative(from, to).split(path.sep).join('/');
     return rel.startsWith('../') || !dotted ? rel : `./${rel}`;
   };
-  // Another doc's anchors, read from disk when it is small enough; none for one missing, too big or not a doc.
-  const anchorsOn = (file) => {
+  // Another doc's anchors, read from disk when it is small enough and inside `root` by real path; none for one
+  // missing, too big, outside or not a doc.
+  const anchorsOn = (root, file) => {
     try {
-      if (fs.statSync(file).size > MAX_DOC_BYTES) return [];
-      return anchorList(parseText(fs.readFileSync(file, 'utf8'))?.doc);
+      return anchorList(parseText(readInside(root, file, { encoding: 'utf8', max: MAX_DOC_BYTES }))?.doc);
     } catch {
       return [];
     }
@@ -121,7 +121,10 @@ export function linkCompleter(roots = () => []) {
       if (hash >= 0) {
         const address = typed.slice(0, hash);
         if (!/\.json$/i.test(address)) return null;
-        return list(anchorsOn(path.resolve(here, address)).map(([key, detail]) => [`${address}${key}`, detail]), REFERENCE);
+        // Only a doc inside the workspace folder the open doc is in (its own folder outside one).
+        const at = path.resolve(here, address);
+        const root = roots().find((r) => under(r, path.resolve(file))) ?? here;
+        return list(anchorsOn(root, at).map(([key, detail]) => [`${address}${key}`, detail]), REFERENCE);
       }
       const dotted = typed.startsWith('./') || typed === '.';
       const self = path.resolve(file);
