@@ -3096,6 +3096,14 @@ replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
 inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
+`--to-chart`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as `render --table-tools` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. `--from-chart` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.
+
 ## Apply
 
 ```console
@@ -4446,7 +4454,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as `table --to-chart` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
