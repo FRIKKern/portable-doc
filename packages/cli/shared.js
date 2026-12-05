@@ -219,13 +219,13 @@ export function htmlMissing() {
   return null;
 }
 
-/** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors; `wikilink` is the renderer's wikilink option. */
-export async function renderHtml(doc, { headingIds = false, wikilink } = {}) {
+/** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors; `wikilink` and `blockAttributes` are the renderer's options. */
+export async function renderHtml(doc, { headingIds = false, wikilink, blockAttributes } = {}) {
   const missing = htmlMissing();
   if (missing) return { missing };
   const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}) });
+  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}), ...(blockAttributes ? { blockAttributes } : {}) });
   return { html: `<div class="bp-paper-surface">${html}</div>\n` };
 }
 

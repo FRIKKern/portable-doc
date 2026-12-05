@@ -30,6 +30,7 @@ import { metaProgress, progressParts } from '../render-progress.js';
 import { resumeParts, wantsResume } from '../render-resume.js';
 import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render-table-tools.js';
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
+import { FOLD_SCRIPT, FOLD_STYLE, foldHtml, foldLevel, foldMarks } from '../render-collapsible.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
@@ -53,7 +54,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--collapsible n [--open]] [--image-zoom] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -70,6 +71,10 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --image-zoom          with --standalone: every image opens full size in a dialog on a click; without
                         it only images wider than the text column do, and meta.imageZoom false stops it
   --no-print-button     with --standalone: no "Print or save as PDF" button at the top of the page
+  --collapsible <n>     with --standalone: each section at heading level n, 1 to 6, folds in a
+                        <details>, heading and id in its summary, with Expand all and Collapse all;
+                        a #anchor or a link opens its section, print opens all; else meta.collapsible
+  --open                with --collapsible or meta.collapsible: the sections start open
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -137,7 +142,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--collapsible': 'collapsible=', '--open': 'open', '--image-zoom': 'imageZoom', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -155,6 +160,8 @@ export async function run(args, io) {
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
   if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
   if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
+  if ((opts.collapsible !== undefined || opts.open) && (!opts.standalone || format !== 'html')) throw new UsageError(`${opts.open ? '--open' : '--collapsible'} is for --format html --standalone`);
+  const collapsible = number('--collapsible', opts.collapsible, { max: 6 });
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -268,10 +275,15 @@ export async function run(args, io) {
     const progress = opts.standalone && (opts.progress || metaProgress(doc)) ? progressParts(doc) : null;
     // A long page remembers where the reader stopped (meta.resume true or false decides); it needs the heading ids.
     const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
+    // Sections fold at --collapsible's level, else meta.collapsible's: their headings are marked in the render, then wrapped.
+    const foldAt = opts.standalone ? foldLevel(doc, collapsible) : null;
+    if (opts.open && foldAt === null) throw new UsageError('--open is for --collapsible, or a doc with meta.collapsible 1 to 6');
+    const fold = foldAt === null || !isRenderable(doc) ? null : foldMarks(doc, foldAt);
+    const r = await renderHtml(fold?.doc ?? (isRenderable(doc) ? doc : []), { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null || fold !== null, wikilink: resolve && htmlWikilink(resolve), blockAttributes: fold?.attributes });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
+    out = fold === null ? r.html : foldHtml(r.html, { token: fold.token, open: Boolean(opts.open) });
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
-    out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
+    out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(out) : out;
     const tables = opts.standalone && out.includes(' data-pd-table-tools>');
     // Images wider than the column (all with --image-zoom, none with meta.imageZoom false) open in the zoom dialog.
     const zoomed = opts.standalone ? markImages(out, opts.imageZoom ? 'all' : metaImageZoom(doc)) : { html: out, count: 0 };
@@ -286,9 +298,9 @@ export async function run(args, io) {
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
       const extras = [search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT].filter(Boolean);
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, fold && FOLD_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE].filter(Boolean).join('\n');
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, fold && FOLD_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -729,6 +741,17 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   line of the page's script, which holds no doc text, shows it, so with
   scripts off there is no button; print hides it, and nothing is stored or
   sent. \`--no-print-button\` leaves it out.
+- \`--standalone --collapsible <n>\` folds each section at heading level n
+  (1 to 6), from its heading to the next heading as high, in a
+  \`<details>\`, for a long reference page or FAQ: the heading, its id kept so
+  \`#links\` work, is the summary, and deeper headings stay inside. Sections
+  start closed (\`--open\` starts them open); Expand all and Collapse all
+  buttons sit above the first one. A \`#anchor\` in the address, or a click on
+  a link (a contents list's too) to a heading in a closed section, opens it
+  and scrolls there, by one fixed inline script the page's policy allows by
+  its hash. With scripts off the sections still open and close, and print
+  opens them all. \`meta.collapsible\` (1 to 6) does the same without the flag:
+  \`npx portable-doc render notes.json --format html --standalone --collapsible 2 -o notes.html\`.
 - \`--standalone --theme <t>\` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (\`--pd-bg\`, \`--pd-ink\`, \`--pd-accent\`,
   \`--pd-code-bg\`, \`--pd-info-bg\`, \`--pd-font\`, \`--pd-measure\`, ...), with a
