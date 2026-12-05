@@ -42,6 +42,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('section-empty')], /^section-empty\s{3,}A heading has nothing under it .*\(off until portable-doc\.json sets lint\.sectionEmpty\)$/);
   assert.match(lines[RULES.indexOf('code-long')], /^code-long\s{3,}With portable-doc\.json lint\.codeLong true, a code or terminal block .*\(off until portable-doc\.json sets lint\.codeLong\)$/);
   assert.match(lines[RULES.indexOf('callout-overuse')], /^callout-overuse\s{3,}With portable-doc\.json lint\.calloutOveruse true, a section holds more than .*\(off until portable-doc\.json sets lint\.calloutOveruse\)$/);
+  assert.match(lines[RULES.indexOf('time-relative')], /^time-relative\s{3,}A sentence says currently, recently, new, soon.*\(off until portable-doc\.json sets lint\.timeRelative\)$/);
   assert.match(lines[RULES.indexOf('emphasis-overuse')], /^emphasis-overuse\s+A paragraph .*\(off until portable-doc\.json sets lint\.maxShare\)$/);
   for (const rule of ['alt-repeated', 'link-self', 'heading-long', 'link-local', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
   const json = JSON.parse((await call(['lint', '--rules', '--json'])).stdout);
