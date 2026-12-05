@@ -26,7 +26,7 @@ import { asList, isMap, str } from './util.js';
 
 // Writers that lose footnotes, each with why. This list only shrinks: each must still lose one in this run.
 // Each writer's own, from its file: keeps['footnotes'].excused in its file's keeps.
-const EXCUSED = { ...declared('footnotes', 'excused'), 'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out' };
+const EXCUSED = { ...declared('footnotes', 'excused') };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 // A writer whose file says this test does not read it (keeps['footnotes'].unread, with why) is left out.
@@ -208,7 +208,8 @@ const FORMATS = {
   revealjs: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'footnotes', n) },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
-  email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },
+  // Email: note n is its <li id="fn-n">, less its back links to its markers.
+  email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => first(new RegExp(`<li id="fn-${n}"[^>]*>([\\s\\S]*?)</li>`), o)?.replace(/ <a href="#fnref-[^"]*" aria-label="Back to reference [^"]*"[^>]*>[^<]*<\/a>/g, '') ?? null },
   slack: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => first(new RegExp(`^${n}\\. (.*)$`, 'm'), o) },
   discord: { typed: true, plain: unBackslash, markers: (o) => typed(unBackslash(o)), note: (o, n) => first(new RegExp(`^${n}\\. (.*)$`, 'm'), o) },
 };

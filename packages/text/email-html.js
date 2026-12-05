@@ -2,6 +2,9 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// The doc's first top-level footnote block is a numbered list of its notes, each note fn-n; each [n]
+// marker that names one links to it (id fnref-n, then fnref-n-2 where it comes again), and each note
+// ends with a back link to each of its markers, named "Back to reference n".
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
@@ -230,8 +233,60 @@ function block(b, depth) {
 
 const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join('');
 
+/* ── footnotes ── */
+
+// Elements whose words hold no marker to link: a link (no link in a link) and code.
+const NO_MARKER = /^<(\/?)(a|code|pre)\b[^>]*?(\/?)>$/i;
+
+/** `html` with each [n] marker outside a link or code that names a note linked to it, its id pushed to refs[n - 1]. */
+function linkMarkers(html, notes, refs) {
+  let shut = 0;
+  return html
+    .split(/(<[^>]*>)/)
+    .map((t, i) => {
+      if (i % 2 === 1) {
+        const m = NO_MARKER.exec(t);
+        if (m && !m[3]) shut = Math.max(0, shut + (m[1] ? -1 : 1));
+        return t;
+      }
+      if (shut) return t;
+      return t.replace(/\[(\d{1,6})\]/g, (marker, d) => {
+        const n = Number(d);
+        if (n < 1 || !notes[n - 1]) return marker;
+        const mine = refs[n - 1];
+        const id = mine.length ? `fnref-${n}-${mine.length + 1}` : `fnref-${n}`;
+        mine.push(id);
+        return `<a id="${id}" href="#fn-${n}" style="${S.link}">${marker}</a>`;
+      });
+    })
+    .join('');
+}
+
+/** The notes as a numbered list, note n with id fn-n, each ending with its back links: one, or a, b, c. */
+function noteList(notes, refs) {
+  const rows = notes.map((text, i) => {
+    if (text === '') return '';
+    const n = i + 1;
+    const mine = refs[i];
+    const back = mine.map((id, k) => {
+      const mark = mine.length === 1 ? '' : k < 26 ? 'abcdefghijklmnopqrstuvwxyz'[k] : `${k + 1}`;
+      return ` <a href="#${id}" aria-label="Back to reference ${n}${mark ? ` (${mark})` : ''}" style="${S.link}">\u21a9${mark}</a>`;
+    });
+    return tag('li', S.li, escapeHtml(text) + back.join(''), ` id="fn-${n}" value="${n}"`);
+  });
+  const inner = rows.join('');
+  return inner === '' ? '' : tag('ol', S.list, inner);
+}
+
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
-  return `<div style="${S.column}">${blocks(list, 0)}</div>`;
+  const at = list.findIndex((b) => isMap(b) && b.type === 'footnote');
+  if (at < 0) return `<div style="${S.column}">${blocks(list, 0)}</div>`;
+  const notes = asList(list[at].notes).map((n) => (isMap(n) ? str(n.text).trim() : ''));
+  const refs = notes.map(() => []);
+  // Reading order: the markers before the notes, then those after, so fnref-n-2 is the second in the text.
+  const before = linkMarkers(blocks(list.slice(0, at), 0), notes, refs);
+  const after = linkMarkers(blocks(list.slice(at + 1), 0), notes, refs);
+  return `<div style="${S.column}">${before}${noteList(notes, refs)}${after}</div>`;
 }

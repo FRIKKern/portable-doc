@@ -344,7 +344,9 @@ column, every element styled inline, with the style strings of
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+a paragraph of its words. The first footnote block is a numbered list of its
+notes: each `[n]` marker links to note n, and each note ends with a ↩ back link
+to each of its markers, named "Back to reference n". Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.

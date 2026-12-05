@@ -30,10 +30,10 @@ const DOC = {
 test('--standalone links each listed [n] marker to its note, described by one tooltip, keeping the notes list; the script holds no doc text', () => {
   const r = page([], DOC);
   assert.equal(r.status, 0, r.stderr);
-  const refs = [...r.stdout.matchAll(/<a class="pd-note-ref" href="#([^"]+)" aria-describedby="([^"]+)">\[(\d)\]<\/a>/g)].map((m) => [m[1], m[2], m[3]]);
+  const refs = [...r.stdout.matchAll(/<a class="pd-note-ref" href="#([^"]+)" aria-describedby="([^"]+)" id="fnref-[^"]+">\[(\d)\]<\/a>/g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(refs, [['fn-1', 'pd-note-tip', '1'], ['fn-2', 'pd-note-tip', '2'], ['fn-1', 'pd-note-tip', '1']]);
   assert.match(r.stdout, /<div id="pd-note-tip" class="pd-note-tip" role="tooltip" hidden><\/div>/, 'the popover target the markers name');
-  assert.match(r.stdout, /<ol class="bp-footnote"><li id="fn-1" class="bp-footnote__note">Near the new and full moon\.<\/li><li id="fn-2" class="bp-footnote__note">At the quarter moons\.<\/li><\/ol>/, 'the notes list is still rendered');
+  assert.match(r.stdout, /<ol class="bp-footnote"><li id="fn-1" class="bp-footnote__note">Near the new and full moon\.<span class="pd-note-backs">[^]*?<\/span><\/li><li id="fn-2" class="bp-footnote__note">At the quarter moons\.<span class="pd-note-backs">[^]*?<\/span><\/li><\/ol>/, 'the notes list is still rendered');
   assert.ok(r.stdout.includes('see [9] elsewhere'), 'a number with no note stays text');
   assert.doesNotMatch(r.stdout, /levels<a/, 'code keeps its brackets');
   assert.ok(r.stdout.includes(NOTE_STYLE));
