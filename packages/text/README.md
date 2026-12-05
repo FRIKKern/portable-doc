@@ -233,7 +233,10 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `https`, `mailto`, `tel`, a root-relative `/path` (not `//host`), and `#`,
   `?`, `./`, `../`. Any other link (`javascript:`, `data:`, …) shows its text only.
 - **Rich blocks say what they hold.** A chart is its title and a table of its
-  series; a heatmap, sheet or duel a table; stats, gauges and bars a list of
+  series; a heatmap or sheet a table; a duel a table in Markdown and email, and
+  in plain text, chat and the other text formats a line per row with each
+  value after its legend; a pipeline a numbered list of its stages; stats,
+  gauges and bars a list of
   label and number; a task board its columns with their tasks; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
   block; fields read "Label: value". An empty data block shows the same "no

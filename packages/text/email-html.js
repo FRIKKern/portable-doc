@@ -7,6 +7,8 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
+import { duelRows } from './blocks-data.js';
+import { pipelineNodes } from './blocks-layout.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 
@@ -203,6 +205,25 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// A duel as the page's table: a column for the row label, one per legend, a Change column when a row has one.
+function duel(b) {
+  const d = duelRows(b);
+  if (d === null) return '';
+  const head = ['', d.legendA, d.legendB, ...(d.hasDelta ? ['Change'] : [])];
+  const thead = `<thead><tr>${head.map((c) => tag('th', S.th, escapeHtml(c), ' align="left"')).join('')}</tr></thead>`;
+  const row = (r) => tag('th', S.td, escapeHtml(r.label), ' align="left" scope="row"') + [r.a, r.b, ...(d.hasDelta ? [r.delta] : [])].map((c) => tag('td', S.td, escapeHtml(c))).join('');
+  return tag('table', S.table, `${thead}<tbody>${d.rows.map((r) => `<tr>${row(r)}</tr>`).join('')}</tbody>`, ' role="presentation"');
+}
+
+// A pipeline as an ordered list of its stages, as plain text writes it: the title bold, the kind after it, then its notes.
+function pipeline(b) {
+  const items = pipelineNodes(b).map(({ title, kind, notes }) => {
+    const head = [title && `<span style="font-weight:bold">${escapeHtml(title)}</span>`, kind && `(${escapeHtml(kind)})`].filter(Boolean).join(' ');
+    return tag('li', S.li, [head, notes.map(escapeHtml).join(' · ')].filter(Boolean).join(' — '));
+  });
+  return items.length ? tag('ol', S.list, items.join('')) : '';
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +244,8 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'duel': return duel(b);
+    case 'pipeline': return pipeline(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
