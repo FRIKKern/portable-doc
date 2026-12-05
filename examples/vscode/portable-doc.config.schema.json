@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "alt-redundant",
               "alt-long",
               "terms"
             ]
@@ -235,6 +236,26 @@
           "minimum": 10,
           "maximum": 2000,
           "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "altRedundant": {
+          "type": "boolean",
+          "description": "true to have alt-redundant warn on alt text starting \"image of\", \"screenshot of\" and the like, or only \"image\", which screen readers already say; lint --fix takes the phrase off. The strict profile sets it. Off when unset."
+        },
+        "altRedundantAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More phrases alt-redundant takes off the start of alt text, such as [\"drawing of\"], for docs in other languages too."
+        },
+        "altRedundantRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Phrases or lone words alt-redundant leaves alone, such as [\"icon of\"]."
         }
       },
       "additionalProperties": false,
@@ -557,6 +578,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "alt-redundant",
           "alt-long",
           "terms"
         ]

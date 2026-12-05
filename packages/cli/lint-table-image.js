@@ -4,6 +4,7 @@
 // a data: image's decoded size unless the CLI gives the size of a local file (lint-image-file.js).
 
 import { wordCount } from './doc-stats.js';
+import { ALT_KEYS } from './lint-alt-redundant.js';
 
 /** The most columns a table may have before table-wide flags it, unless told otherwise. */
 export const MAX_COLUMNS = 7;
@@ -16,10 +17,10 @@ export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [5
 
 // The keys limitsOf passes on: these limits, emphasis-overuse's lint.maxShare (lint-emphasis.js SHARE_RANGE), a fraction,
 // id-style's lint.idStyle (lint-id-style.js), typography's lint.quotes and lint.dash (lint-typography.js), and section-empty's lint.sectionEmpty
-// and code-long's lint.codeLong, true or false (code-long's lint.maxLines is one of LIMITS).
-const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong'];
+// and code-long's lint.codeLong, true or false (code-long's lint.maxLines is one of LIMITS), and alt-redundant's keys (lint-alt-redundant.js ALT_KEYS).
+const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong', ...ALT_KEYS];
 
-/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty and lint.codeLong too. */
+/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty, lint.codeLong and alt-redundant's too. */
 export const limitsOf = (o) => Object.fromEntries(LIMIT_KEYS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

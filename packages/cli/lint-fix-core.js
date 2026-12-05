@@ -11,10 +11,12 @@
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
 // with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. With
+// lint.altRedundant, alt text starting "Image of" and the like loses the phrase; one left empty is left, with why.
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
+import { fixAltRedundant } from './lint-alt-redundant.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
@@ -132,7 +134,8 @@ function pinLinked(blocks, counts) {
  * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted);
  * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset);
  * `prose` { format, lang, quotes, dash }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that
- * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography);
+ * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography); lint.altRedundant,
+ * lint.altRedundantAdd and lint.altRedundantRemove: alt text's redundant start taken off (alt-redundant);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
  * `left` holds the vague links left, with why.
  */
@@ -150,6 +153,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
+  // It only sets alt text, so it moves no block.
+  const alt = skip.has('alt-redundant') ? { fixes: [], left: [] } : fixAltRedundant(blocks, prose);
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography'));
   const before = wording ? anchors(outline(blocks)) : [];
@@ -198,5 +203,6 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of alts) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: [...vague.left, ...code.left] };
+  for (const fix of alt.fixes) fixes.push(fix);
+  return { blocks, fixes, left: [...vague.left, ...code.left, ...alt.left] };
 }

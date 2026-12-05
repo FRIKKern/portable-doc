@@ -6,6 +6,7 @@
 import { BUDGET_KEYS, overBudget } from '../../packages/cli/budget.js';
 import { withExtends } from '../../packages/cli/config-extends.js';
 import { offRules, parseConfig } from '../../packages/cli/config-parse.js';
+import { altOptions } from '../../packages/cli/lint-alt-redundant.js';
 import { RULES } from '../../packages/cli/lint-core.js';
 import { spellingSet } from '../../packages/cli/lint-spelling.js';
 import { errorOffset, lineColumn } from './parse.js';
@@ -54,11 +55,11 @@ export function readSettings(text, files = {}) {
   }
 }
 
-/** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, dictionary, tags, domains, headingMaxWords, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines }, skip the rules left out (lint.severity's off ones too), dictionary the Set of lint.dictionaries' word lists and lint.words. */
+/** lint's options from a config (null: the defaults): { skip, severity, maxWords, maxSentenceWords, terms, headingCase, dictionary, tags, domains, headingMaxWords, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, altRedundant, altRedundantAdd, altRedundantRemove }, skip the rules left out (lint.severity's off ones too), dictionary the Set of lint.dictionaries' word lists and lint.words. */
 export function lintOptionsOf(config) {
   const lint = config?.lint ?? {};
   const skip = offRules(lint.only ? new Set(RULES.filter((rule) => !lint.only.includes(rule))) : new Set(lint.ignore ?? []), lint.severity);
-  return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, dictionary: lint.dictionaries ? spellingSet(lint.dictionaries, lint.words) : undefined, tags: lint.tags, domains: lint.domains, headingMaxWords: lint.headingMaxWords, allowHosts: lint.allowHosts, dateFormat: lint.dateFormat, maxColumns: lint.maxColumns, maxCellWords: lint.maxCellWords, maxKB: lint.maxKB, quotes: lint.quotes, dash: lint.dash, maxShare: lint.maxShare, idStyle: lint.idStyle, sectionEmpty: lint.sectionEmpty, codeLong: lint.codeLong, maxLines: lint.maxLines };
+  return { skip, severity: lint.severity, maxWords: lint.maxWords, maxSentenceWords: lint.maxSentenceWords, terms: lint.terms, headingCase: lint.headingCase, dictionary: lint.dictionaries ? spellingSet(lint.dictionaries, lint.words) : undefined, tags: lint.tags, domains: lint.domains, headingMaxWords: lint.headingMaxWords, allowHosts: lint.allowHosts, dateFormat: lint.dateFormat, maxColumns: lint.maxColumns, maxCellWords: lint.maxCellWords, maxKB: lint.maxKB, quotes: lint.quotes, dash: lint.dash, maxShare: lint.maxShare, idStyle: lint.idStyle, sectionEmpty: lint.sectionEmpty, codeLong: lint.codeLong, maxLines: lint.maxLines, ...altOptions(lint) };
 }
 
 /** `doc`'s budget problems under a config, { rule, path, message } as check lists them; budget.paths is left out, as a pasted doc has no folder. */
