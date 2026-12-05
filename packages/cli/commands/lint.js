@@ -11,6 +11,7 @@
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { compactLines, failureRow, formatOf } from '../compact.js';
+import { ndjsonWriter } from '../ndjson.js';
 import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
@@ -30,7 +31,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--summary | --summary-only] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact | --format ndjson] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--summary | --summary-only] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
        portable-doc lint --suggest-config [file...] [--max <n>] [--write]
@@ -78,6 +79,25 @@ that share in bold, or more than three paragraphs in a row opening in bold ("Not
 is emphasis-overuse (italic, headings, table cells and callout titles left alone). With lint.idStyle
 (kebab, snake or a regular expression from ^ to $), a block id in another form is id-style
 (Setup_Steps or setupSteps where ids are kebab-case).
+With lint.quotes (any, curly or straight), two spaces between words, a space before , . ; : ! ?
+(a narrow one before ; : ! ? when meta.lang is fr), -- or --- between words (lint.dash en or em)
+and quotes other than the team's are typography (code, maths and addresses left alone).
+With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
+the next heading of its level or higher is section-empty, the topmost of empty subsections only
+(a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
+10 to 2000) is code-long, named with its count and language; one in an expandable or with
+meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
+With lint.calloutOveruse true, a section (heading to next heading) of more than
+lint.maxCalloutsPerSection callouts (default 2) and a doc whose callouts hold more than
+lint.maxCalloutShare of its words (default 0.2) are callout-overuse; --fix leaves it: keep the
+warning and danger callouts and turn info or note callouts into plain paragraphs.
+With lint.chartCaption true (the strict profile sets it), a chart, bar-chart or diagram with no
+caption (its own or its figure's), a chart of two series or more with an unlabelled series, and a line
+or bars chart with no axis labels are chart-caption; --fix leaves it, as the words need a person.
+With lint.listSequence true, a bullet list of three or more items that reads as steps in order
+(two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
+step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -85,6 +105,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --json     print the problems as a JSON list of { rule, path, message, severity? }; more than one doc as a list of { file, problems }
   --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
+  --format ndjson    print one JSON object per line as each doc is linted, as check --format ndjson: a
+             { type: "problem", ... } line per problem, then { type: "summary", docs, problems, errors, warnings, exit }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
@@ -92,7 +114,8 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, emphasis-overuse, id-style, alt-long, terms
+             date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
+             code-long, callout-overuse, chart-caption, list-sequence, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -105,11 +128,13 @@ A note is read as import reads it, so block paths in the output are its imported
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              make a list of one item a paragraph (its marks and id kept),
+             make a bullet list read as steps (lint.listSequence) numbered, a leading "First, " off,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
              rename an id to lint.idStyle's kebab or snake form (-2 on a clash) and move
              the links to it, in the other docs too when fixing a folder or more than one doc,
+             set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
              (a "Figure 3:" label off), give a code block of two lines or more with no language
@@ -196,7 +221,7 @@ export async function run(args, given) {
   else if (opts.max !== undefined) throw new UsageError('--max says how many problems --suggest-config allows a warning, so it goes with --suggest-config');
   const most = suggest ? maxOf(opts.max) : undefined;
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
-  const compact = formatOf(opts.format);
+  const compact = formatOf(opts.format, ['ndjson']);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
@@ -222,25 +247,31 @@ export async function run(args, given) {
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
+  const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
+  // --format ndjson writes each doc's problems as soon as it is linted.
+  const stream = compact === 'ndjson' ? ndjsonWriter({ stdout: say }, placed) : null;
   // --fix over more than one doc: the ids id-style renames in each, so the links to them in the others move too.
   const moves = target && !one && o.idStyle !== undefined && !ignore.has('id-style') ? await idMoves(inputs, io, o.idStyle) : null;
   const docs = [];
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, o, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
       // Under --format compact it is a line among the problems instead.
       if (!compact) io.stderr(`${input.name}: ${input.failure.message}\n`);
       docs.push({ file: input.name, error: input.failure });
+      stream?.problems([failureRow(input.name, input.failure)]);
       continue;
     }
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
     docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -265,11 +296,10 @@ export async function run(args, given) {
     return failed ? 2 : 0;
   }
   const found = docs.some((d) => d.problems?.length);
+  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0);
   if (compact) {
-    // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
-    const placed = inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write));
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
-    say(compactLines(rows, new Map(placed.map((f) => [shown(f), f]))));
+    say(compactLines(rows, placed));
   } else {
     // One doc: its problems; one that failed: its error row under --json, so stdout is always JSON, else stderr said it.
     const listed = one && !failed ? docs[0].problems : docs;

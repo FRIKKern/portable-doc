@@ -2,6 +2,7 @@
 // `portable-doc get` output: one block as it always printed, several joined into one output.
 
 import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { chartCsv } from './chart-csv.js';
 import { tableCsv } from './csv-import.js';
 import { pieceText } from './formats.js';
 import { jsonText, renderHtml } from './shared.js';
@@ -16,7 +17,7 @@ async function blockText({ block, path }, format, asPath) {
     return r.missing ? { missing: r.missing } : { text: r.html };
   }
   if (format === 'json') return { text: jsonText(block) };
-  if (format === 'csv') return { text: tableCsv(block) };
+  if (format === 'csv') return { text: block.type === 'chart' ? chartCsv(block) : tableCsv(block) };
   if (format === 'markdown' || format === 'text') return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
   // Any other text format: the block alone as a doc of its own, as render --format writes that doc.
   return { text: pieceText(format, { blocks: [block] }) };
