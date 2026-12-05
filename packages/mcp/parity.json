@@ -17,6 +17,7 @@
     "gap": "no tool argument yet"
   },
   "commands": {
+    "badge": { "tool": "badge", "flags": { "--metric": "metric", "--label": "label", "--ok": "ok", "--warn": "warn", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "accessibility": { "tool": "accessibility", "flags": { "--min": { "none": "format" }, "--json": { "none": "format" } } },
     "anchors": { "tool": "anchors", "flags": {
       "--since": "before", "--json": { "none": "format" }, "--check": { "none": "format" }, "--redirects": { "none": "file" }, "--redirects-format": { "none": "file" }, "--merge": { "none": "file" },

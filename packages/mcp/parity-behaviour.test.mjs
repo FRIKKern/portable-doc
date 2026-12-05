@@ -157,6 +157,7 @@ const PAIRS = {
     cli_: fileless, tool_: (r) => r.moved },
   rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],
     cli_: (r) => r.changed.map(({ file, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.changed },
+  badge: { cli: [site, '--metric', 'problems'], text: true, tool: { docs, metric: 'problems' }, shape: ['wrapped'], tool_: (r) => r.svg },
   render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.changes },
