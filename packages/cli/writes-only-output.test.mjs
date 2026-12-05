@@ -87,7 +87,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['accessibility', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'translations', 'tree', 'types', 'validate', 'vars', 'versions', 'which'];
+const READ_ONLY = ['accessibility', 'preflight', 'blame', 'cite', 'codes', 'completion', 'config', 'duplicates', 'explain', 'find', 'formats', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'stats', 'translations', 'tree', 'types', 'validate', 'vars', 'versions', 'which'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
@@ -161,6 +161,11 @@ function changes(before, after) {
 
 const allowedBy = (may) => (p) => p.startsWith('work/') && may.some((m) => (m.endsWith('/') ? p === `work/${m.slice(0, -1)}` || p.startsWith(`work/${m}`) : p === `work/${m}`));
 
+// Every git run here, the row's own and the command's, with auto maintenance and auto gc off: a
+// background `git maintenance` would outlive the command and add or drop .git/objects/maintenance.lock
+// while the folder is read.
+const GIT_QUIET = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'gc.auto', GIT_CONFIG_VALUE_1: '0' };
+
 /**
  * Run `act` with the cwd in a fresh work folder holding FILES, and HOME and TMPDIR in folders beside it,
  * and return { strays, wrote, status }: the changes outside `may`, and those inside it.
@@ -176,7 +181,7 @@ async function sealed(may, act, { git = false, files = {} } = {}) {
   fs.mkdirSync(path.join(work, 'out'));
   fs.mkdirSync(path.join(base, 'home'));
   fs.mkdirSync(path.join(base, 'tmp'));
-  const env = { HOME: path.join(base, 'home'), USERPROFILE: path.join(base, 'home'), TMPDIR: path.join(base, 'tmp'), TMP: path.join(base, 'tmp'), TEMP: path.join(base, 'tmp') };
+  const env = { HOME: path.join(base, 'home'), USERPROFILE: path.join(base, 'home'), TMPDIR: path.join(base, 'tmp'), TMP: path.join(base, 'tmp'), TEMP: path.join(base, 'tmp'), ...GIT_QUIET };
   const saved = Object.fromEntries([...Object.keys(env), 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'].map((k) => [k, process.env[k]]));
   const cwd = process.cwd();
   try {
@@ -226,6 +231,18 @@ test('a file left in TMPDIR, in HOME or beside the input is named as a stray', a
   });
   assert.deepEqual(strays, ['+ home/.cache-file', '+ tmp/left.tmp', '~ work/guide.json', '+ work/img/b.png']);
   assert.deepEqual(wrote, ['+ work/out/ok.json']);
+});
+
+test('git in a sealed folder runs with auto maintenance and auto gc off, and the env is put back after', async () => {
+  const before = process.env.GIT_CONFIG_COUNT;
+  let seen;
+  await sealed(['out/'], async () => {
+    const get = (key) => spawnSync('git', ['config', '--get', key], { encoding: 'utf8' }).stdout.trim();
+    seen = { maintenance: get('maintenance.auto'), gc: get('gc.auto') };
+    return 0;
+  }, { git: 'commit' });
+  assert.deepEqual(seen, { maintenance: 'false', gc: '0' });
+  assert.equal(process.env.GIT_CONFIG_COUNT, before);
 });
 
 test('every command has a row, and none that looks like it writes is listed as read-only', async () => {

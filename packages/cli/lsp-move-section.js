@@ -7,7 +7,6 @@
 // Offered only to a client that takes file creation in a WorkspaceEdit, and only when every doc it changes
 // still validates. At most MAX_RENAME_DOCS docs are read, each at most MAX_DOC_BYTES.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { toPlainText } from '@portable-doc/text';
@@ -15,6 +14,7 @@ import { validate } from '@portable-doc/validate';
 import { slug } from './anchors.js';
 import { jsonFiles } from './check.js';
 import { pointerOffsets } from './check-sarif.js';
+import { existsInside, insideFolder, readInside } from './inside-folder.js';
 import { readConfig } from './config.js';
 import { moveBlocks } from './commands/move-section.js';
 import { MAX_DOC_BYTES, hrefTo } from './commands/rename.js';
@@ -87,7 +87,9 @@ export function moveSectionActions(text, params, roots, openText, canCreate) {
   const dir = path.dirname(file);
   const base = slug(headingAnchors([blocks[at]])[0]?.[0] ?? '') || 'section';
   let name = `${base}.json`;
-  for (let n = 2; fs.existsSync(path.join(dir, name)) || openText(pathToFileURL(path.join(dir, name)).href) !== undefined; n++) name = `${base}-${n}.json`;
+  // A name is taken when a file is there, one is open, or it is not a new file inside the folder (a dangling symlink).
+  const taken = (n) => insideFolder(dir, n) === null || existsInside(dir, n) || openText(pathToFileURL(path.join(dir, n)).href) !== undefined;
+  for (let n = 2; taken(name); n++) name = `${base}-${n}.json`;
   const toAbs = path.join(dir, name);
 
   const root = roots.find((r) => under(r, file)) ?? dir;
@@ -103,7 +105,8 @@ export function moveSectionActions(text, params, roots, openText, canCreate) {
     const u = pathToFileURL(f).href;
     let t = openText(u);
     try {
-      if (t === undefined && fs.statSync(f).size <= MAX_DOC_BYTES) t = fs.readFileSync(f, 'utf8');
+      // Only a doc inside the root by real path (a symlink out is not read), at most MAX_DOC_BYTES.
+      if (t === undefined) t = readInside(root, f, { encoding: 'utf8', max: MAX_DOC_BYTES });
     } catch {
       t = undefined;
     }

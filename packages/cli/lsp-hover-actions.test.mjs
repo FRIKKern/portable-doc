@@ -98,3 +98,18 @@ test('lsp offers Insert contents for a doc with headings and no toc, and Refresh
   assert.deepEqual(ask(guide, ['quickfix']), [], 'only source actions');
   assert.equal(ask(guide, ['source']).length, 1);
 });
+
+test('lsp hover reads another doc only inside the workspace folder: not ../ out of it, not a symlink out', { skip: process.platform === 'win32' }, () => {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-hover-out-')));
+  const docs = path.join(top, 'docs');
+  fs.mkdirSync(docs);
+  fs.writeFileSync(path.join(top, 'secret.json'), JSON.stringify({ blocks: [{ type: 'heading', level: 2, text: 'A' }] }));
+  fs.symlinkSync(path.join(top, 'secret.json'), path.join(docs, 'other.json'));
+  const file = path.join(docs, 'guide.json');
+  // ./other.json is a symlink out of the workspace folder: not read.
+  assert.equal(linkHover(guide, on(guide, 9), file, () => undefined, undefined, [docs]), null);
+  // ../secret.json from a doc in the workspace folder: not read; with the folder above as the workspace it is.
+  const climbing = guide.replace('./other.json#a', '../secret.json#a');
+  assert.equal(linkHover(climbing, on(climbing, 9), file, () => undefined, undefined, [docs]), null);
+  assert.match(linkHover(climbing, on(climbing, 9), file, () => undefined, undefined, [top]).contents.value, /^\*\*A\*\* \(heading, level 2\)/);
+});

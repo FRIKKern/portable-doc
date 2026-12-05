@@ -13,7 +13,6 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { languageParts, versionsOf } from '../page-languages.js';
-import { feedbackFor } from '../page-feedback.js';
 import { footerFor } from '../page-footer.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
@@ -67,7 +66,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -113,7 +112,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         template has no {{social}}
   --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
                         properties: auto (the default) follows the reader's light or dark setting,
-                        light or dark forces one, print uses the print rules on screen too
+                        light or dark forces one, print uses the print rules on screen too, contrast is
+                        black and white at 7:1 with underlined links (auto turns to it when the
+                        reader asks for more contrast; both let forced system colours through)
   --css <file>          with --standalone or --template: a stylesheet inside the doc's folder or the
                         working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
@@ -393,7 +394,7 @@ export async function run(args, io) {
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT, tabbed && TABS_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
       const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE, linkStyle].filter(Boolean).join('\n');
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, feedback: feedbackFor(doc, file, { title, url: pageUrl(opts.baseUrl, output) ?? '' }), printButton: !opts.noPrintButton });
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -920,7 +921,13 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   read only those, each text on its background at a contrast of 4.5:1 or
   more. \`auto\`, the default, follows the reader's light or dark setting;
   \`light\` and \`dark\` force one; \`print\` uses the print rules
-  (as \`--print\` writes them) on screen too. \`--css team.css\` inlines a
+  (as \`--print\` writes them) on screen too. \`contrast\`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; \`auto\` turns to it when the reader's system asks for more
+  contrast (\`prefers-contrast: more\`), and under \`forced-colors: active\`
+  both use the system's own colours (\`Canvas\`, \`CanvasText\`, \`LinkText\`)
+  with no background images. \`--css team.css\` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding \`</style>\` is refused (exit 2), since a page cannot hold it.
@@ -940,13 +947,6 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   \`--no-footer\` leaves the footer out.
-  With \`site.feedback\` in \`portable-doc.json\`, an \`email\` such as
-  \`"docs@example.com"\` or an \`issueUrl\` (http, https or mailto, \`{title}\`,
-  \`{path}\`, \`{url}\` as above and \`{answer}\`, each URL-encoded),
-  the page ends, before the footer, with "Was this page helpful?" and Yes and
-  No links that open the reader's own mail client or forge, prefilled; the
-  page sends nothing and runs no script, and print hides it. Its words follow
-  \`meta.lang\` (en, nb, de, fr, es); \`meta.feedback: false\` leaves it off a doc.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and

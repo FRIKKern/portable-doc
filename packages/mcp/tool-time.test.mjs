@@ -180,6 +180,7 @@ const ROWS = {
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   related: (at) => ({ docs: at.list('docs'), top: 10 }),
   suggest: (at) => ({ docs: at.list('docs'), all: true, top: 10, min_score: 0, sentences: 10 }),
+  approvals: (at) => ({ docs: at.list('docs') }),
   which: (at) => ({ docs: at.list('docs'), words: 'harbour tide', limit: 50 }),
   duplicates: (at) => ({ docs: at.list('docs'), min_words: 3, similarity: 0.5 }),
   redact: (at) => ({ doc: at.doc }),

@@ -71,6 +71,8 @@ const where = (href, show) => (href.trim() === '' ? '(no address)' : `"${show(hr
 export function linkEmptyProblems(blocks, show = String) {
   const out = [];
   eachLink(blocks, (l) => {
+    // An action's own address is action-label's.
+    if (l.type === 'action') return;
     const said = l.words === null ? '' : l.words.trim();
     if (isPlaceholder(l.href)) {
       const what = l.words === null ? `the ${typeof l.type === 'string' ? `${show(l.type)} ` : ''}block's link` : said && !isInvisible(said) ? `the link "${show(said)}"` : 'the link';
