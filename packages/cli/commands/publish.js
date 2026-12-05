@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or a Starlight content tree, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, a Starlight content tree or an mdBook source, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,6 +25,7 @@ import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publis
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
 import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
 import { starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
+import { bookToml, isSummary, mdbookPage, mdbookSummary, mdbookText } from '../publish-mdbook.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
@@ -34,8 +35,8 @@ import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or mdbook> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or an mdBook source: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--clean] [--watch [--prune]]
@@ -45,14 +46,15 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to mdbook -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
 hugo: content/<name>.md, a folder's index doc as its _index.md; docsify: <name>.md, a folder's index doc as its README.md;
 obsidian: <path>/<Title>.md, its title as a safe file name, <Title 2>.md on a clash in its folder;
 notion: <Title>.md, a subfolder as its index doc's <Title>.md with its docs in <Title>/, as Notion nests pages;
-starlight: src/content/docs/<name>.mdx).
-  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian|notion|starlight>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+starlight: src/content/docs/<name>.mdx; mdbook: src/<name>.md).
+  --to <mkdocs|docusaurus|antora|github-wiki|hugo|docsify|obsidian|notion|starlight|mdbook>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
@@ -72,7 +74,12 @@ starlight: src/content/docs/<name>.mdx).
                             starlight: front matter with the title, meta.description, sidebar.order in outline order
                             and meta.draft; callouts as :::note, :::tip, :::caution or :::danger asides, tabs and code
                             tabs as <Tabs>, cards as <CardGrid>, steps as <Steps>, each { } < > of the words escaped;
-                            and starlight-sidebar.json, the sidebar to give starlight() in astro.config.mjs
+                            and starlight-sidebar.json, the sidebar to give starlight() in astro.config.mjs;
+                            mdbook: each chapter led by its title, callouts as > **Warning:** quotes, each {{# of the
+                            words escaped so mdBook includes nothing; src/SUMMARY.md, the top index doc as the
+                            introduction and a folder's index doc as its chapter, the folder's docs nested under it;
+                            and book.toml with the index doc's title, meta.author and meta.lang (written only when
+                            absent, or --force). mdbook is not run
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
@@ -124,7 +131,7 @@ Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file p
 
 export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight', 'mdbook'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 // --sitemap: the folder of the site source each site serves as its top.
@@ -153,11 +160,11 @@ const realOf = (at) => {
   }
 };
 
-/** The address a site page uses for `to` (a doc id: its path less .json) from page `from`: page.md for mkdocs, the doc id for docusaurus. */
+/** The address a site page uses for `to` (a doc id: its path less .json) from page `from`: page.md for mkdocs and mdbook, the doc id for docusaurus. */
 export function pageHref(site, from, to) {
   const rel = path.posix.relative(path.posix.dirname(from), to);
   // A bare a/b.md would read as no address at all to the Markdown writer, so a link down or across starts ./.
-  const href = (rel.startsWith('../') ? rel : `./${rel}`) + (site === 'mkdocs' ? '.md' : '');
+  const href = (rel.startsWith('../') ? rel : `./${rel}`) + (site === 'mkdocs' || site === 'mdbook' ? '.md' : '');
   return href.split('/').map(encodeURIComponent).join('/');
 }
 
@@ -348,9 +355,9 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.docsify || site.starlight) {
-      // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
-      files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
+    } else if (site.docsify || site.starlight || site.mdbook) {
+      // Beside its page, at its path in the folder; Docsify, Astro and mdBook read an image's src from the page's own folder.
+      files.push([`${site.starlight ? 'src/content/docs/' : site.mdbook ? 'src/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));
       img.block.src = up.startsWith('../') ? up : `./${up}`;
     } else if (site.hugo) {
@@ -377,6 +384,11 @@ function pageFiles(site, d, byFile, io) {
     files.push([docsifyPage(d.id), { data: toMarkdown(doc, { callouts: 'github', frontMatter: true }) }]);
   } else if (site.starlight) {
     files.push([starlightPage(d.id), { data: starlightMdx(copy, titleOf(d.doc, d.file), site.weights.get(d.id)) }]);
+  } else if (site.mdbook) {
+    // A chapter opens with its title, as mdBook shows none of its own; callouts are > **Warning:** quotes.
+    const blocks = blocksOf(copy);
+    if (!isMap(blocks[0]) || !(blocks[0].type === 'h1' || (blocks[0].type === 'heading' && blocks[0].level === 1))) blocks.unshift({ type: 'heading', level: 1, content: [{ type: 'text', value: titleOf(d.doc, d.file) }] });
+    files.push([mdbookPage(d.id), { data: mdbookText(toMarkdown(copy)) }]);
   } else if (site.hugo) {
     const doc = hugoFront(copy, d.id, titleOf(d.doc, d.file), site.weights.get(d.id), site.opts.menu);
     files.push([`content/${hugoPage(d.id, site.opts.bundles)}`, { data: toMarkdown(doc, { flavor: 'hugo' }).split(`ref "${site.root}/`).join('ref "/') }]);
@@ -428,6 +440,8 @@ function siteFiles(site, docs, pages, io) {
       taken.add(page);
     }
   }
+  const summary = site.mdbook && docs.find((d) => isSummary(d.id));
+  if (summary) return io.stderr(`${shown(summary.name)}: its chapter would be src/SUMMARY.md, the book's own; nothing written\n`), 1;
   for (const d of docs) {
     if (!pages.has(d.file)) pages.set(d.file, pageFiles(site, d, byFile, io));
     for (const [rel, entry] of pages.get(d.file)) planned.set(rel, entry);
@@ -435,6 +449,13 @@ function siteFiles(site, docs, pages, io) {
   if (site.wiki) return { planned: planned.set('_Sidebar.md', { data: sidebar(nav, site.names) }), yml: null };
   if (site.hugo || site.notion) return { planned, yml: null };
   if (site.starlight) return { planned: planned.set('starlight-sidebar.json', { data: starlightSidebar(nav) }), yml: null };
+  if (site.mdbook) {
+    planned.set('src/SUMMARY.md', { data: mdbookSummary(nav) });
+    // book.toml is the book's to edit (theme, output): written when absent, or with --force.
+    const top = docs.find((d) => /^index$/i.test(d.id));
+    if (site.opts.force || !fs.existsSync(path.join(site.out, 'book.toml'))) planned.set('book.toml', { data: bookToml(top ? titleOf(top.doc, top.file) : path.basename(site.folder), top && !Array.isArray(top.doc) ? top.doc.meta : null) });
+    return { planned, yml: null };
+  }
   if (site.obsidian) {
     // .obsidian/ is the vault's to edit once it is open: app.json is written when absent, or with --force.
     if (site.opts.force || !fs.existsSync(path.join(site.out, '.obsidian/app.json'))) planned.set('.obsidian/app.json', { data: APP_JSON });
@@ -627,7 +648,7 @@ function watchSite(site, docs, pages, list, io, hooks) {
   let ids = docs.map((d) => d.id).join('\n');
   const pageOf = (file) => {
     const id = posix(path.relative(site.folder, file)).replace(/\.json$/i, '');
-    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.starlight ? starlightPage(id) : site.docsify ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : site.notion ? (site.tree.pages.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
+    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : site.starlight ? starlightPage(id) : site.mdbook ? mdbookPage(id) : site.docsify ? docsifyPage(id) : site.obsidian ? (site.notes.get(id)?.file ?? `${id}.json.new.md`) : site.notion ? (site.tree.pages.get(id)?.file ?? `${id}.json.new.md`) : `docs/${id}.md`);
   };
   // A saved .json doc of the folder; never one under the site folder, so publish's own writes start nothing.
   const pick = (rel) => {
@@ -685,7 +706,7 @@ export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or mdbook${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.watch && opts.tagPages) throw new UsageError('--tag-pages lists every doc, so it does not go with --watch');
@@ -746,7 +767,7 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest, config: readConfig(folder), tagged };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', mdbook: opts.to === 'mdbook', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest, config: readConfig(folder), tagged };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
   const byFile = new Map(docs.map((d) => [d.file, d]));
   const heads = new Map(); // doc file -> the sha-256 of its id, title and headings, what a link to it follows
@@ -766,7 +787,7 @@ export async function run(args, io, hooks = {}) {
   }
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
   const app = planned.planned.has('.obsidian/app.json');
-  const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : 'sidebars.js')}`;
+  const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : site.mdbook ? (planned.planned.has('book.toml') ? ', src/SUMMARY.md and book.toml' : ' and src/SUMMARY.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : 'sidebars.js')}`;
   io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo || site.notion || (site.obsidian && !app) ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
   return opts.watch ? watchSite(site, docs, pages, list.map((f) => path.resolve(f)), io, hooks) : 0;
 }
@@ -783,6 +804,7 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish content --to mdbook -o book
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -867,6 +889,16 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and \`starlight-sidebar.json\`, the
   \`sidebar\` to give \`starlight()\` in \`astro.config.mjs\` (the config is
   not written).
+- \`--to mdbook\` writes an mdBook source for \`mdbook build\` (mdbook is not
+  run): each doc as \`src/<name>.md\` by \`render --format markdown\`, led by
+  its title as a \`#\` heading, callouts as \`> **Warning:**\` quotes, and each
+  \`{{#\` of the doc's words escaped so no \`{{#include}}\` runs; a link to a
+  doc of the folder as \`./page.md#anchor\`; each local image copied beside its
+  chapter under \`src/\`; \`src/SUMMARY.md\` in the outline's order, the top
+  \`index\` doc as the introduction and a folder's \`index\` doc as its
+  chapter, the folder's docs nested under it; and \`book.toml\` with the
+  \`index\` doc's title (else the folder's name), \`meta.author\` and
+  \`meta.lang\` (default \`en\`), written only when absent unless \`--force\`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only

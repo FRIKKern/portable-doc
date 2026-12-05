@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or mdbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or an mdBook source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1251,6 +1251,7 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish content --to mdbook -o book
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1335,6 +1336,16 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and `starlight-sidebar.json`, the
   `sidebar` to give `starlight()` in `astro.config.mjs` (the config is
   not written).
+- `--to mdbook` writes an mdBook source for `mdbook build` (mdbook is not
+  run): each doc as `src/<name>.md` by `render --format markdown`, led by
+  its title as a `#` heading, callouts as `> **Warning:**` quotes, and each
+  `{{#` of the doc's words escaped so no `{{#include}}` runs; a link to a
+  doc of the folder as `./page.md#anchor`; each local image copied beside its
+  chapter under `src/`; `src/SUMMARY.md` in the outline's order, the top
+  `index` doc as the introduction and a folder's `index` doc as its
+  chapter, the folder's docs nested under it; and `book.toml` with the
+  `index` doc's title (else the folder's name), `meta.author` and
+  `meta.lang` (default `en`), written only when absent unless `--force`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
