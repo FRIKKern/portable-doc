@@ -25,6 +25,7 @@ import { futureTenseProblems } from './lint-future-tense.js';
 import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
 import { idStyleProblems } from './lint-id-style.js';
+import { imageFormatProblems } from './lint-image-format.js';
 import { latinProblems } from './lint-latin.js';
 import { links } from './link-list.js';
 import { linkEmptyProblems } from './lint-link-empty.js';
@@ -43,7 +44,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -165,7 +166,8 @@ export function footnoteProblems(blocks, paths, show = String) {
  * the most words a heading may hold (heading-long; the doc's title is no block, so never counted); `allowHosts` the hosts a link to a local, private or
  * file: address may still go to (link-local); `maxColumns` and `maxCellWords` a table's most columns and words in a cell
  * (table-wide); `maxKB` the most an image may weigh, `imageBytes(src)` its size in bytes or null when not weighed, a data:
- * image's decoded size when unset (image-heavy); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
+ * image's decoded size when unset (image-heavy); `imageFormat` true to name each BMP, TIFF, HEIC or HEIF image and each GIF over
+ * `maxGifKB` kilobytes, weighed by `imageBytes` or a data: image's decoded size (image-format, off unless true); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
  * date in another named, month names in `meta`.lang (date-format, off when unset); `maxShare` the most of a paragraph's
  * words that may be bold (emphasis-overuse, off when unset); `idStyle` the form block ids take, kebab, snake or an anchored
  * regular expression, each other id named (id-style, off when unset); `quotes` and `dash` the team's quotes and
@@ -191,7 +193,7 @@ export function footnoteProblems(blocks, paths, show = String) {
  * when that doc is linted with this one (link-target-mismatch, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -324,6 +326,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('table-wide');
   for (const p of imageHeavyProblems(byPath, maxKB, imageBytes, show)) out.push(p);
   mark('image-heavy');
+  for (const p of imageFormatProblems(byPath, imageFormat, maxGifKB, imageBytes, show)) out.push(p);
+  mark('image-format');
   for (const p of dateProblems(blocks, dateFormat, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
   mark('date-format');
   for (const p of literalMarkdownProblems(blocks, show)) out.push(p);

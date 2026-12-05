@@ -113,6 +113,7 @@
               "list-single-item",
               "table-wide",
               "image-heavy",
+              "image-format",
               "date-format",
               "literal-markdown",
               "typography",
@@ -277,6 +278,16 @@
         "listLeadIn": {
           "type": "boolean",
           "description": "true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset."
+        },
+        "imageFormat": {
+          "type": "boolean",
+          "description": "true to have image-format warn on a BMP, TIFF, HEIC or HEIF image, which many browsers and most mail apps do not show, and on a GIF over lint.maxGifKB kilobytes. Off when unset."
+        },
+        "maxGifKB": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 50000,
+          "description": "The most kilobytes a GIF may weigh before image-format warns (default 1024): a local file in the doc's folder, or a data: GIF in MCP and the playground."
         },
         "footnoteOveruse": {
           "type": "boolean",
@@ -697,6 +708,7 @@
           "list-single-item",
           "table-wide",
           "image-heavy",
+          "image-format",
           "date-format",
           "literal-markdown",
           "typography",
