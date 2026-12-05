@@ -19,3 +19,6 @@ export function markdownCode(s) {
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
 }
+
+/** `s` (an address the code made, such as a file: uri) as a Markdown link's destination: ( ) [ ] < > \ ` and white space percent-encoded, so a file name cannot end the link and start another. */
+export const markdownUrl = (s) => String(s).replace(/[\s()[\]<>\\`]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
