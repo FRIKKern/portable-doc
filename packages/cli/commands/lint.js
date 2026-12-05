@@ -110,6 +110,10 @@ With lint.futureTense true, "will" before a verb in English text ("the command w
 see") is future-tense; quotes and a sentence about a real future event (a date, a version, "next
 release", "in the future", "later") are left alone. --fix writes the present after you, we, they or
 a singular subject ("the command prints", "you see") and leaves the rest, such as "it will be created".
+With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via in
+English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
+lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
+at a sentence end), versus and compare, and leaves et al., viz. and via to you.
 With lint.equationDescription true, a display equation with no alt or caption and no paragraph beside it
 saying what it is (one before ending on a colon, or a sentence touching it saying equation, formula or
 where) is equation-description; inline math is left alone. No fix writes the words.
@@ -131,7 +135,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, heading-repeats-title, future-tense, equation-description,
+             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, equation-description,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
