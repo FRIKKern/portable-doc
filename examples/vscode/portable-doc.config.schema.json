@@ -593,6 +593,19 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "An http or https address of a page's Report a problem with this page link, {title} the doc's title, {path} its path from the repo's root and {url} the page's --base-url address, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={url}\": render --standalone shows it beside Edit this page."
+    },
+    "preflight": {
+      "type": "object",
+      "description": "What portable-doc preflight holds a docs folder to before a release.",
+      "properties": {
+        "minA11y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The accessibility score, 0 to 100, every doc must reach for preflight's accessibility area to pass. 90 by default."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,

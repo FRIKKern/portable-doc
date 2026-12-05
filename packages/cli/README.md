@@ -107,6 +107,7 @@ published before `@portable-doc/cli`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
+| [`preflight [folder] [--skip <area>] [--json]`](#preflight) | run the release checks over a docs folder and print one pass or fail line per area |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
@@ -4319,6 +4320,45 @@ and `--cache` hold as with `--json`, so the problems are the same set;
 `--write-baseline` cannot go with it. `lint --format ndjson` and `links
 --check --format ndjson` print the same lines (`links` adds `checked` and
 `skipped` to the summary).
+
+## Preflight
+
+```console
+$ npx portable-doc preflight docs
+check          fail  1
+links          fail  1
+accessibility  pass
+drafts         skipped  needs a published or draft status on docs, which the format does not have yet
+reviews        skipped  needs review dates on docs, which the format does not have yet
+translations   fail  2
+
+check: 1 problem
+  docs/broken.json at /blocks/1/type: unknown_block_type: "paragraf" is not a PortableDoc block type
+
+links: 1 problem
+  docs/guide.json at /blocks/1: ./tides.json is not there
+
+translations: 2 problems
+  docs/broken.json: no nb translation (broken.nb.json)
+  docs/notes.json: no nb translation (notes.nb.json)
+
+3 failed, 1 passed, 2 skipped
+```
+
+The checks a docs team runs before a release, in one go over a folder (the
+working one when none is given), each through its own command's code: `check`'s
+errors (validate's, the lint rules `lint.severity` in `portable-doc.json` makes
+errors, and size budgets), dead relative and `#name` links and `[@key]`
+citations as `links --check` finds them, docs whose `accessibility` score is
+under `preflight.minA11y` in `portable-doc.json` (90 when unset), and source
+docs with no translation in a language others have, as `translations` reads the
+folder. Drafts and review dates are listed as skipped, with the reason: docs
+have no published status or review date to check yet. One line per area, pass,
+fail with a count, or skipped, then the first five problems of each failing
+area. `--skip links,translations` leaves areas out; `--json` prints
+`{ areas: [{ name, status, count, problems, reason }] }` with every problem.
+Exit 0 when every area passed or was skipped, 1 when one failed, 2 for a usage
+error or a doc that cannot be read.
 
 ## Report
 

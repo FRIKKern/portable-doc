@@ -77,6 +77,7 @@ const RUNS = {
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },
+  preflight: { args: (d) => ['preflight', d, '--json'] },
   report: { args: (d) => ['report', d, '--json', '--no-config'] },
   search: { args: (d) => ['search', 'tides', d, '--json'] },
   which: { args: (d) => ['which', 'tides', d, '--json'] },
