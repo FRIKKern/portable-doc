@@ -139,6 +139,8 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const posix = (rel) => rel.split(path.sep).join('/');
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+// What a kept page may copy: an image file, never a template, a page or a script (a doc may show x.html as an image).
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico|tiff?)$/i;
 // A path with a name that starts with a dot (.git, .github, ..): publish writes no page or image there.
 const dotted = (rel) => rel.split(/[\\/]/).some((name) => name.startsWith('.'));
 const decoded = (s) => {
@@ -272,7 +274,7 @@ function keepPages(site, docs, keys, pages) {
       if (typeof rel !== 'string' || !inside(path.normalize(rel)) || dotted(rel) || insideFolder(site.out, rel) === null) continue;
       if (from !== null) {
         const at = typeof from === 'string' ? insideFolder(site.folder, from) : null;
-        if (at !== null && pics.has(at) && path.extname(rel).toLowerCase() === path.extname(at).toLowerCase()) files.push([rel, { from: at }]);
+        if (at !== null && pics.has(at) && IMAGE_EXT.test(rel) && path.extname(rel).toLowerCase() === path.extname(at).toLowerCase()) files.push([rel, { from: at }]);
         continue;
       }
       try {

@@ -12,15 +12,15 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FS = String.raw`['"\x60](?:node:)?fs(?:\/promises)?['"\x60]`;
-const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`].join('|'));
+const RAW_FS = new RegExp([String.raw`\bfrom\s*${FS}`, String.raw`\brequire\(\s*${FS}`, String.raw`\bimport\(\s*${FS}`, String.raw`\bcreateRequire\([^)]*\)\(\s*${FS}`, String.raw`\bgetBuiltinModule\b`, String.raw`process\.binding\(`, String.raw`\(\s*${FS}\s*\)`].join('|'));
 
 // Reach files a doc, a link or a record names: never node:fs, only inside-folder.js.
 const CONTAINED = ['commands/publish.js', 'lint-fix.js', 'master-ref.js', 'rename-folder.js'];
 
 // Modules that keep node:fs to find and stat files (the config search walks up from the working folder) but read
 // no file's contents with it: every read goes through readInside.
-const READS_CONTAINED = ['config.js'];
-const RAW_READ = /\bfs\.(?:readFileSync|readFile|openSync|open|createReadStream|readSync|promises)\b/;
+const READS_CONTAINED = ['config.js', 'config-validate.js'];
+const RAW_READ = /\bfs\.(?:readFileSync|readFile|openSync|open|createReadStream|readSync|copyFileSync|copyFile|cpSync|cp|promises)\b|\b(?:readFileSync|openSync|createReadStream|readSync|copyFileSync|cpSync)\b\s*[,}]/;
 
 // Modules that imported node:fs when inside-folder.js came in. Do not add to it.
 const LEGACY = new Set([
@@ -98,7 +98,7 @@ const LEGACY = new Set([
   'commands/words.js',
   'completion-dynamic.js',
   'config-jsonc.js',
-  'config-validate.js', // landed on main beside this change; reads only its config chain, inside the repo by real path
+  'config-validate.js', // stats paths; reads only through readInside (READS_CONTAINED)
   'config.js',
   'confluence-html-import.js',
   'convert-watch.js',
@@ -240,7 +240,7 @@ test('no CLI module outside the old list imports node:fs; files go through insid
 });
 
 test('the check catches each way to import node:fs', () => {
-  for (const line of [`import fs from 'node:fs';`, `import { readFileSync } from "fs";`, `import fsp from 'node:fs/promises';`, `const fs = require('fs');`, `await import('node:fs')`, 'await import(`node:fs`)', `createRequire(import.meta.url)('node:fs')`, `process.getBuiltinModule('fs')`, `process.binding('fs')`]) assert.match(line, RAW_FS, line);
+  for (const line of [`import fs from 'node:fs';`, `import { readFileSync } from "fs";`, `import fsp from 'node:fs/promises';`, `const fs = require('fs');`, `await import('node:fs')`, 'await import(`node:fs`)', `createRequire(import.meta.url)('node:fs')`, `process.getBuiltinModule('fs')`, `process.binding('fs')`, `const req = createRequire(import.meta.url); req('node:fs')`]) assert.match(line, RAW_FS, line);
   assert.doesNotMatch(`import { readInside } from './inside-folder.js';`, RAW_FS);
   assert.doesNotMatch(`const { version } = createRequire(import.meta.url)('../package.json');`, RAW_FS);
 });
