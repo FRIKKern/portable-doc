@@ -66,7 +66,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.maxNoteWords, lint.headingRepeatsTitle and lint.futureTense, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.maxNoteWords, lint.headingRepeatsTitle, lint.futureTense and lint.headingForm, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }

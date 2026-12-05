@@ -6,6 +6,7 @@ import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
+import { HEADING_FORMS } from '../../packages/cli/lint-heading-form.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
@@ -36,6 +37,7 @@ export const RULE_OPTIONS = {
   'footnote-overuse': [{ key: 'footnoteOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxNotesPerHundredWords', kind: 'number' }, { key: 'maxNoteWords', kind: 'number' }],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
   'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
+  'heading-form': [{ key: 'headingForm', kind: 'choice', choices: HEADING_FORMS }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

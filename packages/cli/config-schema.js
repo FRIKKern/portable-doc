@@ -13,6 +13,7 @@ import { DATE_FORMATS } from './lint-dates.js';
 import { SHARE_RANGE } from './lint-emphasis.js';
 import { MAX_ID_PATTERN } from './lint-id-style.js';
 import { DASHES, QUOTES } from './lint-typography.js';
+import { HEADING_FORMS } from './lint-heading-form.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -97,6 +98,7 @@ export function configSchema() {
           maxNotesPerHundredWords: { type: 'number', minimum: PER_100_WORDS_RANGE[0], maximum: PER_100_WORDS_RANGE[1], description: 'The most footnotes a section may cite per 100 words of its text before footnote-overuse warns (default 1); a section under 100 words counts as 100.' },
           maxNoteWords: range(10, 1000, 'The most words a footnote may hold before footnote-overuse warns (default 80).'),
           futureTense: { type: 'boolean', description: 'true to have future-tense warn on "will" before a verb in English text, such as "the command will print", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset.' },
+          headingForm: { enum: HEADING_FORMS, description: 'The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset.' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },

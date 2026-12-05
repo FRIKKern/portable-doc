@@ -126,6 +126,7 @@
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
+              "heading-form",
               "alt-long",
               "terms"
             ]
@@ -289,6 +290,14 @@
         "futureTense": {
           "type": "boolean",
           "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "headingForm": {
+          "enum": [
+            "imperative",
+            "gerund",
+            "consistent"
+          ],
+          "description": "The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -617,6 +626,7 @@
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
+          "heading-form",
           "alt-long",
           "terms"
         ]
