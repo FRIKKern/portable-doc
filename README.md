@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 87 changes · redact fails closed: a doc it cannot walk to the end is refused (exit 2 / InvalidParams), and keys, marks and long tokens are walked ([#2269](https://github.com/FRIKKern/portable-doc/pull/2269))
+- **Today** · 89 changes · Eyebrow and pre-gate-badge blocks write readable text: an eyebrow is a label line above its heading (italic in Markdown and chat, small uppercase in email), a badge is "[label: tone]" and its title in Markdown, text, email and chat ([#2630](https://github.com/FRIKKern/portable-doc/pull/2630))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
