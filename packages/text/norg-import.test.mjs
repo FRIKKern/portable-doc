@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromNorg: a Neorg note reads as a doc, its addresses pass safeUrl and safeImageUrl, the words of the
+// note stay words, and hostile inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/norg.js';
+import { fromNorg } from './norg-import.js';
+
+const t = (value) => ({ type: 'text', value });
+const link = (href, words) => ({ type: 'link', href, children: [t(words)] });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+
+const NOTE = `@document.meta
+title: Field guide
+description: How we camp
+authors: Sam Lee
+categories: [
+  camping
+  gear
+]
+created: 2026-03-01
+@end
+
+* Set up
+** Marks
+*bold* /italic/ _under_ -gone- \`mono\` ^up^ and a well-known path.
+See {https://example.com/a}[the site], {https://example.com/b}, {:camp-map:}[the map], {:packing:* Food} and {* Set up}.
+
+.image map.png
+
+- one
+-- ( ) two
+-- (x) three
+-- (-) four
+~ first
+~~ second
+
+> quoted *words*
+>> deeper
+
+$ Tent
+A shelter of cloth.
+
+@code python
+  print("{x}")
+@end
+
+@math
+E = mc^2
+@end
+
+___
+
+@table
+a | b
+@end
+@table
+c
+@end
+`;
+
+test('a Neorg note reads as meta, headings, marks, links, an image, nested task lists, quotes, a definition, code, math and a divider', () => {
+  const { doc, notices } = fromNorg(NOTE);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, 'Field guide');
+  assert.deepEqual(doc.meta, { description: 'How we camp', author: 'Sam Lee', tags: ['camping', 'gear'], date: '2026-03-01' });
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'heading', 'paragraph', 'image', 'list', 'list', 'blockquote', 'blockquote', 'list', 'code', 'equation', 'divider', 'paragraph', 'paragraph']);
+  const [h1, h2, para, image, list, ordered, quote, deeper, defs, code, math] = doc.blocks;
+  assert.deepEqual([h1.level, h1.content, h2.level], [1, [t('Set up')], 2]);
+  assert.deepEqual(para.content, [
+    { type: 'strong', children: [t('bold')] },
+    t(' '),
+    { type: 'em', children: [t('italic')] },
+    t(' '),
+    { type: 'underline', children: [t('under')] },
+    t(' '),
+    { type: 'strikethrough', children: [t('gone')] },
+    t(' '),
+    { type: 'code', value: 'mono' },
+    t(' '),
+    { type: 'text', value: 'up', marks: ['sup'] },
+    t(' and a well-known path. See '),
+    link('https://example.com/a', 'the site'),
+    t(', '),
+    link('https://example.com/b', 'https://example.com/b'),
+    t(', '),
+    link('./camp-map.json', 'the map'),
+    t(', '),
+    link('./packing.json#food', 'Food'),
+    t(' and '),
+    link('#set-up', 'Set up'),
+    t('.'),
+  ]);
+  assert.deepEqual(image, { type: 'image', src: 'map.png' });
+  assert.deepEqual(list, {
+    type: 'list',
+    ordered: false,
+    items: [{ content: [t('one')], children: [{ type: 'list', ordered: false, task: true, items: [
+      { content: [t('two')], checked: false },
+      { content: [t('three')], checked: true },
+      { content: [t('four')], checked: false },
+    ] }] }],
+  });
+  assert.deepEqual(ordered, { type: 'list', ordered: true, items: [{ content: [t('first')], children: [{ type: 'list', ordered: true, items: [[t('second')]] }] }] });
+  assert.deepEqual([quote.content, deeper.content], [[t('quoted '), { type: 'strong', children: [t('words')] }], [t('deeper')]]);
+  assert.deepEqual(defs.items, [[{ type: 'strong', children: [t('Tent')] }, t(': A shelter of cloth.')]]);
+  assert.deepEqual(code, { type: 'code', value: 'print("{x}")', lang: 'python' });
+  assert.deepEqual(math, { type: 'equation', tex: 'E = mc^2', display: true });
+  assert.deepEqual(notices.map((n) => [n.code, n.importer, n.kind, n.count]), [['markup_kept_as_text', 'norg', '@table', 2]]);
+});
+
+test('an unsafe address, or a file or image out of the folder, is kept as words, never a link or an image', () => {
+  const { doc } = fromNorg('{javascript:alert(1)}[bad] {:../secret:}[up] {:$/root:}[root] {/ etc/passwd}\n\n.image ../x.png\n.image javascript:x.png\n');
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  assert.deepEqual(doc.blocks[0].content, [t('bad up root {/ etc/passwd}')]);
+});
+
+test('{ } < > in the note stay text, as written', () => {
+  const { doc } = fromNorg('* <b>{x}</b>\n\nA { brace } and <script>alert(1)</script> and *<i>*.\n\n- {y} <z>\n');
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks[0].content, [t('<b>{x}</b>')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <script>alert(1)</script> and '), { type: 'strong', children: [t('<i>')] }, t('.')]);
+  assert.deepEqual(doc.blocks[2].items, [[t('{y} <z>')]]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Packing');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'list']);
+  assert.deepEqual(format.ends, ['norg']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['60,000 nested - markers', `${'-'.repeat(60_000)} top\n${Array.from({ length: 60_000 }, (_, i) => `${'-'.repeat(1 + (i % 100))} word`).join('\n')}`, { budget: 2_000_000 }, 'word'],
+    ['100,000 unclosed / runs', `${'/word '.repeat(50_000)}\n\n${'/word\n\n'.repeat(50_000)}`, { budget: 500_000 }, 'word'],
+    ['an unclosed @code of 1 MB', `@code js\n${'some code here\n'.repeat(70_000)}`, { budget: 500_000 }, 'some code here'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromNorg(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ['*a ', '/a ', '`a ', '{a ', '{x}[a ', '@code\n', '- (x) _a\n', '> -a\n', '$ ^a\n', '~']) {
+    const { doc } = underBudget(1000, () => fromNorg(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', '*', '* ', '******* deep', '-', '- ( )', '~~ x', '>', '$', '$ x', '@end', '@code', '@document.meta\n@end', '.image', '___', '---', '{}', '{}[]', '{:x:}', '{* }', '**', '``']) {
+    assert.equal(validate(fromNorg(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});
