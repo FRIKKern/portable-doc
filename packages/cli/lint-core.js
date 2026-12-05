@@ -22,6 +22,7 @@ import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
 import { idStyleProblems } from './lint-id-style.js';
 import { links } from './link-list.js';
+import { linkMismatchProblems } from './lint-link-mismatch.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
@@ -35,7 +36,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'link-target-mismatch', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -171,10 +172,12 @@ export function footnoteProblems(blocks, paths, show = String) {
  * `maxNotesPerHundredWords` footnote markers per 100 words and each note of more than `maxNoteWords` words or longer than the block
  * citing it (footnote-overuse, off unless true); `headingRepeatsTitle` true to name the first block when it is a heading that only repeats
  * `title`, the doc's title (heading-repeats-title, off unless true); `futureTense` true to name each "will" before a verb
- * in English text, the present reading clearer (future-tense, off unless true). `mark(rule)`, when
+ * in English text, the present reading clearer (future-tense, off unless true); `linkTargetMismatch` true to name each internal link
+ * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
+ * when that doc is linted with this one (link-target-mismatch, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -333,6 +336,9 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('heading-repeats-title');
   for (const p of futureTenseProblems(blocks, { on: futureTense, lang: meta?.lang }, show)) out.push(p);
   mark('future-tense');
+  // Vague words (here, read more) are link-vague's.
+  for (const p of linkMismatchProblems(blocks, linked, { on: linkTargetMismatch, targetDoc, skip: (l) => isVague(l.text) }, show)) out.push(p);
+  mark('link-target-mismatch');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });

@@ -67,6 +67,7 @@ export const LINT_OPTIONS = {
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -304,6 +305,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { futureTense: true } },
     fails: [para('The command will print the tide tables.')],
     fixed: [para('The command prints the tide tables.')],
+  },
+  'link-target-mismatch': {
+    options: { linkTargetMismatch: true },
+    config: { lint: { linkTargetMismatch: true } },
+    fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+    fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

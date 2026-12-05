@@ -126,6 +126,7 @@
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
+              "link-target-mismatch",
               "alt-long",
               "terms"
             ]
@@ -289,6 +290,10 @@
         "futureTense": {
           "type": "boolean",
           "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -617,6 +622,7 @@
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
+          "link-target-mismatch",
           "alt-long",
           "terms"
         ]
