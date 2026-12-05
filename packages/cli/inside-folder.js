@@ -38,7 +38,9 @@ function realOrToBe(p) {
   const tail = [];
   for (let head = p; ; ) {
     try {
-      return path.join(fs.realpathSync(head), ...tail);
+      let real = fs.realpathSync(head);
+      for (const name of tail) real = path.join(real, name);
+      return real;
     } catch (error) {
       if (error.code !== 'ENOENT') return null;
       // Not there, or a symlink to nothing: only a name that is truly missing may be made.
