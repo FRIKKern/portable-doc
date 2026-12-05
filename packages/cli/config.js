@@ -83,6 +83,47 @@ export function readConfig(from = process.cwd(), choice = {}) {
 /** The vars of the portable-doc.json found from `file`'s folder (stdin, "-": the working folder), or null; output commands fill a doc's {{name}}s with them (vars.js). */
 export const varsFor = (file) => readConfig(file === '-' ? process.cwd() : path.dirname(path.resolve(file)))?.vars ?? null;
 
+/** The most bytes one of codelists' files may hold. */
+export const MAX_CODELIST_BYTES = 1024 * 1024;
+
+/**
+ * The config's codelists as a Map of each codelistId to a Map of code to label, read from its files (from the
+ * config's folder, inside the repo, never fetched), or null when it sets none. A file outside the repo, over
+ * MAX_CODELIST_BYTES, or not a JSON list of { code, label } is a usage error naming it.
+ */
+export function codelistsOf(config) {
+  if (!config?.codelists) return null;
+  const name = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : '--config-profile';
+  const root = repoRoot(config.dir);
+  const lists = new Map();
+  for (const [id, file] of Object.entries(config.codelists)) {
+    const refuse = (why) => new UsageError(`${name}: codelists "${shown(id)}" file "${shown(file)}" ${why}`);
+    let real;
+    try {
+      real = fs.realpathSync(path.resolve(config.dir, file));
+    } catch (error) {
+      throw refuse(`cannot be read (${error.code ?? error.message})`);
+    }
+    if (outside(path.relative(root, real))) throw refuse('is outside the repo');
+    const stat = fs.statSync(real);
+    if (!stat.isFile()) throw refuse('is not a file');
+    if (stat.size > MAX_CODELIST_BYTES) throw refuse(`holds ${stat.size} bytes, more than the ${MAX_CODELIST_BYTES} (1 MB) a codelist may`);
+    let rows;
+    try {
+      rows = JSON.parse(fs.readFileSync(real, 'utf8'));
+    } catch (error) {
+      throw refuse(`cannot be read as JSON (${error.message})`);
+    }
+    const ok = (r) => isMap(r) && (typeof r.code === 'string' || (typeof r.code === 'number' && Number.isFinite(r.code))) && typeof r.label === 'string';
+    if (!Array.isArray(rows) || !rows.every(ok)) throw refuse('must be a JSON list of { "code": "NO", "label": "Norway" }');
+    lists.set(id, new Map(rows.map((r) => [`${r.code}`, r.label])));
+  }
+  return lists;
+}
+
+/** The codelists of the portable-doc.json found from `file`'s folder (stdin, "-": the working folder), read as codelistsOf reads them, or null. */
+export const codelistsFor = (file) => codelistsOf(readConfig(file === '-' ? process.cwd() : path.dirname(path.resolve(file))));
+
 /** The flags every command reading portable-doc.json takes, parsed one way: configOf reads what they ask for. */
 export const CONFIG_FLAGS = { '--no-config': 'noConfig', '--config': 'configFile=', '--config-profile': 'configProfile=' };
 

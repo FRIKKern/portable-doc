@@ -608,6 +608,15 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "An http or https address of a page's Report a problem with this page link, {title} the doc's title, {path} its path from the repo's root and {url} the page's --base-url address, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={url}\": render --standalone shows it beside Edit this page."
+    },
+    "codelists": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Each codelist block's codelistId to the JSON file, from this file's folder and inside the repo (at most 1 MB, never fetched), holding its [{ \"code\": \"NO\", \"label\": \"Norway\" }], such as { \"countries\": \"codelists/countries.json\" }: render fills a missing label from it and check's codelist check reports a value not in its list or a stored label other than the list's."
     }
   },
   "additionalProperties": false,

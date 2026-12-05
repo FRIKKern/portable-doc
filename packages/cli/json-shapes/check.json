@@ -3,7 +3,7 @@
   "items": {
     "type": "object", "additionalProperties": false, "required": ["file", "check", "rule", "path", "message"],
     "properties": {
-      "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget", "structure", "image-size", "vars"]},
+      "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget", "structure", "image-size", "vars", "codelist"]},
       "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
       "column": {"type": "number"}, "severity": {"type": "string", "enum": ["error", "warning"]}
     }

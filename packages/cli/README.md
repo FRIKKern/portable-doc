@@ -4077,6 +4077,18 @@ read. A var no checked doc uses is a note on stderr, failing nothing. Without
 vars the check does not run; `--skip vars` leaves it out.
 
 ```json
+{ "codelists": { "countries": "codelists/countries.json" } }
+```
+
+`codelists` maps a codelist block's `codelistId` to a JSON file, from the
+config's folder and inside the repo (never fetched, at most 1 MB), holding
+`[{ "code": "NO", "label": "Norway" }]`. It adds a check, `codelist`:
+`codelist-unknown` for a value its list lacks and `codelist-label` for a
+stored label other than the list's. `render` fills a missing label from the
+list, so text writes `Norway (NO)`. Without codelists the check does not run;
+`--skip codelist` leaves it out.
+
+```json
 { "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
 ```
 

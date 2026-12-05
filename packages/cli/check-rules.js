@@ -9,6 +9,7 @@ import { IMAGE_SIZE_RULES } from './image-size-check.js';
 import { STRUCTURE_RULES } from './kinds.js';
 import { RULES } from './lint-core.js';
 import { VARS_RULES } from './vars.js';
+import { CODELIST_RULES } from './codelist.js';
 
 /** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too), budget's limits, structure's and image-size's. */
 export const RULE_CHECK = new Map([
@@ -20,11 +21,12 @@ export const RULE_CHECK = new Map([
   ...STRUCTURE_RULES.map((r) => [r, 'structure']),
   ...IMAGE_SIZE_RULES.map((r) => [r, 'image-size']),
   ...VARS_RULES.map((r) => [r, 'vars']),
+  ...CODELIST_RULES.map((r) => [r, 'codelist']),
 ]);
 /** Every name --rule takes. */
 export const CLI_RULE_NAMES = [...RULE_CHECK.keys()];
-/** Every name MCP check's rule takes: not structure's, as MCP check has no kinds, nor image-size's, as it reads no files, nor vars', as it has no vars. */
-export const RULE_NAMES = CLI_RULE_NAMES.filter((r) => !['structure', 'image-size', 'vars'].includes(RULE_CHECK.get(r)));
+/** Every name MCP check's rule takes: not structure's, as MCP check has no kinds, nor image-size's, as it reads no files, nor vars', as it has no vars, nor codelist's, as it reads no lists. */
+export const RULE_NAMES = CLI_RULE_NAMES.filter((r) => !['structure', 'image-size', 'vars', 'codelist'].includes(RULE_CHECK.get(r)));
 
 /** ". Did you mean x?" for the name in `names` closest to `name`, or nothing. */
 export const near = (name, names) => {

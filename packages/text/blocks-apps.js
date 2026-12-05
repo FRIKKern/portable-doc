@@ -115,6 +115,12 @@ function row(b, ctx, value) {
 
 const plain = (b, ctx) => row(b, ctx, one(ctx, dash(stringish(b.value))));
 const shownValue = (b, key) => (stringish(b.value) === '' ? '—' : stringish(b[key]) || stringish(b.value));
+/** A codelist block's value as words: its stored label with the code after it, "Norway (NO)"; the code alone with no label, "—" with no code. */
+export function codelistText(b) {
+  const code = stringish(b.value);
+  const label = stringish(b._code_label).trim();
+  return code === '' ? '—' : label === '' || label === code ? code : `${label} (${code})`;
+}
 
 /** A sub-value as one display string; maps list their keys in order. */
 function scalar(v) {
@@ -190,7 +196,7 @@ const fieldHandlers = {
       return [isMap(f) && f.title != null && f.title !== false ? f.title : name, name];
     })),
   arrayOf,
-  codelist: (b, ctx) => row(b, ctx, one(ctx, shownValue(b, '_code_label'))),
+  codelist: (b, ctx) => row(b, ctx, one(ctx, codelistText(b))),
   localizedText: (b, ctx) => subRows(b, ctx, asList(b.languages).map((l) => [l, l])),
 };
 

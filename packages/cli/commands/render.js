@@ -22,7 +22,8 @@ import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { varsFor } from '../config.js';
+import { codelistsFor, varsFor } from '../config.js';
+import { fillCodelists } from '../codelist.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
@@ -275,6 +276,8 @@ export async function run(args, io) {
   }
   // portable-doc.json's vars filled in the output, never in the file; convert names the file it read (io.varsFrom).
   let doc = fillVars(input.doc, varsFor(io.varsFrom ?? files[0] ?? '-')).doc;
+  // A codelist block with no label takes its list's, from portable-doc.json's codelists (Norway (NO), not NO).
+  doc = fillCodelists(doc, codelistsFor(io.varsFrom ?? files[0] ?? '-'));
   if (opts.section !== undefined) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;

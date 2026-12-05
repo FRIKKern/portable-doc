@@ -391,6 +391,10 @@ function rulesOf(checks) {
     out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
     out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
   }
+  if (checks.includes('codelist')) {
+    out.push({ check: 'codelist', rule: 'codelist-unknown', short: 'A codelist value is not in its list', help: 'Pick a code the list in portable-doc.json\'s codelists holds, or add it to the list.' });
+    out.push({ check: 'codelist', rule: 'codelist-label', short: 'A codelist block\'s stored label is not its list\'s', help: 'Take the list\'s label, or drop the stored one so render fills it.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
