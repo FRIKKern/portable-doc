@@ -185,3 +185,37 @@ export function moveInside(fromRoot, from, toRoot, to) {
 export function writeFileGiven(p, data) {
   fs.writeFileSync(p, data);
 }
+
+/**
+ * A file name an archive or an export gives (a zip or tar entry, a path built from one) as a relative path with /
+ * between, else null: no root or drive (/x, \x, C:x), no . or .. step, no empty step, no \ (a step on Windows), no
+ * NUL or other control character. Nothing it gives can leave the folder it is written under.
+ */
+export function entryName(name) {
+  if (typeof name !== 'string' || name === '' || /[\u0000-\u001f\u007f\\]/.test(name) || /^(?:\/|[a-z]:)/i.test(name)) return null;
+  const steps = name.split('/');
+  return steps.some((s) => s === '' || s === '.' || s === '..') ? null : steps.join('/');
+}
+
+/**
+ * write(name, data) for an import that writes the files an archive names into `folder`: each name checked with
+ * entryName and written with writeInside (never through a symlink out of `folder`). A name given twice, or two that
+ * differ only in case (one file on a case-insensitive disk), is written once when the bytes are the same and refused
+ * (EDUPLICATE) when they differ, so one entry never overwrites another. Throws EOUTSIDE for a name that is not safe.
+ */
+export function entryWriter(folder) {
+  const written = new Map();
+  return (name, data) => {
+    const rel = entryName(name);
+    if (rel === null) throw refused('EOUTSIDE', 'an unsafe name in the archive', String(name));
+    const key = rel.normalize('NFC').toLowerCase();
+    const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const had = written.get(key);
+    if (had) {
+      if (had.equals(bytes)) return;
+      throw refused('EDUPLICATE', 'two files in the archive share this name', rel);
+    }
+    writeInside(folder, rel, bytes);
+    written.set(key, bytes);
+  };
+}

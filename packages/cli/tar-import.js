@@ -12,6 +12,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { meterFor } from '@portable-doc/text';
 import { noticeLine, runFolder } from './commands/import.js';
+import { entryWriter } from './inside-folder.js';
 import { addresses } from './link-list.js';
 import { UsageError, jsonText, readWords, utf8Text, writeWords } from './shared.js';
 import { untar } from './tar.js';
@@ -62,6 +63,8 @@ function archiveSource(root, entries, outFolder) {
   const byPath = new Map(entries.filter((e) => !e.name.endsWith('/')).map((e) => [path.join(root, e.name), e.data]));
   const notes = new Set();
   const copied = new Set();
+  // The names are the archive's: written only inside the output folder, never twice (inside-folder.js).
+  const write = entryWriter(outFolder);
   // As filesUnder walks a folder: a hidden folder and node_modules are passed over.
   const hidden = (at) => path.relative(root, at).split(path.sep).slice(0, -1).some((part) => part.startsWith('.') || part === 'node_modules');
   return {
@@ -84,9 +87,7 @@ function archiveSource(root, entries, outFolder) {
         if (!at || !byPath.has(at) || notes.has(at) || copied.has(at)) continue;
         copied.add(at);
         try {
-          const out = path.join(outFolder, path.relative(root, at));
-          fs.mkdirSync(path.dirname(out), { recursive: true });
-          fs.writeFileSync(out, byPath.get(at));
+          write(path.relative(root, at).split(path.sep).join('/'), byPath.get(at));
         } catch (error) {
           return { kind: 'write', message: `cannot write: ${writeWords(error)}` };
         }
