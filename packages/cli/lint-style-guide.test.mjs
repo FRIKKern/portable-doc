@@ -104,3 +104,9 @@ test('--check without -o, a file or another flag with --style-guide, and --check
   assert.equal((await call(['lint', '--style-guide', '--json'])).status, 2);
   assert.equal((await call(['lint', '--check', 'doc.json'])).status, 2);
 });
+
+test('banned-words is an error in the guide unless lint.severity sets it', () => {
+  const bannedWords = [{ word: 'Project Falcon' }];
+  assert.ok(section(styleGuide({ lint: { bannedWords } }), 'banned-words').some((b) => words(b) === 'Severity: error.'));
+  assert.ok(section(styleGuide({ lint: { bannedWords, severity: { 'banned-words': 'warning' } } }), 'banned-words').some((b) => words(b) === 'Severity: warning.'));
+});
