@@ -1628,6 +1628,17 @@ commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
 is imported on both sides, as below.
 
+### Since the last approval
+
+`diff policy.json --since-approval` takes one doc whose `meta.approval` is stale (see
+`approve`) and compares the version that was last approved with the one on
+disk, so an approver reviews only the changes. That version is the newest git
+commit, of at most 500 with renames followed, where the doc's approval hash
+matched its content. It goes with `--markdown` and `--html` for a review
+comment, `--json`, `--stat`, `--text` and `--ignore-ids`, not with
+`--rev`, `--git` or stdin. A doc with no approval, or none matching in its
+history, exits 2 saying why.
+
 ### Notes, pages and notebooks
 
 ```console
