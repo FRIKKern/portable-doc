@@ -79,6 +79,15 @@ function pairUp(names, source, layout) {
   return { sources, langs };
 }
 
+/** Every language version of the doc `name` among `names`, paired as translationReport pairs them: [{ lang, name }], the source first, then the rest by language; [] when it has no translation. */
+export function languageVersions(names, name, source = 'en', layout = null) {
+  const { sources, langs } = pairUp(names, source, layout ?? layoutOf(names, source));
+  const key = [...sources].find(([, n]) => n === name)?.[0] ?? [...langs.values()].flatMap((got) => [...got].filter(([, n]) => n === name).map(([k]) => k))[0];
+  if (key === undefined || !sources.has(key)) return [];
+  const others = [...langs.keys()].sort(byText).filter((lang) => langs.get(lang).has(key)).map((lang) => ({ lang, name: langs.get(lang).get(key) }));
+  return others.length ? [{ lang: source, name: sources.get(key) }, ...others] : [];
+}
+
 function titleOf(block) {
   try {
     return toPlainText([block]).trim() || '(untitled)';

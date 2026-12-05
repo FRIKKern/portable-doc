@@ -100,6 +100,8 @@ const CASES = [
   ['find', 'nothing found', ['zebra', clean], /nothing found/],
   ...read('search', ['tide']),
   ['search', 'nothing found', ['zebra', clean], /nothing found/],
+  ...read('which', ['harbour']),
+  ['which', 'nothing found', ['zebra', clean], /nothing found/],
   ...read('index'),
   ...read('get', [], ['/blocks/0']),
   ['get', 'no such block', [clean, 'no-such-id'], /names no block/],

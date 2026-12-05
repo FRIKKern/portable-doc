@@ -38,6 +38,9 @@ toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
 hard breaks, a list; a list into a checklist and back; and a callout into its content and body
 blocks. Each keeps the block id and is offered only when the doc it gives validates.
+On a table with a head row, labels in its first column and numbers in the rest, Make a chart
+makes it a chart block as table's chart option does; on a chart, Show as table turns it back.
+A block that cannot convert (a cell that is not a number) gets the action disabled, with why.
 On a relative .json link to a doc in its folder, Convert to wikilink puts [[Title#Heading]]
 there (the file name when titles clash), the link's words as alias; on a [[page#heading]]
 that resolves, Convert to relative link puts ./page.json#anchor there with the same words.
@@ -224,7 +227,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as \`table --to-chart\` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
