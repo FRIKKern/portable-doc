@@ -9,6 +9,7 @@ import { eachBlock } from '../cli/block-walk.js';
 import { fragment, links } from '../cli/link-list.js';
 import { withSeverity } from '../cli/config-parse.js';
 import { lint } from '../cli/lint-core.js';
+import { titleOf } from '../cli/lint-heading-title.js';
 import { shown } from '../cli/shown.js';
 import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
 
@@ -20,9 +21,9 @@ export function validateRows(doc) {
   return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
 }
 
-/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, allowed local hosts, date form, id style, quotes and dash, whether section-empty, code-long, callout-overuse, chart-caption, list-sequence, footnote-overuse and video-captions run, code-long's line limit, callout-overuse's and footnote-overuse's limits, table-wide's and image-heavy's limits (image-heavy weighing data: images) and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, videoCaptions } = {}) =>
-  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, videoCaptions }).filter((p) => !skip.has(p.rule)), severity);
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, allowed local hosts, date form, id style, quotes and dash, whether section-empty, code-long, callout-overuse, chart-caption, list-sequence, footnote-overuse, heading-repeats-title and video-captions run (heading-repeats-title against the doc's title), code-long's line limit, callout-overuse's and footnote-overuse's limits, table-wide's and image-heavy's limits (image-heavy weighing data: images) and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, videoCaptions } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, title: titleOf(doc), domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, videoCaptions }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {

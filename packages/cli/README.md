@@ -994,6 +994,16 @@ $ cat notes.json | npx portable-doc render --format text
   with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
   ordered list, and its separators are CSS, so screen readers skip them. A doc
   at the root gets none. `--no-breadcrumbs` turns it off.
+- `--standalone --collapsible 2` (or `meta.collapsible: 2` in a doc) folds
+  each section at that heading level, 1 to 6, from its heading to the next
+  heading at the same level or above, into a `<details>` whose summary is
+  the heading, id and all, so long reference pages and FAQs scan at a glance.
+  Sections start closed; `--open` starts them open. Expand all and Collapse
+  all buttons sit above the first section, and an `#anchor` in the address,
+  or a click on a contents or other link to a heading inside a closed
+  section, opens it first. One fixed script, which holds no doc text, adds
+  the buttons and the opening; with scripts off the sections still open and
+  close, and print opens them all.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules

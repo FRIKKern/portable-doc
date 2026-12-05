@@ -16,6 +16,7 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
+import { titleOf } from '../lint-heading-title.js';
 import { localCaptionsText, localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
@@ -102,6 +103,9 @@ With lint.footnoteOveruse true, a section citing more than lint.maxNotesPerHundr
 words (default 1; under 100 words counts as 100) and a note of more than lint.maxNoteWords words
 (default 80) or longer than the block citing it are footnote-overuse; --fix leaves it: move the
 content into the text or an expandable.
+With lint.headingRepeatsTitle true (the strict profile sets it), a first block that is a heading
+only repeating the doc's title (case and punctuation aside) is heading-repeats-title; --fix removes
+it, but keeps one a link in its folder reaches or with another heading at its level, saying why.
 With lint.videoCaptions true (the strict profile sets it), a video with no captions track, and a
 local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse, are
 video-captions; meta.silent true exempts a video with no speech; --fix leaves it.
@@ -123,7 +127,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, video-captions, alt-long, terms
+             footnote-overuse, heading-repeats-title, video-captions, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -255,6 +259,9 @@ export async function run(args, given) {
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // heading-repeats-title's fix keeps a heading any doc in the folder links to, so one doc fixed with it on reads its folder's links.
+  const titleBy = target && one && inputs[0] !== '-' && o.headingRepeatsTitle === true && !ignore.has('heading-repeats-title') ? await linkedByFile([...new Set([inputs[0], ...docsAndNotes(path.dirname(inputs[0]), config)].map((f) => path.resolve(f)))], io) : null;
+  const titleLinked = (file) => titleBy?.get(path.resolve(file)) ?? linkedAnchors(file);
   // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
   const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
   // --format ndjson writes each doc's problems as soon as it is linted.
@@ -265,7 +272,7 @@ export async function run(args, given) {
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, o, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, { ...o, titleLinked: titleLinked(file) }, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -278,7 +285,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
     stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
