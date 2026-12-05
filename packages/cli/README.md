@@ -73,6 +73,7 @@ published before `@portable-doc/cli`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`which <words> [file or folder...]`](#which) | find a doc by words of its title, an alias or a heading: its path and the best section's #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`duplicates <folder or file...> [--min-words <n>] [--similarity <n>] [--json]`](#duplicates) | group the paragraphs, list items and callouts copied across docs, word for word or nearly |
 | [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
@@ -975,6 +976,34 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone` pages let the reader tick off each step of a steps block
+  as done, for long setup guides followed between the page and a terminal:
+  each step gets a checkbox named "Mark step N as done", an "N of M done"
+  line and a Reset button sit above the steps, and ticked steps are muted.
+  The ticks are kept in the reader's own browser, for that page and block,
+  and nothing is sent; where storage is blocked they last for the visit.
+  One fixed script, which holds no doc text, adds the checkboxes, so with
+  scripts off the steps render as before, and print leaves them out.
+  `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
+- `--standalone --breadcrumbs` (or `meta.breadcrumbs: true` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its `index.json` doc's title, else its name title-cased, and links to that
+  doc's page (`index.html`, relative) when there is one. The page comes last
+  with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. `--no-breadcrumbs` turns it off.
+- `--standalone --collapsible 2` (or `meta.collapsible: 2` in a doc) folds
+  each section at that heading level, 1 to 6, from its heading to the next
+  heading at the same level or above, into a `<details>` whose summary is
+  the heading, id and all, so long reference pages and FAQs scan at a glance.
+  Sections start closed; `--open` starts them open. Expand all and Collapse
+  all buttons sit above the first section, and an `#anchor` in the address,
+  or a click on a contents or other link to a heading inside a closed
+  section, opens it first. One fixed script, which holds no doc text, adds
+  the buttons and the opening; with scripts off the sections still open and
+  close, and print opens them all.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -1250,6 +1279,12 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--clean` also deletes each file the last publish wrote, as that record
+  lists it, that this one does not, such as a renamed or deleted doc's old
+  page, and each folder that leaves empty. A file publish did not write is
+  never touched, one changed since is kept unless `--force`, and no symlink
+  is followed. With `--dry-run` it lists them; with no record it deletes
+  nothing and says so.
 - `--incremental` renders again only the pages whose doc changed since the
   last publish, or whose linked doc's title or headings did, and keeps the rest
   as written; a changed option, `portable-doc.json` or portable-doc version
@@ -2416,6 +2451,29 @@ doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
 machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
 `n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
 
+## Which
+
+```console
+$ npx portable-doc which "harbour notes" docs
+docs/notes.json  Harbour notes
+$ npx portable-doc which berths docs
+docs/guide.json#berths  Harbour guide
+```
+
+The doc a few words name, for scripts and people who know a doc by its title,
+not its path. Each doc under the folders (the current folder when none is
+given) is ranked by how well the words match its title, its `meta.aliases`
+and its headings, folded as `search` folds them: case and accents fold and
+common words such as `the` are left out. A word matches a word that is the
+same, that it starts, or that is one letter off. A title match weighs 3, an
+alias 2 and a heading 1, times the share of the words it holds, and at least
+half the words must match. It prints the best doc's path, or with a heading
+match its `path#anchor`, and its title. `--all` lists the best 10 with
+their scores, `--json` prints `[{ path, anchor, title, score }]`. No
+body text is matched, so a folder of 10,000 docs answers in well under a
+second. Exit 0 when a doc matches, 1 when none does, 2 for an
+unreadable file, bad JSON or a file that is not a doc.
+
 ## Related
 
 ```console
@@ -3080,6 +3138,14 @@ replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
 (`table report.json sales --from-csv sales.csv --write`): the first column the x labels, each other
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
 inside the doc's folder; a value that is not a number exits 1, naming its line and column.
+
+`--to-chart`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as `render --table-tools` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. `--from-chart` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.
 
 ## Apply
 
@@ -4431,7 +4497,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as `table --to-chart` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's

@@ -93,6 +93,16 @@ With lint.calloutOveruse true, a section (heading to next heading) of more than
 lint.maxCalloutsPerSection callouts (default 2) and a doc whose callouts hold more than
 lint.maxCalloutShare of its words (default 0.2) are callout-overuse; --fix leaves it: keep the
 warning and danger callouts and turn info or note callouts into plain paragraphs.
+With lint.chartCaption true (the strict profile sets it), a chart, bar-chart or diagram with no
+caption (its own or its figure's), a chart of two series or more with an unlabelled series, and a line
+or bars chart with no axis labels are chart-caption; --fix leaves it, as the words need a person.
+With lint.listSequence true, a bullet list of three or more items that reads as steps in order
+(two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
+step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
+With lint.footnoteOveruse true, a section citing more than lint.maxNotesPerHundredWords footnotes per 100
+words (default 1; under 100 words counts as 100) and a note of more than lint.maxNoteWords words
+(default 80) or longer than the block citing it are footnote-overuse; --fix leaves it: move the
+content into the text or an expandable.
 With lint.headingRepeatsTitle true (the strict profile sets it), a first block that is a heading
 only repeating the doc's title (case and punctuation aside) is heading-repeats-title; --fix removes
 it, but keeps one a link in its folder reaches or with another heading at its level, saying why.
@@ -113,7 +123,8 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, callout-overuse, heading-repeats-title, alt-long, terms
+             code-long, callout-overuse, chart-caption, list-sequence,
+             footnote-overuse, heading-repeats-title, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -126,6 +137,7 @@ A note is read as import reads it, so block paths in the output are its imported
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              make a list of one item a paragraph (its marks and id kept),
+             make a bullet list read as steps (lint.listSequence) numbered, a leading "First, " off,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,

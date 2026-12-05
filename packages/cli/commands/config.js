@@ -8,6 +8,7 @@ import { CONFIG_FILE, readConfigSources } from '../config.js';
 import { HEADING_MAX_WORDS, MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from '../lint-core.js';
 import { MAX_CALLOUTS_PER_SECTION, MAX_CALLOUT_SHARE } from '../lint-callout-overuse.js';
 import { MAX_CODE_LINES } from '../lint-code-long.js';
+import { MAX_NOTE_WORDS, MAX_PER_100_WORDS } from '../lint-footnote-overuse.js';
 import { MAX_CELL_WORDS, MAX_COLUMNS, MAX_IMAGE_KB } from '../lint-table-image.js';
 import { DEBOUNCE_MS, MAX_PROBLEMS } from '../lsp-limits.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
@@ -38,7 +39,7 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, quotes: null, dash: null, maxShare: null, idStyle: null, sectionEmpty: false, codeLong: false, maxLines: MAX_CODE_LINES, calloutOveruse: false, maxCalloutsPerSection: MAX_CALLOUTS_PER_SECTION, maxCalloutShare: MAX_CALLOUT_SHARE, headingRepeatsTitle: false,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, quotes: null, dash: null, maxShare: null, idStyle: null, sectionEmpty: false, codeLong: false, maxLines: MAX_CODE_LINES, calloutOveruse: false, maxCalloutsPerSection: MAX_CALLOUTS_PER_SECTION, maxCalloutShare: MAX_CALLOUT_SHARE, chartCaption: false, listSequence: false, footnoteOveruse: false, maxNotesPerHundredWords: MAX_PER_100_WORDS, maxNoteWords: MAX_NOTE_WORDS, headingRepeatsTitle: false,
   },
   exclude: [],
   format: { canonical: false },
