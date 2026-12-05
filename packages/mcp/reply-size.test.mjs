@@ -159,6 +159,9 @@ const CASES = [
   ['badge', 'badge', { docs: [{ name: 'doc.json', doc: DOC }], metric: 'problems' }],
   // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
   ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
+  // Hashes each doc's content with its keys sorted: twenty docs keep it inside the default budget, and
+  // the reply is one short row a doc.
+  ['approvals', 'approvals', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
   // beside it hold more values than one call may): every block id is an unused reference.
   ['cite', 'cite', { docs: [{ name: 'doc.json', doc: DOC }], references: DOC }],

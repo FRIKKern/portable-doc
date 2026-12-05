@@ -174,6 +174,7 @@ const ROWS = {
   report: (at) => ({ docs: at.list('docs') }),
   inventory: (at) => ({ docs: at.list('docs') }),
   accessibility: (at) => ({ docs: at.list('docs') }),
+  approvals: (at) => ({ docs: at.list('docs') }),
   badge: (at) => ({ docs: at.list('docs'), metric: 'problems' }),
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
