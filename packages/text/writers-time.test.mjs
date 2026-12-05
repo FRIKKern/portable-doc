@@ -24,8 +24,10 @@ const LIMITS = {
 // Writers that miss their budget or grow faster than near-linear today, each [writer, why, task id].
 // This list only shrinks: a row whose writer now passes fails, so it is dropped when its writer is fixed.
 const EXCUSED = [];
-// Under this many ms on the bigger doc, the growth check passes: a few ms of noise is no square.
-const FLOOR_MS = 100;
+// Under this many ms on the bigger doc, the growth check passes. A collection pause on a busy runner
+// can triple a time of tens of ms (HTML once: 47 ms on 10,000 blocks, 143 ms on 20,000), and a writer
+// that is really square on 20,000 blocks takes seconds, far over this.
+const FLOOR_MS = 300;
 const GROWTH = 3;
 // Rounds of the growth check before it fails, the best time of each size kept: a collection pause
 // (CPU time counts the collector's threads) can slow one run, a square slows every one.
