@@ -15,24 +15,29 @@ import { esc } from '../diff-html.js';
 import { changedFiles } from '../changed-docs.js';
 import { stats } from '../doc-stats.js';
 import { orphansOf } from '../graph-map.js';
-import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
+import { UsageError, jsonText, load, parseArgs, readWords, sameFile, standalonePage, writeWords } from '../shared.js';
 import { newLine, reportMarkdown } from '../report-markdown.js';
+import { changesHtml, changesMarkdown, compareReports, readSaved, savedReport } from '../report-compare.js';
+import { PERIODS, statsTrend, trendSection } from '../stats-trend.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf, problemsAt } from './check.js';
+import { accessibilityOf } from './accessibility.js';
 import { edges } from './graph.js';
+import { isStub } from '../links-create-missing.js';
 
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems]
-                       [--new-since <ref>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
+                       [--new-since <ref>] [--trend week|month] [--save <file>] [--compare <file>] [--no-config] [--config <file>] [--config-profile <profile>] [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
 the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
-orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
-sorted by a click on a column head, each row opening on its problems with their block paths, and the
-lists of dead links and orphans. With a budget in portable-doc.json, each doc's row opens on the
+orphans, dead links), a table of the docs (file, title, words, minutes, problems, accessibility, links
+in and out) sorted by a click on a column head, each row opening on its problems with their block paths, and the
+lists of dead links and orphans, and of stubs (docs links --create-missing wrote, meta.stub true; JSON: stubs)
+when there are any. With a budget in portable-doc.json, each doc's row opens on the
 percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
@@ -46,6 +51,14 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          problems check --new-since calls new (its fingerprints, against the doc at the ref),
                          and the folder's problem totals at the ref and now; --markdown leads with
                          "N new problems in M docs" (JSON: summary since, new { problems, docs }, totals { then, now })
+  --trend <week|month>   add a Growth section: an SVG line chart of the docs' words and count per week or month,
+                         read from git as stats --trend reads them, with a table of the same numbers and each
+                         period's problems by check beside it (JSON: trend [{ period, docs, words, sections,
+                         problems }]); not with --markdown
+  --save <file>          also write the report's data as JSON to this file, to --compare against later
+  --compare <file>       add a Changes section against a report --save wrote: docs added and removed, problems
+                         new and fixed (matched by doc, check, rule and message), dead links gained and fixed, and
+                         words then and now per doc, largest change first (JSON: changes); not with --new-since
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
   --baseline <file>      check --baseline's file (default: portable-doc.json's baseline): its problems are left
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
@@ -54,9 +67,10 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
 ${PICK_USAGE}
 ${CONFIG_HELP}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
-an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
+an -o file it cannot write, a baseline or --compare file it cannot read, a --compare file
+that is not a saved report, a --save file it cannot write, or --since, --new-since or --trend outside a git checkout or with an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { ...PICK_FLAGS, '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=', '--trend': 'trend=', '--save': 'save=', '--compare': 'compare=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -108,12 +122,12 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
     const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
     const { words, minutes } = stats(d.doc);
     const title = isMap(d.doc) && typeof d.doc.title === 'string' ? d.doc.title.trim() : '';
-    const row = { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
+    const row = { file: d.name, title, words, minutes, problems, accessibility: accessibilityOf(d.doc).score, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
     const use = config?.budget ? budgetUse(d.doc, limitsFor(config.budget, config.dir, d.file)) : null;
     return use ? { ...row, budget: use } : row;
   });
   const old = baseline ? holdBack(rows, docs, baseline.entries, baseline.folder) : null;
-  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
+  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], accessibility: null, in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   if (unread.length) problems.read = unread.length;
@@ -121,7 +135,8 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
   const orphans = orphansOf(docs.map((d) => d.file), list).map((f) => nameOf.get(f));
   const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.file, path: p.path, message: p.message })));
   const summary = { docs: rows.length, problems, ...(old ? { baselined: old.length } : {}), orphans: orphans.length, deadLinks: deadLinks.length };
-  return { summary, docs: rows, deadLinks, orphans, ...(old && baseline.show ? { baselined: old } : {}) };
+  const stubs = docs.filter((d) => isStub(d.doc)).map((d) => d.name);
+  return { summary, docs: rows, deadLinks, orphans, ...(stubs.length ? { stubs } : {}), ...(old && baseline.show ? { baselined: old } : {}) };
 }
 
 /**
@@ -151,8 +166,8 @@ export function newSinceData(data, docs, changed, base, ref, lintOptions) {
 }
 
 // The table's columns: [key, head, numeric]. Text sorts A to Z, numbers largest first.
-const COLUMNS = [['file', 'File'], ['title', 'Title'], ['words', 'Words', true], ['minutes', 'Minutes', true], ['problems', 'Problems', true], ['in', 'In', true], ['out', 'Out', true]];
-const cell = (row, key) => (key === 'problems' ? row.problems.length : row[key]);
+const COLUMNS = [['file', 'File'], ['title', 'Title'], ['words', 'Words', true], ['minutes', 'Minutes', true], ['problems', 'Problems', true], ['accessibility', 'Accessibility', true], ['in', 'In', true], ['out', 'Out', true]];
+const cell = (row, key) => (key === 'problems' ? row.problems.length : row[key] ?? '');
 
 // Each row's place when sorted by each column, set on the row as --by-<key> for CSS order: no script needed.
 function ranks(rows) {
@@ -168,7 +183,7 @@ function ranks(rows) {
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const grid = 'display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 2fr) repeat(5, minmax(4rem, 1fr)); gap: 0 .75rem; padding: .25rem .5rem;';
+const grid = 'display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(8rem, 2fr) repeat(6, minmax(4rem, 1fr)); gap: 0 .75rem; padding: .25rem .5rem;';
 const CSS = `body > main { max-width: 72rem; }
 .sort { position: absolute; opacity: 0; pointer-events: none; }
 .rows { display: flex; flex-direction: column; border: 1px solid GrayText; }
@@ -179,6 +194,9 @@ const CSS = `body > main { max-width: 72rem; }
 .row.bad > summary { background: color-mix(in srgb, Mark 30%, transparent); }
 .row ul { margin: .25rem 0 .5rem 2rem; }
 code { font-size: .9em; }
+.growth { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.growth svg { max-width: 100%; height: auto; }
+.trend-table td { text-align: right; padding: 0 .5rem; }
 ${COLUMNS.map(([key]) => `#by-${key}:checked ~ .rows > .row { order: var(--by-${key}); }\n#by-${key}:checked ~ .rows label[for="by-${key}"] { text-decoration: underline; }`).join('\n')}`;
 
 const percents = (b) => [b.words === null ? '' : `words ${b.words}%`, b.minutes === null ? '' : `minutes ${b.minutes}%`].filter(Boolean).join(', ');
@@ -219,7 +237,7 @@ export function reportPage(data, { refresh = 0 } = {}) {
   const listOf = (items, none) => (items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${none}</p>`);
   const body = `<h1>Docs report</h1>
 ${lead}<p class="summary">${plural(s.docs, 'doc')}; ${problems}; ${plural(s.orphans, 'orphan')}; ${plural(s.deadLinks, 'dead link')}</p>
-<div class="table">${radios}
+${data.changes ? changesHtml(data.changes) : ''}<div class="table">${radios}
 <div class="rows"><div class="head">${heads}</div>
 ${rows.join('\n')}
 </div></div>
@@ -227,7 +245,7 @@ ${rows.join('\n')}
 ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.path || '(root)')}</code>: ${esc(d.message)}</li>`), 'No dead links.')}
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
-${data.baselined ? baselinedSection(data.baselined) : ''}`;
+${data.stubs ? `<h2>Stubs</h2>\n<p>Linked to but not written yet.</p>\n${listOf(data.stubs.map((f) => `<li><code>${esc(f)}</code></li>`), '')}\n` : ''}${data.baselined ? baselinedSection(data.baselined) : ''}${data.trend ? trendSection(data.trend) : ''}`;
   return standalonePage({ title: 'Docs report', css: CSS, body, head: refresh ? `<meta http-equiv="refresh" content="${Number(refresh)}">` : '' });
 }
 
@@ -241,16 +259,38 @@ export async function run(args, io) {
   if (newSince && opts.since !== undefined) throw new UsageError('--since and --new-since cannot be used together');
   if (newSince && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError('--new-since holds the docs against the ref instead of a baseline: leave out --baseline');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
+  if (opts.trend !== undefined && !PERIODS.includes(opts.trend)) throw new UsageError(`--trend takes week or month, not ${shown(opts.trend)}`);
+  if (opts.trend !== undefined && opts.markdown) throw new UsageError('--trend draws a chart on the page or adds trend to --json, not --markdown');
+  if (opts.compare !== undefined && newSince) throw new UsageError('--compare holds the folder against a saved report: leave out --new-since');
+  for (const name of ['save', 'compare']) if (opts[name] === '' || opts[name] === '-') throw new UsageError(`--${name} takes a file, not stdin or stdout`);
+  let saved = null;
+  if (opts.compare !== undefined) {
+    let text;
+    try {
+      text = fs.readFileSync(opts.compare, 'utf8');
+    } catch (error) {
+      return io.stderr(`${shown(opts.compare)}: cannot read: ${readWords(error)}\n`), 2;
+    }
+    try {
+      saved = readSaved(JSON.parse(text));
+    } catch {
+      saved = null;
+    }
+    if (!saved) throw new UsageError(`${shown(opts.compare)} is not a report --save wrote`);
+  }
   const config = configOf(opts);
   const lintOptions = lintOptionsOf({}, config);
   const baseline = newSince ? null : baselineFor(opts.baseline, config);
   if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
   if (baseline?.error) return io.stderr(`${baseline.error}\n`), 2;
-  // A baseline kept in a reported folder is not a doc, as for check.
-  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])))].filter((f) => !baseline || !sameFile(f, baseline.file));
+  // A baseline, or a saved report, kept in a reported folder is not a doc, as for check.
+  const kept = (f) => [opts.save, opts.compare].every((k) => k === undefined || !sameFile(f, k));
+  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter(kept) : [f])))].filter((f) => !baseline || !sameFile(f, baseline.file));
   if (inputs.length > MAX_DOCS) throw new UsageError(`${inputs.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');
+  if (opts.save !== undefined && inputs.some((f) => sameFile(f, opts.save))) throw new UsageError('--save would overwrite an input');
+  if (opts.save !== undefined && output !== null && sameFile(opts.save, output)) throw new UsageError('--save and -o name the same file');
   let only = null;
   let at = null; // under --new-since, the merge base's commit
   const ref = opts.since ?? opts.newSince;
@@ -272,8 +312,22 @@ export async function run(args, io) {
   const all = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
   const listed = only && new Set([...files].filter(([, f]) => only.has(path.resolve(f))).map(([name]) => name));
   const data = newSince ? newSinceData(all, docs, listed, at, opts.newSince, lintOptions) : all;
+  if (opts.trend !== undefined) {
+    const trend = await statsTrend(given, { period: opts.trend, lint: lintOptions });
+    if (trend.error) return io.stderr(`${trend.error}\n`), 2;
+    data.trend = trend.rows;
+  }
+  if (saved) data.changes = compareReports(saved, data);
+  // The folder whole, under --new-since too.
+  if (opts.save !== undefined) {
+    try {
+      fs.writeFileSync(opts.save, jsonText(savedReport(all)));
+    } catch (error) {
+      return io.stderr(`${shown(opts.save)}: cannot write: ${writeWords(error)}\n`), 2;
+    }
+  }
   const base = output === null ? process.cwd() : path.dirname(path.resolve(output));
-  const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: newSince ? null : listed }) : reportPage(data);
+  const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: newSince ? null : listed }) + (data.changes ? changesMarkdown(data.changes) : '') : reportPage(data);
   if (output === null) io.stdout(out);
   else {
     try {
@@ -297,8 +351,8 @@ keep as its artifact. It runs \`check\`'s validate, lint and links over the
 same docs \`check\` picks, counts each doc as \`stats\` does and links the docs
 as \`graph\` does. The page holds a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes,
-problems, links in and out) that sorts by a click on a column head, each row
-opening on its problems with their block paths, and the lists of dead links
+problems, the score \`accessibility\` gives, links in and out) that sorts
+by a click on a column head, each row opening on its problems with their block paths, and the lists of dead links
 and orphans. With a \`budget\` in \`portable-doc.json\`, each row opens on
 the percent of its size budget the doc uses, as \`stats\` shows it, and in
 JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
@@ -334,4 +388,24 @@ totals at the ref and now beside them. With \`--markdown\` the summary leads
 with "N new problems in M docs" and the tables list only the new ones; in
 JSON the summary gains \`since\`, \`new: { problems, docs }\` and
 \`totals: { then, now }\`. \`--fail-on problems\` then fails only on a new
-problem. It cannot go with \`--since\` or a baseline.`;
+problem. It cannot go with \`--since\` or a baseline.
+
+\`--trend week\` (or \`month\`) adds a Growth section: the docs' words and
+count per period, read from git as \`stats --trend\` reads them, drawn as
+an inline SVG line chart (words solid on the left axis, docs dashed on the
+right) with no chart library, and beside it a table of each period's docs,
+words, sections and problems by check for screen readers. In JSON the data
+gains \`trend: [{ period, docs, words, sections, problems }]\`. It cannot go
+with \`--markdown\`; outside a git repository it exits 2.
+
+A release review asks what changed since the last release: \`--save <file>\`
+also writes the report's data as JSON (each doc's problems, words and links,
+the dead links and the totals) with \`kind: "portable-doc report"\`, and a
+later \`--compare <file>\` adds a Changes section to the page and to
+\`--markdown\`: the docs added and removed, the problems new and fixed
+(matched by doc, check, rule and message, so a problem that only moved is
+neither), the dead links gained and fixed, and the words then and now of
+each doc that changed, largest change first. In JSON the data gains
+\`changes: { docs, problems, deadLinks, words }\`. A saved file from a newer
+version is read leniently, its unknown fields left; any other file is a
+usage error, exit 2. It cannot go with \`--new-since\`.`;

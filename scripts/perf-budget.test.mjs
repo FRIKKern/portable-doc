@@ -25,10 +25,9 @@ const DEFAULT_MS = 2000;
 const BUDGET_MS = {
   // Eighteen rules, most a walk of every block of their own: linear, but many times over.
   lint: 3000,
-  // The same rules through the handler, which swings from 1,449 to 3,157 ms between CI runners
-  // on this doc with no change to lint. A rule made quadratic re-walks 20,000 blocks per block:
-  // minutes, not seconds, so twice the worst run still catches it.
-  'mcp lint': 6000,
+  // The same work on the doc already in memory, but it swings from 1,449 to 3,157 ms between CI
+  // runs with no change to lint. A rule that walked the doc once per block costs minutes here.
+  'mcp lint': 5000,
   // validate, lint and the links check in one call.
   'mcp check': 4000,
   // validate, then two writers: the HTML part and the plain-text part wrapped at 72. About three

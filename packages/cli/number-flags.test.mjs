@@ -18,10 +18,13 @@ const doc = JSON.stringify({ blocks: [{ type: 'heading', level: 2, text: 'Boats'
 const file = path.join(dir, 'boats.json');
 fs.writeFileSync(file, doc);
 const out = path.join(dir, 'parts');
+const outline = path.join(dir, 'plan.txt');
+fs.writeFileSync(outline, 'Plan\nGoals\n');
 
 // Each numeric flag: the command, the flag, the other arguments it needs to reach the check, and its
 // range as the command states it. `long`: an accepted value starts a server or watcher, so only refusals run.
 const ROWS = [
+  ['accessibility', '--min', [dir], { min: 0, max: 100 }],
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
@@ -29,6 +32,7 @@ const ROWS = [
   ['excerpt', '--chars', [file], { min: 20, max: 1000 }],
   ['explain', '--max-errors', [file], { max: 1000 }],
   ['format', '--headings', [file, '--check'], { max: 6 }],
+  ['format', '--sort-sections', [file, '--check'], { max: 6 }],
   ['feed', '--limit', [dir, '--base-url', 'https://example.org/', '-o', path.join(dir, 'feed.xml')], {}],
   ['graph', '--max-depth', [dir, '--from', 'boats.json'], {}],
   ['history', '--limit', [file], {}],
@@ -36,17 +40,23 @@ const ROWS = [
   ['links', '--top', [file, '--by-domain'], {}],
   ['lint', '--max-words', [file, '--no-config'], { min: 20 }],
   ['lint', '--max-sentence-words', [file, '--no-config'], { min: 10 }],
+  ['lint', '--max', [dir, '--suggest-config', '--no-config'], { min: 0, max: 1000 }],
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
   ['merge', '--depth', [file, file, '--toc'], { max: 6 }],
   ['merge-file', '--marker-size', [file, file, file, '-o', path.join(dir, 'merged.json')], { max: 100 }],
+  ['new', '--level', ['--outline', outline], { max: 6 }],
   ['outline', '--depth', [file], { max: 6 }],
   ['preview', '--port', [file], { min: 0, max: 65535, long: true }],
   ['related', '--top', [dir], { max: 10 }],
+  ['duplicates', '--min-words', [dir], { min: 3, max: 1000 }],
+  ['duplicates', '--similarity', [dir], { min: 0.5, max: 1, integer: false }],
   ['render', '--width', [file, '--format', 'text'], { min: 20, max: 1000 }],
   ['render', '--heading-level', [file, '--format', 'slides'], { max: 6 }],
   ['render', '--break-level', [file, '--format', 'html', '--standalone', '--print'], { max: 6 }],
+  ['render', '--wrap', [file], { min: 0, max: 200 }],
   ['render', '--max-words', [file, '--format', 'chunks'], { max: 100000 }],
   ['search', '--limit', ['boat', dir], {}],
+  ['search', '--port', [dir, '--serve'], { min: 0, max: 65535, long: true }],
   ['split', '--level', [file, '-o', out, '--dry-run'], { max: 6 }],
   ['split', '--max-words', [file, '-o', out, '--dry-run'], { max: 999999999 }],
   ['split', '--max-minutes', [file, '-o', out, '--dry-run'], { max: 999999999 }],
@@ -58,6 +68,7 @@ const ROWS = [
   ['validate', '--max-errors', [file], { max: 1000 }],
   ['watch', '--max-words', [dir, '--no-config'], { min: 20, long: true }],
   ['words', '--min', [dir], {}],
+  ['words', '--top', [dir], { max: 500 }],
 ].map(([command, flag, args, { min = 1, max = Infinity, integer = true, long = false }]) => ({ command, flag, args, min, max, integer, long }));
 
 // Value flags whose usage shows a number (N, <n>, n, <s>, percent) but are not numbers to range, each with why.

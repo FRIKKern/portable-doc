@@ -45,7 +45,7 @@ test('a value holding {{name}} is not filled again; lang falls back to en, dir a
 });
 
 test('templateNames lists the built-in names and meta.<key> for string meta only; unknownNames the rest', () => {
-  assert.deepEqual(templateNames(doc), ['title', 'body', 'contents', 'lang', 'dir', 'description', 'date', 'social', 'meta.lang', 'meta.dir', 'meta.date', 'meta.author']);
+  assert.deepEqual(templateNames(doc), ['title', 'body', 'contents', 'lang', 'dir', 'description', 'date', 'social', 'themeCss', 'updated', 'editUrl', 'meta.lang', 'meta.dir', 'meta.date', 'meta.author']);
   assert.deepEqual(unknownNames('{{titel}} {{meta.tags}} {{title}} {{titel}}', doc), ['titel', 'meta.tags']);
 });
 
@@ -85,7 +85,7 @@ test('an unknown {{name}} exits 2, naming it, the closest and every name there i
   const r = run(['render', file, '--format', 'html', '--template', page]);
   assert.equal(r.status, 2);
   assert.equal(r.stdout, '');
-  assert.match(r.stderr, /no value for \{\{titel\}\}, did you mean \{\{title\}\}\?; names: title, body, contents, lang, dir, description, date, social, meta\.lang, meta\.dir, meta\.date, meta\.author\n$/);
+  assert.match(r.stderr, /no value for \{\{titel\}\}, did you mean \{\{title\}\}\?; names: title, body, contents, lang, dir, description, date, social, themeCss, updated, editUrl, meta\.lang, meta\.dir, meta\.date, meta\.author\n$/);
 });
 
 test('--template without --format html, with --standalone, or unreadable exits 2', () => {

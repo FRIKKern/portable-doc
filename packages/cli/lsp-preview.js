@@ -2,15 +2,17 @@
 // portable-doc.preview: an open doc's current text, saved or not, rendered for the editor's preview pane as render
 // renders it: html as render --format html --standalone (the React renderer, its stylesheet inline), any other
 // text format as render --format <name>. Images stay their addresses: nothing is fetched, and no file is read but
-// the renderer's own. A doc that does not validate gets its problems instead. portable-doc/previewChanged tells
+// the renderer's own and, for the html page's footer, the doc's git log, file time and portable-doc.json. A doc that does not validate gets its problems instead. portable-doc/previewChanged tells
 // the editor a previewed doc changed, after the diagnostics' debounce, so it asks again.
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { isRenderable, parseDoc, renderHtml, standalonePage, stylesheet } from './shared.js';
+import { themeCss } from './page-theme.js';
 import { titleOf } from './commands/render.js';
 import { FORMATS, formatRow, orList } from './formats.js';
 import { pageLang } from './page-lang.js';
+import { footerFor, pageFooter } from './page-footer.js';
 import { socialTags } from './social-meta.js';
 import { shown } from './words.js';
 
@@ -36,7 +38,14 @@ async function rendered(doc, format, file) {
     const css = stylesheet();
     if (css === null) return { refused: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
     const title = titleOf(doc, file);
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }) }) };
+    // The footer render gives the saved doc; a portable-doc.json its reader refuses leaves its links out.
+    let footer;
+    try {
+      footer = footerFor(doc, file ?? '-', { title });
+    } catch {
+      footer = pageFooter(doc, file);
+    }
+    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

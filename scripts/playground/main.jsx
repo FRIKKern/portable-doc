@@ -34,7 +34,7 @@ import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
-import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
+import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
@@ -49,11 +49,19 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
+import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
+import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { linkEdit, linkTargets } from './link-picker.js';
+import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
+import { ImagesPane } from './images-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
+import { applyTheme, storedTheme, storeTheme } from './theme.js';
+import { fillVars } from '../../packages/cli/vars.js';
+import { moveInList, wireReorder } from './reorder.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -84,8 +92,9 @@ const checkOf = (doc) => {
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
 // Everything the page shows for one text. `previous` supplies the last good render. With Citations on
-// (`citing`, cite.js) the preview and output tabs show `out`, the doc with its citations as references.
-function viewOf(text, previous, citing = { style: '', references: null }) {
+// (`citing`, cite.js) the preview and output tabs show `out`, the doc with its citations as references,
+// and with the settings' vars (`vars`, portable-doc.json's) filled, as render fills them.
+function viewOf(text, previous, citing = { style: '', references: null }, vars = null) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
   const blocks = blocksOf(parsed.value);
@@ -97,7 +106,7 @@ function viewOf(text, previous, citing = { style: '', references: null }) {
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
   try {
-    const cited = citedOf(parsed.value, citing.style, citing.references);
+    const cited = citedOf(fillVars(parsed.value, vars).doc, citing.style, citing.references);
     const outputs = outputsOf(cited.doc);
     // Round-trip Markdown reads back as the doc as written: render --cite is not for --round-trip either.
     if (cited.doc !== parsed.value) outputs.roundTrip = outputsOf(parsed.value).roundTrip;
@@ -105,6 +114,24 @@ function viewOf(text, previous, citing = { style: '', references: null }) {
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
+// where they start in the block's text as shown; null for no selection there.
+function previewWords() {
+  const selection = window.getSelection?.();
+  const panel = document.getElementById('pg-panel-render');
+  if (!selection || selection.isCollapsed || !selection.rangeCount || !panel || panel.hidden) return null;
+  const range = selection.getRangeAt(0);
+  const markOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(`[${BLOCK_ATTR}]`) ?? null;
+  const marked = markOf(range.startContainer);
+  if (!marked || marked !== markOf(range.endContainer) || !panel.contains(marked)) return null;
+  const before = document.createRange();
+  before.setStart(marked, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  const words = raw.trim();
+  return words ? { block: Number(marked.getAttribute(BLOCK_ATTR)), words, offset: before.toString().length + raw.length - raw.trimStart().length } : null;
 }
 
 function dropHash() {
@@ -199,8 +226,9 @@ function Size({ view }) {
 function SectionSize({ size }) {
   if (!size) return null;
   return (
-    <span className="pg-size" data-budget={size.state ?? undefined} title={size.title}>
+    <span className="pg-size" data-budget={size.state ?? undefined} data-outsized={size.outsized ? '' : undefined} title={size.title}>
       {size.words} words · {size.minutes} min{size.state ? ` · ${size.state}` : ''}
+      {size.outsized ? ` · ${size.outsized.times ? `${size.outsized.times}x` : 'far'} longer than siblings` : ''}
     </span>
   );
 }
@@ -215,7 +243,8 @@ function SectionSize({ size }) {
 // level, shown only when every level stays 1 to 6 and no heading jump opens (regradeHeading in outline.js).
 // With a folder open, its Move to… (or a drag onto a doc in the file list) moves the section to that doc.
 // Each top-level heading shows its section's words and minutes, coloured near or over the Settings'
-// budget, under a line with the doc's (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
+// budget and marked when far longer than its siblings, under a line with the doc's (outline-sizes.js);
+// `sizes` is null or { tooBig } when not counted.
 function Outline({ headings, doc, sizes, onJump, onExport, onMove, onRegrade, onCopySection, moveTargets = null, onMoveTo }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
@@ -386,13 +415,35 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
 function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null }) {
   // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
   const [importNotes, setImportNotes] = useState(null);
-  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes);
+  // Where the editor's doc goes in Recent (recent.js): its entry id, its folder path, and `quiet`, a text
+  // not kept until it changes (the doc the page opened on, a share link or an example, a doc reopened).
+  // `recentBack` is the doc it replaced, so an Undo back to that text goes on in that doc's entry.
+  const recentAt = useRef({ id: null, path: null, quiet: initial.text });
+  const recentBack = useRef(null);
+  const recentNew = (next, before) => {
+    recentBack.current = { at: recentAt.current, text: before };
+    recentAt.current = next;
+  };
+  const onEnter = (way, entered) => {
+    if (way !== 'typed') recentNew({ id: null, path: null, quiet: way === 'link' || way === 'example' ? entered : null }, textNow.current);
+  };
+  const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial, setImportNotes, onEnter);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
   const settings = useMemo(() => readSettings(settingsText), [settingsText]);
   const lintOptions = useMemo(() => lintOptionsOf(settings.config), [settings]);
   useEffect(() => storeSettings(pageStorage(), settingsText), [settingsText]);
   // The Markdown tab's flavour: from the link, else from the last visit; kept per browser and put in share links.
+  // The theme: System follows prefers-color-scheme; a Light or Dark pick is kept per browser.
+  const [theme, setTheme] = useState(() => storedTheme(pageStorage()));
+  useEffect(() => {
+    storeTheme(pageStorage(), theme);
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => applyTheme(document.documentElement, theme, dark.matches);
+    apply();
+    dark.addEventListener('change', apply);
+    return () => dark.removeEventListener('change', apply);
+  }, [theme]);
   const [flavor, setFlavor] = useState(startFlavor);
   useEffect(() => storeFlavor(pageStorage(), flavor), [flavor]);
   // Citations: the style from the link, else the last visit; the references doc pasted in the Settings, if any.
@@ -417,6 +468,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
+  const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -458,7 +511,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const citing = useMemo(() => ({ style: cite, references: references?.doc ?? null }), [cite, references]);
   const citeRowsOf = useMemo(() => (doc) => citedOf(doc, citing.style, citing.references).rows, [citing]);
 
-  useEffect(() => setView((previous) => viewOf(settled, previous, citing)), [settled, citing]);
+  const vars = settings.config?.vars ?? null;
+  useEffect(() => setView((previous) => viewOf(settled, previous, citing, vars)), [settled, citing, vars]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
   // A link followed to another doc scrolls the preview to its heading once that doc renders.
   useEffect(() => {
@@ -498,6 +552,39 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     }, EDIT_SNAPSHOT_MS);
   }, [settled]);
   useEffect(() => () => clearTimeout(editTimer.current), []);
+  // Recent: the doc kept after RECENT_PAUSE_MS of quiet; a new doc coming in keeps the one before it at once.
+  const [recent, setRecent] = useState(() => readRecent(pageStorage()));
+  const [recentNote, setRecentNote] = useState('');
+  const recentSave = useRef(null);
+  const saveRecent = ({ at, text: kept }) => {
+    at.quiet = null;
+    const made = keepRecent(pageStorage(), { id: at.id, path: at.path, text: kept });
+    if (!made) return setRecent(null);
+    at.id = made.id;
+    setRecent(made.list);
+    setRecentNote(made.note);
+  };
+  useEffect(() => {
+    const back = recentBack.current;
+    if (back && settled === back.text && back.at !== recentAt.current) {
+      back.at.quiet = settled;
+      recentAt.current = back.at;
+      recentBack.current = null;
+    }
+    const at = recentAt.current;
+    const pending = recentSave.current;
+    recentSave.current = null;
+    if (pending) clearTimeout(pending.timer);
+    if (pending && pending.at !== at) saveRecent(pending);
+    if (settled === at.quiet) return;
+    const save = { at, text: settled };
+    save.timer = setTimeout(() => {
+      recentSave.current = null;
+      saveRecent(save);
+    }, RECENT_PAUSE_MS);
+    recentSave.current = save;
+  }, [settled]);
+  useEffect(() => () => clearTimeout(recentSave.current?.timer), []);
   // ? opens the Shortcuts panel from anywhere but a text field, where it types a ?.
   useEffect(() => {
     const onKey = (event) => {
@@ -505,6 +592,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'goto') {
         event.preventDefault();
         return setShowGoto(true);
+      }
+      // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
+      if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
+        event.preventDefault();
+        const words = previewWords();
+        return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
       }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
@@ -616,6 +709,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setPickedTag(null);
     setFolder(read);
     take('typed', read.docs[0].text);
+    recentAt.current = { id: null, path: read.docs[0].path, quiet: null };
     setExampleId('');
     setLink('');
     dropHash();
@@ -633,7 +727,25 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (index === folder.open) return heading && document.getElementById(`${ID_PREFIX}${heading}`)?.scrollIntoView({ block: 'start' });
     headingTo.current = heading;
     take('typed', next.docs[index].text);
+    recentAt.current = { id: null, path: next.docs[index].path, quiet: null };
     setStatus(`Opened ${next.docs[index].path}.`);
+  };
+  // A Recent doc back in the editor through the browser's own edit, so Undo takes it back; a folder's doc through its open folder.
+  const openRecent = (id) => {
+    const entry = recent?.find((e) => e.id === id);
+    if (!entry) return setStatus('Cannot reopen: that recent doc is gone.');
+    if (entry.path) {
+      const index = folder ? folder.docs.findIndex((d) => d.path === entry.path) : -1;
+      return index === -1 ? setStatus(`Open its folder again to reopen ${entry.path}.`) : openDoc(index);
+    }
+    const area = editor.current;
+    if (folder || !area) return setStatus(folder ? `Close the folder to reopen ${entry.title}.` : 'Cannot reopen while editing as Markdown: switch to Edit as JSON first.');
+    recentNew({ id: entry.id, path: null, quiet: entry.text }, area.value);
+    replaceRange(area, 0, area.value.length, entry.text);
+    setExampleId('');
+    setLink('');
+    dropHash();
+    setStatus(`Reopened ${entry.title}. Undo takes it back.`);
   };
   // A folder search hit: its doc opened, the preview at its heading and the heading selected in the JSON.
   const openHit = (hit) => {
@@ -869,6 +981,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     return linesKept.current.blocks;
   };
   const renderPanel = () => document.getElementById('pg-panel-render');
+  const refocus = useRef(null);
   const topsIn = (panel) => {
     const base = panel.getBoundingClientRect().top - panel.scrollTop;
     return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
@@ -930,6 +1043,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
     setPicked(index);
   };
+  // The link picker's pick: the selected words linked through the browser's own edit, so one Undo takes it back.
+  const linkWords = (href) => {
+    const area = editor.current;
+    const at = linking;
+    setLinking(null);
+    if (!at || !area || editingMarkdown) return setStatus('Cannot link while editing as Markdown: switch to Edit as JSON first.');
+    const made = linkEdit(area.value, { ...at, href });
+    if (made.error) return setStatus(`Cannot link: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
     saveSync(pageStorage(), !syncOn);
     setSyncOn(!syncOn);
@@ -1046,6 +1171,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // The Images pane's pick: the image selected in the JSON and, with scroll sync on, its block outlined in the preview.
+  const pickImage = (path) => {
+    jump(path);
+    const area = editor.current;
+    if (syncOn && area) setPicked(blockAtOffset(linesNow(area), area.selectionStart));
+  };
   // The table grid's change: the whole block from `change(block)`, written back the same way.
   const changeBlock = (path, change, what) => {
     const area = editor.current;
@@ -1097,6 +1228,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setMarkdownMode(null);
   };
   const editingMarkdown = markdownMode !== null && !markdownMode.asking;
+  // Move handles on the Render preview's list items and table rows (reorder.js): each move one edit
+  // through the browser's own, as the Outline's section moves, so Undo takes it back. An error, or null.
+  const moveEntry = (list, from, to) => {
+    const area = editor.current;
+    const moved = area ? moveInList(area.value, list, from, to) : { error: 'the editor is not ready' };
+    if (moved.error) return `Cannot move that: ${moved.error}.`;
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    refocus.current = moved.path;
+    return null;
+  };
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel || editingMarkdown || view.stale || view.doc === undefined) return undefined;
+    const focus = refocus.current;
+    refocus.current = null;
+    return wireReorder(panel, view.doc, { onMove: moveEntry, say: setStatus, focus, mac: MAC });
+  }, [view.html, view.doc, editingMarkdown]);
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -1145,6 +1293,14 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
         <button type="button" aria-pressed={syncOn} title="Scroll the JSON and the Render preview together, and outline the block the caret is in" onClick={toggleSync}>Scroll sync</button>
         <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
+        <label className="pg-pick">
+          <span>Theme</span>
+          <select value={theme} title="Follow the system's light or dark setting, or pick one; kept in this browser" onChange={(event) => setTheme(event.target.value)}>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
@@ -1153,7 +1309,9 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
+      <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
@@ -1167,7 +1325,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
                 {folder.lastMove ? <button type="button" data-state="undo-move" title="Take the last section move back in every doc it changed" onClick={undoLastMove}>Undo move</button> : null}
                 {folder.lastRename ? <button type="button" data-state="undo-rename" title="Take the last tag rename back in every doc it changed" onClick={undoLastRename}>Undo rename</button> : null}
                 {folder.lastRelink ? <button type="button" data-state="undo-relink" title="Take the last relink back in every doc it changed" onClick={undoLastRelink}>Undo relink</button> : null}
-                <button type="button" onClick={() => setFolder(null)}>Close folder</button>
+                <button type="button" title="Later edits of the doc left in the editor are a Recent doc of their own" onClick={() => { setFolder(null); recentAt.current = { id: null, path: null, quiet: text }; }}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
               <input type="search" className="pg-find" data-state="folder-search-box" value={folderQuery} onChange={(event) => setFolderQuery(event.target.value)} placeholder="Search every doc in the folder" aria-label="Search every doc in the folder" disabled={editingMarkdown || !searchIndex?.index} title={searchIndex?.index ? 'Ranks each heading section as portable-doc search does' : 'The folder is past the folder limits, so it is not indexed'} />
@@ -1347,6 +1505,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <h2 id="pg-links">Links</h2>
             <Links links={(folderLinkView && folderLinkView.docs[folder.open]) ?? view.links ?? { list: [], more: 0 }} onJump={jump} folderDead={folderLinkView ? folderLinkView.dead : null} open={folder ? folder.open : null} onFollow={editingMarkdown ? undefined : followLink} />
           </section>
+          <section className="pg-pane pg-images-pane" aria-labelledby="pg-images">
+            <h2 id="pg-images">Images</h2>
+            <ImagesPane doc={view.doc} options={lintHere} onSetAlt={editingMarkdown ? undefined : (path, alt) => setBlockField(path, 'alt', alt)} onPick={pickImage} />
+          </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
             <FindPane doc={view.doc} onJump={jump} onReplace={editingMarkdown ? undefined : replaceWords} />
@@ -1366,17 +1528,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   );
 }
 
-function followTheme() {
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const apply = () => {
-    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
-  };
-  apply();
-  dark.addEventListener('change', apply);
-}
-
 async function start() {
-  followTheme();
+  applyTheme(document.documentElement, storedTheme(pageStorage()), matchMedia('(prefers-color-scheme: dark)').matches);
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
   const { hash: linkHash, slide } = splitSlide(location.hash);
   const { hash: rest, flavor } = splitFlavor(linkHash);

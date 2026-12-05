@@ -1,0 +1,10 @@
+{
+  "description": "vars [file or folder...] --json: each var portable-doc.json defines, its value and how many times the docs use it", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["name", "value", "uses"],
+    "properties": {
+      "name": {"type": "string"}, "value": {"type": "string"}, "uses": {"type": "integer"}
+    }
+  }
+}
