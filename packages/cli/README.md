@@ -984,6 +984,15 @@ $ cat notes.json | npx portable-doc render --format text
   One fixed script, which holds no doc text, adds the checkboxes, so with
   scripts off the steps render as before, and print leaves them out.
   `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
+- `--standalone --breadcrumbs` (or `meta.breadcrumbs: true` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its `index.json` doc's title, else its name title-cased, and links to that
+  doc's page (`index.html`, relative) when there is one. The page comes last
+  with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. `--no-breadcrumbs` turns it off.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
