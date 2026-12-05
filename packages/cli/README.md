@@ -49,7 +49,7 @@ published before `@portable-doc/cli`.
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
-| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>] [--renumber-notes]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -522,6 +522,26 @@ adds an entry at the end. `--check` names each doc whose sections would move,
 with each moved heading's old and new path (such as `/blocks/7 -> /blocks/1: apple`),
 and exits 1; `--write` sorts the doc and lists the same lines under its name.
 
+`--renumber-notes` tidies footnotes after edits moved or removed text: it
+numbers each doc's notes by the order of their first `[n]` marker in reading
+order, so the text reads `[1]`, `[2]`, `[3]` again, rewrites every marker
+and puts the notes in that order (a note cited twice keeps one number), the
+same renumbering the lsp's Add footnote here does. Each note no marker cites is
+removed and named on stderr. A note's content, marks and id are kept, and a
+marker with no note stays as written. A doc with `meta.renumberNotes` true is
+renumbered on every `format` run without the flag. `--check` names each doc
+whose notes would change, with each marker's old and new number, and exits 1.
+
+```console
+$ npx portable-doc format --check --renumber-notes content/
+content/essay.json: notes would be renumbered
+  [3] -> [1]
+  [1] -> [2]
+  [5] -> [3]
+  note 2 removed, as no marker cites it: An early draft.
+  note 4 removed, as no marker cites it: See above.
+```
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, and nothing changed
@@ -541,7 +561,7 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
-| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move |
+| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move, or with `--renumber-notes` its notes would change |
 | 2 | a usage error, a `meta.sortSections` that is not 1 to 6, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
@@ -976,6 +996,15 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone --notes sidenotes` (or `meta.notes: "sidenotes"` in a doc)
+  writes each footnote again after the paragraph holding its marker, in an
+  `<aside role="note">` numbered like the marker, for long-form pages that
+  read better with notes beside the text. On screens wider than 72em CSS
+  places each aside in the right margin beside its paragraph, one that would
+  overlap an earlier note pushed below it, and hides the notes list when
+  every note has an aside; on narrower screens and in print the asides hide
+  and the notes list at the end shows. No script; markers keep linking to
+  the list. `--notes end`, the default, writes the list only.
 - `--standalone` pages let the reader tick off each step of a steps block
   as done, for long setup guides followed between the page and a terminal:
   each step gets a checkbox named "Mark step N as done", an "N of M done"
@@ -1131,6 +1160,16 @@ $ cat notes.json | npx portable-doc render --format text
   `references` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. `--latex-bib` with
   `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
+- `--cite` on a `--format html --standalone` page shows each marker's
+  reference in place: hovering over `[1]` or `(Knuth 1984)`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (`role="tooltip"`, named by
+  the marker's `aria-describedby`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. `--no-cite-popovers` leaves the plain links.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.

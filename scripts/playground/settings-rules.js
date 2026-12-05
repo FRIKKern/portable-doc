@@ -34,6 +34,10 @@ export const RULE_OPTIONS = {
   'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
   'list-sequence': [{ key: 'listSequence', kind: 'switch', choices: ['true', 'false'] }],
   'footnote-overuse': [{ key: 'footnoteOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxNotesPerHundredWords', kind: 'number' }, { key: 'maxNoteWords', kind: 'number' }],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
+  'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
+  'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
+  'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

@@ -11,6 +11,7 @@ import { lint } from './commands/lint.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix.js';
 import { RULES } from './lint-core.js';
+import { fixTitleHeading, titleOf } from './lint-heading-title.js';
 import { fixIdStyle } from './lint-id-style.js';
 import { fixTags } from './lint-tags.js';
 import { isRenderable, jsonSafe, jsonText } from './shared.js';
@@ -61,10 +62,12 @@ export function codeActions(text, params, options) {
     return edit(startOf(pointer), endOf(pointer), '');
   };
   const actions = [];
+  // heading-repeats-title's fix, after fixDoc's, against the doc's own #name links.
+  const titleFix = (copy, skip) => fixTitleHeading(blocksOf(copy), { on: options.headingRepeatsTitle, title: titleOf(copy) }, skip).fixes;
   // date-format's fix writes a long form's month in the doc's language.
-  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined, listSequence: options.listSequence, kind: isMap(doc) && isMap(doc.meta) ? doc.meta.kind : undefined };
+  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, latinAbbreviations: options.latinAbbreviations, latinKeep: options.latinKeep, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined, listSequence: options.listSequence, kind: isMap(doc) && isMap(doc.meta) ? doc.meta.kind : undefined };
   if (wanted('quickfix')) {
-    const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
+    const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc) }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
     // One parse and one fix pass per rule, not per problem, with lint --fix's functions and every other rule
     // skipped: { copy, removed } with the paths that rule's fix took out of their list.
     const passes = new Map();
@@ -73,7 +76,7 @@ export function codeActions(text, params, options) {
         const copy = JSON.parse(body);
         const skip = new Set(RULES.filter((r) => r !== rule));
         const ids = fixIdStyle(blocksOf(copy), options.idStyle, skip);
-        const fixes = [...fixTags(copy, options.tags, skip), ...ids.fixes, ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes];
+        const fixes = [...fixTags(copy, options.tags, skip), ...ids.fixes, ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase, false, undefined, dates).fixes, ...titleFix(copy, skip)];
         // A paragraph literal-markdown made two blocks or more moves the blocks after it, and a renamed id moves links in other
         // blocks: a quick fix edits one block, so none is offered (fix all is).
         const grew = ids.links > 0 || fixes.some((f) => f.rule === 'literal-markdown' && f.message.includes(', '));
@@ -112,7 +115,7 @@ export function codeActions(text, params, options) {
   }
   if (wanted('source.fixAll')) {
     const copy = JSON.parse(body);
-    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixIdStyle(blocksOf(copy), options.idStyle, options.ignore).fixes, ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase, false, undefined, dates).fixes];
+    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixIdStyle(blocksOf(copy), options.idStyle, options.ignore).fixes, ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase, false, undefined, dates).fixes, ...titleFix(copy, options.ignore)];
     if (fixes.length) actions.push({ title: `Fix all ${fixes.length} lint ${fixes.length === 1 ? 'problem' : 'problems'} lint --fix can`, kind: 'source.fixAll', edit: edit(shift, text.length, jsonText(copy)) });
   }
   return actions;
