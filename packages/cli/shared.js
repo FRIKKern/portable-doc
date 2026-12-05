@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { closest, distance } from './closest.js';
 import { PRINT_BUTTON, PRINT_BUTTON_STYLE, PRINT_SCRIPT } from './render-print-button.js';
+import { printLinks as printLinkParts } from './print-links.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
@@ -278,8 +279,14 @@ const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; pa
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
+ * `printLinks` (print-links.js: inline, the default, endnotes or none) shows printed readers where web links go.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', printButton = false }) => `<!doctype html>
+export const standalonePage = ({ printLinks = 'inline', ...page }) => {
+  const links = typeof page.body === 'string' ? printLinkParts(page.body, printLinks) : { body: page.body, style: '' };
+  return pageOf({ ...page, body: links.body, linkStyle: links.style });
+};
+
+const pageOf = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', printButton = false, linkStyle }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -295,7 +302,7 @@ body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 ${PAGE_PRINT_STYLE}
 </style>
-${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
+${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${linkStyle ? `<style>\n${linkStyle}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
 ${printButton ? `${PRINT_BUTTON}\n` : ''}${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>

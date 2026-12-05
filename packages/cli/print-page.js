@@ -3,7 +3,7 @@
 // document, not one long web page. A cover from the doc's title, meta.author and meta.date, a page
 // break before each heading of the break level or higher, no break inside a table, code block or
 // figure, a running header (the title and the current h2) and "page n of m" in the page margins,
-// and each web link's address after its words. All of it sits under @media print, and the cover is hidden on screen, so the screen page is as without --print.
+// and each web link's address after its words (unless --print-links endnotes or none, print-links.js). All of it sits under @media print, and the cover is hidden on screen, so the screen page is as without --print.
 // It is inline CSS like the page's other styles, which the page's policy (style-src) already allows.
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -68,8 +68,9 @@ function pageBoxes({ title = '', date = '', header, footer } = {}) {
 
 /**
  * The print stylesheet: a page break before each heading of level 1 to `breakAt` (2 unless given), and
- * page margins with a running header and footer from `page` ({ title, date, header, footer }). Browsers
- * without CSS paged media print the page without them; the cover page has neither.
+ * page margins with a running header and footer from `page` ({ title, date, header, footer, links }). Browsers
+ * without CSS paged media print the page without them; the cover page has neither. `links` false leaves out
+ * the web link addresses, for --print-links endnotes or none.
  */
 export function printStyle(breakAt = 2, page = {}) {
   const heads = Array.from({ length: breakAt }, (_, i) => `main h${i + 1}`).join(', ');
@@ -95,7 +96,7 @@ ${pageBoxes(page)}
   ${heads} { break-before: page; page-break-before: always; }
   h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
   main h2 { string-set: section content(text); }
-  table, pre, figure { break-inside: avoid; page-break-inside: avoid; }
-  a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }
+  table, pre, figure { break-inside: avoid; page-break-inside: avoid; }${page.links === false ? '' : `
+  a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }`}
 }`;
 }
