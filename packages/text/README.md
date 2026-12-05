@@ -108,6 +108,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   keeps its caption), in both writers; a field-image block writes its label
   alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
+  `toMarkdown(doc, { style: { bullet: '*', emphasis: '_', heading: 'setext' } })`
+  writes a repo's own Markdown lint style: bullet `-`, `*` or `+`; emphasis `*`
+  or `_`; strong `**` or `__`; heading `atx` or `setext` (levels 1 and 2
+  underlined); fence three backticks or `~~~`, longer than any run of it in
+  the code; orderedNumbering `increment` or `one` (`1.` for every item). A key left
+  out keeps today's marker, and every style reads back as the same blocks.
   `toMarkdown(doc, { callouts: 'github' })` writes each callout as a GitHub
   alert, `> [!WARNING]` alone on its first line (info, neutral and peace are
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
@@ -1813,7 +1819,10 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jats` | JATS journal article | `.nxml`, `.jats` | `formats/jats.js` | yes |
 | `norg` | Neorg note | `.norg` | `formats/norg.js` | yes |
 | `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
+| `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
+| `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
+| `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |

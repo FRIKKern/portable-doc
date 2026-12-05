@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 132 changes · import reads PmWiki page source (.pmwiki): (:title:), ! headings, every mark, page, group and web links, Attach: images, nested * and # lists, :term:definitions, || tables with ! head cells, [@ @] code, [= =] words, dividers and -> quotes ([#2739](https://github.com/FRIKKern/portable-doc/pull/2739))
+- **Today** · 143 changes · LSP link hovers, completion and renames read other docs only inside the workspace folder ([#2756](https://github.com/FRIKKern/portable-doc/pull/2756))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change

@@ -9,7 +9,6 @@
 // or "no such note" with the closest names. The folder's names are read once per change (forgetWikiPages), at most
 // MAX_WIKI_DOCS docs, each at most MAX_DOC_BYTES.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { toExcerpt } from '@portable-doc/text';
@@ -17,6 +16,7 @@ import { anchors, slug } from './anchors.js';
 import { outline } from './commands/outline.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { eachBlock } from './block-walk.js';
+import { listInside, readInside, under } from './inside-folder.js';
 import { model } from './lsp-navigate.js';
 import { offsetAt, parseText } from './lsp-text.js';
 import { markdownCode, markdownText as md } from './markdown-text.js';
@@ -31,16 +31,25 @@ const folders = new Map();
 export function forgetWikiPages() {
   folders.clear();
 }
-const DISK = { size: (file) => fs.statSync(file).size, read: (file) => fs.readFileSync(file, 'utf8') };
+// A doc on disk, read only inside `root` by real path (no ../ out, no symlink out). readInside refuses one over
+// MAX_DOC_BYTES itself, so size is 0 here; a test's io gives a real size.
+const DISK = { size: () => 0, read: (file, root) => readInside(root, file, { encoding: 'utf8', max: MAX_DOC_BYTES }) };
 
-/** The text of the doc a link's relative path names from `file`: the open one, else from disk when small enough; else undefined. */
-function otherText(link, file, open, io) {
+/**
+ * What a link from `file` to `there` may read on disk: the workspace folder of `roots` that `there` lies in (another
+ * root of a multi-root workspace too), else the one `file` lies in, else `file`'s own folder.
+ */
+const rootOf = (file, there, roots) => roots.find((r) => under(r, there)) ?? roots.find((r) => under(r, path.resolve(file))) ?? path.dirname(path.resolve(file));
+
+/** The text of the doc a link's relative path names from `file`: the open one, else from disk inside `root` when small enough; else undefined. */
+function otherText(link, file, open, io, roots) {
   if (!file || !/\.json$/i.test(link.file) || /^[a-z][a-z0-9+.-]*:|^\//i.test(link.file)) return undefined;
   try {
     const there = path.resolve(path.dirname(file), decodeURI(link.file));
     const opened = open(pathToFileURL(there).href);
     if (opened !== undefined) return opened;
-    return io.size(there) > MAX_DOC_BYTES ? undefined : io.read(there);
+    const root = rootOf(file, there, roots);
+    return io.size(there, root) > MAX_DOC_BYTES ? undefined : io.read(there, root);
   } catch {
     return undefined;
   }
@@ -55,10 +64,10 @@ function excerpt(blocks, section) {
   }
 }
 
-/** A doc's text: the open one, else from disk when at most MAX_DOC_BYTES; else undefined. */
-export function textOf(file, open, io = DISK) {
+/** A doc's text: the open one, else from disk, inside `root` (its own folder by default), when at most MAX_DOC_BYTES; else undefined. */
+export function textOf(file, open, io = DISK, root = path.dirname(path.resolve(file))) {
   try {
-    return open(pathToFileURL(file).href) ?? (io.size(file) > MAX_DOC_BYTES ? undefined : io.read(file));
+    return open(pathToFileURL(file).href) ?? (io.size(file, root) > MAX_DOC_BYTES ? undefined : io.read(file, root));
   } catch {
     return undefined;
   }
@@ -69,7 +78,7 @@ export function folderPages(dir, open, io = DISK) {
   if (!folders.has(dir)) {
     let names = [];
     try {
-      names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /\.json$/i.test(e.name) && e.name !== 'portable-doc.json').map((e) => e.name).sort();
+      names = listInside(dir, dir).filter((e) => e.isFile() && /\.json$/i.test(e.name) && e.name !== 'portable-doc.json').map((e) => e.name).sort();
     } catch {
       // an unreadable folder has no pages
     }
@@ -138,9 +147,10 @@ function wikiHover(target, file, open, io, say) {
 
 /**
  * The hover for a link value at `position` in `text` (the doc at `file`, null when unsaved), else null.
- * `open(uri)` gives an open doc's text; `io` { size, read } reads another from disk.
+ * `open(uri)` gives an open doc's text; `io` { size, read } reads another from disk, only inside the workspace folder
+ * of `roots` the doc is in (its own folder outside one).
  */
-export function linkHover(text, position, file, open = () => undefined, io = DISK) {
+export function linkHover(text, position, file, open = () => undefined, io = DISK, roots = []) {
   if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return null;
   const m = model(text);
   if (!m) return null;
@@ -152,7 +162,7 @@ export function linkHover(text, position, file, open = () => undefined, io = DIS
   const range = m.range(link.start, link.end);
   const say = (value) => ({ contents: { kind: 'markdown', value }, range });
   if (wiki) return wikiHover(wiki.target, file, open, io, say);
-  const there = link.file === null ? m : model(otherText(link, file, open, io) ?? '');
+  const there = link.file === null ? m : model(otherText(link, file, open, io, roots) ?? '');
   if (!there) return null;
   return anchorHover(there, link.anchor, link.wiki, link.file === null ? '' : ` in ${md(link.file)}`, say);
 }
