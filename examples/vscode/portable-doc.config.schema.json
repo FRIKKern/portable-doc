@@ -126,6 +126,7 @@
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
+              "image-format",
               "alt-long",
               "terms"
             ]
@@ -289,6 +290,16 @@
         "futureTense": {
           "type": "boolean",
           "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "imageFormat": {
+          "type": "boolean",
+          "description": "true to have image-format warn on a BMP, TIFF or HEIC image, which most mail apps and some browsers cannot show, and on a GIF over lint.maxGifKB kilobytes, each with the format to save it as. Off when unset."
+        },
+        "maxGifKB": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 20000,
+          "description": "The most kilobytes a GIF may weigh before image-format warns (default 1024): a local file in the doc's folder, or a data: image."
         }
       },
       "additionalProperties": false,
@@ -617,6 +628,7 @@
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
+          "image-format",
           "alt-long",
           "terms"
         ]

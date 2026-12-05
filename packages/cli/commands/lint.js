@@ -110,6 +110,10 @@ With lint.futureTense true, "will" before a verb in English text ("the command w
 see") is future-tense; quotes and a sentence about a real future event (a date, a version, "next
 release", "in the future", "later") are left alone. --fix writes the present after you, we, they or
 a singular subject ("the command prints", "you see") and leaves the rest, such as "it will be created".
+With lint.imageFormat true, a BMP, TIFF or HEIC image (by its address's ending, or a data: image's
+MIME type), which most mail apps and some browsers cannot show, is image-format, named with PNG for a
+screenshot and WebP or JPEG for a photo, and so is a GIF over lint.maxGifKB kilobytes (default 1024;
+a local file in the doc's folder or a data: image, web GIFs not fetched); --fix converts no image.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -128,7 +132,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, heading-repeats-title, future-tense, alt-long, terms
+             footnote-overuse, heading-repeats-title, future-tense, image-format, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

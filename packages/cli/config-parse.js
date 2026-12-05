@@ -26,7 +26,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'imageFormat', 'maxGifKB'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -106,6 +106,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.footnoteOveruse !== undefined && typeof lint.footnoteOveruse !== 'boolean') throw bad('"lint.footnoteOveruse" must be true or false', ['lint', 'footnoteOveruse']);
   const [lowRate, highRate] = PER_100_WORDS_RANGE;
   if (lint.maxNotesPerHundredWords !== undefined && !(typeof lint.maxNotesPerHundredWords === 'number' && lint.maxNotesPerHundredWords >= lowRate && lint.maxNotesPerHundredWords <= highRate)) throw bad(`"lint.maxNotesPerHundredWords" must be a number from ${lowRate} to ${highRate}`, ['lint', 'maxNotesPerHundredWords']);
+  if (lint.imageFormat !== undefined && typeof lint.imageFormat !== 'boolean') throw bad('"lint.imageFormat" must be true or false', ['lint', 'imageFormat']);
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;

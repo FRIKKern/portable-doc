@@ -306,7 +306,7 @@ export function parseConfig(data, name = 'config', file = null) {
  * `opts` with the config's lint choices filled in where no flag gave one: --ignore or --only
  * on the command line replaces both of the file's rule lists, --max-words its maxWords and
  * --max-sentence-words its maxSentenceWords. Its terms
- * and headingCase are taken as they are, as no flag gives them, and so are severity (lint.severity), tags (lint.tags), domains (lint.domains), headingMaxWords (lint.headingMaxWords), allowHosts (lint.allowHosts), table-wide's and image-heavy's limits (lint.maxColumns, lint.maxCellWords, lint.maxKB) and dateFormat (lint.dateFormat).
+ * and headingCase are taken as they are, as no flag gives them, and so are severity (lint.severity), tags (lint.tags), domains (lint.domains), headingMaxWords (lint.headingMaxWords), allowHosts (lint.allowHosts), table-wide's and image-heavy's limits (lint.maxColumns, lint.maxCellWords, lint.maxKB), image-format's lint.imageFormat and lint.maxGifKB and dateFormat (lint.dateFormat).
  */
 export function withLint(opts, config) {
   if (!config) return opts;

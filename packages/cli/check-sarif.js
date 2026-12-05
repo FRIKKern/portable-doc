@@ -67,6 +67,10 @@ export const LINT_OPTIONS = {
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'image-format': [
+    { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether BMP, TIFF and HEIC images, and GIFs over lint.maxGifKB, are named with the format to save them as.', example: true },
+    { key: 'maxGifKB', type: 'whole number from 50 to 20000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, or a data: image.', example: 2048 },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -304,6 +308,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { futureTense: true } },
     fails: [para('The command will print the tide tables.')],
     fixed: [para('The command prints the tide tables.')],
+  },
+  'image-format': {
+    options: { imageFormat: true },
+    config: { lint: { imageFormat: true } },
+    fails: [{ type: 'image', src: 'settings-screen.bmp', alt: 'The settings screen with Sync turned on' }],
+    fixed: [{ type: 'image', src: 'settings-screen.png', alt: 'The settings screen with Sync turned on' }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
