@@ -65,7 +65,7 @@ export function codeActions(text, params, options) {
   // heading-repeats-title's fix, after fixDoc's, against the doc's own #name links.
   const titleFix = (copy, skip) => fixTitleHeading(blocksOf(copy), { on: options.headingRepeatsTitle, title: titleOf(copy) }, skip).fixes;
   // date-format's fix writes a long form's month in the doc's language.
-  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined, listSequence: options.listSequence, kind: isMap(doc) && isMap(doc.meta) ? doc.meta.kind : undefined };
+  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, futureTense: options.futureTense, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined, listSequence: options.listSequence, kind: isMap(doc) && isMap(doc.meta) ? doc.meta.kind : undefined };
   if (wanted('quickfix')) {
     const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc) }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
     // One parse and one fix pass per rule, not per problem, with lint --fix's functions and every other rule
