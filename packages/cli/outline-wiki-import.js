@@ -17,6 +17,7 @@ import { isFolder } from './check.js';
 import { unique } from './feed-import.js';
 import { withIds } from './import-ids.js';
 import { addresses, decoded, target } from './link-list.js';
+import { entryWriter } from './inside-folder.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { unzip } from './zip.js';
@@ -224,16 +225,18 @@ export function importOutline(file, folder, opts = {}) {
   if (got.error) return got;
   const docs = [];
   let at = folder;
+  // Every name comes from the export: written only inside the folder, never twice (inside-folder.js).
+  const write = entryWriter(folder);
   try {
     for (const d of got.docs) {
-      at = path.join(folder, d.file);
-      fs.mkdirSync(path.dirname(at), { recursive: true });
-      fs.writeFileSync(at, jsonText(d.doc));
+      at = path.join(folder, String(d.file));
+      write(d.file, jsonText(d.doc));
       docs.push({ output: shown(at), notices: d.notices.map((n) => ({ ...n, page: d.file })) });
       for (const f of d.files) {
-        at = path.join(path.dirname(path.join(folder, d.file)), f.name);
-        fs.mkdirSync(path.dirname(at), { recursive: true });
-        fs.writeFileSync(at, f.data);
+        // Beside its page: the page's folder and the file's name, as one name from the export.
+        const name = [...path.posix.dirname(String(d.file)).split('/').filter((s) => s !== '.'), String(f.name)].join('/');
+        at = path.join(folder, name);
+        write(name, f.data);
       }
     }
   } catch (error) {

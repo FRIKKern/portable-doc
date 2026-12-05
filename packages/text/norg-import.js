@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromNorg: a Neorg (.norg) note from Neovim as a doc. Read block by block:
+//   @document.meta ... @end            title into the doc; description, authors, categories, created into meta
+//   * to ******                        headings by the run of *
+//   *b* /i/ _u_ -s- `c` ^sup^          strong, em, underline, strikethrough, code and sup marks
+//   {https://x}[words] {:file:}[words] links: an address through safeUrl, a file its doc beside this one
+//   {:file:* h} {* heading}            (./slug.json), a heading an anchor (#slug); never fetched or read
+//   .image src                         an image through safeImageUrl; out of the folder, words
+//   - ~ -- ~~                          lists nested by the run; ( ) (x) (-) ... a task list, only (x) done
+//   > >>                               quotes, one per run of the same depth
+//   $ term + its lines                 a definition: a list item of the bold term and its words
+//   @code lang ... @end, @math ... @end   code with its language; display math
+//   ___                                a divider; --- and === closers are left out
+//   any other @tag or |tag ... @end    its words kept, one notice per tag name
+// Every line is charged to the import's work meter (import-work.js) before it is read, every inline run as
+// it is read; where the work passes the budget the rest is one plain paragraph with the budget's notice.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { slug } from './heading-anchors.js';
+import { importMeta } from './import-meta.js';
+import { budgetNotice, meterFor } from './import-work.js';
+import { safeImageUrl, safeUrl } from './util.js';
+
+const text = (value) => ({ type: 'text', value });
+const BLANK = /^[ \t]*$/;
+const HEADING = /^[ \t]*(\*+)[ \t]+(?=\S)/;
+const ITEM = /^[ \t]*(-+|~+)[ \t]+(?=\S)/;
+const QUOTE = /^[ \t]*(>+)[ \t]+(?=\S)/;
+const TERM = /^[ \t]*\$[ \t]+(?=\S)/;
+const TAG = /^[ \t]*[@|]([\w.-]+)/;
+const END = /^[ \t]*[@|]end[ \t]*$/;
+const IMAGE = /^[ \t]*\.image[ \t]+(\S+)/;
+const RULE = /^[ \t]*_{3,}[ \t]*$/;
+const CLOSER = /^[ \t]*(?:-{3,}|={3,})[ \t]*$/;
+const BOX = /^\(([ x\-=_!+?])\)[ \t]+/;
+const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '-': 'strikethrough', '`': 'code', '^': 'sup' };
+const WORD = /[\p{L}\p{N}]/u;
+const SPACE = /\s/;
+// What may stand before a mark's opener: a space, an opening bracket or quote, or another mark.
+const BEFORE = /[\s([{"'*_`^]/;
+// A path that leaves the note's folder: a .. step, or led by / \ ~ or $ (Neorg's workspace root).
+const OUTSIDE = /^[/\\~$]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+// The most lists built one in another; a deeper item is an item of the last one.
+const MOST_LISTS = 8;
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+
+/** A Neorg note as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
+export function fromNorg(norg, limits) {
+  const meter = meterFor(limits);
+  const all = (typeof norg === 'string' ? norg : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (all.at(-1) === '') all.pop();
+  const blocks = [];
+  const meta = {};
+  let title;
+  const kept = new Map();
+  const note = (kind, line) => {
+    const seen = kept.get(kind);
+    if (seen) seen.count++;
+    else kept.set(kind, { line, path: `/blocks/${blocks.length}`, count: 1 });
+  };
+
+  // A link's address: a scheme through safeUrl, :file: its doc beside this one, a * heading an anchor.
+  function address(target) {
+    const t = target.trim();
+    const anchor = (h) => (/^(?:\*+|#)[ \t]+\S/.test(h) ? slug(h.replace(/^(?:\*+|#)/, '').trim()) : '');
+    const file = /^:([^:]*):(.*)$/.exec(t);
+    if (file) {
+      const name = file[1].trim().replace(/\.norg$/i, '');
+      const part = anchor(file[2].trim());
+      if (!name || OUTSIDE.test(name)) return null;
+      return safeUrl(`./${slug(name.replace(/[/\\]/g, ' '))}.json${part ? `#${part}` : ''}`);
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return safeUrl(t);
+    const part = anchor(t);
+    return part ? safeUrl(`#${part}`) : null;
+  }
+  // A link's words when it has none: the heading it names, else its file or address.
+  const shown = (target) => {
+    const file = /^:([^:]*):(.*)$/.exec(target.trim());
+    const rest = (file ? file[2] : target).trim().replace(/^(?:\*+|#)[ \t]+/, '');
+    return rest || file?.[1].trim() || target.trim();
+  };
+
+  // Inline nodes of `s`; `linked` inside a link's words, where links are their words.
+  function inline(s, linked = false, depth = 0) {
+    if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
+    // The next place from `from` on where `c` closes (a mark: after a non-space, before a non-word); one search forward per character.
+    const found = new Map();
+    const closer = (c, from) => {
+      let at = found.get(c);
+      if (at === undefined || (at !== -1 && at < from)) {
+        at = s.indexOf(c, from);
+        while (at !== -1 && MARKS[c] && (SPACE.test(s[at - 1]) || WORD.test(s[at + 1] ?? ''))) at = s.indexOf(c, at + 1);
+        found.set(c, at);
+      }
+      return at;
+    };
+    const out = [];
+    let from = 0;
+    const put = (i, end, node) => {
+      out.push(text(s.slice(from, i)), node);
+      from = end;
+      return end - 1;
+    };
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '{') {
+        const end = closer('}', i + 1);
+        if (end === -1) continue;
+        const target = s.slice(i + 1, end);
+        const close = s[end + 1] === '[' ? closer(']', end + 2) : -1;
+        const words = close === -1 ? null : s.slice(end + 2, close);
+        const href = linked ? null : address(target);
+        if (href === null && words === null) continue;
+        const kids = words === null ? [text(shown(target))] : merge(inline(words, true, depth + 1));
+        i = put(i, close === -1 ? end + 1 : close + 1, href === null ? { type: 'text', value: plain(kids) } : { type: 'link', href, children: kids });
+      } else if (MARKS[c] && (i === 0 || BEFORE.test(s[i - 1])) && s[i + 1] !== undefined && !SPACE.test(s[i + 1]) && s[i + 1] !== c) {
+        const end = closer(c, i + 2);
+        if (end === -1) continue;
+        const inner = s.slice(i + 1, end);
+        const type = MARKS[c];
+        const node =
+          type === 'code' ? { type, value: inner } : type === 'sup' ? { type: 'text', value: inner, marks: ['sup'] } : { type, children: merge(inline(inner, linked, depth + 1)) };
+        i = put(i, end + 1, node);
+      }
+    }
+    out.push(text(s.slice(from)));
+    return merge(out);
+  }
+
+  // Lines 0 to j charged to the meter, each twice its length; false once the meter is over.
+  let charged = 0;
+  const pay = (j) => {
+    for (; charged <= j && charged < all.length; charged++) meter.spend(2 * (all[charged].length + 2));
+    return !meter.over;
+  };
+  let noEnd = false;
+  const opens = (l) => HEADING.test(l) || ITEM.test(l) || QUOTE.test(l) || TERM.test(l) || RULE.test(l) || CLOSER.test(l) || IMAGE.test(l) || (!noEnd && TAG.test(l));
+  // Lines after k up to a blank line or a line that opens a block, as words.
+  const more = (k, words) => {
+    let j = k + 1;
+    for (; j < all.length && pay(j) && !BLANK.test(all[j]) && !opens(all[j]); j++) words.push(all[j].trim());
+    return j;
+  };
+  const metaOf = (lines) => {
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^[ \t]*([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/.exec(lines[i]);
+      if (!m) continue;
+      let value = m[2];
+      if (value === '[') {
+        const items = [];
+        for (i++; i < lines.length && lines[i].trim() !== ']'; i++) if (lines[i].trim()) items.push(lines[i].trim());
+        value = items;
+      } else if (/^\[.*\]$/.test(value)) {
+        const inner = value.slice(1, -1);
+        value = inner.split(inner.includes(',') ? ',' : /\s+/).map((v) => v.trim()).filter(Boolean);
+      }
+      const key = m[1].toLowerCase();
+      const one = Array.isArray(value) ? value.join(', ') : value;
+      if (key === 'title' && one) title = one;
+      else if (key === 'description' && one) meta.description = one;
+      else if (key === 'authors' && one) meta.author = Array.isArray(value) && value.length > 1 ? value : one;
+      else if (key === 'categories' && (Array.isArray(value) ? value.length : one)) meta.tags = Array.isArray(value) ? value : [one];
+      else if (key === 'created' && one) meta.date = one;
+    }
+  };
+
+  let cut = null;
+  let cutAt = null;
+  for (let k = 0; k < all.length;) {
+    const line = k + 1;
+    if (!pay(k)) {
+      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+      if (words) blocks.push({ type: 'paragraph', content: [text(words)] });
+      cutAt = blocks.at(-1);
+      cut = budgetNotice(meter, '', line, all.length - k);
+      break;
+    }
+    const l = all[k];
+    let m;
+    if (BLANK.test(l) || CLOSER.test(l)) k++;
+    else if (!noEnd && (m = TAG.exec(l))) {
+      // Closed by the next @end line; with none to the end, no later tag is closed either.
+      let c = k + 1;
+      while (c < all.length && pay(c) && !END.test(all[c])) c++;
+      if (meter.over) continue;
+      if (c >= all.length) {
+        noEnd = true;
+        continue;
+      }
+      const name = m[1].toLowerCase();
+      const body = all.slice(k + 1, c);
+      let indent = Infinity;
+      for (const b of body) if (!BLANK.test(b)) indent = Math.min(indent, /^[ \t]*/.exec(b)[0].length);
+      const value = body.map((b) => b.slice(Math.min(indent, /^[ \t]*/.exec(b)[0].length))).join('\n');
+      if (name === 'document.meta') metaOf(body);
+      else if (name === 'code') {
+        const lang = /^[\w+#.-]+/.exec(l.slice(m[0].length).trim())?.[0];
+        blocks.push({ type: 'code', value, ...(lang ? { lang: lang.toLowerCase() } : {}) });
+      } else if (name === 'math') {
+        if (value.trim()) blocks.push({ type: 'equation', tex: value.trim(), display: true });
+      } else {
+        note(`@${name}`, line);
+        const words = value.replace(/\s+/g, ' ').trim();
+        if (words) blocks.push({ type: 'paragraph', content: [text(words)] });
+      }
+      k = c + 1;
+    } else if ((m = HEADING.exec(l))) {
+      const content = merge(inline(l.slice(m[0].length).trim()));
+      blocks.push({ type: 'heading', level: Math.min(m[1].length, 6), content });
+      k++;
+    } else if (RULE.test(l)) {
+      blocks.push({ type: 'divider' });
+      k++;
+    } else if ((m = IMAGE.exec(l))) {
+      const src = OUTSIDE.test(m[1]) || (/^[a-z][a-z0-9+.-]*:/i.test(m[1]) && !/^https?:/i.test(m[1])) ? null : safeImageUrl(m[1]);
+      blocks.push(src === null ? { type: 'paragraph', content: [text(m[1])] } : { type: 'image', src });
+      k++;
+    } else if (ITEM.test(l)) {
+      const lists = [];
+      const stack = [];
+      const items = [];
+      for (; k < all.length && pay(k); k++) {
+        const it = ITEM.exec(all[k]);
+        if (!it) {
+          if (BLANK.test(all[k]) || opens(all[k])) break;
+          items.at(-1).words += ` ${all[k].trim()}`;
+          continue;
+        }
+        const ordered = it[1][0] === '~';
+        let depth = Math.min(it[1].length, MOST_LISTS);
+        while (stack.length && stack.at(-1).depth > depth) stack.pop();
+        if (stack.length && stack.at(-1).depth < depth) depth = stack.at(-1).depth + 1;
+        let top = stack.at(-1);
+        if (top && top.depth === depth && top.list.ordered !== ordered) stack.pop();
+        if (!top || top.depth < depth || top.list.ordered !== ordered) {
+          const list = { ordered, items: [] };
+          const parent = stack.at(-1)?.list.items.at(-1);
+          (parent ? parent.children : lists).push(list);
+          stack.push((top = { depth, list }));
+        }
+        let words = all[k].slice(it[0].length);
+        const box = BOX.exec(words);
+        if (box) words = words.slice(box[0].length);
+        const item = { content: [], children: [], ...(box ? { checked: box[1] === 'x' } : {}) };
+        top.list.items.push(item);
+        items.push({ item, words });
+      }
+      for (const { item, words } of items) item.content = merge(inline(words.trim()));
+      const done = (list) => {
+        const task = list.items.some((i) => i.checked !== undefined);
+        const items = list.items.map((i) => {
+          const children = i.children.map(done);
+          if (task) return { content: i.content, checked: i.checked === true, ...(children.length ? { children } : {}) };
+          return children.length ? { content: i.content, children } : i.content;
+        });
+        return { type: 'list', ordered: list.ordered, ...(task ? { task: true } : {}), items };
+      };
+      for (const list of lists) blocks.push(done(list));
+    } else if ((m = QUOTE.exec(l))) {
+      const depth = m[1].length;
+      const words = [l.slice(m[0].length).trim()];
+      for (k++; k < all.length && pay(k); k++) {
+        const q = QUOTE.exec(all[k]);
+        if (q && q[1].length === depth) words.push(all[k].slice(q[0].length).trim());
+        else if (q || BLANK.test(all[k]) || opens(all[k])) break;
+        else words.push(all[k].trim());
+      }
+      blocks.push({ type: 'blockquote', content: merge(inline(words.join(' '))) });
+    } else if (TERM.test(l)) {
+      const items = [];
+      while (k < all.length && pay(k) && (m = TERM.exec(all[k]))) {
+        const words = [];
+        const term = merge(inline(all[k].slice(m[0].length).trim()));
+        k = more(k, words);
+        const said = words.length ? [text(': '), ...inline(words.join(' '))] : [];
+        items.push(merge([{ type: 'strong', children: term }, ...said]));
+        while (k < all.length && BLANK.test(all[k]) && pay(k)) k++;
+      }
+      if (items.length) blocks.push({ type: 'list', ordered: false, items });
+    } else {
+      const words = [l.trim()];
+      k = more(k, words);
+      blocks.push({ type: 'paragraph', content: merge(inline(words.join(' '))) });
+    }
+  }
+
+  const notices = [...kept].map(([kind, { line, path, count }]) => ({
+    code: 'markup_kept_as_text',
+    importer: 'norg',
+    path,
+    line,
+    kind,
+    count,
+    fix: `${kind} is a ranged tag with no doc form; its words are kept`,
+  }));
+  if (cut) {
+    cut.path = `/blocks/${Math.max(0, blocks.indexOf(cutAt))}`;
+    notices.push(cut);
+  }
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
+  return { doc, notices };
+}

@@ -15,6 +15,7 @@ import { SHARE_RANGE } from './lint-emphasis.js';
 import { MAX_ID_PATTERN } from './lint-id-style.js';
 import { DASHES, QUOTES } from './lint-typography.js';
 import { CONTRACTION_STYLES } from './lint-contractions.js';
+import { HEADING_FORMS } from './lint-heading-form.js';
 
 /** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
 function object(keys, shapes, description) {
@@ -111,6 +112,23 @@ export function configSchema() {
           videoCaptions: { type: 'boolean', description: 'true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc\'s folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset.' },
           contractions: { enum: CONTRACTION_STYLES, description: 'The contraction style contractions holds a doc to: use (don\'t), avoid (do not) or consistent (the doc\'s own majority); lint --fix writes it. Off when unset.' },
           linkTargetMismatch: { type: 'boolean', description: 'true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as "see Installation" linking #configuration, a sign of a section moved or renamed. Off when unset.' },
+          equationDescription: { type: 'boolean', description: 'true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset.' },
+          headingForm: { enum: HEADING_FORMS, description: 'The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset.' },
+          bannedWords: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['word'],
+              additionalProperties: false,
+              properties: {
+                word: { type: 'string', minLength: 1, description: 'The word or phrase, matched as whole words, case aside.' },
+                reason: { type: 'string', description: 'Why it is banned, given with each problem.' },
+                allowIn: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs of the docs it may stand in, such as "internal/**".' },
+                inCode: { type: 'boolean', description: 'true to name it in code blocks and inline code too.' },
+              },
+            },
+            description: 'The words and phrases banned-words names as an error wherever a reader meets them: text, headings, alt text, captions, link words and address paths, meta.title and meta.description. Off when unset.',
+          },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },

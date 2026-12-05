@@ -4,6 +4,7 @@
 
 import { footnoteBlock, footnoteMarkers, toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
+import { actionLabelProblems } from './lint-action-label.js';
 import { altRepeatedProblems, linkSelfProblems } from './lint-alt-self.js';
 import { apiEndpointProblems } from './lint-api-endpoint.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
@@ -20,10 +21,12 @@ import { titleHeadingProblems } from './lint-heading-title.js';
 import { videoCaptionsProblems } from './lint-video-captions.js';
 import { contractionProblems } from './lint-contractions.js';
 import { altRedundantProblems } from './lint-alt-redundant.js';
+import { bannedWordProblems } from './lint-banned-words.js';
 import { dateProblems } from './lint-dates.js';
 import { futureTenseProblems } from './lint-future-tense.js';
 import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
+import { equationDescriptionProblems } from './lint-equation-description.js';
 import { hiddenCharProblems } from './lint-hidden-chars.js';
 import { idStyleProblems } from './lint-id-style.js';
 import { imageFormatProblems } from './lint-image-format.js';
@@ -33,6 +36,7 @@ import { linkEmptyProblems } from './lint-link-empty.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { listLeadInProblems } from './lint-list-leadin.js';
 import { linkMismatchProblems } from './lint-link-mismatch.js';
+import { headingFormProblems } from './lint-heading-form.js';
 import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
 import { proseSentences } from './readability.js';
@@ -45,7 +49,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'equation-description', 'action-label', 'alt-long', 'terms'];
 
 /**
  * The rules whose problems on a block depend on that block alone (and the options and the doc's meta), so a run over
@@ -194,15 +198,20 @@ export function footnoteProblems(blocks, paths, show = String) {
  * contraction or written-out form other than that style asks (contractions, off when unset). Each api-endpoint block's path placeholders, params and method are
  * checked (api-endpoint-params). `videoCaptions` true to name each video with no captions track, none with meta.silent
  * true, and each local .vtt or .srt track `captionsText(src)` finds missing (null), empty or not parsing (video-captions, off unless true). A link to no address, "#", "#!" or
- * javascript:void(0), or with only zero-width characters for words, is link-empty. `altRedundant` true to name each image whose alt opens on "Image of"
+ * javascript:void(0), or with only zero-width characters for words, is link-empty; an action block with no label, a vague one or an empty, placeholder or
+ * unsafe address is action-label. `altRedundant` true to name each image whose alt opens on "Image of"
  * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true); `linkTargetMismatch` true to name each internal link
  * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
- * when that doc is linted with this one (link-target-mismatch, off unless true). A zero-width character, soft hyphen or bidi control in text or
+ * when that doc is linted with this one (link-target-mismatch, off unless true); `headingForm` imperative, gerund or consistent
+ * to name each sibling heading opening in another form (heading-form, off unless set). A zero-width character, soft hyphen or bidi control in text or
  * an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are hidden-characters (a bidi control in right-to-left words
- * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `mark(rule)`, when
+ * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `bannedWords` the words the team must not
+ * publish, [{ word, reason?, allowIn?, inCode? }], each use named as an error, none in a doc an allowIn glob takes (banned-words,
+ * off when unset). `equationDescription` true to name each display equation with no alt, caption or paragraph beside it saying
+ * what it is (equation-description, off unless true). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, given, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, bannedWords, headingForm, equationDescription, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, given, mark = () => {} } = {}) {
   const out = [];
   // A rule whose problems `given` (a Map) holds was checked already (check --cache's sections): its list stands in for its run.
   const own = (rule) => {
@@ -269,9 +278,9 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('alt-filename');
   if (own('link-vague')) for (const l of linked) {
     if (!isVague(l.text)) continue;
-    // An image's or a video's own address is not a link a reader clicks.
+    // An image's or a video's own address is not a link a reader clicks; an action's label is action-label's.
     const b = byPath.get(l.path);
-    if (b && (b.src === l.href || b.poster === l.href)) continue;
+    if (b && (b.src === l.href || b.poster === l.href || (b.type === 'action' && b.href === l.href))) continue;
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
   mark('link-vague');
@@ -389,6 +398,14 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('link-target-mismatch');
   for (const p of hiddenCharProblems(blocks, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
   mark('hidden-characters');
+  for (const p of headingFormProblems(byPath, headingForm, meta, show)) out.push(p);
+  mark('heading-form');
+  for (const p of bannedWordProblems(blocks, linked, { bannedWords, meta, fileName }, show)) out.push(p);
+  mark('banned-words');
+  for (const p of equationDescriptionProblems(byPath, equationDescription, (b) => toPlainText([b]))) out.push(p);
+  mark('equation-description');
+  for (const p of actionLabelProblems(byPath, isVague, show)) out.push(p);
+  mark('action-label');
   if (own('alt-long')) for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });

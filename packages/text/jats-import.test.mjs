@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromJats: a JATS article reads as a doc with its front matter as meta, its addresses pass safeUrl and
+// safeImageUrl, a DOCTYPE's entities are never expanded, the words stay words, and hostile inputs end on the
+// work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/jats.js';
+import { fromJats } from './jats-import.js';
+
+const t = (value) => ({ type: 'text', value });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+const article = (body, back = '') => `<article><front><article-meta><title-group><article-title>T</article-title></title-group></article-meta></front><body>${body}</body>${back}</article>`;
+
+const ARTICLE = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.3 20210610//EN" "JATS-archivearticle1-3.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="en">
+<front><journal-meta><journal-title-group><journal-title>Field Notes</journal-title></journal-title-group></journal-meta>
+<article-meta>
+  <title-group><article-title>Tents in the <italic>rain</italic></article-title></title-group>
+  <contrib-group>
+    <contrib contrib-type="author"><name><surname>Example</surname><given-names>Ada</given-names></name></contrib>
+    <contrib contrib-type="author"><string-name>Bo Sample</string-name></contrib>
+    <contrib contrib-type="editor"><name><surname>Editor</surname><given-names>Ed</given-names></name></contrib>
+  </contrib-group>
+  <pub-date pub-type="epub"><day>5</day><month>12</month><year>2026</year></pub-date>
+  <abstract><title>Abstract</title><p>Dry tents <bold>last</bold>.</p><p>Wet ones do not.</p></abstract>
+  <kwd-group><kwd>tents</kwd><kwd>rain</kwd></kwd-group>
+</article-meta></front>
+<body>
+<sec id="s1"><title>Set up</title>
+  <p>Read <bold>this</bold>, <italic>that</italic>, <monospace>pegs()</monospace>, H<sub>2</sub>O and x<sup>2</sup>; see <ext-link ext-link-type="uri" xlink:href="https://example.com/tents">the site</ext-link>, <xref ref-type="fig" rid="f1">Figure 1</xref> and <xref ref-type="bibr" rid="r1">[1]</xref>.<xref ref-type="fn" rid="fn1">a</xref></p>
+  <sec id="s1a"><title>Pegs</title>
+    <list list-type="order"><list-item><p>one</p></list-item><list-item><p>two</p><list list-type="bullet"><list-item><p>inner</p></list-item></list></list-item></list>
+    <disp-quote><p>Pitch it high.</p><attrib>A guide</attrib></disp-quote>
+    <code language="python">pitch(tent)
+stake(4)</code>
+    <disp-formula id="e1"><tex-math>E = mc^2</tex-math></disp-formula>
+    <p>Inline <inline-formula><tex-math>a+b</tex-math></inline-formula> math.<fn id="fn2"><p>An inline note.</p></fn></p>
+  </sec>
+</sec>
+<fig id="f1"><label>Figure 1</label><caption><title>A tent.</title><p>Pitched.</p></caption><graphic xlink:href="tent.png"><alt-text>A tent</alt-text></graphic></fig>
+<table-wrap id="t1"><label>Table 1</label><caption><p>Gear.</p></caption><table><thead><tr><th>Item</th><th>Count</th></tr></thead><tbody><tr><td>Peg</td><td><bold>8</bold></td></tr></tbody></table></table-wrap>
+</body>
+<back>
+<fn-group><fn id="fn1"><label>1</label><p>The <italic>first</italic> note.</p></fn></fn-group>
+<ref-list><title>References</title>
+  <ref id="r1"><mixed-citation>Example A. Tents. <italic>Field Notes</italic>. 2026;1:2.</mixed-citation></ref>
+  <ref id="r2"><element-citation><person-group><name><surname>Sample</surname></name></person-group><article-title>Rain</article-title><year>2025</year></element-citation></ref>
+</ref-list>
+</back>
+</article>
+`;
+
+test('a JATS article reads to its meta, sections, marks, links, figure, table, lists, quote, code, math, notes and references', () => {
+  const { doc, notices } = fromJats(ARTICLE);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Tents in the rain');
+  assert.deepEqual(doc.meta, { lang: 'en', author: ['Ada Example', 'Bo Sample'], date: '2026-12-05', description: 'Dry tents last. Wet ones do not.', tags: ['tents', 'rain'] });
+  const [h1, p, h2, list, quote, code, eq, inline, fig, table, refsHead, refs, notes] = doc.blocks;
+  assert.deepEqual(h1, { type: 'heading', level: 2, content: [t('Set up')], id: 's1' });
+  assert.deepEqual(p.content, [
+    t('Read '), { type: 'strong', children: [t('this')] }, t(', '), { type: 'em', children: [t('that')] }, t(', '), { type: 'code', value: 'pegs()' },
+    t(', H'), { type: 'text', value: '2', marks: ['sub'] }, t('O and x'), { type: 'text', value: '2', marks: ['sup'] }, t('; see '),
+    { type: 'link', href: 'https://example.com/tents', children: [t('the site')] }, t(', '), { type: 'link', href: '#f1', children: [t('Figure 1')] }, t(' and '),
+    { type: 'link', href: '#r1', children: [t('[1]')] }, t('.[1]'),
+  ]);
+  assert.deepEqual(h2, { type: 'heading', level: 3, content: [t('Pegs')], id: 's1a' });
+  assert.deepEqual(list, { type: 'list', ordered: true, items: [[t('one')], { content: [t('two')], children: [{ type: 'list', items: [[t('inner')]] }] }] });
+  assert.deepEqual(quote, { type: 'blockquote', content: [t('Pitch it high.')], attribution: 'A guide' });
+  assert.deepEqual(code, { type: 'code', value: 'pitch(tent)\nstake(4)', lang: 'python' });
+  assert.deepEqual(eq, { type: 'equation', tex: 'E = mc^2', display: true, id: 'e1' });
+  assert.deepEqual(inline.content, [t('Inline '), { type: 'code', value: 'a+b' }, t(' math.[2]')]);
+  assert.deepEqual(fig, { type: 'figure', caption: 'Figure 1 A tent. Pitched.', child: { type: 'image', src: './tent.png', alt: 'A tent' }, id: 'f1' });
+  assert.deepEqual(table, { type: 'figure', caption: 'Table 1 Gear.', id: 't1', child: { type: 'table', head: [[t('Item')], [t('Count')]], rows: [[[t('Peg')], [{ type: 'strong', children: [t('8')] }]]] } });
+  assert.deepEqual(refsHead, { type: 'heading', level: 2, content: [t('References')] });
+  assert.deepEqual(refs, { type: 'list', ordered: true, items: [[t('Example A. Tents. Field Notes. 2026;1:2.')], [t('Sample Rain 2025')]] });
+  assert.deepEqual(notes, { type: 'footnote', notes: [{ text: 'The first note.' }, { text: 'An inline note.' }] });
+  assert.equal(doc.blocks.length, 13);
+});
+
+test('a DOCTYPE entity is never expanded: a billion laughs is kept as written, one notice, in under 1 s', () => {
+  const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
+  const { doc, notices } = underBudget(1000, () => fromJats(`<!DOCTYPE article [\n${ents}\n]>\n${article('<p>&lol9; &amp; &#65;</p>')}`));
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('&lol9; & A')] }]);
+  assert.deepEqual(notices.map((n) => n.code), ['jats_entity_kept']);
+});
+
+test('addresses pass safeUrl and safeImageUrl; an image out of the folder is never kept', () => {
+  const { doc, notices } = fromJats(article('<p><ext-link xlink:href="javascript:alert(1)">bad</ext-link> <xref rid="{x}">sp</xref></p><fig><graphic xlink:href="../secret.png"/></fig><graphic xlink:href="data:image/svg+xml,x"/><graphic xlink:href="/etc/x.png"/>'));
+  assert.equal(validate(doc).ok, true);
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(JSON.stringify(doc).includes('"src"'), false);
+  assert.deepEqual(notices.map((n) => n.code), ['jats_image_dropped', 'jats_image_dropped', 'jats_image_dropped']);
+});
+
+test('{ } < > in the text stay text, as written', () => {
+  const { doc, notices } = fromJats(article('<sec><title>A &lt;script&gt;{y}</title><p>A { brace } and &lt;i&gt;a &lt; b &gt; c&lt;/i&gt; <bold>&lt;u&gt;</bold>.</p></sec>'));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks[0].content, [t('A <script>{y}')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <i>a < b > c</i> '), { type: 'strong', children: [t('<u>')] }, t('.')]);
+});
+
+test('other elements keep their words with one notice per name', () => {
+  const { doc, notices } = fromJats(article('<p>A <named-content>b</named-content> <glyph>c</glyph> <glyph>d</glyph></p><speech><p>e</p></speech>'));
+  assert.deepEqual(doc.blocks.map((b) => strings(b.content).join('')), ['A b c d', 'e']);
+  assert.deepEqual(notices.map((n) => [n.code, n.element]), [['markup_kept_as_text', 'glyph'], ['markup_kept_as_text', 'speech']]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Packing');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph']);
+  assert.deepEqual(format.ends, ['nxml', 'jats']);
+  assert.equal(fromJats('<book><p>x</p></book>').failure.kind, 'jats');
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['20,000 nested sec', article(`${'<sec><title>s</title><p>x</p>'.repeat(20_000)}${'</sec>'.repeat(20_000)}`), 'x'],
+    ['100,000 nested italic', article(`<p>${'<italic>w '.repeat(100_000)}${'</italic>'.repeat(100_000)}</p>`), 'w'],
+    ['a 5 MB text node', article(`<p>${'word '.repeat(1_000_000)}</p>`), 'word'],
+    ['a 3,000 by 3,000 table', article(`<table-wrap><table><thead><tr>${'<th>h</th>'.repeat(3000)}</tr></thead><tbody>${'<tr><td>c</td></tr>'.repeat(3000)}</tbody></table></table-wrap>`), 'c'],
+  ];
+  for (const [what, input, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromJats(input));
+    assert.equal(validate(doc).ok, true, what);
+    assert.ok(notices.some((n) => n.code === 'import_work_spent'), what);
+    assert.equal(doc.blocks.at(-1).type === 'paragraph' || doc.blocks.at(-1).type === 'footnote', true, what);
+    assert.ok(strings(doc.blocks).join(' ').includes(word), what);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc or a failure', () => {
+  for (const s of [undefined, '', '<', '<article', '<article>', '<article><body><sec/><fig/><table-wrap/><list/><disp-quote/><code/><disp-formula/><fn/><xref/><ext-link/><graphic/></body><back><ref-list/></back></article>', '<article><body><p>&#0;&#xD800;</p></body></article>']) {
+    const { doc, failure } = fromJats(s);
+    assert.ok(failure || validate(doc).ok, JSON.stringify(s) ?? 'undefined');
+  }
+});

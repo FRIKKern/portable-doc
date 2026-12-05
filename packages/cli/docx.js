@@ -3,8 +3,8 @@
 // navigation pane and contents work), numbering for lists, tables, links, and local images packed in.
 // `render --format docx` writes it; zip.js packs the parts.
 
-import fs from 'node:fs';
 import path from 'node:path';
+import { MAX_ASSET_BYTES, insideFolder, readInside } from './inside-folder.js';
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { fileImageSize } from './image-file.js';
@@ -195,14 +195,16 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     } else if (!files) {
       return left(`image ${src} is a local file, and no file is read here; its alt text is written`);
     } else {
-      const file = path.resolve(base, target(src));
+      // Only a plain file inside the doc's folder by real path: no ../, no absolute path, no symlink out.
+      const file = insideFolder(base, path.resolve(base, target(src)));
+      if (file === null) return left(`image ${src} is not a file in the doc's folder; its alt text is written`);
       try {
         size = fileImageSize(file);
       } catch {
         return left(`image ${src} is not there; its alt text is written`);
       }
       if (!size || !MEDIA[size.type]) return left(`image ${src} is not png, jpeg or gif; its alt text is written`);
-      [key, read] = [file, () => fs.readFileSync(file)];
+      [key, read] = [file, () => readInside(base, file, { max: MAX_ASSET_BYTES })];
     }
     let id = imageIds.get(key);
     if (!id) {
