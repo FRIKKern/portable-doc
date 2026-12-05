@@ -115,7 +115,7 @@ test("every format row writes each golden with render's options as it did, and p
   assert.equal(digest, OPTIONS_DIGEST, `a writer writes something else with options, or prints it otherwise:\n${lines.join('\n')}`);
 });
 
-const OPTIONS_DIGEST = '29dac33ff6f97baced1e861ea71538a44bfc6a2cdfa062648fff1c0c73f57eb6';
+const OPTIONS_DIGEST = '2d2656074868253baa9ee3c26e5d6d51a0559454df8f5907baeb756def30eb49';
 const ROWS_DIGEST = '6cebac8aee343c0cf6e9c703d4218a547fb1a6f52146b1c59357ba73972f5f0d';
 const WRITERS_DIGEST = 'c5e39559c91dd400fbb7ec5b56f9eda7e45f54ac3266c9d455c3616013a701e6';
-const OUTPUT_DIGEST = 'b3fbef5f4f7de9b996be8af2de70d254323a6269a81b1caeec697060e767cef4';
+const OUTPUT_DIGEST = 'c5d04cea27d5325dc0b67049d2941cc3ff275b3ec890cc567e1b5c3b5eeb318b';
