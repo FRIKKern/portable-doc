@@ -9,6 +9,7 @@ import { pointerOffsets } from './check-sarif.js';
 import { EXTENDS_MAX, PROFILES } from './config-extends.js';
 import { blankJsonc, parseJsonc } from './config-jsonc.js';
 import { outside, parseConfig, repoRoot } from './config.js';
+import { insideFolder, readInside, realPath } from './inside-folder.js';
 import { errorOffset, lineColumn } from './json.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
@@ -39,10 +40,12 @@ function placed(name, text, offsets, at, message, near) {
   return { file: name, ...lineColumn(text, offset), key: at.length ? at.join('.') : null, message, near: near ?? null };
 }
 
-/** Whether `p`, from `dir`, is a folder (`folder`) or a file there. */
+/** Whether `p`, from `dir`, is a folder (`folder`) or a file there, under the repo by real path; one outside it is not looked at. */
 function there(dir, p, folder) {
+  const real = insideFolder(repoRoot(dir), path.resolve(dir, p), { self: true });
+  if (real === null) return false;
   try {
-    const stat = fs.statSync(path.resolve(dir, p));
+    const stat = fs.statSync(real);
     return folder ? stat.isDirectory() : stat.isFile();
   } catch {
     return false;
@@ -52,7 +55,7 @@ function there(dir, p, folder) {
 /** Every problem of the portable-doc.json `file` (a real path), then of the files its extends reaches, into `problems`; `seen` the files on the chain so far. */
 function check(file, problems, seen) {
   const name = shown(path.relative(process.cwd(), file) || file);
-  const text = fs.readFileSync(file, 'utf8');
+  const text = readInside(repoRoot(path.dirname(file)), file, { encoding: 'utf8' });
   const body = blankJsonc(text);
   let data;
   try {
@@ -90,7 +93,8 @@ function check(file, problems, seen) {
   const refuse = (why) => add(['extends'], `extends ${shown(value)} ${why}`);
   if (path.isAbsolute(value) || /^[a-z][a-z\d+.-]*:/i.test(value)) return refuse('must be "strict", "relaxed" or a path from this file\'s folder; nothing is fetched');
   if (!there(dir, value, false)) return refuse('is not a file');
-  const next = fs.realpathSync(path.resolve(dir, value));
+  const next = realPath(path.resolve(dir, value));
+  if (next === null) return refuse('is not a file');
   if (outside(path.relative(repoRoot(dir), next))) return refuse('is outside the repo');
   if (seen.includes(next)) return refuse(`makes a cycle: ${[...seen, next].map((f) => shown(path.relative(process.cwd(), f) || f)).join(' -> ')}`);
   if (seen.length > EXTENDS_MAX) return refuse(`reaches more than ${EXTENDS_MAX} configs`);
@@ -99,7 +103,9 @@ function check(file, problems, seen) {
 
 /** The portable-doc.json `file` and its extends chain checked: every problem as { file, line, column, key, message, near }, near the closest allowed name. */
 export function validateConfig(file) {
-  const real = fs.realpathSync(file);
+  // The file itself under the repo of the folder it is in, by real path: a portable-doc.json that is a symlink out is not read.
+  const real = insideFolder(repoRoot(realPath(path.dirname(path.resolve(file))) ?? path.dirname(path.resolve(file))), file);
+  if (real === null) return [{ file: shown(path.relative(process.cwd(), path.resolve(file)) || file), line: 1, column: 1, key: null, message: 'is a symlink to a file outside the repo; it is not read', near: null }];
   const problems = [];
   check(real, problems, [real]);
   return problems;
