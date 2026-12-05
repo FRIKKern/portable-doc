@@ -83,6 +83,14 @@ test('a right-to-left mark in an Arabic doc, a joiner in an emoji or Persian, an
   assert.deepEqual(fixDoc(structuredClone(id)).fixes.filter((f) => f.rule === 'hidden-characters'), []);
 });
 
+test('code names every bidi control even with a right-to-left letter in it or a right-to-left doc', async () => {
+  const block = { type: 'code', language: 'js', code: 'const ok = 1; // \u05d0 admin\u202e\u2066 only' };
+  const codes = (problems) => problems.map((p) => [p.path, p.message.match(/U\+[0-9A-F]{4}/)[0]]);
+  const want = [['/blocks/0', 'U+202E'], ['/blocks/0', 'U+2066']];
+  assert.deepEqual(codes((await cli({ blocks: [block] }, ['--json'])).problems), want);
+  assert.deepEqual(codes((await cli({ meta: { lang: 'ar' }, blocks: [block] }, ['--json'])).problems), want);
+});
+
 test('a link of only zero-width words is link-empty\'s, not told twice', () => {
   const blocks = [{ type: 'paragraph', content: [text('Read '), { type: 'link', href: 'https://example.com/tides', children: [text('\u200b')] }] }];
   assert.deepEqual(lint(blocks).map((p) => p.rule), ['link-empty']);
