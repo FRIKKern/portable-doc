@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+// render --format haddock: its row of the render formats (formats.js) and its writer in the registry (scripts/lib/writers.mjs). This file is the whole of it.
+import { toHaddock } from '../haddock.js';
+
+// Reached through this file, @portable-doc/text/writers/haddock, not the package root.
+export { toHaddock };
+
+export const writer = {
+  order: 229,
+  format: {
+    // Not a playground tab yet.
+    name: 'haddock', writer: '@portable-doc/text toHaddock', about: 'Haddock markup, for a Haskell package page on Hackage', key: 'haddock', ending: 'haddock', mcp: true, options: [], flags: [],
+    write: (doc) => toHaddock(doc),
+  },
+  registry: [
+    // Haddock: its backslashes part markup, never words.
+    { order: 209, name: 'Haddock', package: '@portable-doc/text', export: 'toHaddock', writes: 'haddock', write: (blocks) => ({ output: toHaddock(blocks) }) },
+  ],
+};
+
+// Where no writers-keep test has a Haddock reader yet, it is unread and packages/text/haddock-writer.test.mjs pins the form.
+const PINNED = (what) => `no Haddock reader here yet: packages/text/haddock-writer.test.mjs pins its ${what}`;
+
+// What each writers-keep test reads of this file's registry writers, by writer and test: the losses
+// they declare (unread, excused, ...) and how each format shows what a test checks. A test-side
+// declaration, kept out of the runtime: render, MCP and the playground read only `writer`.
+export const keeps = {
+  Haddock: {
+    anchors: { noAnchors: 'this writer writes a #id# anchor only before a block with an id of its own: a heading without one gets none, so a #link to it is its words' },
+    'block-ids': { noAnchors: 'no Haddock reader here yet: packages/text/haddock-writer.test.mjs pins the #id# line before a block with an id and the "#id" link to it' },
+    callouts: { shows: 'label' },
+    code: { unread: PINNED('code (> bird-track lines; Haddock has no place for the language, so it is dropped)') },
+    'code-tabs': { unread: PINNED('code, where each code tab is its label in __strong__ over its bird-track lines, the language dropped') },
+    diagrams: { unread: PINNED('code, where a diagram is written as its source in bird-track lines or as its plain text') },
+    embeds: { unread: PINNED('links (<url words> for a safe address, the words only for another)') },
+    equations: { unread: PINNED('math (\\( \\) inline and \\[ \\] displayed, TeX that would close them early as code)') },
+    escape: { unread: PINNED('escapes (a \\ before each character Haddock reads as markup, and before what opens a block at a line start)') },
+    expandables: { marks: { mark: /^[ \t]*__(.+)__$/m } },
+    footnotes: { unread: PINNED('footnotes (each marker as typed, the notes as a (1) list at the end)') },
+    images: { unread: PINNED('images (<<src alt>>, the address with spaces, < > and quotes encoded)') },
+    'item-blocks': { unread: PINNED('lists, where a block under an item follows it after a blank line, four spaces in') },
+    'link-words': { unread: PINNED("links: a link's words are shown inside <url words>, with no title") },
+    lists: { unread: PINNED('lists (* and (1) nested by a four-space indent, ☐ and ☒ boxes, [term]: definition for bold terms)') },
+    marks: { unread: PINNED('marks (/emphasis/, __strong__ and @monospace@; underline, strike, sup and sub are their words)') },
+    meta: { noPlace: 'Haddock markup has no header: a module comment holds no author, date or summary' },
+    parse: { parse: { as: null, why: 'its grammar takes any text: a stray mark shows as a character, it never breaks the page; the keep tests read its meaning' } },
+    quotes: { unread: PINNED('quotes (the words four spaces in, the source on a last line after a dash)') },
+    spans: { unread: 'a Haddock grid table written here has no merged cells: a table with spans is written in the plain-text form, as a paragraph' },
+    stats: { unread: PINNED('blocks it has no form for, written as their plain text') },
+    steps: {
+      excused: [
+        ['form', "writes steps as plain text's numbered lines (blocks-layout.js through its fallback), not its own numbered list: the numbers show, but the format's reader gets no list"],
+      ],
+      form: /^\(\d+\) /m,
+    },
+    terminal: { unread: PINNED('terminal blocks (the title in __strong__, each code block in bird-track lines)') },
+    title: { unread: 'Haddock markup has no title: a module comment is its body, and the module names the page' },
+    words: {
+      listed: [
+        ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['sourceDefault', 'a reference, written only when it is an address; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['posterAt', 'a setting, the frame a player shows before it plays; the schema does not name it'],
+        ['style', 'a field the schema does not name: blocks are open, and writers read only what it names'],
+      ],
+    },
+  },
+};
