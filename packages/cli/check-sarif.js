@@ -84,6 +84,7 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
+  'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -92,6 +93,7 @@ export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
   { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'maxWarnings', type: 'whole number from 0', default: 'unset: any warning fails', meaning: 'The most warnings check and lint let pass; one more fails the run, and errors fail as before; --max-warnings sets it for one run.' },
 ];
 
 /**
@@ -99,7 +101,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant', 'hidden-characters']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -368,6 +370,13 @@ export const LINT_EXAMPLES = {
     config: { lint: { linkTargetMismatch: true } },
     fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
     fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+  },
+  'hidden-characters': { fails: [para('Check the tide tab\u200bles before you sail.')], fixed: [para('Check the tide tables before you sail.')] },
+  'heading-form': {
+    options: { headingForm: 'consistent' },
+    config: { lint: { headingForm: 'consistent' } },
+    fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
+    fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

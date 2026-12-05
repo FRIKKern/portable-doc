@@ -2,9 +2,9 @@
 // `portable-doc lint --fix`: reads, fixes and writes docs; the fix itself is fixDoc in
 // lint-fix-core.js, which the playground bundles too.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { resolved } from './commands/links.js';
+import { readInside, writeFileGiven } from './inside-folder.js';
 import { pageKeys, relinkHeading } from './heading-relink.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
@@ -105,14 +105,17 @@ function relinkIds(doc, file, moves, skip) {
 
 /**
  * The title a relative link from `file` opens, for link-vague's fix: `name`'s heading in the doc `to` names,
- * else that doc's title; '' when it does not read as a doc. Stdin has no folder, so it reads none.
+ * else that doc's title; '' when it does not read as a doc. Only a .json doc inside the doc's folder by real
+ * path is read (readInside: no ../, no symlink out, a plain file under the cap). Stdin has no folder, so it reads none.
  */
 const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
+  const unread = { why: `${to} is not a .json doc inside this doc's folder, so it is not read` };
+  if (!/\.json$/i.test(to)) return unread;
   let doc;
   try {
-    doc = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), to), 'utf8'));
-  } catch {
-    return '';
+    doc = JSON.parse(readInside(path.dirname(path.resolve(file)), to, { encoding: 'utf8' }));
+  } catch (error) {
+    return ['EOUTSIDE', 'ENOTFILE', 'ETOOBIG'].includes(error?.code) ? unread : '';
   }
   if (!isRenderable(doc)) return '';
   return name ? (headingTitles(Array.isArray(doc) ? doc : doc.blocks).get(name) ?? '') : docTitle(doc);
@@ -158,7 +161,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
     return { ...input, before };
   }
   try {
-    fs.writeFileSync(output, jsonText(input.doc));
+    writeFileGiven(output, jsonText(input.doc));
   } catch (error) {
     return { name: shown(output), failure: { kind: 'write', message: `cannot write: ${writeWords(error)}` } };
   }

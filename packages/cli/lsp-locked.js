@@ -10,6 +10,7 @@ import { eachBlock } from './block-walk.js';
 import { pointerOffsets } from './check-sarif.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } from './lsp-text.js';
+import { markdownText } from './markdown-text.js';
 
 export const REVERT = 'Revert block';
 const WARNING = 2;
@@ -41,7 +42,8 @@ function lockOf(doc, block) {
   return isMap(entry) ? { reason: typeof entry.reason === 'string' ? entry.reason : undefined, date: typeof entry.date === 'string' ? entry.date : undefined } : null;
 }
 
-const lockText = (lock) => ['🔒 **Locked block**', lock?.reason && `Reason: ${lock.reason}`, lock?.date && `Locked on: ${lock.date}`].filter(Boolean).join('\n\n');
+// The reason and date are the doc's words: escaped, so a reason cannot show an image (loaded on hover) or a link.
+const lockText = (lock) => ['🔒 **Locked block**', lock?.reason && `Reason: ${markdownText(lock.reason)}`, lock?.date && `Locked on: ${markdownText(lock.date)}`].filter(Boolean).join('\n\n');
 
 /** The lock inlay hints of a doc's text whose places fall inside `range`. */
 export function lockHints(text, range) {

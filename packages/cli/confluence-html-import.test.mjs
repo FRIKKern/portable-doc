@@ -81,6 +81,7 @@ test('a hostile export (50,000 pages, a tree 10,000 deep, a 4 MB page) ends with
   write(path.join(dir, 'index.html'), `<h1 id="title-heading">X</h1>Available Pages:<ul><li><a href="big.html">Big</a></li><li><a href="a.html">A</a>${chain.join('')}${'</li></ul>'.repeat(10_000)}</li>${wide.join('\n')}</ul>`);
   write(path.join(dir, 'big.html'), `<div id="main-content">${'<div><b>x</b>'.repeat(330_000)}</div>`);
   write(path.join(dir, 'a.html'), page('A', '<p>Small.</p>'));
+  // The notices hold the cut: without it this input costs only 2 to 3 times as much. The CPU budget holds a square.
   const got = underBudget(1000, () => importConfluenceHtml(dir, path.join(tmp, 'hostile-out')));
   const codes = new Set(got.notices.map((n) => `${n.code} ${n.path}`));
   for (const code of ['import_work_spent index.html', 'import_work_spent big.html', 'confluence_tree_flattened index.html']) assert.ok(codes.has(code), code);
