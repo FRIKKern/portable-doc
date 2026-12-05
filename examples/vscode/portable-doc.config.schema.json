@@ -134,6 +134,7 @@
               "contractions",
               "alt-redundant",
               "link-target-mismatch",
+              "equation-description",
               "alt-long",
               "terms"
             ]
@@ -359,6 +360,10 @@
         "linkTargetMismatch": {
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
+        },
+        "equationDescription": {
+          "type": "boolean",
+          "description": "true to have equation-description warn on a display equation with no alt, no caption and no sentence next to it saying what it is (one ending in a colon before it, or naming the equation, formula or \"where\"). Off when unset."
         }
       },
       "additionalProperties": false,
@@ -718,6 +723,7 @@
           "contractions",
           "alt-redundant",
           "link-target-mismatch",
+          "equation-description",
           "alt-long",
           "terms"
         ]
