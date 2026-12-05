@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 171 changes · lint gains emphasis-overuse: with lint.maxShare set (0.1 to 0.9, 0.34 to start), a paragraph of 12 words or more with more than that share in bold, or more than three paragraphs in a row opening in bold, is named with its share ([#2366](https://github.com/FRIKKern/portable-doc/pull/2366))
-- **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
-- **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
+- **Today** · 63 changes · task-board and task-list blocks write their snapshot as a checklist grouped by status in text, Markdown, chat and email: done tasks checked, owner after the title, "No tasks yet." when empty ([#2550](https://github.com/FRIKKern/portable-doc/pull/2550))
+- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
+- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed

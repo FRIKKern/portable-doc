@@ -15,7 +15,8 @@ import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
-import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, flavoredMarkdownOf, knownFlavor, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
+import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, flavoredMarkdownOf, knownFlavor, markdownWithAnchors, writerRowsOf } from './outputs.js';
+import { DOWNLOAD_TABS } from './actions.js';
 import { treeOf } from './tree.js';
 import { withoutMarks } from './scroll-sync.js';
 import { emailTextOf } from './wrap.js';
@@ -24,9 +25,7 @@ import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 // The text tabs come from the formats table (packages/cli/text-formats.js), so a writer added there is a tab here.
 const WRITERS = writerRowsOf();
 const TABS = [
-  ['render', 'Render'],
-  ['html', 'HTML'],
-  ...textTabsOf(),
+  ...DOWNLOAD_TABS,
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
   ['lint', 'Lint'],
@@ -37,6 +36,8 @@ const TABS = [
 const LABELS = Object.fromEntries(TABS);
 // The tabs that list rather than write the doc: nothing to copy or download from them.
 const LISTS = ['changes', 'blocks', 'lint', 'check', 'readability'];
+/** The output tabs that write the doc in a format (HTML, Markdown, Text and the rest), as a share link's view names them. */
+export const FORMAT_TABS = TABS.map(([id]) => id).filter((id) => id !== 'render' && !LISTS.includes(id));
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
 const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
@@ -169,7 +170,7 @@ export function Blocks({ view, onJump }) {
  * Blocks lists every block, Lint each problem lint finds, Check validate's, lint's and the doc's own links' problems (counted in its
  * title, with how many are new since `base`) and Readability each section's score; a click hands its path to `onJump`;
  * Lint's and Check's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }; `lintOptions` are lint's, from the Settings.
- * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
+ * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S; given a tab id it opens that tab and saves it. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
@@ -177,7 +178,7 @@ export function Blocks({ view, onJump }) {
  * With Citations on, the output tabs write `view.out` (the doc with its citations as references, cite.js) and Check
  * adds `view.citeRows`; `citeRowsOf(doc)` gives those rows for the doc as it was opened.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, tabRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, citeRowsOf = null }) {
   const [tab, setTab] = useState('render');
   // What the output tabs write: the doc with its citations as references when Citations is on.
   const out = view.out ?? view.doc;
@@ -237,7 +238,16 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
     onDownload?.();
   };
-  if (downloadRef) downloadRef.current = download;
+  // Download as another tab's format (the command palette): open that tab, then save it once it shows.
+  const [saveAs, setSaveAs] = useState(null);
+  useEffect(() => {
+    if (saveAs === null || saveAs !== tab) return;
+    setSaveAs(null);
+    download();
+  }, [saveAs, tab]);
+  if (downloadRef) downloadRef.current = (as) => (as && as !== tab ? (setTab(as), setSaveAs(as)) : download());
+  // The open tab and its setter, for a share link's view.
+  if (tabRef) tabRef.current = { tab, setTab };
   if (compareRef) {
     compareRef.current = (made) => {
       setOther(made);

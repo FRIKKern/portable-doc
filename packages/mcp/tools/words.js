@@ -2,20 +2,22 @@
 // The words MCP tool. tools.js lists this file as the tool words, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { fold, wordList } from '../../cli/commands/words.js';
+import { fold, topOf, wordList } from '../../cli/commands/words.js';
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
 import { clip } from '../../cli/doc-section.js';
+import { named } from '../outline-sets.js';
 import { MAX_WORDS_DOCS, wordSetRows } from '../words-sets.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const MAX_WORDS = 2000;
+export const MAX_TOP = 500;
 export const SKIP_TYPES = ['code', 'code-tabs', 'terminal'];
 
 export const order = 300;
 export const help = 'list each distinct word of a doc with its count and first block, for spell checks';
 export const flow = 'packages/cli/commands/words.js wordList ─► { words: [{ word, count, path }], more? }';
-export const readme = `| \`words\` | \`doc\`, or \`docs\` (1 to ${MAX_WORDS_DOCS} \`{ name, doc }\`, names relative file names such as \`guide/setup.json\`), optional \`skip_types\` (block types, default \`["code", "code-tabs", "terminal"]\`, \`[]\` for none), optional \`known\` (words to leave out), optional \`min\` (a whole number from 1, default 1) | \`{ words: [{ word, count, path }] }\`, the list \`portable-doc words --json\` prints for one doc: each distinct word of its plain text, most frequent first, then by word, case folded, counted once in the innermost block that holds it, \`path\` the JSON pointer of the first block holding it, so an agent fixes a misspelling with one \`apply_ops\` edit there; blocks of \`skip_types\` and every block inside them are left out, as \`--skip-type\` does, an alias standing for its type; \`known\` leaves those words out, as \`--not-in\` does, and \`min\` hides words seen fewer times, as \`--min\` does; at most ${MAX_WORDS} words, with \`more\` counting the rest; an unknown type, a \`min\` that is not a whole number from 1, or a \`known\` that is not a list of strings is \`InvalidParams\` naming it; \`docs\` gives \`{ words: [{ word, count, first: { name, path } }] }\`, one list across the set, the rows \`words <folder> --json\` prints for a folder holding those docs under those names, \`first\` the doc and block where each word is first seen, the docs sorted by name, with \`skip_types\`, \`known\`, \`min\` and the cap applying across the set, for a spell check of a whole set of notes; \`doc\` and \`docs\` together is \`InvalidParams\` |`;
+export const readme = `| \`words\` | \`doc\`, or \`docs\` (1 to ${MAX_WORDS_DOCS} \`{ name, doc }\`, names relative file names such as \`guide/setup.json\`), optional \`skip_types\` (block types, default \`["code", "code-tabs", "terminal"]\`, \`[]\` for none), optional \`known\` (words to leave out), optional \`min\` (a whole number from 1, default 1), optional \`top\` (a whole number from 1 to ${MAX_TOP}), optional \`bigrams\` (\`true\` or \`false\`, default \`false\`, with \`top\`) | \`{ words: [{ word, count, path }] }\`, the list \`portable-doc words --json\` prints for one doc: each distinct word of its plain text, most frequent first, then by word, case folded, counted once in the innermost block that holds it, \`path\` the JSON pointer of the first block holding it, so an agent fixes a misspelling with one \`apply_ops\` edit there; blocks of \`skip_types\` and every block inside them are left out, as \`--skip-type\` does, an alias standing for its type; \`known\` leaves those words out, as \`--not-in\` does, and \`min\` hides words seen fewer times, as \`--min\` does; at most ${MAX_WORDS} words, with \`more\` counting the rest; an unknown type, a \`min\` that is not a whole number from 1, or a \`known\` that is not a list of strings is \`InvalidParams\` naming it; \`docs\` gives \`{ words: [{ word, count, first: { name, path } }] }\`, one list across the set, the rows \`words <folder> --json\` prints for a folder holding those docs under those names, \`first\` the doc and block where each word is first seen, the docs sorted by name, with \`skip_types\`, \`known\`, \`min\` and the cap applying across the set, for a spell check of a whole set of notes; \`doc\` and \`docs\` together is \`InvalidParams\`; \`top\` N gives instead \`{ words: [{ word, count, share }] }\`, the N words used most, the list \`portable-doc words --top N --json\` prints for the doc, or for a folder holding \`docs\` under those names, from the same function: common words and code left out, blocks of \`skip_types\` too, a plural counted with its singular, \`share\` the count over all words rounded to 4 places, \`min\` hiding rows under it; \`bigrams: true\` counts two words side by side instead, as \`--bigrams\` does, so an agent tightening a doc's wording sees which words and phrases dominate it; \`bigrams\` without \`top\`, \`known\` with \`top\`, or a \`top\` that is not a whole number from 1 to ${MAX_TOP} is \`InvalidParams\` |`;
 
 export const schema = {
   annotations: LOCAL,
@@ -27,7 +29,9 @@ export const schema = {
     `At most ${MAX_WORDS} words; when there were more, more counts the rest. ` +
     `Send docs, 1 to ${MAX_WORDS_DOCS} { name, doc } entries named by relative file names such as guide/setup.json, instead of doc to spell check a set of notes in one call: ` +
     'it gives { words: [{ word, count, first: { name, path } }] }, one list across the set, as portable-doc words <folder> --json lists a folder holding those docs under those names, ' +
-    'first the doc and block where the word is first seen, the docs sorted by name; skip_types, known, min and the cap apply across the set. doc and docs together is InvalidParams.',
+    'first the doc and block where the word is first seen, the docs sorted by name; skip_types, known, min and the cap apply across the set. doc and docs together is InvalidParams. ' +
+    `top N (1 to ${MAX_TOP}) gives instead { words: [{ word, count, share }] }, the N words the doc, or the docs together, use most, as portable-doc words --top N --json lists them: common words and code left out, a plural counted with its singular, share the count over all words; ` +
+    'bigrams: true counts two words side by side instead, as --bigrams. bigrams without top, or known with top, is InvalidParams.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -47,6 +51,8 @@ export const schema = {
       skip_types: { type: 'array', items: { type: 'string' }, default: SKIP_TYPES, description: 'block types left out with every block inside them, such as code or terminal; [] for none' },
       known: { type: 'array', items: { type: 'string' }, description: 'words to leave out, such as the project dictionary; case does not count' },
       min: { type: 'integer', minimum: 1, default: 1, description: 'hide words seen fewer times than this' },
+      top: { type: 'integer', minimum: 1, maximum: MAX_TOP, description: 'list instead the N words used most, with their share of all words, as words --top N' },
+      bigrams: { type: 'boolean', default: false, description: 'with top, count two words side by side instead, as words --bigrams' },
     },
     required: [],
     additionalProperties: false,
@@ -83,6 +89,15 @@ export function handler(args, size) {
   const skip = skipTypes(args.skip_types ?? SKIP_TYPES);
   const known = new Set((args.known ?? []).map((w) => fold(w.trim())));
   const min = args.min ?? 1;
+  const topMode = Object.hasOwn(args, 'top');
+  if (Object.hasOwn(args, 'bigrams') && typeof args.bigrams !== 'boolean') throw bad('bigrams must be true or false');
+  if (topMode && !(Number.isSafeInteger(args.top) && args.top >= 1 && args.top <= MAX_TOP)) throw bad(`top must be a whole number from 1 to ${MAX_TOP}, not ${JSON.stringify(args.top)}`);
+  if (args.bigrams && !topMode) throw bad('bigrams works only with top');
+  if (topMode && Object.hasOwn(args, 'known')) throw bad('known does not go with top');
+  if (topMode) {
+    const docs = many ? named(args.docs, size).map(({ name, doc }) => ({ file: name, blocks: Array.isArray(doc) ? doc : doc.blocks })) : [{ file: '', blocks: Array.isArray(args.doc) ? args.doc : args.doc.blocks }];
+    return result({ words: topOf(docs, skip, { top: args.top, min, bigrams: args.bigrams === true, perDoc: false }) }, false, 'words');
+  }
   let rows, row;
   if (many) {
     rows = wordSetRows(args.docs, size, skip, known, min);

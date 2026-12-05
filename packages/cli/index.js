@@ -44,6 +44,8 @@ export async function closestCommand(word, commands) {
  * Resolves to the exit code.
  */
 export async function main(argv, io) {
+  // The completion scripts' hidden helper: no command file, so no usage line and no help.
+  if (argv[0] === '__complete') return (await import('./completion-dynamic.js')).complete(argv.slice(1), io);
   const commands = await listCommands();
   // "help <command>" is "<command> --help"; so are "--help <command>" and "-h <command>" for a known command.
   const asHelp = argv.length > 1 && (argv[0] === 'help' || (BUILT_IN.usage.includes(argv[0]) && commands.has(argv[1])));

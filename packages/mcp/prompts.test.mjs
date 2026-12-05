@@ -7,9 +7,9 @@ import { createServer } from './index.js';
 import { PROMPTS, getPrompt } from './prompts.js';
 import { TOOLS } from './tools.js';
 
-const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' }, review_doc: { doc: '{"blocks":[]}' }, translate_doc: { doc: '{"blocks":[]}', language: 'Norwegian' }, summarize_doc: { doc: '{"blocks":[]}' }, edit_section: { doc: '{"blocks":[]}', section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: '{"blocks":[]}' }, reorganise_docs: { goal: 'One folder per topic', docs: 'notes/a.json, notes/b.json' }, release_notes: { audience: 'people who use the API', since: 'v2.3' }, fix_check: { docs: 'a.json' } };
+const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' }, review_doc: { doc: '{"blocks":[]}' }, translate_doc: { doc: '{"blocks":[]}', language: 'Norwegian' }, summarize_doc: { doc: '{"blocks":[]}' }, edit_section: { doc: '{"blocks":[]}', section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: '{"blocks":[]}' }, reorganise_docs: { goal: 'One folder per topic', docs: 'notes/a.json, notes/b.json' }, release_notes: { audience: 'people who use the API', since: 'v2.3' }, fix_check: { docs: 'a.json' }, prepare_release: { docs: 'a.json', version: 'v2.4' } };
 const SAFE_PATH = ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'];
-const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'strings', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'], make_accessible: ['apply_ops', 'get', 'ids', 'images', 'lint', 'stats', 'validate'], reorganise_docs: ['graph', 'links', 'move_section', 'rename_doc', 'split', 'stats'], release_notes: ['diff', 'outline'], fix_check: ['apply_ops', 'check', 'explain'] };
+const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'strings', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'], make_accessible: ['apply_ops', 'get', 'ids', 'images', 'lint', 'stats', 'validate'], reorganise_docs: ['graph', 'links', 'move_section', 'rename_doc', 'split', 'stats'], release_notes: ['diff', 'outline'], fix_check: ['apply_ops', 'check', 'explain'], prepare_release: ['accessibility', 'apply_ops', 'check', 'excerpt', 'report'] };
 
 async function connect() {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -18,12 +18,12 @@ async function connect() {
   return client;
 }
 
-test('lists write_doc, draft_from_markdown, fix_doc, review_doc, translate_doc, summarize_doc, edit_section, make_accessible, reorganise_docs, release_notes and fix_check', async () => {
+test('lists write_doc, draft_from_markdown, fix_doc, review_doc, translate_doc, summarize_doc, edit_section, make_accessible, reorganise_docs, release_notes, fix_check and prepare_release', async () => {
   const client = await connect();
   try {
     assert.ok(client.getServerCapabilities().prompts);
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown', 'fix_doc', 'review_doc', 'translate_doc', 'summarize_doc', 'edit_section', 'make_accessible', 'reorganise_docs', 'release_notes', 'fix_check']);
+    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown', 'fix_doc', 'review_doc', 'translate_doc', 'summarize_doc', 'edit_section', 'make_accessible', 'reorganise_docs', 'release_notes', 'fix_check', 'prepare_release']);
     assert.deepEqual(prompts[0].arguments, [{ name: 'topic', description: 'What the doc is about', required: true }]);
     assert.deepEqual(prompts[1].arguments.map((a) => [a.name, a.required]), [['markdown', true]]);
     const got = await client.getPrompt({ name: 'write_doc', arguments: ARGS.write_doc });
