@@ -160,6 +160,8 @@ const PAIRS = {
   render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.changes },
+  inventory: { cli: [site, '--format', 'json', '--no-config'], tool: { docs }, shape: ['name', 'wrapped', 'extra: the CLI adds each doc\'s last change and author from git'],
+    cli_: (r) => r.map(({ last_change, last_author, ...row }) => ({ ...row, path: base(row.path) })), tool_: (r) => r.rows },
   report: { cli: [site, '--json', '--no-config'], tool: { docs }, shape: ['name', 'extra: the CLI adds each dead link\'s message and each doc\'s accessibility score, the tool its href'],
     cli_: (r) => ({ summary: r.summary, docs: r.docs.map(({ file, accessibility, ...rest }) => ({ name: base(file), ...rest })), dead: r.deadLinks.map((d) => [base(d.file), d.path]), orphans: r.orphans.map(base) }),
     tool_: (r) => ({ summary: (({ dead_links, ...rest }) => ({ ...rest, deadLinks: dead_links }))(r.summary), docs: r.docs.map(({ links_in, links_out, ...rest }) => ({ ...rest, in: links_in, out: links_out })), dead: r.dead_links.map((d) => [d.name, d.path]), orphans: r.orphans }) },
