@@ -142,11 +142,35 @@ function templateSteps(name, dir, docs, values, yes) {
   }
   const t = TEMPLATES[name];
   const write = (file, text) => () => ({ file, ...writeOnce(file, text, yes) });
-  const scripts = { 'docs:check': `portable-doc check ${docs}`, 'docs:publish': `portable-doc publish ${docs} --to ${t.publish} -o site` };
+  const folder = shellWord(docs);
+  const scripts = { 'docs:check': `portable-doc check ${folder}`, 'docs:publish': `portable-doc publish ${folder} --to ${t.publish} -o site` };
+  const pkg = path.join(dir, 'package.json');
   return [
     ...Object.entries(t.docs).map(([file, doc]) => ['doc', write(path.join(dir, docs, file), jsonText(fillTemplate(doc, values).doc))]),
-    ['publish', write(path.join(dir, 'package.json'), jsonText({ private: true, scripts }))],
+    ['publish', () => ({ file: pkg, ...scriptsStep(pkg, scripts, yes) })],
   ];
+}
+
+/** `word` as one shell word in an npm script: bare when plain, else in double quotes (sh and cmd both read those). */
+const shellWord = (word) => (/^[\w./-]+$/.test(word) ? word : `"${word.replace(/["\\$`]/g, '\\$&')}"`);
+
+/** The publish step: `scripts` added to package.json, its other keys and scripts kept; a script of ours it has differently is kept without `yes`. */
+function scriptsStep(file, scripts, yes) {
+  if (!fs.existsSync(file)) return writeOnce(file, jsonText({ private: true, scripts }), yes);
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { done: 'refused', why: 'not plain JSON; add the docs:check and docs:publish scripts by hand' };
+  }
+  if (!isMap(pkg) || !(pkg.scripts === undefined || isMap(pkg.scripts))) return { done: 'refused', why: 'not an object with a scripts object; add the scripts by hand' };
+  const own = pkg.scripts ?? {};
+  const add = Object.keys(scripts).filter((key) => own[key] !== scripts[key] && (yes || !Object.hasOwn(own, key)));
+  const kept = Object.keys(scripts).filter((key) => Object.hasOwn(own, key) && own[key] !== scripts[key] && !yes);
+  const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --yes takes ours` : null;
+  if (!add.length) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  fs.writeFileSync(file, jsonText({ ...pkg, scripts: { ...own, ...Object.fromEntries(add.map((key) => [key, scripts[key]])) } }));
+  return { done: 'wrote', why: keptWhy };
 }
 
 export async function run(args, io) {
