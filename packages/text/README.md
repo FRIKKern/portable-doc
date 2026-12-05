@@ -234,12 +234,23 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `?`, `./`, `../`. Any other link (`javascript:`, `data:`, …) shows its text only.
 - **Rich blocks say what they hold.** A chart is its title and a table of its
   series; a heatmap, sheet or duel a table; stats, gauges and bars a list of
-  label and number; a task board its columns with their tasks; a form its
+  label and number; a heatmap's table has its row and column labels, each
+  value as the renderer shows it (one decimal), and with marginals a Σ column
+  and row of totals; one of over 20 columns and fewer rows is written turned,
+  under a note that says so, and plain text with a width cuts a wider grid
+  into bands of columns, each with the row labels; a task board or task list its stored snapshot (never a
+  query) as a checklist per status, in the board's column order, done tasks
+  checked and each task's owner after its title; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
   block; fields read "Label: value". An empty data block shows the same "no
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
-  shows "no data" only when those are blank too.
+  shows "no data" only when those are blank too. A route is its caption, then
+  its stats (sport, distance, duration, elevation) as one line in plain text and
+  chat, or a two-column table in Markdown and email; a stat with no value is
+  left out. A stat written as text shows as written; a number is read as metres
+  or seconds (`10.2 km`, `52 min`, `120 m climb`), its separators those of the
+  doc's `meta.lang`. The map is dropped: the polyline is never written.
 - **Unknown block types** never throw. A block of an unknown type, as a doc
   from a newer app carries, shows the words of its `title`, `text`, `content`,
   `items` and `children`, in that order, as one paragraph, and nothing when
@@ -289,6 +300,8 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
+| `marp` | a Marp slide deck in Markdown, a slide per section, with speaker notes | `.md` | `writers/marp.js` | no | yes |
+| `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -341,7 +354,10 @@ column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 expandables (a `<details>`, its summary then its body, open when the block is),
-code, dividers, images, tables, links and inline marks; another block reads as
+code, dividers, images, tables, links and inline marks; a heatmap as a table
+of its labels and values, with marginals its totals; a task board or task
+list's stored snapshot as a bold label per status over its tasks, ☑ when done,
+else ☐; another block reads as
 a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
@@ -751,8 +767,8 @@ fetched or read. `portable-doc render --format revealjs` prints it.
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
 messages: Slack's mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`) or
 Discord's Markdown. Headings become bold lines, lists keep their bullets and
-numbers, code keeps its fence, a table becomes aligned text in a code fence and
-an image its alt and address. The messages are split between blocks under the
+numbers, code keeps its fence, a table or heatmap becomes aligned text in a code
+fence and an image its alt and address. The messages are split between blocks under the
 platform's limit (`CHAT_LIMITS`: Slack 4000, Discord 2000); a code fence is
 never cut, a long one is closed and opened again.
 
@@ -1759,6 +1775,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `wikitext` | MediaWiki page | `.wiki`, `.mediawiki` | `formats/wikitext.js` | yes |
 | `opml` | OPML outline | `.opml` | `formats/opml.js` | yes |
 | `quarto` | Quarto document | `.qmd` | `formats/quarto.js` | yes |
+| `marp` | Marp or Slidev deck | `.marp`, `.md` | `formats/marp.js` | yes |
 | `docbook` | DocBook 5 | `.dbk`, `.xml` | `formats/docbook.js` | yes |
 | `text` | Plain text note | `.txt` | `../cli/import-formats/text.js` | yes |
 | `zim` | Zim wiki page | `.txt` | `formats/zim.js` | yes |
@@ -1772,8 +1789,11 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
+| `chat-export` | ChatGPT or Claude conversation export | `.json` | `../cli/import-formats/chat-export.js` | no |
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
+| `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
+| `man` | roff man page | `.man`, `.1`, `.2`, `.3`, `.4`, `.5`, `.6`, `.7`, `.8` | `formats/man.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
@@ -1793,6 +1813,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `medium` | Medium export folder | a folder | `../cli/import-formats/medium.js` | no |
 | `notion` | Notion export folder | a folder | `../cli/import-formats/notion.js` | no |
 | `confluence-html` | Confluence space HTML export folder | a folder | `../cli/import-formats/confluence-html.js` | no |
+| `bundle` | portable-doc bundle (.pdoc.zip) | `.zip` | `../cli/import-formats/bundle.js` | no |
 <!-- import-formats:end -->
 
 ## Import notices

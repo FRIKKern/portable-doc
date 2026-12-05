@@ -71,6 +71,11 @@ const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused
 const REFS = write(tmp, 'refs.json', refs);
 const office = { title: 'Office', blocks: [{ type: 'paragraph', content: words('Mail office@harbour.example or call +47 912 34 567; the board is at http://build.internal/.') }] };
 const OFFICE = write(tmp, 'office.json', office);
+// guide.nb.json lacks the Tide section and moorings has no nb: a temp folder outside git, so nothing is stale.
+const intl = path.join(tmp, 'intl');
+fs.mkdirSync(intl);
+const intlDocs = [{ name: 'guide.json', doc: guide }, { name: 'guide.nb.json', doc: { ...guide, blocks: guide.blocks.slice(0, 7) } }, { name: 'moorings.json', doc: moorings }];
+for (const { name, doc } of intlDocs) write(intl, name, doc);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -101,6 +106,8 @@ const explained = pick(['code', 'path', 'where', 'under', 'fix']);
 // Each paired command: its args after the command, the tool's args, the SHAPE reasons it uses, and how
 // each side's answer comes to the common form (`cli_` gets the parsed --json, or the text with `text`).
 const PAIRS = {
+  accessibility: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((d) => ({ ...d, doc: base(d.doc) })), tool_: (r) => r.accessibility },
   anchors: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'extra: the tool adds kind and path'],
     cli_: (r) => r[0].anchors, tool_: (r) => r.anchors.map((a) => ({ anchor: a.anchor, heading: a.text })) },
   apply: { cli: [GUIDE, '--ops', OPS, '--json'], tool: { doc: guide, ops, diff: true }, shape: ['extra: the tool adds its validate check'],
@@ -141,20 +148,28 @@ const PAIRS = {
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
   redact: { cli: [OFFICE, '--json'], tool: { doc: office }, shape: ['file', 'extra: the tool gives the redacted doc'], cli_: fileless, tool_: (r) => r.findings },
+  // edited.json first, as the tool reads the docs in name order; it shares three texts with the guide.
+  duplicates: { cli: [EDITED, site, '--json', '--min-words', '3'], tool: { docs: [{ name: 'edited.json', doc: edited }, ...docs], min_words: 3 }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((g) => ({ ...g, copies: g.copies.map((c) => ({ ...c, file: base(c.file) })) })), tool_: (r) => r.duplicates },
   related: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'wrapped'],
     cli_: (r) => r.map((d) => ({ doc: base(d.doc), related: d.related.map((m) => ({ ...m, doc: base(m.doc) })) })), tool_: (r) => r.related },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.moved },
   rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],
     cli_: (r) => r.changed.map(({ file, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.changed },
+  badge: { cli: [site, '--metric', 'problems'], text: true, tool: { docs, metric: 'problems' }, shape: ['wrapped'], tool_: (r) => r.svg },
   render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.changes },
-  report: { cli: [site, '--json', '--no-config'], tool: { docs }, shape: ['name', 'extra: the CLI adds each dead link\'s message, the tool its href'],
-    cli_: (r) => ({ summary: r.summary, docs: r.docs.map(({ file, ...rest }) => ({ name: base(file), ...rest })), dead: r.deadLinks.map((d) => [base(d.file), d.path]), orphans: r.orphans.map(base) }),
+  inventory: { cli: [site, '--format', 'json', '--no-config'], tool: { docs }, shape: ['name', 'wrapped', 'extra: the CLI adds each doc\'s last change and author from git'],
+    cli_: (r) => r.map(({ last_change, last_author, ...row }) => ({ ...row, path: base(row.path) })), tool_: (r) => r.rows },
+  report: { cli: [site, '--json', '--no-config'], tool: { docs }, shape: ['name', 'extra: the CLI adds each dead link\'s message and each doc\'s accessibility score, the tool its href'],
+    cli_: (r) => ({ summary: r.summary, docs: r.docs.map(({ file, accessibility, ...rest }) => ({ name: base(file), ...rest })), dead: r.deadLinks.map((d) => [base(d.file), d.path]), orphans: r.orphans.map(base) }),
     tool_: (r) => ({ summary: (({ dead_links, ...rest }) => ({ ...rest, deadLinks: dead_links }))(r.summary), docs: r.docs.map(({ links_in, links_out, ...rest }) => ({ ...rest, in: links_in, out: links_out })), dead: r.dead_links.map((d) => [d.name, d.path]), orphans: r.orphans }) },
   search: { cli: ['fuel dock', site, '--json'], tool: { docs, query: 'fuel dock' }, shape: ['name', 'wrapped', 'extra: the CLI adds the blocks each section holds'],
     cli_: (r) => r.map(({ file, blocks, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.results },
+  which: { cli: ['fuel', site, '--all', '--json'], tool: { docs, words: 'fuel', limit: 10 }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map(({ path: file, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.matches },
   section: { cli: [GUIDE, '#fuel', '--format', 'json'], tool: { doc: guide, id: '#fuel' }, shape: ['extra: the tool adds where the section is, its words and headings'], tool_: (r) => r.blocks },
   set: { cli: ['--doc', GUIDE, 'title=Moorings'], tool: { doc: guide, set: { title: 'Moorings' } }, shape: ['wrapped'], tool_: (r) => r.doc },
   split: { cli: [GUIDE, '-o', path.join(tmp, 'parts'), '--dry-run', '--json'], tool: { doc: guide }, shape: ['name', 'extra: the CLI adds words and whether a part exists, the tool gives the parts'],
@@ -170,6 +185,7 @@ const PAIRS = {
     cli_: (r) => r.map(({ docs: files, ...rest }) => ({ ...rest, names: files.map(base) })), tool_: (r) => r.tags },
   tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
   toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
+  translations: { cli: [intl, '--json'], tool: { docs: intlDocs }, shape: [] },
   tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
   types: { cli: ['heading', '--json'], tool: { type: 'heading' }, shape: ['extra: the tool adds old names, aliases and examples, as types --example prints'],
     tool_: pick(['type', 'tier', 'fields']) },
@@ -186,6 +202,7 @@ const INTENDED = {
   history: 'history reads the commits of a file in a git repository and the tool the versions it is sent; history-tool.test.mjs compares the tool\'s rows with history --json over commits of the same versions',
   blame: 'blame reads a file\'s git history and the tool the versions sent to it; blame-tool.test.mjs commits the same versions to a repo and compares blame --json with the tool\'s labels',
   config: 'config reads portable-doc.json and the files it extends from a folder and the tool the objects sent to it; config-tool.test.mjs writes the same objects to a folder and compares config --json with the tool\'s settings',
+  cards: 'cards writes its block into the landing doc of the folder it reads; cards-tool.test.mjs writes the same docs to a fresh folder and compares the block cards writes with the tool\'s',
   book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
 };
 

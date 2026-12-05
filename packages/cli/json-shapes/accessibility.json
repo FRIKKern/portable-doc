@@ -1,0 +1,24 @@
+{
+  "description": "accessibility <folder> --json: each doc's score from 0 to 100, lowest first, its findings by kind and the fixes that raise it most", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["doc", "score", "findings", "top"],
+    "properties": {
+      "doc": {"type": "string"}, "score": {"type": "number"},
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "count", "points", "problems"],
+          "properties": {
+            "kind": {"type": "string"}, "count": {"type": "number"}, "points": {"type": "number"},
+            "problems": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["path", "message"], "properties": {"path": {"type": "string"}, "message": {"type": "string"}}}}
+          }
+        }
+      },
+      "top": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["kind", "gain", "fix"], "properties": {"kind": {"type": "string"}, "gain": {"type": "number"}, "fix": {"type": "string"}}}
+      }
+    }
+  }
+}

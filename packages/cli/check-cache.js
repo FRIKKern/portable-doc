@@ -11,6 +11,7 @@ import { anchorsOf } from './doc-anchors.js';
 import { eachBlock } from './block-walk.js';
 import { links } from './link-list.js';
 import { limitsOf, srcOf } from './lint-table-image.js';
+import { captionSrcs } from './lint-video-captions.js';
 import { isRelative, resolved } from './commands/links.js';
 import { writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -28,7 +29,8 @@ export const cachePath = (opts, config) => opts.cacheFile ?? (config ? path.join
 
 /** A hash of all but a doc's bytes that sets its problems: portable-doc.json as written (with --config-profile's name), the lint options and the CLI version. */
 export function settingsOf(config, options) {
-  const own = config?.file ? fs.readFileSync(config.file, 'utf8') : null;
+  // The nearest file's bytes, and those of each file layered under it.
+  const own = config?.file ? [config.file, ...(config.layers ?? [])].map((f) => fs.readFileSync(f, 'utf8')).join('\n') : null;
   const text = config?.profile === undefined ? own : JSON.stringify([own, config.profile]);
   return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.allowHosts ?? null, limitsOf(options), options.citeKeys ? [...options.citeKeys].sort() : null, options.dateFormat ?? null]));
 }
@@ -61,10 +63,10 @@ export function openCache(file, settings, docs, withLinks, io) {
   const key = withLinks ? hash(JSON.stringify(docs.map((d) => [path.resolve(d.file), [...anchorsOf(d.doc)].sort()]))) : old.links;
   const files = new Set(docs.map((d) => path.resolve(d.file)));
   const inside = (d) => links(blocksOf(d.doc)).every((l) => !isRelative(l.href) || files.has(resolved(d.file, l.href)));
-  // image-heavy weighs a doc's local image files, which its bytes do not show: such a doc is linted again.
+  // image-heavy weighs a doc's local image files and video-captions reads its local captions files, which its bytes do not show: such a doc is linted again.
   const weighs = (d) => {
     let local = false;
-    eachBlock(blocksOf(d.doc), (b) => void (local ||= isRelative(srcOf(b) ?? '')));
+    eachBlock(blocksOf(d.doc), (b) => void (local ||= isRelative(srcOf(b) ?? '') || captionSrcs(b).some(isRelative)));
     return local;
   };
   const made = new Map();

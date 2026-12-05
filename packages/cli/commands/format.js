@@ -8,13 +8,15 @@ import { pickedFiles } from '../changed-docs.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
 import { headingLines, shiftHeadings } from '../format-headings.js';
+import { metaSortLevel, sectionLines, sortSections } from '../format-sections.js';
 import { indentUnit, laidWith } from '../format-indent.js';
+import { droppedLines, metaRenumberNotes, movedLines, renumberNotes } from '../footnote-renumber.js';
 import { lossyAt } from '../json.js';
 import { UsageError, inputName, number, parseArgs, parseDoc, readUtf8, readWords, stdinText, utf8Text, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
-export const synopsis = '[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]';
+export const synopsis = '[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>] [--renumber-notes]';
 export const summary = "lay a doc's JSON out one way, or list the files that are not";
 export const usage = `Usage: portable-doc format [file] [--stdin-filename <path>]
        portable-doc format <file...> --write
@@ -39,19 +41,27 @@ as validate reads it.
   --headings <n>  also shift each doc's headings so its highest one is at level n (1 to 6), then
                 close any jump as lint --fix closes heading-jump; ids and order are kept. --check
                 names each doc whose levels would change, --write lists each heading it moved
+  --sort-sections <n>  also put each doc's top-level sections at heading level n (1 to 6) in order by
+                their heading's words, in the doc's meta.lang, within each parent section; each moves
+                with every block under it, ids kept. A doc's meta.sortSections set to a level does
+                the same with no flag. --check names each doc whose sections would move
+  --renumber-notes  also number each doc's footnotes by the order of their first [n] marker in reading
+                order, rewriting every marker and the notes to match, and remove each note no marker
+                cites (named on stderr); a note's content and id are kept. A doc's meta.renumberNotes
+                true does the same with no flag. --check names each doc whose notes would change
   --stdin-filename <path>  read the doc from stdin and name it by path; the file there is never read or
                 written: the doc goes to stdout, and --write is a usage error
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not (or its
-headings would change), 2 usage error,
+headings would change, its sections would move, or its notes would be renumbered), 2 usage error, a meta.sortSections that is not 1 to 6,
 --staged or --since outside a git checkout, an unknown --since ref, unreadable file, bad JSON
 (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-export const flags = { '--headings': 'headings=', '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { '--headings': 'headings=', '--sort-sections': 'sortSections=', '--renumber-notes': 'renumberNotes', '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
 
 export { canonical };
 
-/** One input's text and its laid-out form: { name, text, moved, laid } or { name, failure }; `moved`, the headings --headings moved; `staged`, the file as git gave it. */
+/** One input's text and its laid-out form: { name, text, moved, sorted, notes, laid } or { name, failure }; `moved`, the headings --headings moved; `sorted`, the sections --sort-sections moved; `notes`, what --renumber-notes did (null without it); `staged`, the file as git gave it. */
 async function lay(file, io, opts, staged) {
   const name = staged ? staged.name : inputName(file, io);
   if (staged?.failure) return { name, failure: staged.failure };
@@ -68,11 +78,19 @@ async function lay(file, io, opts, staged) {
   const lossy = lossyAt(body);
   if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
   const moved = opts.top === undefined ? [] : shiftHeadings(parsed.doc, opts.top);
+  let level;
+  try {
+    level = opts.sort ?? metaSortLevel(parsed.doc);
+  } catch (error) {
+    return { name, failure: { message: error.message } };
+  }
+  const sorted = level === undefined ? [] : sortSections(parsed.doc, level);
+  const notes = opts.renumberNotes || metaRenumberNotes(parsed.doc) ? renumberNotes(parsed.doc) : null;
   // A file saved on Windows keeps its CRLF (as its first line ends) and its byte order mark, so format never flips a
   // whole file; a raw newline in laid-out JSON is only ever layout, as JSON escapes the ones inside strings.
   const laid = laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines);
   const eol = /^[^\n]*\r\n/.test(body) ? '\r\n' : '\n';
-  return { name, file, text, moved, laid: (text === body ? '' : '\uFEFF') + (eol === '\n' ? laid : laid.replace(/\n/g, eol)) };
+  return { name, file, text, moved, sorted, notes, laid: (text === body ? '' : '\uFEFF') + (eol === '\n' ? laid : laid.replace(/\n/g, eol)) };
 }
 
 export async function run(args, given) {
@@ -81,6 +99,7 @@ export async function run(args, given) {
   const { files, io } = withStdinFilename(parsed.files, opts, given, { staged: '--staged', since: '--since' });
   opts.unit = indentUnit(opts.indent);
   opts.top = number('--headings', opts.headings, { max: 6 });
+  opts.sort = number('--sort-sections', opts.sortSections, { max: 6 });
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
   const picking = opts.staged || opts.since !== undefined;
   if (picking && !opts.write && !opts.check) throw new UsageError('--staged and --since go with --check or --write');
@@ -103,10 +122,17 @@ export async function run(args, given) {
     if (input.failure) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       code = 2;
-    } else if (!opts.write && !opts.check) io.stdout(input.laid);
+      continue;
+    }
+    const renumbered = input.notes && (input.notes.moved.length || input.notes.dropped.length);
+    // Each note --renumber-notes removed, named on stderr once the doc is printed or written.
+    const dropped = () => input.notes && io.stderr(droppedLines(input.notes).replace(/^ {2}/gm, `${input.name}: `));
+    if (!opts.write && !opts.check) io.stdout(input.laid), dropped();
     else if (input.text === input.laid) continue;
-    else if (opts.check && input.moved.length) {
-      io.stdout(`${input.name}: headings would change\n${headingLines(input.moved)}`);
+    else if (opts.check && (input.moved.length || input.sorted.length || renumbered)) {
+      if (input.moved.length) io.stdout(`${input.name}: headings would change\n${headingLines(input.moved)}`);
+      if (input.sorted.length) io.stdout(`${input.name}: sections would move\n${sectionLines(input.sorted)}`);
+      if (renumbered) io.stdout(`${input.name}: notes would be renumbered\n${movedLines(input.notes)}${droppedLines(input.notes)}`);
       code ||= 1;
     } else if (opts.check) {
       const d = firstDiff(input.text, input.laid);
@@ -115,7 +141,8 @@ export async function run(args, given) {
     } else {
       try {
         fs.writeFileSync(input.file, input.laid);
-        io.stdout(`${input.name}: formatted${opts.staged ? '; git add it to commit the change' : ''}\n${headingLines(input.moved)}`);
+        io.stdout(`${input.name}: formatted${opts.staged ? '; git add it to commit the change' : ''}\n${headingLines(input.moved)}${sectionLines(input.sorted)}${input.notes ? movedLines(input.notes) : ''}`);
+        dropped();
       } catch (error) {
         io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
         code = 2;
@@ -183,6 +210,39 @@ content/imported.json: headings would change
   /blocks/4: h4 -> h3
 \`\`\`
 
+\`--sort-sections <n>\` keeps glossaries, references and FAQ pages in
+alphabetical order: within each parent section it puts the top-level sections
+at heading level \`n\` (1 to 6) in order by their heading's words, compared in
+the doc's \`meta.lang\` (\`en\` when it has none), numbers by value and case
+ignored, so \`nb\` puts æ, ø and å after z. Each section moves with every block
+and subsection under it; blocks before a parent's first such heading stay
+first. Blocks are moved, never changed, so ids and anchors, and links to them,
+keep working. A doc with \`meta.sortSections\` set to a level is sorted on every
+\`format\` run without the flag, so \`format --check\` in CI fails when someone
+adds an entry at the end. \`--check\` names each doc whose sections would move,
+with each moved heading's old and new path (such as \`/blocks/7 -> /blocks/1: apple\`),
+and exits 1; \`--write\` sorts the doc and lists the same lines under its name.
+
+\`--renumber-notes\` tidies footnotes after edits moved or removed text: it
+numbers each doc's notes by the order of their first \`[n]\` marker in reading
+order, so the text reads \`[1]\`, \`[2]\`, \`[3]\` again, rewrites every marker
+and puts the notes in that order (a note cited twice keeps one number), the
+same renumbering the lsp's Add footnote here does. Each note no marker cites is
+removed and named on stderr. A note's content, marks and id are kept, and a
+marker with no note stays as written. A doc with \`meta.renumberNotes\` true is
+renumbered on every \`format\` run without the flag. \`--check\` names each doc
+whose notes would change, with each marker's old and new number, and exits 1.
+
+\`\`\`console
+$ npx portable-doc format --check --renumber-notes content/
+content/essay.json: notes would be renumbered
+  [3] -> [1]
+  [1] -> [2]
+  [5] -> [3]
+  note 2 removed, as no marker cites it: An early draft.
+  note 4 removed, as no marker cites it: See above.
+\`\`\`
+
 \`--staged\` and \`--since <ref>\` take only the docs that changed, picked as
 \`validate --staged\` and \`validate --since\` pick them, with \`--check\` or
 \`--write\`; the files given after \`--\` are git pathspecs, and nothing changed
@@ -202,5 +262,5 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with \`--check\`, every file is laid out |
-| 1 | with \`--check\`, some file is not, or with \`--headings\` its headings would change |
-| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, \`--staged\` or \`--since\` outside a git checkout, or an unknown \`--since\` ref |`;
+| 1 | with \`--check\`, some file is not, or with \`--headings\` its headings would change, or with \`--sort-sections\` its sections would move, or with \`--renumber-notes\` its notes would change |
+| 2 | a usage error, a \`meta.sortSections\` that is not 1 to 6, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, \`--staged\` or \`--since\` outside a git checkout, or an unknown \`--since\` ref |`;

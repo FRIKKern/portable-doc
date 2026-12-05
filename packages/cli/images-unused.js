@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
+import { variantOf } from './image-variants.js';
 import { links } from './link-list.js';
 import { UsageError, isRenderable, parseDoc, readUtf8, readWords } from './shared.js';
 import { shown } from './words.js';
@@ -77,7 +78,8 @@ export function unusedImages(folder, srcsOf, { root, config } = {}) {
     }
   }
   const rows = pictures
-    .filter((file) => !used.has(path.resolve(file)))
+    // shot@2x.png and shot-800w.png are shot.png's responsive variants (image-variants.js): used when it is.
+    .filter((file) => !used.has(path.resolve(file)) && !(variantOf(path.basename(file)) && used.has(path.resolve(path.dirname(file), variantOf(path.basename(file))))))
     .map((file) => ({ file, bytes: fs.statSync(file).size }))
     .sort((a, b) => b.bytes - a.bytes || (a.file < b.file ? -1 : 1));
   return { rows, docs: docs.length, failures };

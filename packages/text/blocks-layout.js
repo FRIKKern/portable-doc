@@ -8,6 +8,7 @@ import { body, bodyOf, codeSource, linked } from './blocks-prose.js';
 import { fileOfDiff } from './fence-types-import.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
+import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 import { gitlabDetails, gitlabOf } from './gitlab-flavor.js';
 import { notionOf, notionToggle } from './notion-flavor.js';
@@ -195,24 +196,15 @@ function stage(b, ctx) {
 /* ── paper links ── */
 
 function paperLinks(b, ctx) {
-  const resolved = isMap(b._paper_links) ? b._paper_links : {};
-  const reasons = isMap(b.reasons) ? b.reasons : {};
-  const items = asList(b.refs)
-    .map((raw) => (typeof raw === 'string' ? { slug: raw } : isMap(raw) ? raw : null))
-    .filter((ref) => ref && nonblank(ref.slug) !== '')
-    .map((ref) => {
-      const slug = nonblank(ref.slug);
-      const live = isMap(resolved[slug]) ? resolved[slug] : {};
-      const title = nonblank(live.title) || nonblank(ref.title) || slug;
-      const description = nonblank(live.description) || nonblank(ref.description);
-      const reason = nonblank(ref.reason) || nonblank(reasons[slug]);
-      const same = (a, c) => a.replace(/\.+$/, '').toLowerCase() === c.replace(/\.+$/, '').toLowerCase();
-      const head = linked(ctx, ctx.text(title, { oneLine: true }), `/papers/${slug}`);
-      const why = reason && !same(reason, description) ? `Why it matters: ${reason}` : '';
-      return { head: [head, [description, why].filter(Boolean).map((s) => ctx.text(s, { oneLine: true })).join(' ')].filter(Boolean).join(' — ') };
-    });
+  // Each ref a link: its title to its address (a doc's path, a web address, else its paper), then
+  // its description and why it matters. An address safeUrl refuses (javascript:) is the title alone.
+  const items = paperLinkRefs(b).map(({ href, title, description, reason }) => {
+    const head = linked(ctx, ctx.text(title, { oneLine: true }), href);
+    const why = reason && `Why it matters: ${reason}`;
+    return { head: [head, [description, why].filter(Boolean).map((s) => ctx.text(s, { oneLine: true })).join(' ')].filter(Boolean).join(' — ') };
+  });
   if (!items.length) return '';
-  return paras(titled(ctx, nonblank(b.title) || 'Explore the work'), ctx.text(nonblank(b.description)), ctx.list(items));
+  return paras(titled(ctx, paperLinksTitle(b)), ctx.text(nonblank(b.description)), ctx.list(items));
 }
 
 /* ── verbatim: file trees and diffs ── */

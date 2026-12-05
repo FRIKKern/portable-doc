@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { CONFIG_FILE, findConfig, readConfig } from '../config.js';
+import { parseJsonc, writeConfigKeeping } from '../config-jsonc.js';
 import { spots } from '../lint-terms.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
@@ -135,9 +136,11 @@ export function winners(group, terms = {}) {
 function writeTerms(groups) {
   const file = findConfig() ?? path.resolve(CONFIG_FILE);
   let data = {};
+  let text = null;
   if (fs.existsSync(file)) {
     readConfig(); // a config with a mistake is named before anything is added to it
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    text = fs.readFileSync(file, 'utf8');
+    data = parseJsonc(text);
   }
   const lint = isMap(data.lint) ? data.lint : {};
   if (typeof lint.terms === 'string') throw new UsageError(`lint.terms in ${shown(path.relative('.', file) || file)} names the file ${shown(lint.terms)}; add the words there`);
@@ -151,7 +154,8 @@ function writeTerms(groups) {
       added.push([from, to]);
     }
   }
-  if (added.length) fs.writeFileSync(file, `${JSON.stringify({ ...data, lint: { ...lint, terms } }, null, 2)}\n`);
+  // A file with comments keeps them: the new terms are added to its text in place.
+  if (added.length) writeConfigKeeping(file, shown(path.relative('.', file) || file), text, { ...data, lint: { ...lint, terms } }, ['lint', 'terms'], added);
   return { added, file };
 }
 

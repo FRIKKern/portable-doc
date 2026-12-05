@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { closest, distance } from './closest.js';
+import { PRINT_BUTTON, PRINT_BUTTON_STYLE, PRINT_SCRIPT } from './render-print-button.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
@@ -219,12 +220,12 @@ export function htmlMissing() {
 }
 
 /** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors; `wikilink` is the renderer's wikilink option. */
-export async function renderHtml(doc, { headingIds = false, wikilink } = {}) {
+export async function renderHtml(doc, { headingIds = false, wikilink, blockAttributes } = {}) {
   const missing = htmlMissing();
   if (missing) return { missing };
   const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}) });
+  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}), ...(blockAttributes ? { blockAttributes } : {}) });
   return { html: `<div class="bp-paper-surface">${html}</div>\n` };
 }
 
@@ -239,13 +240,13 @@ export function stylesheet() {
 
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// The page's one script: follow the reader's light or dark setting.
+// The page's one script: follow the reader's light or dark setting, and wire the print button when the page has one.
 const themeScript = `
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
 theme();
 dark.addEventListener('change', theme);
-`;
+${PRINT_SCRIPT}`;
 
 // As preview's policy, but for a file: only the theme script runs (by its hash), and render --search's when given, inline styles apply,
 // and the page loads nothing but the doc's own media.
@@ -253,14 +254,32 @@ const hashOf = (script) => `'sha256-${crypto.createHash('sha256').update(script)
 const policyOf = (scripts) => `default-src 'none'; script-src ${scripts.map(hashOf).join(' ')}; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
 export const standalonePolicy = policyOf([themeScript]);
 
+// Printed pages keep tables and figures readable: a table's head row repeats on each page, a row, image, figure,
+// quote, callout or code block is not split across pages when it fits on one, a heading never sits alone at a page's
+// foot, and a paragraph leaves at least 3 lines on each side of a break. A code block longer than a page still breaks,
+// its frame drawn again on the next page. Print only: the screen page is as it was.
+export const PAGE_PRINT_STYLE = `@media print {
+  thead { display: table-header-group; }
+  tr, img, figure, pre, blockquote, .bp-callout { break-inside: avoid; page-break-inside: avoid; }
+  pre { box-decoration-break: clone; -webkit-box-decoration-break: clone; orphans: 3; widows: 3; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
+  p { orphans: 3; widows: 3; }
+}`;
+
+// The page footer's look (page-footer.js): quiet under the text, kept whole in print with its link's address shown.
+const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); font-size: 0.875rem; }
+@media print { .pd-page-footer { break-inside: avoid; } .pd-page-footer a[href]::after { content: " (" attr(href) ")"; } }`;
+
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
+ * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
+ * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '' }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', printButton = false }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -274,13 +293,14 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 <style>
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
+${PAGE_PRINT_STYLE}
 </style>
-${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
+${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
-${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
+${printButton ? `${PRINT_BUTTON}\n` : ''}${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
 ${body}</main>
-${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
+${footer ? `${footer}\n` : ''}${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 

@@ -26,6 +26,11 @@ export const keeps = {
     anchors: {
       withAnchors: (blocks) => renderPortableDocument(blocks, { headingIds: true, blocks: { ...fieldBlocks, ...embedBlocks() } }),
     },
+    'block-coverage': {
+      excused: [
+        ['master-ref', "React has no master-ref emitter, field or core, so the block is its Unsupported block placeholder; Barkpark's renderer is its source (Z9), so it comes there first"],
+      ],
+    },
     'block-ids': {
       excused: [
         ['block', "the renderer writes an id on a heading only; the field and embed blocks do not add a block's id either"],

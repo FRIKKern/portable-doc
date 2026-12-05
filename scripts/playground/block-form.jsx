@@ -1,9 +1,11 @@
 // The playground's Fields pane: the fields of the block last selected (in the Blocks tab, the
 // Outline, Find or a check), one input each, so a person changes a block without its JSON. A change
 // goes to `onSet(path, key, value)`, which writes the block back and returns { error } when refused.
-// A table also gets a grid of its cells, written back whole through `onChange(path, change, what)`.
+// A table also gets a grid of its cells, and a chart one of its series and points, written back whole
+// through `onChange(path, change, what)`.
 import { useState } from 'react';
 import { blockAt, fieldsOf, shownOf, valueOf } from './block-form.js';
+import { ChartGrid } from './chart-grid.jsx';
 import { TableGrid } from './table-grid.jsx';
 import { actionOf, MAC } from './shortcuts.js';
 
@@ -54,6 +56,7 @@ export function BlockForm({ doc, path, onSet, onChange, onJump }) {
         {typeof block.id === 'string' && block.id !== '' ? <> id <code>{block.id}</code></> : null}
       </p>
       {block.type === 'table' && onChange ? <TableGrid block={block} path={path} onChange={onChange} onJump={onJump} /> : null}
+      {block.type === 'chart' && onChange ? <ChartGrid block={block} path={path} onChange={onChange} /> : null}
       {fields.length === 0 ? <p className="pg-hint" data-state="no-fields">This block type has no fields to edit here.</p> : null}
       <ul className="pg-outline pg-fields" aria-label="Block fields">
         {fields.map((field) => {

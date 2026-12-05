@@ -122,7 +122,7 @@ async function one(input, output, from, to, args, io) {
       const code = await importCommand.run([...args.import, '-o', to === 'json' ? output : doc, '--', source], named);
       if (code !== 0 || to === 'json') return code;
     }
-    const named = { ...io, stderr: (t) => io.stderr(t.split(shown(doc)).join(shown(input))) };
+    const named = { ...io, varsFrom: input, stderr: (t) => io.stderr(t.split(shown(doc)).join(shown(input))) };
     const code = await renderCommand.run([...args.render, '--format', to, ...(to === 'man' && !args.render.some((a) => a.startsWith('--man-section')) && formatOf(TO, output) === 'man' ? ['--man-section', path.extname(output).slice(1)] : []), '-o', output, '--', doc], named);
     // The images import wrote beside the doc go beside the output, as import then render in one folder leaves them.
     if ((code === 0 || code === 3) && from !== 'json' && output !== '-' && to !== 'docx') {

@@ -24,6 +24,10 @@ const BUDGET_MS = {
   check: 5000,
   // check's validate, lint and links, then stats and graph's links.
   report: 5000,
+  // check's checks, then stats, sections, tags, a summary and graph's links per doc.
+  inventory: 5000,
+  // report's work on the docs sent, then one badge from its counts.
+  badge: 5000,
   // About 100,000 blocks from 2 MiB of HTML, parsed by a tokenizer that meters every tag.
   import_html: 5000,
 };
@@ -163,18 +167,25 @@ const ROWS = {
   tree: (at) => ({ doc: at.doc }),
   replace: (at) => ({ doc: at.doc, old: 'harbour', new: 'haven' }),
   book: (at) => ({ docs: at.list('docs') }),
+  cards: (at) => ({ docs: at.list('docs'), depth: 10 }),
   format: (at) => ({ docs: at.list('docs'), indent: 8 }),
   anchors: (at) => ({ doc: at.doc, before: at.other }),
   assets: (at) => ({ doc: at.doc, name: 'guide/setup.json' }),
   report: (at) => ({ docs: at.list('docs') }),
+  inventory: (at) => ({ docs: at.list('docs') }),
+  accessibility: (at) => ({ docs: at.list('docs') }),
+  badge: (at) => ({ docs: at.list('docs'), metric: 'problems' }),
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   related: (at) => ({ docs: at.list('docs'), top: 10 }),
+  which: (at) => ({ docs: at.list('docs'), words: 'harbour tide', limit: 50 }),
+  duplicates: (at) => ({ docs: at.list('docs'), min_words: 3, similarity: 0.5 }),
   redact: (at) => ({ doc: at.doc }),
   history: (at) => ({ versions: at.list('versions') }),
   blame: (at) => ({ versions: at.list('versions'), deep: true }),
   config: () => ({ config: { extends: 'strict', lint: { maxWords: 120 } } }),
   formats: () => ({}),
+  translations: (at) => ({ docs: at.list('docs') }),
 };
 
 // The longest words, regular expression and query a tool matches, on the 2 MiB doc: each starts like

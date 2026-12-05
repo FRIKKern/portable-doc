@@ -57,22 +57,22 @@ function setUp(kind) {
 // The argument shapes each command takes, with F where the bad input goes. Every command gets the flag
 // cases too. lsp, preview and watch run until stopped, so they get those alone (watch also a missing folder).
 const SHAPES = {
-  anchors: [['F']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], changelog: [['F', '--since', 'HEAD']], check: [['F']], cite: [['F']], config: [['F']],
-  convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']],
+  accessibility: [['F']], anchors: [['F']], append: [['F', '--from', 'C'], ['C', '--from', 'F']], approve: [['F', '--by', 'Ana'], ['--status', 'F']], bundle: [['F'], ['F', '-o', 'OUT/doc.pdoc.zip']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], badge: [['F', '--metric', 'problems'], ['F', '--metric', 'docs', '-o', 'OUT/docs.svg']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], cards: [['F']], faq: [['--from', 'F'], ['--from', 'F', '-o', 'OUT/faq.json']], changelog: [['F', '--since', 'HEAD']], check: [['F']], cite: [['F']], config: [['F']],
+  convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']], meta: [['F', '--suggest-summary'], ['F', '--suggest-summary', '--write']],
   digest: [['F', '--since', '2026-11-01', '--base-url', 'https://example.com']], feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
-  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], init: [['F']], links: [['F']], lint: [['F']],
+  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], inventory: [['F'], ['F', '-o', 'OUT/inventory.csv']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'merge-file': [['F', 'C', 'C'], ['C', 'F', 'C'], ['C', 'C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
-  replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
-  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', 'prices', 'transpose']], tags: [['F']], related: [['F']], redact: [['F']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']],
-  tree: [['F']], upgrade: [['F']], validate: [['F']], words: [['F']], watch: [['missing']],
+  replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], which: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
+  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', 'prices', 'transpose']], tags: [['F']], related: [['F']], duplicates: [['F']], redact: [['F']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']], translations: [['F']],
+  tree: [['F']], upgrade: [['F']], validate: [['F']], vars: [['F']], versions: [['F']], words: [['F']], watch: [['missing']],
 };
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.
 const WRITES = {
-  book: [['C', '-o', 'RO/book.epub']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
-  index: [['C', '-o', 'RO/search.json']], merge: [['C', 'C', '-o', 'RO/out.json']], 'merge-file': [['C', 'C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
+  append: [['RODOC', '--from', 'C', '--write']], approve: [['RODOC', '--by', 'Ana']], book: [['C', '-o', 'RO/book.epub']], bundle: [['C', '-o', 'RO/doc.pdoc.zip']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
+  faq: [['--from', 'C', '-o', 'RO/faq.json']], index: [['C', '-o', 'RO/search.json']], inventory: [['C', '-o', 'RO/inventory.csv']], merge: [['C', 'C', '-o', 'RO/out.json']], 'merge-file': [['C', 'C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
   replace: [['Tide', 'Ebb', 'RODOC', '--write']], schema: [['-o', 'RO/schema.json']], set: [['RODOC', '/blocks/1', 'text=Ebb']], split: [['C', '-o', 'RO/parts']],
-  toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']], redact: [['C', '-o', 'RO/out.json']],
+  tasks: [['C', '--ics', '-o', 'RO/tasks.ics']], toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']], redact: [['C', '-o', 'RO/out.json']],
 };
 
 /** The codes a usage's Exit: line lists ("Exit: 0 ok, 1 problems, 2 usage error" gives 0, 1, 2). */

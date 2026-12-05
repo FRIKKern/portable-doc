@@ -1,0 +1,23 @@
+{
+  "description": "check, lint and links --check with --format ndjson: one JSON object per line, a problem line per problem as each doc is checked, then one summary line; checked here as the list of those lines", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["type"],
+    "properties": {
+      "type": {"type": "string", "enum": ["problem", "summary"]},
+      "file": {"type": "string"}, "line": {"type": "integer"}, "col": {"type": "integer"},
+      "severity": {"type": "string", "enum": ["error", "warning"]},
+      "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget", "structure", "image-size", "vars", "master", "approval"]},
+      "rule": {"type": "string"}, "code": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"},
+      "docs": {"type": "integer"}, "problems": {"type": "integer"}, "errors": {"type": "integer"}, "warnings": {"type": "integer"},
+      "exit": {"type": "integer", "enum": [0, 1, 2]}, "baselined": {"type": "integer"}, "old": {"type": "integer"},
+      "checked": {"type": "integer"}, "skipped": {"type": "integer"},
+      "fixed": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["file", "check", "rule", "path", "fingerprint"],
+          "properties": {"file": {"type": "string"}, "check": {"type": "string"}, "rule": {"type": "string"}, "path": {"type": "string"}, "fingerprint": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

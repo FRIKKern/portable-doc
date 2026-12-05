@@ -2,18 +2,24 @@
 // `portable-doc tasks`: the checklist items across a folder of docs, open ones by default, with the heading each sits under,
 // the @owner and the due: date each item names.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
+import { gitDates } from '../sitemap.js';
+import { docPathOf, icsText, itemKey, stampOf, uidOf } from '../tasks-ics.js';
+import { feedRoot, tagsOf, titleOf } from './feed.js';
 import { shown } from '../words.js';
 
 export const order = 7.62;
 export const synopsis = '<file or folder...>';
 export const summary = 'list the open checklist items across docs, with file, the heading above and block path';
 export const usage = `Usage: portable-doc tasks <file | folder...> [--all] [--owner <name>] [--overdue] [--by owner] [--today <date>] [--json] [--markdown | --count] [--check]
+                     [--ics [-o file.ics] [--base-url <url>]]
 
 Each item of a checklist (a list with task: true), at any depth: in a section, a callout
 body, a tab or a nested list. Prints the open ones grouped by file: the file on its own line,
@@ -36,9 +42,18 @@ that due date, and is overdue while open past it. The item's words stay as writt
               with --json, a list of { file, open, done }
   --check     exit 1 when any listed item is open, as for a release checklist in CI;
               with --overdue, only when one is overdue
+  --ics       print an iCalendar file (RFC 5545) instead: one VTODO per open item with a due
+              date (with --all, the open items with none too, with no DUE): SUMMARY its words,
+              DUE the day, DESCRIPTION the doc's title and the heading, CATEGORIES the doc's
+              meta.tags, X-OWNER the owner and a UID from the doc's path and the item's id (else
+              its block path). DTSTAMP is the newest doc's last git commit day, else its file
+              time, so the same docs give the same file. Nothing is sent anywhere.
+  -o, --output <f>  with --ics, the file to write (stdout when not given)
+  --base-url <url>  with --ics, the http or https address the pages live under: each item gets
+              its doc's page there as URL, .json replaced by .html
 ${PICK_USAGE}
-Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON or a
-file that is not a doc.`;
+Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON, a
+file that is not a doc or an --ics file that cannot be written.`;
 
 export const flags = {
   ...PICK_FLAGS,
@@ -51,6 +66,10 @@ export const flags = {
   '--markdown': 'markdown',
   '--count': 'count',
   '--check': 'check',
+  '--ics': 'ics',
+  '--output': 'output=',
+  '-o': 'output=',
+  '--base-url': 'baseUrl=',
 };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -66,15 +85,16 @@ function inlineOf(item) {
   return typeof item.text === 'string' ? words(item.text) : [];
 }
 
-const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
+/** A list item's own words, as plain text on one line. */
+export const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DUE = /(?:^|\s)due:(\d{4}-\d{2}-\d{2}|today|tomorrow)(?=\s|$)/i;
 const LEADING = /^@([A-Za-z0-9_-]+)(?=\s|$)/;
 const TRAILING = /(?:^|\s)@([A-Za-z0-9_-]+)$/;
 
-/** True for a real calendar day written as YYYY-MM-DD. */
-export const isDay = (s) => DAY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/** True for a real calendar day written as YYYY-MM-DD (2026-13-40 is not one, and does not throw). */
+export const isDay = (s) => DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 /** Today in UTC, as YYYY-MM-DD. */
 export const utcToday = () => new Date().toISOString().slice(0, 10);
 const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
@@ -134,6 +154,20 @@ const byOwner = (rows) =>
     .sort(([a, i], [b, j]) => (a.owner === undefined) - (b.owner === undefined) || (a.owner ?? '').toLowerCase().localeCompare((b.owner ?? '').toLowerCase()) || i - j)
     .map(([r]) => r);
 
+/** Prints or writes (-o) the calendar of `entries`, its DTSTAMP from `sources`; false when the file cannot be written. */
+function writeIcs(entries, sources, root, output, io) {
+  const dates = new Map();
+  const datesOf = (dir) => (dates.has(dir) ? dates.get(dir) : dates.set(dir, gitDates(dir)).get(dir));
+  const text = icsText(entries, { stamp: stampOf(sources, datesOf), root });
+  if (output === undefined || output === '-') return io.stdout(text), true;
+  try {
+    fs.writeFileSync(output, text);
+  } catch (error) {
+    return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), false;
+  }
+  return io.stderr(`${shown(output)}: ${entries.length} ${entries.length === 1 ? 'to-do' : 'to-dos'}\n`), true;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (!files.length) throw new UsageError('give a file or folder to list the tasks of');
@@ -144,12 +178,19 @@ export async function run(args, io) {
   if (opts.today !== undefined && !isDay(opts.today)) throw new UsageError(`--today takes a date as YYYY-MM-DD, not ${shown(opts.today)}`);
   const owner = opts.owner?.replace(/^@/, '').toLowerCase();
   if (owner !== undefined && !/^[a-z0-9_-]+$/.test(owner)) throw new UsageError(`--owner takes a name of letters, digits, - and _, not ${shown(opts.owner)}`);
+  if (opts.ics && (opts.json || opts.markdown || opts.count || opts.by)) throw new UsageError(`--ics and --${opts.json ? 'json' : opts.markdown ? 'markdown' : opts.count ? 'count' : 'by'} do not go together`);
+  if (!opts.ics && (opts.output !== undefined || opts.baseUrl !== undefined)) throw new UsageError(`${opts.output !== undefined ? '-o' : '--base-url'} goes with --ics`);
+  const root = opts.baseUrl === undefined ? null : feedRoot(opts.baseUrl);
+  if (opts.baseUrl !== undefined && !root) throw new UsageError(`--base-url must be an http or https address, not ${shown(opts.baseUrl)}`);
   const today = opts.today ?? utcToday();
   const keep = (r) => (owner === undefined || r.owner?.toLowerCase() === owner) && (!opts.overdue || isOverdue(r, today));
   const rows = [];
   const counts = [];
+  const entries = [];
+  const sources = [];
   let failed = false;
-  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
+  // Each file with the folder it was found under (a file given alone: its own), for its page address.
+  for (const [file, dir] of files.flatMap((f) => (isFolder(f) ? jsonFiles(f).map((x) => [x, f]) : [[f, path.dirname(f)]]))) {
     const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;
@@ -159,9 +200,18 @@ export async function run(args, io) {
     const found = tasks(Array.isArray(input.doc) ? input.doc : input.doc.blocks, today).filter(keep);
     if (found.length) counts.push({ file: input.name, open: found.filter((r) => !r.checked).length, done: found.filter((r) => r.checked).length });
     for (const r of found) if (opts.all || !r.checked) rows.push({ file: input.name, ...r });
+    if (opts.ics) {
+      const ics = found.filter((r) => !r.checked && (opts.all || r.due !== undefined));
+      if (!ics.length) continue;
+      const shape = { title: titleOf(input.doc, file), tags: tagsOf(input.doc), rel: path.relative(dir, file).split(path.sep).join('/') };
+      for (const row of ics) entries.push({ row, uid: uidOf(docPathOf(file), itemKey(input.doc, row)), ...shape });
+      sources.push({ file, dir });
+    }
   }
   const listed = opts.by ? byOwner(rows) : rows;
-  if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
+  if (opts.ics) {
+    if (!writeIcs(entries, sources, root, opts.output, io)) return 2;
+  } else if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
   else if (opts.json) io.stdout(jsonText(listed));
   else if (opts.markdown) io.stdout(listed.map((r) => markdownLine(r, today)).join(''));
   else {
@@ -222,4 +272,15 @@ item's words stay as written. \`--owner ada\` lists one owner's items,
 sets the day those count from, the current date in UTC by default. \`--json\`
 rows carry \`owner\` and \`due\` when the item names them, and \`--markdown\`
 names them after the file. \`--check --overdue\` exits 1 only while an item is
-overdue.`;
+overdue.
+
+\`--ics\` turns the action items into a calendar file, so they show up in
+Outlook, Google Calendar or Apple Calendar: one to-do (an iCalendar VTODO)
+per open item with a due date, \`--all\` adds the open items with none.
+Each to-do has the item's words, its due day, the doc's title and heading,
+the doc's \`meta.tags\` as categories and the owner as \`X-OWNER\`; with
+\`--base-url\` its page's address too. \`-o tasks.ics\` writes the file.
+Its UIDs come from each doc's path and the item's id (else its block path)
+and its DTSTAMP from the newest doc's last git commit, so a second run gives
+the same file and a calendar that imports it again updates the to-dos rather
+than doubling them. \`--owner ana --ics\` makes one person's calendar.`;

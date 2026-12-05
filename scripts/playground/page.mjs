@@ -4,16 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderPortableDocument } from '@portable-doc/react';
 import { bundlePlayground } from './build.mjs';
+import { DUAL_CSS } from './dual-view.js';
 import { playgroundExamples } from './examples.mjs';
 import { PRINT_CSS } from './print.mjs';
+import { THEME_CSS } from './theme.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-export const style = `<style>
-  :root { --pg-line: #bcd0cb; --pg-field: #fff; --pg-ink: #18302a; --pg-muted: #536b65; --pg-ok: #0f6b4f; --pg-ok-bg: #e3f5ee; --pg-bad: #a3261b; --pg-bad-bg: #fdecea; --pg-chip: #eef4f2; }
-  @media (prefers-color-scheme: dark) { :root { --pg-line: #38534c; --pg-field: #17211f; --pg-ink: #e7f2ef; --pg-muted: #a8bdb7; --pg-ok: #7fe0bd; --pg-ok-bg: #11302a; --pg-bad: #ffb4a8; --pg-bad-bg: #3a1714; --pg-chip: #1f2c29; } }
-  html > body > header, html > body > main { width: min(1440px, calc(100% - 32px)); }
+export const style = `<style>${THEME_CSS}  html > body > header, html > body > main { width: min(1440px, calc(100% - 32px)); }
   main > h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 8px 0 4px; } main > .lede { margin: 0 0 8px; font-size: 1rem; }
   .pg-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
   .pg-bar select, .pg-bar button, .pg-link, .pg-find { font: inherit; font-size: .92rem; padding: 7px 12px; border: 1px solid var(--pg-line); border-radius: 8px; background: var(--pg-field); color: var(--pg-ink); }
@@ -37,8 +36,7 @@ export const style = `<style>
   .pg-jump { display: block; width: 100%; margin: -4px 0 0 -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pg-jump:hover { border-color: var(--pg-line); }
   .pg-notices small { display: block; } .pg-notice-line { font-weight: 600; } .pg-notice-group > summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: .85rem; } .pg-source { max-height: 16rem; overflow: auto; margin: 8px 0 0; padding: 6px 0; border: 1px solid var(--pg-line); border-radius: 8px; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; } .pg-source-line { display: block; padding: 0 8px; } .pg-source-line.pg-marked { background: var(--pg-bad-bg); color: var(--pg-bad); } .pg-source-at { display: inline-block; min-width: 3.5em; color: var(--pg-muted); user-select: none; }
   .pg-outline { margin: 0; padding: 0; list-style: none; line-height: 1.45; } .pg-outline li + li { margin-top: 4px; } .pg-outline .pg-jump { overflow-wrap: anywhere; } .pg-export { margin: 2px 0 0; font: inherit; font-size: 12px; } .pg-outline li.pg-selected > .pg-jump { font-weight: 600; } .pg-move button { font: inherit; font-size: 12px; } .pg-outline li[draggable="true"] { cursor: grab; }
-  .pg-size { font-size: 12px; color: var(--pg-muted); } .pg-size[data-budget="near"] { color: #8a5300; font-weight: 600; } .pg-size[data-budget="over"] { color: var(--pg-bad); font-weight: 600; } .pg-size[data-outsized] { font-weight: 600; }
-  @media (prefers-color-scheme: dark) { .pg-size[data-budget="near"] { color: #f5c46b; } }
+  .pg-size { font-size: 12px; color: var(--pg-muted); } .pg-size[data-budget="near"] { color: var(--pg-warn); font-weight: 600; } .pg-size[data-budget="over"] { color: var(--pg-bad); font-weight: 600; } .pg-size[data-outsized] { font-weight: 600; }
   .pg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; } .pg-chips button[aria-pressed="true"] { border-color: currentColor; font-weight: 600; }
   .pg-find { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; }
   .pg-grid { margin: 0 0 10px; overflow-x: auto; } .pg-grid-table { border-collapse: collapse; } .pg-grid-table td, .pg-grid-table th { padding: 2px; vertical-align: top; white-space: nowrap; } .pg-grid-head .pg-cell { font-weight: 600; } .pg-grid .pg-cell { margin: 0; min-width: 6em; } .pg-cell-json { font-style: italic; }
@@ -56,14 +54,15 @@ export const style = `<style>
   .pg-paste { margin: 0 0 16px; } .pg-paste > h2 { margin: 0 0 8px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); }
   .pg-paste .pg-markdown { height: 28vh; min-height: 180px; white-space: pre-wrap; }
   .pg-bar button:disabled { opacity: .5; cursor: default; }
-  .pg-shortcuts { max-width: 560px; max-height: 80vh; border: 1px solid var(--pg-line); border-radius: 12px; background: var(--pg-field); color: var(--pg-ink); } .pg-shortcuts::backdrop { background: rgb(0 0 0 / .4); } .pg-shortcuts h2 { margin: 0 0 8px; font-size: 1rem; } .pg-shortcuts h3 { margin: 12px 0 4px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); } .pg-shortcuts table { border-collapse: collapse; font-size: .88rem; } .pg-shortcuts td { padding: 2px 12px 2px 0; vertical-align: top; } .pg-shortcuts kbd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; white-space: nowrap; } .pg-shortcuts button { margin-top: 12px; }
+  .pg-shortcuts { max-width: 560px; max-height: 80vh; border: 1px solid var(--pg-line); border-radius: 12px; background: var(--pg-field); color: var(--pg-ink); } .pg-shortcuts::backdrop { background: var(--pg-backdrop); } .pg-shortcuts h2 { margin: 0 0 8px; font-size: 1rem; } .pg-shortcuts h3 { margin: 12px 0 4px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); } .pg-shortcuts table { border-collapse: collapse; font-size: .88rem; } .pg-shortcuts td { padding: 2px 12px 2px 0; vertical-align: top; } .pg-shortcuts kbd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; white-space: nowrap; } .pg-shortcuts button { margin-top: 12px; }
   .pg-present { position: fixed; inset: 0; z-index: 100; box-sizing: border-box; overflow: auto; display: flex; flex-direction: column; justify-content: center; padding: 6vh 8vw; background: var(--pg-field); color: var(--pg-ink); } .pg-present:focus { outline: none; } .pg-present-number { position: fixed; right: 16px; bottom: 12px; margin: 0; font-size: .9rem; color: var(--pg-muted); } .pg-present-note { position: fixed; left: 16px; bottom: 12px; margin: 0; font-size: .9rem; color: var(--pg-bad); }
   .pg-presenter { display: grid; grid-template-columns: 3fr 2fr; gap: 12px 20px; padding: 16px; color: var(--pg-ink); } .pg-presenter-bar { grid-column: 1 / -1; margin: 0; font-size: 1.2rem; font-variant-numeric: tabular-nums; } .pg-presenter-now, .pg-presenter-next { border: 1px solid var(--pg-line); border-radius: 8px; padding: 12px; overflow: auto; max-height: 45vh; } .pg-presenter-next { font-size: .8em; } .pg-presenter-notes { grid-column: 1 / -1; font-size: 1.1rem; }
   .pg-goto { width: min(560px, 90vw); } .pg-goto input { width: 100%; box-sizing: border-box; } .pg-goto li { cursor: pointer; }
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
-  .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; }
+  .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; background: var(--paper-bg); color: var(--paper-ink); }
   .pg-render .pg-picked { outline: 2px solid var(--pg-ok); outline-offset: 4px; border-radius: 2px; }
-  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;
+  .pg-move { opacity: 0; margin-right: 4px; padding: 0 2px; border: 0; background: none; color: var(--pg-muted); font: inherit; cursor: grab; } li:hover > .pg-move, tr:hover .pg-move, .pg-move:focus { opacity: 1; } .pg-render .pg-moving { opacity: .6; } .pg-render .pg-move-to { outline: 2px dashed var(--pg-ok); outline-offset: 2px; }
+  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${DUAL_CSS}${PRINT_CSS}</style>`;
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 

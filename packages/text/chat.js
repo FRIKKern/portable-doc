@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
-// Headings become bold lines, tables aligned text in a code fence, images their alt and address,
+// Headings become bold lines, tables and heatmaps aligned text in a code fence, images their alt and address,
 // a terminal its title, its code in a fence and its footer.
 // Any other block (a diagram, a stat, tabs, steps, a footnote) is its words as the plain-text
 // writer (toPlainText) writes them, escaped, so the word test (writers-keep-words.test.mjs) holds
 // these messages to the same words.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
 
-import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str, tableOut } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
@@ -15,6 +15,8 @@ import { emailHref } from './email-html.js';
 import { codeValue, inlineText, leafValue } from './inline.js';
 import { texText } from './tex-text.js';
 import { toPlainText } from './index.js';
+import { docLang } from './route-stats.js';
+import { HEAT_TURNED, heatmapTable } from './blocks-data.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -37,6 +39,7 @@ const FLAVORS = {
     url: (u) => u.replace(/[<>\s]/g, encodeURIComponent),
     raw: (s) => s,
     bullet: '-',
+    discord: true,
   },
 };
 
@@ -106,7 +109,7 @@ const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/
 /** The blocks whose body is their words, written with their marks and links. */
 const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
 /** A block chat has no form for: its plain text, escaped, with no line that would open a fence. */
-const asText = (f, b) => f.esc(toPlainText([b]).trim()).replace(/```/g, 'ʼʼʼ');
+const asText = (f, b) => f.esc(toPlainText({ meta: { lang: f.lang }, blocks: [b] }).trim()).replace(/```/g, 'ʼʼʼ');
 /** A block nested in a list item or callout, a fence written out in place. */
 const nestedText = (k) => (typeof k === 'string' ? k : fenced(k.fence, k.lines));
 
@@ -154,7 +157,7 @@ function block(f, b, depth = 0) {
   switch (type) {
     case 'code': {
       const source = codeSource(b).replace(/\n+$/, '');
-      return source.trim() === '' ? '' : { fence: f === FLAVORS.discord ? str(fieldOf(b, 'lang')).replace(/\W/g, '').slice(0, 30) : '', lines: f.raw(source).split('\n') };
+      return source.trim() === '' ? '' : { fence: f.discord ? str(fieldOf(b, 'lang')).replace(/\W/g, '').slice(0, 30) : '', lines: f.raw(source).split('\n') };
     }
     case 'quote': case 'blockquote': case 'pullquote': {
       const text = inline(f, body(b)).trim();
@@ -180,6 +183,13 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    case 'heatmap': {
+      // Its numbers as an aligned grid in a fence, a wide character two columns (heatmapTable, tableOut).
+      const t = heatmapTable(b);
+      if (!t) return asText(f, b);
+      const lines = tableOut(t.head, t.body, false).split('\n').map(f.raw);
+      return { fence: '', lines: t.turned ? [HEAT_TURNED, '', ...lines] : lines };
+    }
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
@@ -288,7 +298,8 @@ function pieces(b, max) {
 export function toChatMessages(doc, options) {
   const flavor = isMap(options) ? options.flavor : undefined;
   if (!Object.hasOwn(CHAT_LIMITS, flavor)) throw new TypeError("toChatMessages: flavor must be 'slack' or 'discord'");
-  const f = FLAVORS[flavor];
+  // lang: the doc's, for the numbers a block written as plain text shows (a route's stats).
+  const f = { ...FLAVORS[flavor], lang: docLang(doc) };
   const max = CHAT_LIMITS[flavor];
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
   const messages = [];
