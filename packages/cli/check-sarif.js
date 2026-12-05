@@ -80,7 +80,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'api-endpoint-params']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -288,6 +288,10 @@ export const LINT_EXAMPLES = {
     config: { lint: { footnoteOveruse: true } },
     fails: [para('The harbour closes at dusk.[1]'), { type: 'footnote', notes: [{ text: 'In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.' }] }],
     fixed: [para('The harbour closes at dusk. In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.')],
+  },
+  'api-endpoint-params': {
+    fails: [{ type: 'api-endpoint', method: 'get', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
+    fixed: [{ type: 'api-endpoint', method: 'GET', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

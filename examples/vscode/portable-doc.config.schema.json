@@ -124,6 +124,7 @@
               "chart-caption",
               "list-sequence",
               "footnote-overuse",
+              "api-endpoint-params",
               "alt-long",
               "terms"
             ]
@@ -605,6 +606,7 @@
           "chart-caption",
           "list-sequence",
           "footnote-overuse",
+          "api-endpoint-params",
           "alt-long",
           "terms"
         ]

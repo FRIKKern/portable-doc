@@ -102,6 +102,10 @@ With lint.footnoteOveruse true, a section citing more than lint.maxNotesPerHundr
 words (default 1; under 100 words counts as 100) and a note of more than lint.maxNoteWords words
 (default 80) or longer than the block citing it are footnote-overuse; --fix leaves it: move the
 content into the text or an expandable.
+An api-endpoint block whose path has a {placeholder} no path param documents, a param marked in
+path the path does not hold, a param with no description or type, or a method other than GET,
+POST, PUT, PATCH, DELETE, HEAD or OPTIONS in capitals is api-endpoint-params; --fix makes get GET and
+adds a path param stub (type string, its description to write) for each placeholder no param names.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -120,7 +124,7 @@ A note is read as import reads it, so block paths in the output are its imported
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence,
-             footnote-overuse, alt-long, terms
+             footnote-overuse, api-endpoint-params, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
