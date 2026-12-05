@@ -1809,8 +1809,11 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `fountain` | Fountain screenplay | `.fountain`, `.spmd` | `formats/fountain.js` | yes |
 | `muse` | Emacs Muse text | `.muse` | `formats/muse.js` | yes |
 | `vimwiki` | VimWiki page | `.vimwiki` | `formats/vimwiki.js` | yes |
+| `haddock` | Haddock markup | `.haddock` | `formats/haddock.js` | yes |
 | `jats` | JATS journal article | `.nxml`, `.jats` | `formats/jats.js` | yes |
 | `norg` | Neorg note | `.norg` | `formats/norg.js` | yes |
+| `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
+| `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |

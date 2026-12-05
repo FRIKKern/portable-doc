@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress or azure-devops-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source or an Azure DevOps wiki: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1107,13 +1107,6 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
-  With `site.feedback` in `portable-doc.json`, an `email` such as
-  `"docs@example.com"` or an `issueUrl` (http, https or mailto, `{title}`,
-  `{path}`, `{url}` as above and `{answer}`, each URL-encoded),
-  the page ends, before the footer, with "Was this page helpful?" and Yes and
-  No links that open the reader's own mail client or forge, prefilled; the
-  page sends nothing and runs no script, and print hides it. Its words follow
-  `meta.lang` (en, nb, de, fr, es); `meta.feedback: false` leaves it off a doc.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -1278,6 +1271,7 @@ $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
 $ npx portable-doc publish content --to vitepress -o site
+$ npx portable-doc publish content --to azure-devops-wiki -o wiki
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1387,6 +1381,15 @@ $ npx portable-doc publish content --to vitepress -o site
   local image under `public/`; and `.vitepress/sidebar.json`, the
   `sidebar` for `.vitepress/config` in the outline's order, a folder as a
   group (the config is not written).
+- `--to azure-devops-wiki` writes the git tree of an Azure DevOps wiki:
+  each doc as `<Page-Name>.md`, its title with spaces as hyphens and
+  `-` `%` `#` encoded, a subfolder as its index doc's page with its
+  docs in a folder of that name; contents blocks as `[[_TOC_]]`, diagrams
+  as `::: mermaid`, the rest as `render --format markdown` writes it, each
+  line-leading `:::` and `#<digits>` of the doc's words escaped; a link to
+  a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
+  local image under `.attachments/`; and a `.order` file per folder, its
+  pages in the outline's order.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
