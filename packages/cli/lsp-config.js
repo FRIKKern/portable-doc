@@ -15,6 +15,7 @@ import { configSchema } from './config-schema.js';
 import { RULES } from './lint-core.js';
 import { lineStarts, offsetAt, positionAt, rangeAt } from './lsp-text.js';
 import { shown } from './words.js';
+import { markdownCode } from './markdown-text.js';
 
 /** The most bytes of portable-doc.json the server reads; a bigger one gets no diagnostics. */
 export const CONFIG_MAX = 1024 * 1024;
@@ -51,7 +52,7 @@ export function configDiagnostics(data, text, body, shift, file) {
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const valueAt = (data, at) => at.reduce((v, k) => (isMap(v) || Array.isArray(v) ? v[k] : undefined), data);
-const inline = (value) => `\`${shown(JSON.stringify(value))}\``;
+const inline = (value) => markdownCode(shown(JSON.stringify(value)));
 
 /** Where `from`, a source of withSources, is, as a hover or hint names it from `real` (the open file's real path). */
 const sourceLabel = (from, real) => (from === real ? 'this file' : from.startsWith('profile:') ? `profile ${from.slice('profile:'.length)}` : shown(path.relative(path.dirname(real), from) || from));

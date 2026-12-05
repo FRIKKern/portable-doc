@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+// Doc text in Markdown the editor renders (the lsp's hovers and inlay hint tooltips): the one escape for that
+// format, so no word of a doc, a config or a references file becomes an image, a link, HTML or other markup.
+// Every hover that shows such words goes through markdownText (as words) or markdownCode (as a code span).
+
+/** `s` as Markdown words that show as written: each mark that starts markup (images, links, HTML, emphasis, code) backslash-escaped. */
+export const markdownText = (s) => String(s).replace(/[\\`*_{}[\]()#+!|<>~]/g, '\\$&');
+
+/** `s` as an inline code span that holds it whatever its backticks: a fence longer than its longest run, one line. */
+export function markdownCode(s) {
+  const text = String(s).replace(/\r\n|[\r\n]/g, ' ');
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}

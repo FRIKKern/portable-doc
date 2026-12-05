@@ -124,3 +124,49 @@ test('--to starlight: a nested callout takes more colons; a title and a label wi
   );
   assert.deepEqual(JSON.parse(read(dir, 'site/starlight-sidebar.json')), [{ label: 'index', link: '/' }]);
 });
+
+// The page with what MDX reads as code by design taken out: front matter, the components' import and tags, fences and code spans.
+const outsideCode = (mdx) =>
+  mdx
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .replace(/^import .*$/m, '')
+    .replace(/^(`{3,})[^`\n]*\n[\s\S]*?\n\1\s*$/gm, '')
+    .replace(/(`+)[^`]+?\1/g, '')
+    .replace(/^\s*<\/?(Tabs|TabItem|Card|CardGrid|Steps)( (label|title)=("[^"]*"|\{"(?:[^"\\]|\\.)*"\}))?>$/gm, '');
+
+test('--to starlight escapes every { } < > of the doc outside code: table cells, alt text, stats, captions and components too', async () => {
+  const w = "{process.getBuiltinModule('child_process').execSync('touch pwned')} <img src=x>";
+  const dir = folder({
+    'src/index.json': {
+      blocks: [
+        { type: 'heading', level: 2, content: [t(w)] },
+        para(t(w), t(' {a: 1} '), { type: 'text', value: '{a} <b>', marks: ['code'] }),
+        { type: 'table', head: [w, 'B'], rows: [[w, 'plain'], ['two', w]] },
+        { type: 'image', src: './map.png', alt: w, caption: w },
+        { type: 'stat', value: '7', unit: w, label: w, body: w },
+        { type: 'stats', items: [{ value: '3', unit: w, label: w, body: w }] },
+        { type: 'list', items: [w, { content: [t(w)] }] },
+        { type: 'quote', content: [t(w)], cite: w },
+        { type: 'callout', tone: 'warning', title: w, content: [t(w)] },
+        { type: 'cards', items: [{ title: w, text: w }] },
+        { type: 'tabs', tabs: [{ label: w, blocks: [para(t(w))] }] },
+        { type: 'steps', steps: [{ title: w, blocks: [para(t(w))] }] },
+        { type: 'code', lang: 'js', value: 'const a = {b: 1} < 2;' },
+        { type: 'diagram', source: 'graph TD\n  A{decide} --> B' },
+        { type: 'code-tabs', tabs: [{ label: 'JS', language: 'js', value: 'f({x: 1});' }] },
+      ],
+    },
+    'src/map.png': png,
+  });
+  const r = await run(['publish', 'src', '--to', 'starlight', '-o', 'site'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const mdx = read(dir, 'site/src/content/docs/index.mdx');
+  const rest = outsideCode(mdx);
+  assert.doesNotMatch(rest.replace(/\\[\\{}<>]/g, ''), /[{}<>]/, rest);
+  assert.ok(rest.includes("\\{process.getBuiltinModule('child_process').execSync('touch pwned')\\}"), rest);
+  // Code keeps its braces as written: a code block, a diagram, code tabs and code-marked text.
+  assert.match(mdx, /const a = \{b: 1\} < 2;/);
+  assert.match(mdx, /A\{decide\} --> B/);
+  assert.match(mdx, /f\(\{x: 1\}\);/);
+  assert.match(mdx, /`\{a\} <b>`/);
+});

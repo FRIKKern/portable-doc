@@ -13,12 +13,12 @@ import { MAX_DOC_BYTES } from './commands/rename.js';
 import { fileImageSize } from './image-file.js';
 import { imageRows } from './image-rows.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } from './lsp-text.js';
+import { markdownText as md } from './markdown-text.js';
 import { isRenderable } from './shared.js';
 
 export const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 export const FILL_SIZE = 'Fill width and height';
 const KIND = 'quickfix.size';
-const md = (s) => s.replace(/[\\`*_{}[\]()#+!|<>]/g, '\\$&');
 
 /** Each image row of a doc's text with where its block and src value sit: { row, block, src: [from, to] }; [] for bad JSON. */
 function placed(text) {
@@ -73,7 +73,7 @@ export function imageHover(text, position, file) {
   const size = fileSize(file, row.src);
   const set = row.width === null && row.height === null ? 'none' : `${row.width ?? '?'} x ${row.height ?? '?'}`;
   const lines = [
-    `**${row.type}** ${md(row.src)}`,
+    `**${md(row.type)}** ${md(row.src)}`,
     `File size: ${size.why ?? `${size.width} x ${size.height}`}`,
     ...(row.type === 'image' ? [`Block sets: ${set}`] : []),
     `Alt: ${row.alt === '' ? '(none)' : md(row.alt)}`,
