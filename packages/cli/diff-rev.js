@@ -4,7 +4,9 @@
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { readWords, utf8Text } from './shared.js';
+import { approvalOf, contentHash } from './approval.js';
+import { parseJson } from './json.js';
+import { readUtf8, readWords, utf8Text } from './shared.js';
 import { shown } from './words.js';
 
 // git's stdout as bytes, or null when git fails, is not installed or the folder does not exist.
@@ -37,6 +39,41 @@ export function atRev(file, ref) {
   }
 }
 
+const MAX_COMMITS = 500;
+
+/**
+ * For --since-approval: the text of `file` at the newest git commit, of the last 500 touching it (renames
+ * followed), whose meta.approval hash equals that version's content hash: { text, commit } or { error }.
+ */
+export function atApproval(file) {
+  const dir = path.dirname(path.resolve(file));
+  let now;
+  try {
+    now = parseJson(readUtf8(file).replace(/^\uFEFF/, ''));
+  } catch (error) {
+    return { error: readWords(error) };
+  }
+  if (now.ok && !approvalOf(now.value)) return { error: 'no approval in this doc, so --since-approval has no version to compare: portable-doc approve records one' };
+  if (git(['rev-parse', '--is-inside-work-tree'], dir)?.toString().trim() !== 'true') return { error: 'not in a git repository, so --since-approval has no history to read' };
+  // Newest first, each commit as \x01<hash>\0 then the file's path there (from the repository's root) and \0.
+  const log = git(['log', '--follow', '--format=%x01%H', '--name-only', '-z', '-n', String(MAX_COMMITS), '--', path.basename(file)], dir);
+  for (const entry of log ? log.toString('utf8').split('\x01').slice(1) : []) {
+    const [commit, at] = entry.split('\0').map((part) => part.replace(/^\n/, ''));
+    if (!at) continue;
+    const bytes = git(['cat-file', 'blob', `${commit}:${at}`], dir);
+    if (!bytes) continue;
+    let doc;
+    try {
+      doc = parseJson(utf8Text(bytes).replace(/^\uFEFF/, ''));
+    } catch {
+      continue;
+    }
+    const approval = doc.ok && approvalOf(doc.value);
+    if (approval && approval.hash === contentHash(doc.value)) return { text: utf8Text(bytes), commit };
+  }
+  return { error: `no commit in this file's history (the last ${MAX_COMMITS}) holds the text its approval was stamped on` };
+}
+
 export const readme = `### Against a commit
 
 \`\`\`console
@@ -53,4 +90,11 @@ or stdin (exit 2). git runs without a shell. A file that commit does not hold
 counts as an empty doc, so every block shows as added. A ref that is not a
 commit, or a file outside a git repository, exits 2, with \`--json\` as an
 \`errors\` entry on stdout. A note, page or notebook (\`guide.md --rev HEAD~1\`)
-is imported on both sides, as below.`;
+is imported on both sides, as below.
+
+\`--since-approval\` takes one doc approved with \`portable-doc approve\` and
+compares the newest commit (of the last 500 touching it, renames followed)
+whose \`meta.approval\` hash matches that version's text with the file on
+disk, so an approver re-reads only what changed. The old side is named
+\`<file>@<short hash>\`. It goes with the same outputs as \`--rev\`; a doc
+with no approval, or none matching in its history, exits 2 saying why.`;

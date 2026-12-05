@@ -1628,6 +1628,13 @@ commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
 is imported on both sides, as below.
 
+`--since-approval` takes one doc approved with `portable-doc approve` and
+compares the newest commit (of the last 500 touching it, renames followed)
+whose `meta.approval` hash matches that version's text with the file on
+disk, so an approver re-reads only what changed. The old side is named
+`<file>@<short hash>`. It goes with the same outputs as `--rev`; a doc
+with no approval, or none matching in its history, exits 2 saying why.
+
 ### Notes, pages and notebooks
 
 ```console
