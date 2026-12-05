@@ -107,6 +107,7 @@ published before `@portable-doc/cli`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
+| [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
@@ -4319,6 +4320,26 @@ and `--cache` hold as with `--json`, so the problems are the same set;
 `--write-baseline` cannot go with it. `lint --format ndjson` and `links
 --check --format ndjson` print the same lines (`links` adds `checked` and
 `skipped` to the summary).
+
+## Approvals
+
+```json
+{ "approvals": { "required": ["policies/**", "runbooks/**"], "approvers": ["Ana", "Ben"] } }
+```
+
+Policies, runbooks and regulated docs need a record that a named person
+approved this exact text. `portable-doc approve policy.json --by Ana` sets
+the doc's `meta.approval` to `{ by, date, hash }` (`--note` adds a note,
+`--date` sets the day), the hash a sha256 of the doc's content with
+`meta.approval` left out and its keys sorted: re-indenting keeps the
+approval, a changed word makes it stale. With `approvals.approvers` set,
+another name is refused. `approve --status docs` lists each doc as
+approved, stale or unapproved (`--json`: `[{ file, state, by, date }]`),
+and `check`'s approval check names each doc an `approvals.required` glob
+takes that is unapproved or stale, with who approved it and when
+(`--skip approval` leaves it out). This is a record, not a signature:
+nothing is signed or sent anywhere, and whoever can edit a doc can edit its
+record, so pair it with your forge's reviews.
 
 ## Report
 

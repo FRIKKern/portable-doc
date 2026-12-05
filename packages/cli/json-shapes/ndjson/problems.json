@@ -6,7 +6,7 @@
       "type": {"type": "string", "enum": ["problem", "summary"]},
       "file": {"type": "string"}, "line": {"type": "integer"}, "col": {"type": "integer"},
       "severity": {"type": "string", "enum": ["error", "warning"]},
-      "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget", "structure", "image-size", "vars"]},
+      "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget", "structure", "image-size", "vars", "approval"]},
       "rule": {"type": "string"}, "code": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"},
       "docs": {"type": "integer"}, "problems": {"type": "integer"}, "errors": {"type": "integer"}, "warnings": {"type": "integer"},
       "exit": {"type": "integer", "enum": [0, 1, 2]}, "baselined": {"type": "integer"}, "old": {"type": "integer"},

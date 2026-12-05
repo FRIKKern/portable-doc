@@ -62,6 +62,7 @@
   {"name":"lint","order":8.7,"synopsis":"[file...]","summary":"list what a valid doc does that readers suffer from"},
   {"name":"accessibility","order":8.75,"synopsis":"<file or folder...> [--min <score>] [--json]","summary":"score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most"},
   {"name":"check","order":8.8,"synopsis":"<file...>","summary":"run validate, lint, links --check and size budgets over docs with one exit code"},
+  {"name":"approve","order":8.81,"synopsis":"<file> --by <name> [--note <text>] [--date <date>] [--status]","summary":"record who approved a doc's exact text, or list docs as approved, stale or unapproved"},
   {"name":"report","order":8.82,"synopsis":"<folder or file...>","summary":"write one HTML page of a docs folder's problems, sizes, links and orphans"},
   {"name":"inventory","order":8.83,"synopsis":"<folder or file...> [-o <file>] [--format csv or json] [--columns <list>]","summary":"write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON"},
   {"name":"badge","order":8.84,"synopsis":"<folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]","summary":"write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README"},

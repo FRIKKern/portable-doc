@@ -402,6 +402,10 @@ function rulesOf(checks) {
     out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
     out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
   }
+  if (checks.includes('approval')) {
+    out.push({ check: 'approval', rule: 'unapproved', short: 'A doc portable-doc.json\'s approvals.required takes has no approval', help: 'Have it read, then run portable-doc approve <file> --by <name>.' });
+    out.push({ check: 'approval', rule: 'approval-stale', short: 'A doc\'s content changed since it was approved', help: 'Have the new text read, then run portable-doc approve <file> --by <name> again.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
