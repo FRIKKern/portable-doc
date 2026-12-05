@@ -108,6 +108,7 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
@@ -4081,6 +4082,36 @@ prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
 doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
+
+## Preflight
+
+```console
+$ npx portable-doc preflight docs
+check          fail 1
+links          fail 1
+accessibility  pass
+drafts         skipped: doc status is not in portable-doc yet
+reviews        skipped: review dates are not in portable-doc yet
+translations   pass
+
+check:
+  broken.json at /blocks/0/type: "nope" is not a PortableDoc block type
+
+links:
+  guide.json at /blocks/2: ./setup.json is not there
+```
+
+Before a docs release, `preflight` runs the checks a docs team would run one by
+one, through each command's own code: `check`'s errors (validate, docs that
+cannot be read, and lint rules `portable-doc.json`'s `lint.severity` makes
+errors), dead relative links and anchors as `links --check` finds them, docs
+scoring under `preflight.minA11y` (default 80) on `accessibility`, and
+source docs with no translation as `translations` finds them. Draft and review
+checks are listed as skipped until doc status and review dates are in
+portable-doc. Each area gets one line, pass, fail with its count, or skipped
+with why, then the first five problems of each area that fails; it exits 1
+when any area fails. `--skip links,translations` leaves areas out, and
+`--json` prints `{ areas: [{ name, status, count, problems, reason? }] }`.
 
 ## Check
 
