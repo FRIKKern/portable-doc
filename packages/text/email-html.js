@@ -6,6 +6,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { approvalTitle, chatStatusLabel, chatStatusOf, planTitle, questionRows, thinkingLabel, todoRows, toolDiffOf } from './blocks-apps.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
@@ -39,8 +40,12 @@ const S = {
   details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
   summary: 'cursor:pointer;font-weight:bold',
   detailsBody: 'margin-top:8px',
+  card: `border:1px solid ${RULE};border-radius:12px;padding:14px 18px 2px;margin:0 0 16px;color:${INK}`,
+  checks: `margin:0 0 16px;padding-left:4px;list-style:none;font-family:${FONT};color:${INK};line-height:1.7`,
 };
 const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
+// A diff row's colour by its first character, as the renderer's: added green, removed red.
+const DIFF_INK = { '+': TONES.success, '-': TONES.danger };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s) => str(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -203,6 +208,56 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+/* ── chat: the readers plain text and Markdown use (blocks-apps.js), as inline-styled HTML ── */
+
+const strong = (s) => `<span style="font-weight:bold">${escapeHtml(s)}</span>`;
+const muted = (s) => `<span style="color:${MUTED}">${escapeHtml(s)}</span>`;
+const p = (inner) => tag('p', S.p, inner);
+// A card's head: its bold title, then its status as a label (Approved, Rejected, Pending).
+const chatHead = (title, b) => p(`${strong(title)} — ${muted(chatStatusLabel(chatStatusOf(b)))}`);
+const card = (inner) => tag('div', S.card, inner);
+
+const chatPlan = (b) => card(chatHead(planTitle(b), b) + (nonblank(b.preview) ? p(escapeHtml(nonblank(b.preview))) : ''));
+
+function chatTodo(b) {
+  const todos = todoRows(b);
+  const done = todos.filter((t) => t.status === 'completed').length;
+  const head = p(strong('Update todos') + (todos.length ? muted(` · ${done}/${todos.length} done`) : ''));
+  if (!todos.length) return head + p(muted('no items'));
+  const item = (t) =>
+    tag('li', S.li, `${t.status === 'completed' ? '&#9745;' : '&#9744;'} ${escapeHtml(t.content)}${t.status === 'in_progress' ? muted(' (in progress)') : ''}${t.active ? `<br>${muted(`→ ${t.active}`)}` : ''}`);
+  return head + tag('ul', S.checks, todos.map(item).join(''));
+}
+
+// One line: the tool, the summary, the outcome.
+function chatApproval(b) {
+  const summary = nonblank(b.summary);
+  return p(`${strong(approvalTitle(b))}${summary ? ` · ${escapeHtml(summary)}` : ''} — ${muted(chatStatusLabel(chatStatusOf(b)))}`);
+}
+
+function chatQuestion(b) {
+  const options = (o) => (o.length ? tag('ul', S.list, o.map((x) => tag('li', S.li, escapeHtml(x))).join('')) : '');
+  const rows = questionRows(b).map((q) => tag('li', S.li, escapeHtml(q.question) + options(q.options)));
+  return card(chatHead('Question', b) + (rows.length ? tag('ul', S.list, rows.join('')) : p(muted('no question'))));
+}
+
+function chatToolDiff(b) {
+  const d = toolDiffOf(b);
+  if (!d) return '';
+  const file = d.file ? `<code style="${S.code}">${escapeHtml(d.file)}</code> ` : '';
+  const row = (r) => (DIFF_INK[r[0]] ? `<span style="color:${DIFF_INK[r[0]]}">${escapeHtml(r)}</span>` : escapeHtml(r));
+  return p(`${escapeHtml(d.verb)} ${file}${muted(d.counts)}`) + tag('pre', S.pre, `<code>${d.rows.map(row).join('\n')}</code>`);
+}
+
+const CHAT = {
+  'chat-plan': chatPlan,
+  'chat-todo': chatTodo,
+  'chat-approval': chatApproval,
+  'chat-question': chatQuestion,
+  'chat-thinking': (b) => p(muted(thinkingLabel(b))),
+  'chat-tool-diff': chatToolDiff,
+};
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -210,6 +265,7 @@ function block(b, depth) {
   const type = str(b.type);
   if (type === 'heading') return heading(b, b.level);
   if (Object.hasOwn(HEADINGS, type)) return heading(b, HEADINGS[type]);
+  if (Object.hasOwn(CHAT, type)) return CHAT[type](b);
   if (LIST_TYPES.includes(type)) return list(b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
     case 'quote': case 'blockquote': case 'pullquote': return quote(b);

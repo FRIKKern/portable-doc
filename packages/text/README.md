@@ -343,8 +343,11 @@ column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 expandables (a `<details>`, its summary then its body, open when the block is),
-code, dividers, images, tables, links and inline marks; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+code, dividers, images, tables, links and inline marks; agent chat blocks as a
+transcript (a plan or question a card with its status label, Approved or
+Pending, todos a checklist, an approval one line of tool, summary and outcome,
+a tool diff its rows in a `<pre>`); another block reads as a paragraph of its
+words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
