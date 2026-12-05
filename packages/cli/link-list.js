@@ -54,6 +54,22 @@ const setHref = (n) => (href) => {
 // The mark markHref reads: the first link mark.
 const markOf = (n) => n.marks.find((m) => m === 'link' || (isMap(m) && m.type === 'link'));
 
+// A paper-links ref that names a doc by its path (./guide.json, ../a.json#part), as the text writers
+// link it (@portable-doc/text paper-links.js DOC_REF); a bare slug is a paper of the app's, not a file here.
+const DOC_REF = /^\.\.?\//;
+
+/** A paper-links block's doc refs as addresses: { href, text, path, sets }. */
+function docRefs(block, path) {
+  const refs = Array.isArray(block.refs) ? block.refs : [];
+  return refs.flatMap((ref, i) => {
+    const slug = typeof ref === 'string' ? ref : isMap(ref) && typeof ref.slug === 'string' ? ref.slug : '';
+    if (!DOC_REF.test(slug.trim())) return [];
+    // Its words are its title, or its path when it has none, as the writers show it.
+    const text = isMap(ref) && typeof ref.title === 'string' && ref.title.trim() !== '' ? ref.title : slug.trim();
+    return [{ href: slug.trim(), text, path, sets: [(href) => void (isMap(ref) ? (ref.slug = href) : (refs[i] = href))] }];
+  });
+}
+
 /**
  * Every address under `blocks`, in document order, nested blocks too: { href, text, path, sets },
  * path the block's, sets the writers that put a new address in each place it is held. A link node
@@ -82,6 +98,7 @@ export function addresses(blocks) {
       }
       if (!isMap(v)) return;
       if (v.type === 'link' && v !== block) return void out.push({ href: hrefOf(v), text: words(v.children), path, sets: [setHref(v)] });
+      if (v === block && v.type === 'paper-links') for (const ref of docRefs(v, path)) out.push(ref);
       for (const k of ADDRESS) if (typeof v[k] === 'string') out.push({ href: v[k], text: labelOf(v), path, sets: [(href) => void (v[k] = href)] });
       for (const [k, x] of Object.entries(v)) if (k !== 'marks' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
     };

@@ -69,6 +69,7 @@ published before `@portable-doc/cli`.
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
+| [`faq --from <file.csv> [-o file] [--question-col name] [--answer-col name] [--group-col name]`](#faq) | build an FAQ doc from a question and answer CSV: each row a question heading, its answer read as Markdown |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -107,6 +108,7 @@ published before `@portable-doc/cli`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
+| [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
@@ -996,6 +998,15 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone --notes sidenotes` (or `meta.notes: "sidenotes"` in a doc)
+  writes each footnote again after the paragraph holding its marker, in an
+  `<aside role="note">` numbered like the marker, for long-form pages that
+  read better with notes beside the text. On screens wider than 72em CSS
+  places each aside in the right margin beside its paragraph, one that would
+  overlap an earlier note pushed below it, and hides the notes list when
+  every note has an aside; on narrower screens and in print the asides hide
+  and the notes list at the end shows. No script; markers keep linking to
+  the list. `--notes end`, the default, writes the list only.
 - `--standalone` pages let the reader tick off each step of a steps block
   as done, for long setup guides followed between the page and a terminal:
   each step gets a checkbox named "Mark step N as done", an "N of M done"
@@ -1151,6 +1162,16 @@ $ cat notes.json | npx portable-doc render --format text
   `references` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. `--latex-bib` with
   `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
+- `--cite` on a `--format html --standalone` page shows each marker's
+  reference in place: hovering over `[1]` or `(Knuth 1984)`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (`role="tooltip"`, named by
+  the marker's `aria-describedby`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. `--no-cite-popovers` leaves the plain links.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -2253,6 +2274,24 @@ only it: the rest of the doc, written by hand, is kept. `--depth N` lists
 docs N folders down; `--sort title` orders the cards by title, else they
 follow `meta.order`, then the path. `--check` writes nothing and exits 1
 when the block is missing or out of date, for CI.
+
+## FAQ
+
+```console
+$ npx portable-doc faq --from faq.csv -o faq.json
+faq.json: 2 questions, written
+```
+
+A support team's FAQ spreadsheet as a docs page. `--from` names a CSV inside
+the folder, read as `import` reads one (RFC 4180 quoting, its first row the
+column names, at most 5,000 rows). Each row becomes a level-2 heading, the
+question, with its answer under it read as Markdown, so links, lists and code
+in a cell come through. The doc has `meta.kind` `faq`. The columns are
+`question` and `answer`, in any case, or the ones `--question-col` and
+`--answer-col` name. With `--group-col` the questions go under a level-2
+heading per group, at level 3; rows with no group go under Other. A question
+asked twice is merged into the first, its answer added, with a note on
+stderr; a row with no answer is named on stderr and left out.
 
 ## Tree
 
@@ -4045,6 +4084,18 @@ the file's, each naming both sizes. `images --fix` mends the ratio. It runs
 when a doc sets a local image's width, or when `--only` or `--rule` names
 it; `--skip image-size` leaves it out.
 
+A `master-ref` block says a doc is derived from a master doc: `master` its
+relative address inside the doc's folder, `version` the master's version it
+was made from. `master` reads each master and reports `master-missing` when
+it is not there, `master-outside` for an address that leaves the folder
+(`../`, `/`, a URL; never read), and `master-outdated` when the master's
+`meta.version` is newer ("derived from v2.0.0 of ./policy.json, master is now
+v4.1.0"): compared as semver when both parse, else any difference counts. It
+runs when a doc holds a master-ref, or when `--only` or `--rule` names it;
+`--skip master` leaves it out. `render` writes each one as a line "Based on
+Policy template v2.0.0" (the master's title) linking it,
+and `links` and `graph` count it as a link.
+
 ```json
 { "vars": { "product": "Acme", "version": "2.3" } }
 ```
@@ -4300,6 +4351,26 @@ and `--cache` hold as with `--json`, so the problems are the same set;
 `--write-baseline` cannot go with it. `lint --format ndjson` and `links
 --check --format ndjson` print the same lines (`links` adds `checked` and
 `skipped` to the summary).
+
+## Approvals
+
+```json
+{ "approvals": { "required": ["policies/**", "runbooks/**"], "approvers": ["Ana", "Ben"] } }
+```
+
+Policies, runbooks and regulated docs need a record that a named person
+approved this exact text. `portable-doc approve policy.json --by Ana` sets
+the doc's `meta.approval` to `{ by, date, hash }` (`--note` adds a note,
+`--date` sets the day), the hash a sha256 of the doc's content with
+`meta.approval` left out and its keys sorted: re-indenting keeps the
+approval, a changed word makes it stale. With `approvals.approvers` set,
+another name is refused. `approve --status docs` lists each doc as
+approved, stale or unapproved (`--json`: `[{ file, state, by, date }]`),
+and `check`'s approval check names each doc an `approvals.required` glob
+takes that is unapproved or stale, with who approved it and when
+(`--skip approval` leaves it out). This is a record, not a signature:
+nothing is signed or sent anywhere, and whoever can edit a doc can edit its
+record, so pair it with your forge's reviews.
 
 ## Report
 

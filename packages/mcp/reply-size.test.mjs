@@ -24,6 +24,8 @@ const BUDGET_MS = {
   report: 4000,
   // check's checks, then stats, sections, tags and a summary, on the 2 MiB doc.
   inventory: 4000,
+  // report's work on the 2 MiB doc, then one badge from its counts.
+  badge: 4000,
   // validate, then two writers; the text part wraps every line at 72 cells, counted per character.
   'render email': 4000,
   // Writes each of about 100,000 blocks and reads it back on its own (text/round-trip.js), then the
@@ -126,6 +128,8 @@ const CASES = [
   ['check', 'check', { doc: DOC }],
   ['words', 'words', { doc: DOC }],
   ['excerpt', 'excerpt', { doc: DOC, words: 500 }],
+  // A card per doc, its words cut at 25: the 50 docs give a small block.
+  ['cards', 'cards', { docs: docs('cards'), sort: 'title' }],
   ['feed', 'feed', { docs: docs('feed'), base_url: 'https://example.com/', content: true }],
   ['digest', 'digest', { docs: docs('digest'), since: '1970-01-01', base_url: 'https://example.com/', by_tag: true }],
   ['tasks', 'tasks', { doc: DOC, all: true }],
@@ -133,6 +137,8 @@ const CASES = [
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.
   ['related', 'related', { docs: DOCS.slice(0, 20), top: 10 }],
+  // Titles, aliases and headings only: the 50 docs, and at most 50 short rows back.
+  ['which', 'which', { docs: docs('which'), words: 'harbour tide', limit: 50 }],
   ['duplicates', 'duplicates', { docs: DOCS.slice(0, 20), min_words: 3, similarity: 0.5 }],
   ['redact', 'redact', { doc: DOC }],
   ['history', 'history', { versions: [{ label: 'before', doc: REVERSED }, { label: 'after', doc: DOC }] }],
@@ -149,6 +155,8 @@ const CASES = [
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
   // The 2 MiB doc alone, as report: one row a doc, but each doc linted.
   ['inventory', 'inventory', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // As report: the 2 MiB doc alone, and a reply of one small SVG.
+  ['badge', 'badge', { docs: [{ name: 'doc.json', doc: DOC }], metric: 'problems' }],
   // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
   ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs

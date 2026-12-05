@@ -68,20 +68,23 @@ const postings = (sets, crowd) => {
   return out;
 };
 
-/** For `docs` ([{ file, doc }]): [{ doc, related: [{ doc, score }] }] in the docs' order, each doc's `top` best first, ties in the docs' order. */
-export function relatedRows(docs, { top = 3 } = {}) {
+/**
+ * The word weights of `docs` ([{ file, doc }]), a Related section left out: for each doc a Map of its words, as
+ * search indexes them, each its count times log(1 + docs / docs holding it), a word too many docs hold left
+ * out; `norms` each map's length, `byWord` each word's list of the docs (indexes) holding it. tags --suggest weighs words so too.
+ */
+export function wordWeights(docs) {
   const n = docs.length;
-  const plain = docs.map(({ file, doc }) => ({ file, doc: withoutSection(doc) }));
   const at = new Map(docs.map((d, i) => [d.file, i]));
   const index = createIndex();
-  for (const { file, doc } of plain) index.add(file, blocksOf(doc));
+  for (const { file, doc } of docs) index.add(file, blocksOf(withoutSection(doc)));
   const weights = docs.map(() => new Map());
   for (const { file, tf } of index.entries()) {
     const w = weights[at.get(file)];
     for (const [word, count] of tf) w.set(word, (w.get(word) ?? 0) + count);
   }
-  const crowd = n >= CROWD_DOCS ? n / 2 : Infinity;
-  const byWord = postings(weights.map((w) => w.keys()), crowd);
+  const byWord = postings(weights.map((w) => w.keys()), n >= CROWD_DOCS ? n / 2 : Infinity);
+  for (const w of weights) for (const word of w.keys()) if (!byWord.has(word)) w.delete(word);
   const norms = new Float64Array(n);
   for (const [word, list] of byWord) {
     const idf = Math.log(1 + n / list.length);
@@ -92,6 +95,16 @@ export function relatedRows(docs, { top = 3 } = {}) {
     }
   }
   for (let i = 0; i < n; i++) norms[i] = Math.sqrt(norms[i]);
+  return { weights, norms, byWord };
+}
+
+/** For `docs` ([{ file, doc }]): [{ doc, related: [{ doc, score }] }] in the docs' order, each doc's `top` best first, ties in the docs' order. */
+export function relatedRows(docs, { top = 3 } = {}) {
+  const n = docs.length;
+  const plain = docs.map(({ file, doc }) => ({ file, doc: withoutSection(doc) }));
+  const at = new Map(docs.map((d, i) => [d.file, i]));
+  const { weights, norms, byWord } = wordWeights(docs);
+  const crowd = n >= CROWD_DOCS ? n / 2 : Infinity;
   const tagSets = plain.map(({ doc }) => new Set(Array.from(tagsOf(doc), (t) => t.tag)));
   const byTag = postings(tagSets, crowd);
   const linked = docs.map(() => new Set());

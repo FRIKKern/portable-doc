@@ -72,7 +72,7 @@ export function handler(args, size) {
   });
   // check's checks, the links looked up among the docs sent rather than on disk, and no image file measured.
   const cache = new Map();
-  const run = { ...RUN, links: (name, doc) => deadLinks(name, doc, byName, cache), 'image-size': () => [] };
+  const run = { ...RUN, links: (name, doc) => deadLinks(name, doc, byName, cache), 'image-size': () => [], master: () => [] };
   const rows = inventoryRows(docs.map(({ name, doc }) => ({ file: name, name, doc })), null, { git: false, run });
   return result({ rows: rows.map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))) }, false, 'inventory');
 }

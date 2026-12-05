@@ -234,12 +234,19 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `?`, `./`, `../`. Any other link (`javascript:`, `data:`, …) shows its text only.
 - **Rich blocks say what they hold.** A chart is its title and a table of its
   series; a heatmap, sheet or duel a table; stats, gauges and bars a list of
-  label and number; a task board its columns with their tasks; a form its
+  label and number; a task board or task list its stored snapshot (never a
+  query) as a checklist per status, in the board's column order, done tasks
+  checked and each task's owner after its title; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
   block; fields read "Label: value". An empty data block shows the same "no
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
-  shows "no data" only when those are blank too.
+  shows "no data" only when those are blank too. A route is its caption, then
+  its stats (sport, distance, duration, elevation) as one line in plain text and
+  chat, or a two-column table in Markdown and email; a stat with no value is
+  left out. A stat written as text shows as written; a number is read as metres
+  or seconds (`10.2 km`, `52 min`, `120 m climb`), its separators those of the
+  doc's `meta.lang`. The map is dropped: the polyline is never written.
 - **Unknown block types** never throw. A block of an unknown type, as a doc
   from a newer app carries, shows the words of its `title`, `text`, `content`,
   `items` and `children`, in that order, as one paragraph, and nothing when
@@ -343,7 +350,9 @@ column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 expandables (a `<details>`, its summary then its body, open when the block is),
-code, dividers, images, tables, links and inline marks; another block reads as
+code, dividers, images, tables, links and inline marks; a task board or task
+list's stored snapshot as a bold label per status over its tasks, ☑ when done,
+else ☐; another block reads as
 a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format

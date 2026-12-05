@@ -56,6 +56,7 @@ const FILES = {
   'page.html': '<h1>Page</h1><p>The fox jumps.</p>',
   'analysis.ipynb': { cells: [{ cell_type: 'markdown', metadata: {}, source: ['# Analysis\n'] }], metadata: {}, nbformat: 4, nbformat_minor: 5 },
   'words.txt': 'fuel\ndock\n',
+  'faq.csv': 'question,answer\nHow do I book a berth?,Use the [booking page](https://example.com/berths).\nWhen is the fuel dock open?,Weekdays 8 to 18.\n',
   'moves.txt': './tides.json ./harbour/tides.json\n',
   'map.json': [{ doc: 'guide.json', from: 'install', to: 'installation' }],
   'cover.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'),
