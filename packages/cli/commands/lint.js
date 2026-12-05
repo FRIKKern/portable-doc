@@ -88,6 +88,10 @@ the next heading of its level or higher is section-empty, the topmost of empty s
 With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
 10 to 2000) is code-long, named with its count and language; one in an expandable or with
 meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
+With lint.calloutOveruse true, a section (heading to next heading) of more than
+lint.maxCalloutsPerSection callouts (default 2) and a doc whose callouts hold more than
+lint.maxCalloutShare of its words (default 0.2) are callout-overuse; --fix leaves it: keep the
+warning and danger callouts and turn info or note callouts into plain paragraphs.
 With lint.altRedundant true (the strict profile sets it), alt text starting image of, picture of,
 photo of, screenshot of and the like, or only image, picture or screenshot, is alt-redundant, as
 screen readers say "image" first; --fix takes the phrase off and capitalises what is left, and leaves
@@ -109,7 +113,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, alt-redundant, alt-long, terms
+             code-long, callout-overuse, alt-redundant, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

@@ -5,6 +5,7 @@
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
+import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { DATE_FORMATS } from './lint-dates.js';
@@ -85,6 +86,9 @@ export function configSchema() {
           sectionEmpty: { type: 'boolean', description: 'true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as "## Troubleshooting" then "## FAQ"; the strict profile sets it. Off when unset.' },
           codeLong: { type: 'boolean', description: 'true to have code-long warn on a code or terminal block of more than lint.maxLines lines, a whole file pasted in that readers scroll past; one in an expandable or with meta.full true is left alone. Off when unset.' },
           maxLines: range(10, 2000, 'The most lines a code or terminal block may hold before code-long warns (default 60).'),
+          calloutOveruse: { type: 'boolean', description: 'true to have callout-overuse warn on a section with more than lint.maxCalloutsPerSection callouts and on a doc whose callouts hold more than lint.maxCalloutShare of its words, so readers learn to skip them. Off when unset.' },
+          maxCalloutsPerSection: range(1, 50, 'The most callouts a section may hold before callout-overuse warns (default 2).'),
+          maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           altRedundant: { type: 'boolean', description: 'true to have alt-redundant warn on alt text starting "image of", "screenshot of" and the like, or only "image", which screen readers already say; lint --fix takes the phrase off. The strict profile sets it. Off when unset.' },
           altRedundantAdd: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'More phrases alt-redundant takes off the start of alt text, such as ["drawing of"], for docs in other languages too.' },
           altRedundantRemove: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Phrases or lone words alt-redundant leaves alone, such as ["icon of"].' },
