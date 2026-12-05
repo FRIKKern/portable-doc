@@ -4,6 +4,7 @@
 // lint-core.js has none.
 
 import { anchors } from './anchors.js';
+import { isPlaceholder } from './lint-link-empty.js';
 import { fragment, isRelative, target } from './link-list.js';
 
 const ADDRESS = ['href', 'src', 'poster', 'url'];
@@ -52,7 +53,8 @@ export function linkSelfProblems(heads, linked, byPath, fileName, show = String)
   const out = [];
   for (const l of linked) {
     const b = byPath.get(l.path);
-    if (l.href === '' || !b || b.type === 'toc' || ADDRESS.some((k) => b[k] === l.href)) continue;
+    // A placeholder (#, #!) is link-empty's: it was never meant to lead here.
+    if (isPlaceholder(l.href) || !b || b.type === 'toc' || ADDRESS.some((k) => b[k] === l.href)) continue;
     const here = l.href.startsWith('#') || (own !== '' && isRelative(l.href) && target(l.href).replace(/^(?:\.\/)+/, '') === own);
     if (!here) continue;
     const name = fragment(l.href);

@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 52 changes · render --standalone --notes sidenotes puts each footnote in the margin beside its paragraph on screens wider than 72em, by CSS alone; narrower screens and print show the notes list at the end; meta.notes sidenotes too ([#2515](https://github.com/FRIKKern/portable-doc/pull/2515))
+- **Today** · 56 changes · render --standalone tabs stay in step: choosing yarn in one tabs or code-tabs block switches every block with the same labels or syncKey, and the choice is remembered in the reader's browser ([#2504](https://github.com/FRIKKern/portable-doc/pull/2504))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
