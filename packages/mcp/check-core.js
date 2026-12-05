@@ -7,7 +7,7 @@ import { validate } from '@portable-doc/validate';
 import { anchorsOf } from '../cli/doc-anchors.js';
 import { eachBlock } from '../cli/block-walk.js';
 import { fragment, links } from '../cli/link-list.js';
-import { withSeverity } from '../cli/config-parse.js';
+import { offRules, withSeverity } from '../cli/config-parse.js';
 import { lint } from '../cli/lint-core.js';
 import { shown } from '../cli/shown.js';
 import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
@@ -20,9 +20,9 @@ export function validateRows(doc) {
   return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
 }
 
-/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, allowed local hosts, date form, id style, quotes and dash, whether section-empty runs, table-wide's and image-heavy's limits (image-heavy weighing data: images) and the links that reach each #name, and `severity` on each rule lint.severity (`severity`) sets. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty } = {}) =>
-  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty }).filter((p) => !skip.has(p.rule)), severity);
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary, allowed tags, allowed domains, allowed local hosts, date form, id style, quotes and dash, whether section-empty runs, table-wide's and image-heavy's limits (image-heavy weighing data: images) the links that reach each #name and the headings of the docs relative links go to (`headingsOf`), and `severity` on each rule lint.severity (`severity`) sets; `skip` unset, the rules off by default. */
+export const lintRows = (doc, { skip = offRules(new Set()), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, headingsOf } = {}) =>
+  withSeverity(lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors, tags, meta: Array.isArray(doc) ? undefined : doc.meta, domains, headingMaxWords, allowHosts, dateFormat, fileName, maxColumns, maxCellWords, maxKB, maxShare, idStyle, quotes, dash, sectionEmpty, headingsOf }).filter((p) => !skip.has(p.rule)), severity);
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {

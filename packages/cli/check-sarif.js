@@ -56,7 +56,7 @@ export const LINT_OPTIONS = {
 export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
-  { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule but link-target-mismatch, "off" until set', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
 ];
 
 /**
@@ -229,6 +229,11 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'link-target-mismatch': {
+    fails: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#fees', 'the Moorings section'), '.'), { ...heading(2, 'Moorings'), id: 'moorings' }, { ...heading(2, 'Fees'), id: 'fees' }],
+    fixed: [{ ...heading(2, 'Tides'), id: 'tides' }, para('See ', link('#moorings', 'the Moorings section'), '.'), { ...heading(2, 'Moorings'), id: 'moorings' }, { ...heading(2, 'Fees'), id: 'fees' }],
+    config: { lint: { severity: { 'link-target-mismatch': 'warning' } } },
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

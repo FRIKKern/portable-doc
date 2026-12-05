@@ -3,7 +3,7 @@
 // same lint(), from the CLI's browser-safe part); its Fix button repairs what `lint --fix` does.
 import { validate } from '@portable-doc/validate';
 import { withSeverity } from '../../packages/cli/config-parse.js';
-import { lint } from '../../packages/cli/lint-core.js';
+import { OFF_BY_DEFAULT, lint } from '../../packages/cli/lint-core.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
@@ -16,11 +16,11 @@ export const MAX_PROBLEMS = 1000;
  * The problems in `doc` (a blocks array or { blocks }): { list: [{ rule, path, message }], more },
  * list capped at `cap`, more the count past it. Paths point into the doc as written: /blocks/0,
  * or /0 for a bare array; a meta.tags one stays /meta/tags/n. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase, tags, domains, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB } as
- * portable-doc.json sets them, `skip`, the rules its ignore or only leaves out, `severity`, its lint.severity, given to the rules it names as lint does, and with an Open folder
+ * portable-doc.json sets them, `skip`, the rules its ignore or only leaves out (unset, the rules off by default), `severity`, its lint.severity, given to the rules it names as lint does, and with an Open folder
  * `linkedAnchors`, the links of its docs that reach each #name (folder-links.js linkedHere).
  */
 export function lintOf(doc, cap = MAX_PROBLEMS, options = {}) {
-  const all = lint(blocksOf(doc), String, { ...options, meta: Array.isArray(doc) ? undefined : doc?.meta }).filter((p) => !options.skip?.has(p.rule));
+  const all = lint(blocksOf(doc), String, { ...options, meta: Array.isArray(doc) ? undefined : doc?.meta }).filter((p) => !(options.skip ?? OFF_BY_DEFAULT).has(p.rule));
   const list = withSeverity(all.slice(0, cap), options.severity).map((p) => ({ ...p, path: inDoc(doc, p.path) }));
   return { list, more: all.length - list.length };
 }
