@@ -6,6 +6,7 @@ import { renderInline } from './inline.js';
 import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
 import { dataHandlers } from './blocks-data.js';
+import { docLang } from './route-stats.js';
 import { appHandlers } from './blocks-apps.js';
 import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
@@ -289,7 +290,8 @@ function render(doc, md, options, width = 0, references = false) {
   const obsidian = md && opts.flavor === 'obsidian' ? { all: opts.blockIds === 'all', ids: linkedIdsOf(all, opts.linkedIds), notes: notesOf(all) } : undefined;
   // flavor: 'myst': the heading ids written as (id)= targets, which a #link names as {ref}.
   const myst = md && opts.flavor === 'myst' ? { ids: targetIdsOf(all) } : undefined;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst };
+  // lang: the doc's meta.lang, for the separators of the numbers a route writes (route-stats.js).
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst, lang: docLang(doc) };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.

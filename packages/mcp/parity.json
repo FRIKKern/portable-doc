@@ -84,7 +84,7 @@
       "--report": { "none": "gap" }, "--strict": { "none": "gap" }, "--dry-run": { "none": "file" } } },
     "index": { "tool": "index", "flags": { "--base-url": "base_url", "--ext": "ext", "--output": { "none": "file" }, "-o": { "none": "file" }, "--sitemap": { "none": "file" }, "--force": { "none": "file" } } },
     "init": { "tool": "check", "flags": {
-      "--profile": "profile", "--docs": { "none": "file" }, "--force": { "none": "file" }, "--no-hook": { "none": "file" }, "--no-editor": { "none": "file" }, "--yes": { "none": "file" }, "--json": { "none": "format" } } },
+      "--profile": "profile", "--template": { "none": "file" }, "--set": { "none": "file" }, "--docs": { "none": "file" }, "--force": { "none": "file" }, "--no-hook": { "none": "file" }, "--no-editor": { "none": "file" }, "--yes": { "none": "file" }, "--json": { "none": "format" } } },
     "inventory": { "tool": "inventory", "flags": { "--output": { "none": "file" }, "-o": { "none": "file" }, "--format": { "none": "format" }, "--columns": "columns", "--no-config": { "none": "file" }, "--config": { "none": "file" }, "--config-profile": { "none": "file" } } },
     "links": { "tool": "links", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" }, "--format": { "none": "format" },
@@ -145,7 +145,8 @@
     "table": { "tool": "table", "flags": { "--to-chart": { "none": "gap" }, "--from-chart": { "none": "gap" }, "--desc": "desc", "--numeric": "numeric", "--after": "after", "--from-csv": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
     "tags": { "tool": "tags", "flags": {
       "--similar": "similar", "--rename": "op", "--remove": "tag", "--docs": { "none": "format" }, "--json": { "none": "format" },
-      "--write": { "none": "file" }, "--dry-run": { "none": "file" }, "--index": { "none": "file" }, "--out": { "none": "file" } } },
+      "--write": { "none": "file" }, "--dry-run": { "none": "file" }, "--index": { "none": "file" }, "--out": { "none": "file" },
+      "--suggest": { "none": "gap" }, "--all": { "none": "gap" }, "--min-score": { "none": "gap" }, "--top": { "none": "gap" }, "--apply": { "none": "gap" } } },
     "tasks": { "tool": "tasks", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" },
       "--owner": { "none": "format" }, "--overdue": { "none": "format" }, "--by": { "none": "format" }, "--today": { "none": "gap" },

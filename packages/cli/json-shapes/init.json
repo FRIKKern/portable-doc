@@ -9,7 +9,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["step", "file", "done", "why"],
         "properties": {
-          "step": {"type": "string", "enum": ["config", "hook", "schema", "editor", "doc"]},
+          "step": {"type": "string", "enum": ["config", "hook", "schema", "editor", "doc", "publish"]},
           "file": {"type": ["string", "null"]},
           "done": {"type": "string", "enum": ["wrote", "skipped", "refused"]},
           "why": {"type": ["string", "null"]}

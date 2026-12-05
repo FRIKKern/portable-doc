@@ -140,6 +140,11 @@ lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions ar
 With lint.linkTargetMismatch true, a #name link whose words name another heading than the one it
 reaches ("see Installation" linking #configuration) is link-target-mismatch; see, the, section,
 chapter and quotes aside. A ./doc.json#name link is read against that doc when it is linted too.
+A zero-width character (U+200B to U+200D, U+2060, U+FEFF), a soft hyphen or a bidi control in text
+or an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are
+hidden-characters, each by code point and character; a bidi control in right-to-left words or a
+meta.lang right-to-left doc, and a joiner in an emoji or another script, are left alone. --fix takes
+the invisible ones out of text and leaves lookalikes, ids and code to you.
 An action block with no label, a vague one ("Click here"), or an empty, placeholder or unsafe address
 (javascript:, data:, a bare path), which writers show as words alone, is action-label; --fix leaves it.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
@@ -162,7 +167,7 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             link-target-mismatch, action-label, alt-long, terms
+             link-target-mismatch, hidden-characters, action-label, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -191,7 +196,8 @@ A note is read as import reads it, so block paths in the output are its imported
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
              naming each one left and why, unwrap a link to no address, "#", "#!" or
-             javascript:void(0), keeping its words as plain text,
+             javascript:void(0), keeping its words as plain text, take zero-width characters,
+             soft hyphens and bidi controls out of text (hidden-characters),
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes

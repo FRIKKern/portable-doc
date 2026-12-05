@@ -135,6 +135,7 @@
               "contractions",
               "alt-redundant",
               "link-target-mismatch",
+              "hidden-characters",
               "action-label",
               "alt-long",
               "terms"
@@ -731,6 +732,7 @@
           "contractions",
           "alt-redundant",
           "link-target-mismatch",
+          "hidden-characters",
           "action-label",
           "alt-long",
           "terms"

@@ -1,6 +1,6 @@
 [
   {"name":"validate","order":1,"synopsis":"[file...] [--staged]","summary":"check docs against the PortableDoc schema"},
-  {"name":"init","order":1.1,"synopsis":"[folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]","summary":"set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc"},
+  {"name":"init","order":1.1,"synopsis":"[folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]","summary":"set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc"},
   {"name":"doctor","order":1.2,"synopsis":"[folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]","summary":"check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs"},
   {"name":"new","order":1.2,"synopsis":"[file] [--title T] [--template NAME] [--list] [--force]","summary":"write a starter doc that validates, to try the other commands on"},
   {"name":"config","order":1.3,"synopsis":"[folder or doc] [--json] [--key <dotted.key>] [--check]","summary":"print every setting in effect for a folder, with the file, extends, profile or default it came from"},
@@ -24,6 +24,7 @@
   {"name":"anchors","order":7.05,"synopsis":"<file-or-folder>...","summary":"list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to"},
   {"name":"toc","order":7.1,"synopsis":"<file...> [--check] [--write] [--staged] [--since <ref>]","summary":"write or refresh a doc's toc block from its headings"},
   {"name":"cards","order":7.105,"synopsis":"<folder> [-o file] [--depth N] [--sort <by>] [--check]","summary":"write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it"},
+  {"name":"faq","order":7.106,"synopsis":"--from <file.csv> [-o file] [--question-col name] [--answer-col name] [--group-col name]","summary":"build an FAQ doc from a question and answer CSV: each row a question heading, its answer read as Markdown"},
   {"name":"tree","order":7.2,"synopsis":"[file]","summary":"list every block, nested ones too, with its block path"},
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
@@ -42,6 +43,7 @@
   {"name":"strings","order":7.655,"synopsis":"<export or import> <doc> [file]","summary":"export a doc's words as XLIFF, PO or CSV for translators, and import the translation back"},
   {"name":"translations","order":7.656,"synopsis":"[folder] [--source <lang>] [--json] [--check]","summary":"check a docs folder kept in several languages for missing, incomplete and stale translations"},
   {"name":"excerpt","order":7.66,"synopsis":"[file...]","summary":"print a doc's first words on one line, for meta descriptions, feeds and search snippets"},
+  {"name":"meta","order":7.662,"synopsis":"<file or folder...> --suggest-summary [--sentences <n>] [--write] [--force]","summary":"draft each doc's meta.summary from its own most representative sentences, or fill the empty ones"},
   {"name":"versions","order":7.665,"synopsis":"[folder] [--json] [--check]","summary":"check docs kept per product version: links that cross versions and pages the newest version lacks"},
   {"name":"feed","order":7.67,"synopsis":"<folder> --base-url <url>","summary":"write an Atom feed or a JSON Feed of the dated docs in a folder, newest first"},
   {"name":"digest","order":7.68,"synopsis":"<folder> --since <date> --base-url <url>","summary":"write one HTML and plain-text email of the docs published or changed since a date or a git commit"},
