@@ -32,7 +32,7 @@ export const REDACT_KEYS = ['allow'];
 // versions: folders, the product's version folders oldest first; latest, the name publish --latest writes the newest under.
 export const VERSIONS_KEYS = ['folders', 'latest'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'listLeadIn', 'imageFormat', 'maxGifKB', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions', 'contractions', 'altRedundant', 'altRedundantAdd', 'altRedundantRemove', 'linkTargetMismatch', 'maxWarnings', 'headingForm', 'bannedWords'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity', 'tags', 'domains', 'headingMaxWords', 'allowHosts', 'dateFormat', 'maxColumns', 'maxCellWords', 'maxKB', 'quotes', 'dash', 'maxShare', 'idStyle', 'sectionEmpty', 'codeLong', 'maxLines', 'calloutOveruse', 'maxCalloutsPerSection', 'maxCalloutShare', 'chartCaption', 'listSequence', 'listLeadIn', 'imageFormat', 'maxGifKB', 'footnoteOveruse', 'maxNotesPerHundredWords', 'maxNoteWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'videoCaptions', 'contractions', 'altRedundant', 'altRedundantAdd', 'altRedundantRemove', 'linkTargetMismatch', 'maxWarnings', 'headingForm', 'bannedWords', 'equationDescription'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
 export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
@@ -114,6 +114,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.listLeadIn !== undefined && typeof lint.listLeadIn !== 'boolean') throw bad('"lint.listLeadIn" must be true or false', ['lint', 'listLeadIn']);
   if (lint.imageFormat !== undefined && typeof lint.imageFormat !== 'boolean') throw bad('"lint.imageFormat" must be true or false', ['lint', 'imageFormat']);
   if (lint.linkTargetMismatch !== undefined && typeof lint.linkTargetMismatch !== 'boolean') throw bad('"lint.linkTargetMismatch" must be true or false', ['lint', 'linkTargetMismatch']);
+  if (lint.equationDescription !== undefined && typeof lint.equationDescription !== 'boolean') throw bad('"lint.equationDescription" must be true or false', ['lint', 'equationDescription']);
   if (lint.headingForm !== undefined && !HEADING_FORMS.includes(lint.headingForm)) throw bad('"lint.headingForm" must be "imperative", "gerund" or "consistent"', ['lint', 'headingForm']);
   if (lint.bannedWords !== undefined) {
     const wrong = bannedWrong(lint.bannedWords);
