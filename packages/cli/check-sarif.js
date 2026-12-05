@@ -83,6 +83,7 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
+  'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, no caption and no sentence next to it saying what it is is named.', example: true }],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
@@ -368,6 +369,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { linkTargetMismatch: true } },
     fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
     fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+  },
+  'equation-description': {
+    options: { equationDescription: true },
+    config: { lint: { equationDescription: true } },
+    fails: [para('The load sits on the beam.'), { type: 'equation', tex: 'E = mc^2', display: true }, para('Check it before each lift.')],
+    fixed: [para('The energy of the load is given by:'), { type: 'equation', tex: 'E = mc^2', display: true }, para('Check it before each lift.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
