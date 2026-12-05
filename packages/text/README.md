@@ -1813,6 +1813,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jats` | JATS journal article | `.nxml`, `.jats` | `formats/jats.js` | yes |
 | `norg` | Neorg note | `.norg` | `formats/norg.js` | yes |
 | `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
+| `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
