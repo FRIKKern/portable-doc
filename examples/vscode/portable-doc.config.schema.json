@@ -634,6 +634,29 @@
       "type": "string",
       "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://",
       "description": "An http or https address of a page's Report a problem with this page link, {title} the doc's title, {path} its path from the repo's root and {url} the page's --base-url address, each URL-encoded, such as \"https://forge.example.com/issues/new?title={title}&body={url}\": render --standalone shows it beside Edit this page."
+    },
+    "approvals": {
+      "type": "object",
+      "description": "Who approved a doc's exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.",
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs, from this file's folder, of the docs that need an approval, such as [\"policies/**\"]: check's approval check names each one unapproved, or changed since it was approved."
+        },
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The names portable-doc approve --by takes; another name is refused. Unset: any name."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false,
