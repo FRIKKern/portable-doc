@@ -54,6 +54,8 @@ import { VersionsPane } from './versions-pane.jsx';
 import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { CommandPalette } from './command-pane.jsx';
+import { actionById, recentActions, rememberAction, runAction, THEME_ROWS } from './actions.js';
 import { linkEdit, linkTargets } from './link-picker.js';
 import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
@@ -116,6 +118,12 @@ function viewOf(text, previous, citing = { style: '', references: null }, vars =
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// Opens the link picker on the words selected in the preview, or says how to select some.
+function linkPicker(setLinking, setStatus) {
+  const words = previewWords();
+  return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
 }
 
 // The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
@@ -477,6 +485,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  const [showCommands, setShowCommands] = useState(false);
+  const [ranLast, setRanLast] = useState(() => recentActions(pageStorage()));
   // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
   const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
@@ -617,11 +627,15 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         event.preventDefault();
         return setShowGoto(true);
       }
+      // Ctrl+Shift+P (Cmd+Shift+P on a Mac) opens the command palette from anywhere.
+      if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'commands') {
+        event.preventDefault();
+        return setShowCommands(true);
+      }
       // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
       if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
         event.preventDefault();
-        const words = previewWords();
-        return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
+        return linkPicker(setLinking, setStatus);
       }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
@@ -1302,6 +1316,36 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     replaceRange(area, done.start, done.end, done.replacement);
     setStatus(done.status);
   };
+  // What each row of the actions table (actions.js) does: the toolbar's buttons and the command palette run these.
+  const run = {
+    format,
+    'type-first': typeFirst,
+    share,
+    'copy-rich': () => copyAsRich(),
+    'paste-markdown': () => setPasting(!pasting),
+    'open-file': () => fileInput.current?.click(),
+    'open-folder': () => folderInput.current?.click(),
+    'scroll-sync': toggleSync,
+    shortcuts: () => setShowKeys(true),
+    contents: doContents,
+    goto: () => setShowGoto(true),
+    link: () => linkPicker(setLinking, setStatus),
+    'fix-all': () => {
+      const fixed = editingMarkdown ? { error: 'the doc is open as Markdown' } : fixLint();
+      if (fixed?.error) setStatus(`Nothing fixed: ${fixed.error}.`);
+    },
+    download: (tab) => download.current?.(tab),
+    theme: setTheme,
+  };
+  // A toolbar button drawn from its row: its name and title, unless `attrs` give a label or title of the moment.
+  const bar = (id, { label, ...attrs } = {}) => {
+    const row = actionById(id);
+    return <button type="button" title={row.title} onClick={() => runAction(id, run)} {...attrs}>{label ?? row.name}</button>;
+  };
+  const runCommand = (id) => {
+    setRanLast(rememberAction(pageStorage(), id));
+    runAction(id, run);
+  };
   // Use current names: each field stored under an old name moved to its current one, through the typed way.
   const useCurrentNames = () => {
     const named = currentNamesIn(text);
@@ -1327,30 +1371,28 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             ))}
           </select>
         </label>
-        <button type="button" onClick={format}>Format JSON</button>
-        <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
-        <button type="button" onClick={share}>Share link</button>
+        {bar('format')}
+        {bar('type-first')}
+        {bar('share')}
         <label className="pg-pick" title="Put the open tab, the selected block and where the preview is scrolled in the share link">
           <input type="checkbox" checked={shareView} onChange={(event) => setShareView(event.target.checked)} /> Include my view
         </label>
-        <button type="button" title="Copy the doc as rich text (HTML and plain text) to paste formatted into Google Docs, Word or an email" onClick={() => copyAsRich()}>Copy as rich text</button>
-        <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
-        <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
+        {bar('copy-rich')}
+        {bar('paste-markdown', { 'aria-expanded': pasting })}
+        {bar('open-file')}
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
-        <button type="button" title="Open every doc in a folder, with a file list; nothing is uploaded" onClick={() => folderInput.current?.click()}>Open folder</button>
+        {bar('open-folder')}
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
-        <button type="button" aria-pressed={syncOn} title="Scroll the JSON and the Render preview together, and outline the block the caret is in" onClick={toggleSync}>Scroll sync</button>
-        <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
+        {bar('scroll-sync', { 'aria-pressed': syncOn })}
+        {bar('shortcuts', { 'aria-haspopup': 'dialog' })}
         <label className="pg-pick">
           <span>Theme</span>
           <select value={theme} title="Follow the system's light or dark setting, or pick one; kept in this browser" onChange={(event) => setTheme(event.target.value)}>
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
+            {THEME_ROWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
         <span className="pg-pick">
-          <button type="button" data-state="contents" title={contentsNow.title} disabled={contentsNow.disabled || editingMarkdown} onClick={doContents}>{contentsNow.label}</button>
+          {bar('contents', { 'data-state': 'contents', title: contentsNow.title, disabled: contentsNow.disabled || editingMarkdown, label: contentsNow.label })}
           {contents === 'none' ? (
             <select value={tocDepth} title="How many heading levels a new contents block lists" aria-label="Contents depth" onChange={(event) => setTocDepth(Number(event.target.value))}>
               {CONTENTS_DEPTHS.map((depth) => <option key={depth} value={depth}>{depth === 1 ? '1 level' : `${depth} levels`}</option>)}
@@ -1370,6 +1412,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
       {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
+      {showCommands ? <CommandPalette recent={ranLast} onRun={runCommand} onClose={() => setShowCommands(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
