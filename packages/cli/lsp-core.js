@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
 // words (lsp-link-hover.js), on an image's src its file's size, alt and problems, with Fill width and height as a fix (lsp-image-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Fix all in folder in lsp-fix-all-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Promote and Demote section in lsp-promote-heading.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Fix all in folder in lsp-fix-all-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Promote and Demote section in lsp-promote-heading.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js, Compare with next code block in lsp-diff-block.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js; a target and its references in the doc highlighted in lsp-highlight.js; references on a heading, block id or title across the folder in lsp-backlinks.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), linked editing of a block id and its #links (lsp-linked-editing.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js), tag renames across the folder (lsp-rename-tag.js), the folder's tags completed and hovered (lsp-tags.js) and
@@ -17,6 +17,7 @@
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
 // [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js),
 // {{name}} vars hinted with their value, completed and warned on against portable-doc.json's vars (lsp-vars.js),
+// locked blocks marked, hovered and warned on when edited, with Revert block, and other rewrites kept out of them (lsp-locked.js),
 // a doc rendered for the editor's preview pane, with a notification as it changes (lsp-preview.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
@@ -33,6 +34,7 @@ import { RUN } from './commands/check.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { diffBlockActions } from './lsp-diff-block.js';
 import { citationCompletion, citationDiagnostics, citationFixes, citationHover, referencesChanged } from './lsp-citations.js';
 import { baselines } from './lsp-baseline.js';
 import { budgetProblems, configChanged } from './lsp-budget.js';
@@ -55,6 +57,7 @@ import { footnoteActions } from './lsp-add-footnote.js';
 import { inlayHints } from './lsp-inlay.js';
 import { forgetWikiPages, linkHover } from './lsp-link-hover.js';
 import { linkStyleActions } from './lsp-link-wikilink.js';
+import { lockedBlocks, lockHints, lockHover } from './lsp-locked.js';
 import { imageHover, imageSizeFixes } from './lsp-image-hover.js';
 import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -81,6 +84,7 @@ import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { tableActions } from './lsp-table.js';
 import { sortListActions } from './lsp-sort-list.js';
 import { listTableActions } from './lsp-list-table.js';
+import { tableChartActions } from './lsp-table-chart.js';
 import { splitParagraphActions } from './lsp-split-paragraph.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
@@ -265,7 +269,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   const check = (uri) => {
     settle(uri);
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    const list = [...checkText(docs.get(uri), fileOf(uri)), ...renamed.diagnostics(uri, docs.get(uri))];
+    const list = [...checkText(docs.get(uri), fileOf(uri)), ...renamed.diagnostics(uri, docs.get(uri)), ...locks.diagnostics(uri, docs.get(uri))];
     shown.set(uri, list);
     publish(uri, list);
     // Lenses follow the diagnostics: a client that can refresh them is asked to, as the counts may have moved.
@@ -296,6 +300,8 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   const backlinks = backlinkIndex((uri) => docs.get(uri));
   // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
   const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
+  // Each open doc's last saved text, for edits inside locked blocks.
+  const locks = lockedBlocks();
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: checkText, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
@@ -374,6 +380,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         headings.edited(p.textDocument.uri, p.textDocument.text);
         backlinks.edited(p.textDocument.uri, p.textDocument.text);
         renamed.opened(p.textDocument.uri, p.textDocument.text);
+        locks.opened(p.textDocument.uri, p.textDocument.text);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
@@ -390,11 +397,13 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/didSave':
         if (!docs.has(p.textDocument?.uri)) return;
         renamed.saved(p.textDocument.uri, docs.get(p.textDocument.uri));
+        locks.saved(p.textDocument.uri, docs.get(p.textDocument.uri));
         return check(p.textDocument.uri);
       case 'textDocument/didClose':
         settle(p.textDocument.uri);
         docs.delete(p.textDocument.uri);
         renamed.closed(p.textDocument.uri);
+        locks.closed(p.textDocument.uri);
         previewed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
         headings.closed(p.textDocument.uri);
@@ -403,13 +412,13 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : isConfig(fileOf(p.textDocument.uri)) ? configHover(text, p.position, fileOf(p.textDocument.uri)) : (hover(text, p.position) ?? tags.hover(text, p.position, p.textDocument.uri) ?? due.hover(text, p.position, today()) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : isConfig(fileOf(p.textDocument.uri)) ? configHover(text, p.position, fileOf(p.textDocument.uri)) : (hover(text, p.position) ?? tags.hover(text, p.position, p.textDocument.uri) ?? due.hover(text, p.position, today()) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)) ?? lockHover(text, p.position));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...promoteHeadingActions(text, p), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...sortListActions(text, p), ...listTableActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...citationFixes(text, p)]);
+        return reply(m.id, text === undefined ? [] : locks.guard(p.textDocument.uri, text, p, [...locks.actions(p.textDocument.uri, text, p), ...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...promoteHeadingActions(text, p), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...diffBlockActions(text, p), ...sortListActions(text, p), ...listTableActions(text, p), ...tableChartActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...citationFixes(text, p)]));
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -478,7 +487,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/inlayHint': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...inlayHints(text, p.range), ...footnoteHints(text, p.range), ...varHints(text, p.range, fileOf(p.textDocument.uri))]);
+        return reply(m.id, text === undefined ? [] : [...inlayHints(text, p.range), ...footnoteHints(text, p.range), ...varHints(text, p.range, fileOf(p.textDocument.uri)), ...lockHints(text, p.range)]);
       }
       case 'textDocument/semanticTokens/full': {
         const text = docs.get(p.textDocument?.uri);

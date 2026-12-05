@@ -164,6 +164,7 @@ const PANES = [
   { pane: 'FindPane', props: { doc: DOC, onJump: nothing, onReplace: () => ({ replaced: 0 }) } },
   { pane: 'ShortcutsPanel', props: { onClose: nothing } },
   { pane: 'GotoPalette', props: { view, onJump: nothing, onClose: nothing } },
+  { pane: 'CommandPalette', props: { recent: ['download:markdown'], onRun: nothing, onClose: nothing } },
   { pane: 'LinkPicker', props: { targets: [{ kind: 'heading', label: 'Tides', detail: '#tides', href: '#tides' }, { kind: 'doc', label: 'Ports', detail: './ports.json', href: './ports.json' }], words: 'tide', onPick: nothing, onClose: nothing } },
   { pane: 'ImportNotices', props: { notes: { name: 'harbour.html', source: '<p>one</p>\n<blink>two</blink>\n', notices: [{ code: 'dropped', path: '/blocks/0', line: 2 }, { code: 'dropped', path: '/blocks/1' }] }, onJump: nothing } },
   { pane: 'SettingsPane', props: { text: SETTINGS_TEXT, settings: readSettings(SETTINGS_TEXT), onText: nothing, say: nothing } },
@@ -176,6 +177,8 @@ const PANES = [
   { pane: 'ImagesPane', props: { doc: { blocks: [{ type: 'image', src: 'https://example.com/harbour.png', alt: 'IMG_01.png', width: 640, height: 480 }, { type: 'figure', caption: 'The harbour at noon', child: { type: 'image', src: 'pics/boats.png' } }] }, onSetAlt: nothing, onPick: nothing } },
   { pane: 'BlockForm', props: { doc: DOC, path: '/blocks/4', onSet: nothing, onChange: nothing, onJump: nothing } },
   { pane: 'TableGrid', props: { block: DOC.blocks[4], path: '/blocks/4', onChange: nothing, onJump: nothing }, page: false },
+  { pane: 'CompareOutputs', props: { view, storage: null } },
+  { pane: 'ChartGrid', props: { block: { type: 'chart', kind: 'line', caption: 'Tides', axes: { xLabels: ['Mon', 'Tue'] }, series: [{ label: 'Bergen', points: [1.2, 1.4] }, { label: 'Oslo', points: [0.3] }] }, path: '/blocks/5', onChange: nothing } },
 ];
 
 // Read aloud shows its buttons only where the browser can speak.
