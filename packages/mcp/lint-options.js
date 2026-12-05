@@ -65,7 +65,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare and lint.chartCaption, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption and lint.linkTargetMismatch, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }
@@ -79,10 +79,11 @@ const problems = lintRows;
 /**
  * The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at
  * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset);
- * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self).
+ * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self); `linkTargets(href)`
+ * the blocks of the doc sent that a relative link reaches (link-target-mismatch; #name links only when unset).
  */
-export function lintProblems(args, linkedAnchors, fileName) {
-  return problems(args.doc, { ...options(args), linkedAnchors, fileName });
+export function lintProblems(args, linkedAnchors, fileName, linkTargets) {
+  return problems(args.doc, { ...options(args), linkedAnchors, fileName, linkTargets });
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -108,10 +109,10 @@ function row({ rule, path, message }) {
  * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
  * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
- * `linkedAnchors` and `fileName` as lintProblems takes them.
+ * `linkedAnchors`, `fileName` and `linkTargets` as lintProblems takes them.
  */
-export function lintFix(args, linkedAnchors, fileName) {
-  const opts = { ...options(args), linkedAnchors, fileName };
+export function lintFix(args, linkedAnchors, fileName, linkTargets) {
+  const opts = { ...options(args), linkedAnchors, fileName, linkTargets };
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);

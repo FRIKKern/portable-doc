@@ -95,6 +95,7 @@
               "long-sentence",
               "repeated-word",
               "link-ambiguous",
+              "link-target-mismatch",
               "heading-empty",
               "heading-case",
               "insecure-link",
@@ -257,6 +258,10 @@
         "chartCaption": {
           "type": "boolean",
           "description": "true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset."
+        },
+        "linkTargetMismatch": {
+          "type": "boolean",
+          "description": "true to have link-target-mismatch warn on a #name or doc.json#name link whose words are another heading of the doc it reaches than the one it points at, a sign of a moved or renamed section. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -554,6 +559,7 @@
           "long-sentence",
           "repeated-word",
           "link-ambiguous",
+          "link-target-mismatch",
           "heading-empty",
           "heading-case",
           "insecure-link",

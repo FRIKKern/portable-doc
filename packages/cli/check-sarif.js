@@ -59,6 +59,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
   'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a #name link whose words are another heading of the doc it reaches is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -129,6 +130,12 @@ export const LINT_EXAMPLES = {
   'link-ambiguous': {
     fails: [para('Read ', link('guide.json', 'the guide'), ' first.'), para('Then ', link('tides.json', 'the guide'), '.')],
     fixed: [para('Read ', link('guide.json', 'the harbour guide'), ' first.'), para('Then ', link('tides.json', 'the tide guide'), '.')],
+  },
+  'link-target-mismatch': {
+    options: { linkTargetMismatch: true },
+    config: { lint: { linkTargetMismatch: true } },
+    fails: [heading(2, 'Tides'), para('Before you sail, see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Installation'), id: 'installation' }, para('Install the tide app.'), { ...heading(2, 'Configuration'), id: 'configuration' }, para('Choose your harbour.')],
+    fixed: [heading(2, 'Tides'), para('Before you sail, see ', link('#installation', 'Installation'), '.'), { ...heading(2, 'Installation'), id: 'installation' }, para('Install the tide app.'), { ...heading(2, 'Configuration'), id: 'configuration' }, para('Choose your harbour.')],
   },
   'heading-empty': { fails: [heading(2, 'Tides'), { type: 'heading', level: 2, content: [] }], fixed: [heading(2, 'Tides'), heading(2, 'Spring tides')] },
   'heading-case': {

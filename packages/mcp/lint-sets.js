@@ -26,7 +26,8 @@ export function summary(rows) {
  * lint on a list of { name, doc }, `args` the tool's other arguments (config already applied):
  * { docs: [{ name, problems }], summary }, the problems lint --json lists for a folder holding those
  * docs under those names; with fix: true each row is lintFix's reply for its doc under its name. linked-heading-id
- * counts the links of every doc sent, a relative one resolved from its doc's name as links --check resolves it from its file.
+ * counts the links of every doc sent, a relative one resolved from its doc's name as links --check resolves it from its file;
+ * link-target-mismatch reads the headings of the doc sent that such a link reaches.
  */
 export function lintSets(docs, size, args) {
   const sorted = named(docs, size);
@@ -34,6 +35,8 @@ export function lintSets(docs, size, args) {
   const fix = fixing(args);
   const at = (from, href) => path.posix.normalize(path.posix.join(path.posix.dirname(from), target(href)));
   const linked = anchorLinks(sorted.map(({ name, doc }) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks })), at);
-  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name), name) : { problems: lintProblems({ ...args, doc }, linked.get(name), name) }) }));
+  const byName = new Map(sorted.map(({ name, doc }) => [name, Array.isArray(doc) ? doc : doc.blocks]));
+  const targets = (name) => (href) => byName.get(at(name, href));
+  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name), name, targets(name)) : { problems: lintProblems({ ...args, doc }, linked.get(name), name, targets(name)) }) }));
   return { docs: rows, summary: summary(rows) };
 }
