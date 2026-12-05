@@ -59,6 +59,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
   'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
+  'list-sequence': [{ key: 'listSequence', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a bullet list whose items read as steps in order is named, and lint --fix makes it a numbered list.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
@@ -75,7 +76,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'future-tense']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'future-tense']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -271,6 +272,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { chartCaption: true } },
     fails: [{ type: 'chart', kind: 'line', series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { points: [0.6, 0.4, 0.5] }] }],
     fixed: [{ type: 'chart', kind: 'line', caption: 'High and low water at the harbour, in metres', axes: { xLabels: ['Mon', 'Tue', 'Wed'] }, series: [{ label: 'High water', points: [5.1, 5.4, 5.2] }, { label: 'Low water', points: [0.6, 0.4, 0.5] }] }],
+  },
+  'list-sequence': {
+    options: { listSequence: true },
+    config: { lint: { listSequence: true } },
+    fails: [{ type: 'list', items: [[text('First, check the tide table.')], [text('Then, untie the boat.')], [text('Finally, leave the harbour.')]] }],
+    fixed: [{ type: 'list', ordered: true, items: [[text('Check the tide table.')], [text('Untie the boat.')], [text('Leave the harbour.')]] }],
   },
   'future-tense': {
     options: { futureTense: true },

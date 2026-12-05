@@ -5,7 +5,8 @@
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
 // team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
-// mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a paragraph
+// mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a bullet list that
+// reads as steps (lint.listSequence) becomes a numbered list, a leading "First, " off; a paragraph
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
@@ -19,6 +20,7 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
+import { fixListSequences } from './lint-list-sequence.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
@@ -135,6 +137,7 @@ function pinLinked(blocks, counts) {
  * `prose` { format, lang, quotes, dash, futureTense }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that
  * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography); lint.futureTense true:
  * "will <verb>" after you, we, they or a singular subject written in the present (future-tense);
+ * `prose` { listSequence, kind }, lint.listSequence and the doc's meta.kind: each bullet list that reads as steps made numbered (list-sequence);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
  * `left` holds the vague links left, with why.
  */
@@ -174,6 +177,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   if (words.length) keepAnchors(blocks, before);
   // After the word fixes, so their paths into the list's item are the doc's as given; the paragraph keeps the list's path.
   const lists = skip.has('list-single-item') ? [] : fixSingleItemLists(blocks);
+  // In place too, at the same path: with prose.listSequence true, a bullet list that reads as steps becomes a numbered one.
+  if (!skip.has('list-sequence')) for (const fix of fixListSequences(blocks, prose.listSequence, { kind: prose.kind })) lists.push(fix);
   const headings = [];
   const empty = [];
   eachBlock(blocks, (b, path) => {
