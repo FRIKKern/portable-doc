@@ -130,6 +130,7 @@
               "latin-abbreviations",
               "api-endpoint-params",
               "video-captions",
+              "link-empty",
               "alt-long",
               "terms"
             ]
@@ -655,6 +656,7 @@
           "latin-abbreviations",
           "api-endpoint-params",
           "video-captions",
+          "link-empty",
           "alt-long",
           "terms"
         ]
