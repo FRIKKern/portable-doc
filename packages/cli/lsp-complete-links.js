@@ -121,9 +121,9 @@ export function linkCompleter(roots = () => []) {
       if (hash >= 0) {
         const address = typed.slice(0, hash);
         if (!/\.json$/i.test(address)) return null;
-        // Only a doc inside the workspace folder the open doc is in (its own folder outside one).
+        // Only a doc inside a workspace folder (the one it lies in, else the open doc's), else the open doc's own folder.
         const at = path.resolve(here, address);
-        const root = roots().find((r) => under(r, path.resolve(file))) ?? here;
+        const root = roots().find((r) => under(r, at)) ?? roots().find((r) => under(r, path.resolve(file))) ?? here;
         return list(anchorsOn(root, at).map(([key, detail]) => [`${address}${key}`, detail]), REFERENCE);
       }
       const dotted = typed.startsWith('./') || typed === '.';

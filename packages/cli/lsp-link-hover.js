@@ -31,20 +31,24 @@ const folders = new Map();
 export function forgetWikiPages() {
   folders.clear();
 }
-// A doc on disk, read only inside `root` by real path (no ../ out, no symlink out); readInside refuses one over
-// MAX_DOC_BYTES itself, so its size is not asked first.
+// A doc on disk, read only inside `root` by real path (no ../ out, no symlink out). readInside refuses one over
+// MAX_DOC_BYTES itself, so size is 0 here; a test's io gives a real size.
 const DISK = { size: () => 0, read: (file, root) => readInside(root, file, { encoding: 'utf8', max: MAX_DOC_BYTES }) };
 
-/** The workspace folder `file` lies in, of `roots`, else its own folder: what a link from it may read on disk. */
-const rootOf = (file, roots) => roots.find((r) => under(r, path.resolve(file))) ?? path.dirname(path.resolve(file));
+/**
+ * What a link from `file` to `there` may read on disk: the workspace folder of `roots` that `there` lies in (another
+ * root of a multi-root workspace too), else the one `file` lies in, else `file`'s own folder.
+ */
+const rootOf = (file, there, roots) => roots.find((r) => under(r, there)) ?? roots.find((r) => under(r, path.resolve(file))) ?? path.dirname(path.resolve(file));
 
 /** The text of the doc a link's relative path names from `file`: the open one, else from disk inside `root` when small enough; else undefined. */
-function otherText(link, file, open, io, root) {
+function otherText(link, file, open, io, roots) {
   if (!file || !/\.json$/i.test(link.file) || /^[a-z][a-z0-9+.-]*:|^\//i.test(link.file)) return undefined;
   try {
     const there = path.resolve(path.dirname(file), decodeURI(link.file));
     const opened = open(pathToFileURL(there).href);
     if (opened !== undefined) return opened;
+    const root = rootOf(file, there, roots);
     return io.size(there, root) > MAX_DOC_BYTES ? undefined : io.read(there, root);
   } catch {
     return undefined;
@@ -158,7 +162,7 @@ export function linkHover(text, position, file, open = () => undefined, io = DIS
   const range = m.range(link.start, link.end);
   const say = (value) => ({ contents: { kind: 'markdown', value }, range });
   if (wiki) return wikiHover(wiki.target, file, open, io, say);
-  const there = link.file === null ? m : model(otherText(link, file, open, io, file ? rootOf(file, roots) : null) ?? '');
+  const there = link.file === null ? m : model(otherText(link, file, open, io, roots) ?? '');
   if (!there) return null;
   return anchorHover(there, link.anchor, link.wiki, link.file === null ? '' : ` in ${md(link.file)}`, say);
 }
