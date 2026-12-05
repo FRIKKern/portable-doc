@@ -134,6 +134,7 @@ const SAMPLES = {
   replace: { base: { doc: DOC, old: 'water', new: 'juice' }, args: { type: ['paragraph'] } },
   search: { base: { docs: NAMED, query: 'water' } },
   which: { base: { docs: NAMED, words: 'small print' } },
+  suggest: { base: { docs: NAMED }, args: { min_score: [0, 0.5, 1] } },
   section: { base: { doc: DOC, id: 'start' } },
   set_doc: { base: { doc: DOC, set: { title: 'Harbour notes' } }, args: { set: [{ 'meta.lang': 'nb' }], unset: [['meta.lang']] } },
   stats: { base: { doc: DOC }, args: { docs: [NAMED], budget: [{ docWords: 1, sectionMinutes: 5 }] }, with: { docs: { doc: undefined }, top: { docs: NAMED, doc: undefined } } },
