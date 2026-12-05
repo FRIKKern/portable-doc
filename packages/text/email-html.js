@@ -9,6 +9,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
+import { docLang, routeCaption, routeStats } from './route-stats.js';
 import { texText } from './tex-text.js';
 import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
 
@@ -235,6 +236,15 @@ function taskBlock(b) {
   return head + counts + groups.map(({ label, rows }) => tag('p', S.p, `<strong>${escapeHtml(label)}</strong> (${rows.length})`) + tag('ul', S.tasks, items(rows))).join('');
 }
 
+// A route as plain text has it (route-stats.js): its caption, then its stats as a two-column table.
+// The map is dropped: a mail app draws no track, and the polyline is never written nor made a link.
+let lang = 'en';
+function route(b) {
+  const caption = routeCaption(b);
+  const rows = routeStats(b, lang).map(([k, v]) => `<tr>${tag('td', S.td, escapeHtml(k))}${tag('td', S.td, escapeHtml(v))}</tr>`);
+  return (caption ? tag('p', S.p, escapeHtml(caption)) : '') + (rows.length ? tag('table', S.table, `<tbody>${rows.join('')}</tbody>`, ' role="presentation"') : '');
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -257,6 +267,7 @@ function block(b, depth) {
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
+    case 'route': return route(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
@@ -267,5 +278,7 @@ const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join(''
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  // The doc's meta.lang, for the separators of a route's numbers, at any depth.
+  lang = docLang(doc);
   return `<div style="${S.column}">${blocks(list, 0)}</div>`;
 }

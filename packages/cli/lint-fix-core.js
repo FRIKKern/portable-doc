@@ -17,6 +17,7 @@
 // with no language gets the one its code clearly reads as; one too short or unclear is left, with why. An api-endpoint
 // method in lower case is uppercased, and a {placeholder} of its path no param names gets a path param stub.
 // A link to no address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
+// Zero-width characters, soft hyphens and bidi controls lint names in text are taken out (hidden-characters).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
@@ -33,6 +34,7 @@ import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
+import { fixHiddenChars } from './lint-hidden-chars.js';
 import { fixEmptyLinks } from './lint-link-empty.js';
 import { fixVagueLinks } from './lint-link-vague.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
@@ -149,6 +151,7 @@ function pinLinked(blocks, counts) {
  * true and lint.latinKeep: e.g., i.e., etc., vs. and cf. in English words written as plain words (latin-abbreviations);
  * `prose` { listSequence, kind }, lint.listSequence and the doc's meta.kind: each bullet list that reads as steps made numbered (list-sequence);
  * `prose` { altRedundant, altRedundantAdd, altRedundantRemove }: an alt's opening "Image of" taken off (alt-redundant);
+ * `prose` { lang }: zero-width characters, soft hyphens and bidi controls taken out of text, a bidi control kept with no lang key (hidden-characters);
  * `prose` { contractions }, lint.contractions: each contraction or written-out form written the team's way (contractions);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
  * `left` holds the vague links, code blocks and alts left, with why.
@@ -169,6 +172,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
   // Before empty paragraphs go too; a link it unwraps keeps its words, so no paragraph empties.
   const unwrapped = skip.has('link-empty') ? [] : fixEmptyLinks(blocks);
+  // Before empty paragraphs go too; it only takes characters out of words, so it moves no block.
+  const hiddenChars = skip.has('hidden-characters') ? [] : fixHiddenChars(blocks, prose);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
   // Before empty paragraphs go too; it only sets a method and adds params, so it moves no block.
@@ -227,6 +232,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of redundant.fixes) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of unwrapped) fixes.push(fix);
+  for (const fix of hiddenChars) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
   for (const fix of endpoints) fixes.push(fix);
   return { blocks, fixes, left: [...vague.left, ...code.left, ...redundant.left] };
