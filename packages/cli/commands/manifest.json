@@ -69,6 +69,8 @@
   {"name":"inventory","order":8.83,"synopsis":"<folder or file...> [-o <file>] [--format csv or json] [--columns <list>]","summary":"write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON"},
   {"name":"badge","order":8.84,"synopsis":"<folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]","summary":"write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README"},
   {"name":"watch","order":8.85,"synopsis":"[folder]","summary":"run check over a folder, then recheck each doc as it is saved"},
+  {"name":"lock","order":8.86,"synopsis":"<file>#<anchor or /blocks/n> [--section] [--reason <text>] [--date <date>] [--list]","summary":"lock a block or a whole section so its approved text cannot change silently, or list the locked blocks"},
+  {"name":"unlock","order":8.87,"synopsis":"<file>#<anchor or /blocks/n> [--section]","summary":"clear the lock and its reason from a block or a whole section"},
   {"name":"lsp","order":8.9,"synopsis":"[--stdio]","summary":"a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor"},
   {"name":"upgrade","order":9,"synopsis":"[file...] [--write] [--check] [--names]","summary":"move fields stored under old names to their current names"},
   {"name":"ids","order":9.5,"synopsis":"[file...] [-o out] [--check] [--write]","summary":"give every block without an id a stable one, or list those blocks"},
