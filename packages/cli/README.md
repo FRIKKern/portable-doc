@@ -1062,6 +1062,14 @@ $ cat notes.json | npx portable-doc render --format text
   line of the page's script, which holds no doc text, shows it, so with
   scripts off there is no button; print hides it, and nothing is stored or
   sent. `--no-print-button` leaves it out.
+- `--standalone` pages print where their web links go, so a paper or PDF
+  copy still tells readers: by default each `http` or `https` link's address
+  is printed after its words in small text, wrapping when long.
+  `--print-links endnotes` numbers each link with a superscript instead and
+  adds a Links list of the numbered addresses, in order, at the end of the
+  page; both are print only, hidden on screen. `#` links, and links whose
+  words already are the address, get nothing. `--print-links none` prints
+  no addresses.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
