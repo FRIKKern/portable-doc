@@ -17,7 +17,7 @@ async function call(args) {
 
 // A config giving every key the reader takes (lint.only aside: it cannot stand beside lint.ignore).
 const every = {
-  lint: { ignore: ['bare-url'], maxWords: 20, maxSentenceWords: 10, terms: { 'e-mail': 'email' }, headingCase: 'sentence', dictionaries: [['harbour']], words: ['portable-doc'], severity: { 'heading-jump': 'error' }, tags: ['ops'], domains: ['example.com'], dateFormat: 'iso', headingMaxWords: 10, allowHosts: ['build.internal'], maxColumns: 3, maxCellWords: 10, maxKB: 50, quotes: 'curly', dash: 'em', maxShare: 0.5, idStyle: 'kebab', sectionEmpty: true, codeLong: true, maxLines: 100 },
+  lint: { ignore: ['bare-url'], maxWords: 20, maxSentenceWords: 10, terms: { 'e-mail': 'email' }, headingCase: 'sentence', dictionaries: [['harbour']], words: ['portable-doc'], severity: { 'heading-jump': 'error' }, tags: ['ops'], domains: ['example.com'], dateFormat: 'iso', headingMaxWords: 10, allowHosts: ['build.internal'], maxColumns: 3, maxCellWords: 10, maxKB: 50, quotes: 'curly', dash: 'em', maxShare: 0.5, idStyle: 'kebab', sectionEmpty: true, codeLong: true, maxLines: 100, calloutOveruse: true, maxCalloutsPerSection: 3, maxCalloutShare: 0.25 },
   exclude: ['drafts/**'],
   format: { canonical: true },
   budget: { docWords: 1, docMinutes: 1, sectionWords: 1, sectionMinutes: 1, paths: { 'reference/': { docWords: 2 } } },
