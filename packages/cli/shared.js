@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { closest, distance } from './closest.js';
 import { PRINT_BUTTON, PRINT_BUTTON_STYLE, PRINT_SCRIPT } from './render-print-button.js';
+import { TARGET_STYLE } from './target-highlight.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
@@ -319,6 +320,7 @@ const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; pa
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
+ * Every page marks the section a link pointed to (target-highlight.js), screen only.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
@@ -338,6 +340,9 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 ${PAGE_PRINT_STYLE}
+</style>
+<style>
+${TARGET_STYLE}
 </style>
 ${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
