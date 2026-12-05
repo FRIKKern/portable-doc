@@ -35,6 +35,7 @@ import { TABLE_SCRIPT, TABLE_STYLE, markTables, metaTableTools } from '../render
 import { ZOOM_SCRIPT, ZOOM_STYLE, markImages, metaImageZoom } from '../render-image-zoom.js';
 import { addSrcset } from '../render-srcset.js';
 import { NOTE_SCRIPT, NOTE_STYLE, markNotes } from '../render-note-popovers.js';
+import { CITE_SCRIPT, CITE_STYLE, entryAttributes, linkEntries, markEntries } from '../render-cite-popovers.js';
 import { STEP_SCRIPT, STEP_STYLE, stepBlocks, wantsStepChecks } from '../render-step-checks.js';
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
@@ -59,7 +60,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -147,6 +148,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --references <doc>    with --cite: the references doc, inside the doc's folder; else the one
                         portable-doc.json's "references" names
   --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
+  --no-cite-popovers    with --cite and --standalone: markers only link to their entry, with no popover
+                        showing the reference in place; the References section is there either way
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -156,7 +159,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -179,6 +182,7 @@ export async function run(args, io) {
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
   if (opts.imageZoom && (!opts.standalone || format !== 'html')) throw new UsageError('--image-zoom is for --format html --standalone');
   if (opts.noNotePopovers && (!opts.standalone || format !== 'html')) throw new UsageError('--no-note-popovers is for --format html --standalone');
+  if (opts.noCitePopovers && (!opts.standalone || format !== 'html' || opts.cite === undefined)) throw new UsageError('--no-cite-popovers is for --cite with --format html --standalone');
   if (opts.noStepChecks && (!opts.standalone || format !== 'html')) throw new UsageError('--no-step-checks is for --format html --standalone');
   if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
   for (const [flag, on] of [['--breadcrumbs', opts.breadcrumbs], ['--no-breadcrumbs', opts.noBreadcrumbs]]) {
@@ -260,10 +264,13 @@ export async function run(args, io) {
     doc = cut.doc;
   }
   let bibliography;
+  let entries = null;
   if (opts.cite !== undefined) {
     const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name);
     if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
     ({ doc, bibliography } = cited);
+    // In HTML each References entry gets its id, so the markers' links land on it.
+    if (format === 'html' && cited.entries > 0) ({ doc, ids: entries } = markEntries(doc, cited.entries));
   }
   let resolve = null;
   if (opts.wikilinks !== undefined) {
@@ -301,7 +308,7 @@ export async function run(args, io) {
     const resume = opts.standalone && wantsResume(doc) ? resumeParts() : null;
     // A long page gets a fixed Back to top link and Back to contents links (meta.backToTop true or false decides).
     const backToTop = opts.standalone && wantsBackToTop(doc) ? backToTopParts() : null;
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve) });
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined || search !== null || progress !== null || resume !== null, wikilink: resolve && htmlWikilink(resolve), blockAttributes: entries && entryAttributes });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     // --table-tools, else the doc's meta.tableTools, marks tables for the page's one table script.
     out = opts.standalone && (opts.tableTools || metaTableTools(doc)) ? markTables(r.html) : r.html;
@@ -314,6 +321,9 @@ export async function run(args, io) {
     // Each [n] marker whose note is listed links to it and shows the note in a popover on hover, focus or a tap.
     const notes = opts.standalone && !opts.noNotePopovers ? markNotes(out) : { html: out, count: 0 };
     out = notes.html;
+    // With --cite each marker links to its entry, and on a standalone page shows it in a popover on hover, focus or a tap.
+    const cites = entries ? linkEntries(out, entries, { popovers: opts.standalone && !opts.noCitePopovers }) : { html: out, count: 0 };
+    out = cites.html;
     // Each step of a steps block gets a checkbox the reader ticks off, kept in their browser (meta.stepChecks false stops it).
     const stepChecks = opts.standalone && !opts.noStepChecks && wantsStepChecks(doc) && stepBlocks(out) > 0;
     const footer = opts.noFooter || (!opts.standalone && template === undefined) ? { updated: '', editUrl: '', html: '' } : footerFor(doc, files[0] ?? '-', { title: titleOf(doc, files[0]), url: pageUrl(opts.baseUrl, output) ?? '' });
@@ -335,9 +345,9 @@ export async function run(args, io) {
       // Back to top has no script; it goes first so its anchor tops the page.
       const extras = [backToTop, crumbs, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
-      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, stepChecks && STEP_SCRIPT].filter(Boolean);
+      const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
-      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, stepChecks && STEP_STYLE].filter(Boolean).join('\n');
+      const styled = [head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE].filter(Boolean).join('\n');
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
@@ -950,6 +960,16 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`references\` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. \`--latex-bib\` with
   \`--format latex\` writes \`\\cite{key}\` and a \`\\bibliography{refs}\` line instead.
+- \`--cite\` on a \`--format html --standalone\` page shows each marker's
+  reference in place: hovering over \`[1]\` or \`(Knuth 1984)\`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (\`role="tooltip"\`, named by
+  the marker's \`aria-describedby\`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. \`--no-cite-popovers\` leaves the plain links.
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
