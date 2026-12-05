@@ -118,9 +118,9 @@ const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
  * it names a form for renamed with the doc's links to it, and over a folder (`moves`, as idMoves gives) the links to other docs' ids moved;
  * `quotes` and `dash` lint.quotes and lint.dash (typography); `listSequence` lint.listSequence (list-sequence); `headingRepeatsTitle` lint.headingRepeatsTitle, a first heading that
  * only repeats the title removed unless `titleLinked` (the links of its folder), else `linkedAnchors`, else the doc's own #name links reach it; `futureTense` lint.futureTense (future-tense);
- * `latinAbbreviations` and `latinKeep` latin-abbreviations' keys.
+ * `latinAbbreviations` and `latinKeep` latin-abbreviations' keys; `contractions` lint.contractions (contractions).
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence, headingRepeatsTitle, titleLinked, futureTense, latinAbbreviations, latinKeep } = {}, ids = {}) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence, headingRepeatsTitle, titleLinked, futureTense, latinAbbreviations, latinKeep, contractions, altRedundant, altRedundantAdd, altRedundantRemove } = {}, ids = {}) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -134,7 +134,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   // Ids next: a rename moves no block either, and linked-heading-id below then pins the links' anchors as they are.
   for (const f of fixIdStyle(Array.isArray(input.doc) ? input.doc : input.doc.blocks, ids.style, skip).fixes) fixes.push(f);
   for (const f of relinkIds(input.doc, file, ids.moves, skip)) fixes.push(f);
-  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, futureTense, latinAbbreviations, latinKeep, listSequence, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind };
+  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, futureTense, latinAbbreviations, latinKeep, listSequence, contractions, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind, altRedundant, altRedundantAdd, altRedundantRemove };
   const fixed = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates, titleFrom(file));
   for (const f of fixed.fixes) fixes.push(f);
   // After fixDoc, so its path is the doc's as given: the heading it removes is the first block.

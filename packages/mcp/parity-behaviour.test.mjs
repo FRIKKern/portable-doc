@@ -157,6 +157,7 @@ const PAIRS = {
     cli_: fileless, tool_: (r) => r.moved },
   rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],
     cli_: (r) => r.changed.map(({ file, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.changed },
+  badge: { cli: [site, '--metric', 'problems'], text: true, tool: { docs, metric: 'problems' }, shape: ['wrapped'], tool_: (r) => r.svg },
   render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
     cli_: fileless, tool_: (r) => r.changes },
@@ -201,6 +202,7 @@ const INTENDED = {
   history: 'history reads the commits of a file in a git repository and the tool the versions it is sent; history-tool.test.mjs compares the tool\'s rows with history --json over commits of the same versions',
   blame: 'blame reads a file\'s git history and the tool the versions sent to it; blame-tool.test.mjs commits the same versions to a repo and compares blame --json with the tool\'s labels',
   config: 'config reads portable-doc.json and the files it extends from a folder and the tool the objects sent to it; config-tool.test.mjs writes the same objects to a folder and compares config --json with the tool\'s settings',
+  cards: 'cards writes its block into the landing doc of the folder it reads; cards-tool.test.mjs writes the same docs to a fresh folder and compares the block cards writes with the tool\'s',
   book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
 };
 
