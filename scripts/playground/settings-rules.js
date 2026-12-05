@@ -6,6 +6,7 @@ import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
+import { CONTRACTION_STYLES } from '../../packages/cli/lint-contractions.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
@@ -33,6 +34,7 @@ export const RULE_OPTIONS = {
   'callout-overuse': [{ key: 'calloutOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxCalloutsPerSection', kind: 'number' }, { key: 'maxCalloutShare', kind: 'number' }],
   'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
   'list-sequence': [{ key: 'listSequence', kind: 'switch', choices: ['true', 'false'] }],
+  contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

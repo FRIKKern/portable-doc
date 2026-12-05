@@ -115,9 +115,9 @@ const titleFrom = (file) => (file === '-' ? undefined : (to, name) => {
  * `linkedAnchors` as fixDoc takes it; `tags` the allowed tags (lint.tags), each other one with a clear closest renamed to it;
  * `dateFormat` lint.dateFormat, each date that reads one way only written in it; `ids` { style, moves }, lint.idStyle, each id
  * it names a form for renamed with the doc's links to it, and over a folder (`moves`, as idMoves gives) the links to other docs' ids moved;
- * `quotes` and `dash` lint.quotes and lint.dash (typography); `listSequence` lint.listSequence (list-sequence).
+ * `quotes` and `dash` lint.quotes and lint.dash (typography); `listSequence` lint.listSequence (list-sequence); `contractions` lint.contractions (contractions).
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence } = {}, ids = {}) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false, linkedAnchors = undefined, tags = undefined, dateFormat = undefined, { quotes, dash, listSequence, contractions } = {}, ids = {}) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -131,7 +131,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase, foot
   // Ids next: a rename moves no block either, and linked-heading-id below then pins the links' anchors as they are.
   for (const f of fixIdStyle(Array.isArray(input.doc) ? input.doc : input.doc.blocks, ids.style, skip).fixes) fixes.push(f);
   for (const f of relinkIds(input.doc, file, ids.moves, skip)) fixes.push(f);
-  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, listSequence, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind };
+  const dates = { format: dateFormat, lang: Array.isArray(input.doc) ? undefined : input.doc.meta?.lang, quotes, dash, listSequence, contractions, kind: Array.isArray(input.doc) ? undefined : input.doc.meta?.kind };
   const fixed = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes, linkedAnchors, dates, titleFrom(file));
   for (const f of fixed.fixes) fixes.push(f);
   if (target.dryRun) return { ...input, before };

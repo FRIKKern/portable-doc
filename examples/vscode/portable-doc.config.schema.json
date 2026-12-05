@@ -123,6 +123,7 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "contractions",
               "alt-long",
               "terms"
             ]
@@ -262,6 +263,14 @@
         "listSequence": {
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
+        },
+        "contractions": {
+          "enum": [
+            "use",
+            "avoid",
+            "consistent"
+          ],
+          "description": "The contraction style contractions holds a doc to: use (don't), avoid (do not) or consistent (the doc's own majority); lint --fix writes it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -587,6 +596,7 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "contractions",
           "alt-long",
           "terms"
         ]
