@@ -24,12 +24,14 @@ const LIMITS = {
 // Writers that miss their budget or grow faster than near-linear today, each [writer, why, task id].
 // This list only shrinks: a row whose writer now passes fails, so it is dropped when its writer is fixed.
 const EXCUSED = [];
-// Under this many ms on the bigger doc, the growth check passes: a few ms of noise is no square.
-const FLOOR_MS = 100;
+// Under this many ms on the bigger doc, the growth check passes: a ratio judged on tens of ms sits
+// inside one collection pause on a busy runner (HTML once took 47 ms then 143 ms with no change), and
+// a square under it is cheap at this size. Over it, each doc's budget still holds the writer.
+const FLOOR_MS = 300;
 const GROWTH = 3;
 // Rounds of the growth check before it fails, the best time of each size kept: a collection pause
 // (CPU time counts the collector's threads) can slow one run, a square slows every one.
-const ROUNDS = 3;
+const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
 const cpuMs = (work) => {
