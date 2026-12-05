@@ -32,7 +32,7 @@ function contentOf(block) {
 }
 
 /** The first words of a block's text, quoted, "…" when there are more. */
-function firstWords(block) {
+export function firstWords(block) {
   const words = [];
   const stack = [block];
   while (stack.length && words.length <= WORDS) {

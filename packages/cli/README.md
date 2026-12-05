@@ -114,6 +114,8 @@ published before `@portable-doc/cli`.
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`lock <file>#<anchor or /blocks/n> [--section] [--reason <text>] [--date <date>] [--list]`](#lock) | lock a block or a whole section so its approved text cannot change silently, or list the locked blocks |
+| [`unlock <file>#<anchor or /blocks/n> [--section]`](#unlock) | clear the lock and its reason from a block or a whole section |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -4613,6 +4615,39 @@ is the page's file when it was written; `time` is when, in ISO form.
 ```json
 {"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
 ```
+
+## Lock
+
+```console
+$ npx portable-doc lock guide.json#install --section --reason "approved by counsel" --date 2026-12-01
+guide.json: locked install, 2 blocks (approved by counsel, 2026-12-01)
+$ npx portable-doc lock --list guide.json
+guide.json /blocks/2 "Install": approved by counsel (2026-12-01)
+guide.json /blocks/3 "Install the CLI with npm, then run check…": approved by counsel (2026-12-01)
+```
+
+Legal and policy text, once approved, should not change in passing. `lock`
+sets `locked: true` on the block named after the doc by its `#anchor`, its
+id or its block path (`guide.json#/blocks/4`), and with `--section` on the
+heading and every block of its section, cut as `section` cuts it.
+`--reason` keeps why in the doc's `meta.locks`, by block id (by block path
+for a block with no id), as `{ reason, date }` (`--date`, else today), where
+`check --locked-changed` and the editor's hover read it. The doc is written
+back as `format` writes it. A name the doc has not exits 2 and names the
+closest. `lock --list docs` prints each locked block with its doc, path,
+first words and reason. `portable-doc unlock guide.json#install --section`
+clears the locks and their reasons.
+
+## Unlock
+
+```console
+$ npx portable-doc unlock guide.json#install --section
+guide.json: unlocked install, 2 blocks
+```
+
+Clears what `lock` set: `locked: true` on the named block, or with
+`--section` on the heading and every block of its section, and each reason
+`meta.locks` kept for them. The doc is written back as `format` writes it.
 
 ## Lsp
 
