@@ -1,0 +1,8 @@
+#title Packing
+
+* Before you go
+
+Pack **water** before *noon*; see [[https://example.com/map][the map]].
+
+ - tent
+   - pegs
