@@ -133,6 +133,8 @@ const CASES = [
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.
   ['related', 'related', { docs: DOCS.slice(0, 20), top: 10 }],
+  // Titles, aliases and headings only: the 50 docs, and at most 50 short rows back.
+  ['which', 'which', { docs: docs('which'), words: 'harbour tide', limit: 50 }],
   ['duplicates', 'duplicates', { docs: DOCS.slice(0, 20), min_words: 3, similarity: 0.5 }],
   ['redact', 'redact', { doc: DOC }],
   ['history', 'history', { versions: [{ label: 'before', doc: REVERSED }, { label: 'after', doc: DOC }] }],
