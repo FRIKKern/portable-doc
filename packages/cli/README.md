@@ -2441,6 +2441,20 @@ that the groups add up to more than the total. `--json` prints `{ by,
 groups: [{ group, docs, words, headings, links, images, minutes }], total,
 overlap }` and `--markdown` heads the first column Tag, Kind or Owner.
 They take no `--depth` and no `--since`.
+`--compare <ref>` puts the docs' totals at a git commit (a tag, a branch)
+beside the totals now, for a release note: docs, words, reading minutes,
+top-level titled sections, images and links, each with its value before and
+after, the change and the change in percent (`new` from nothing). With
+`--by folder` (and `--depth N`) each folder gets its own table first,
+then the total's. `--json` prints `{ before, after, diff }`, each
+`{ docs, words, minutes, sections, images, links }`, with
+`folders: [{ folder, before, after, diff }]` under `--by folder`. A doc
+git has not changed since the commit is counted once, from the file now; a
+changed one is read at the commit with git, run without a shell, under its
+old name when git's rename detection says it moved. Each doc now is read
+only when its real path is inside the folder given (a link that leads out
+is refused), at most 32 MiB; outside a git repository it exits 2.
+
 `--trend week` (or `month`) says whether the docs are growing, shrinking
 or rotting: at the end of each week (UTC, from Monday) or month it reads the
 last commit before that end from git, git run without a shell, and counts the

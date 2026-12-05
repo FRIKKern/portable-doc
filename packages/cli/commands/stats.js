@@ -14,6 +14,7 @@ import { statsTable } from '../stats-markdown.js';
 import { authorLines, authorRows, statsAuthors } from '../stats-authors.js';
 import { folderLines, folderOf, folderTable, grouped, sinceFolderLines, sinceFolderTable, sinceFolders } from '../stats-folders.js';
 import { GROUP_BYS, groupsOf, overlapNote, overlaps } from '../stats-groups.js';
+import { compareText, statsCompare } from '../stats-compare.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
 import { MAX_PERIODS, PERIODS, sinceDate, statsTrend, trendTable } from '../stats-trend.js';
 import { UsageError, jsonText, load, number, parseArgs } from '../shared.js';
@@ -25,7 +26,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--by folder|tag|kind|owner [--depth N]] [--authors [--by-doc] [--emails]] [--trend week|month [--since date] [--problems]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--compare ref] [--by folder|tag|kind|owner [--depth N]] [--authors [--by-doc] [--emails]] [--trend week|month [--since date] [--problems]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -48,6 +49,12 @@ ${PICK_USAGE}
                was, then, now, delta }], total }, --markdown a table for release notes (not with
                --csv, --sections, --readability, --top or --near; up to 10000 docs a side)
   --all        with --since, list the docs that did not change too
+  --compare ref  the docs' totals at that git commit and now: docs, words, minutes, sections (top-level,
+               titled), images and links, each before, after, change and percent; with --by folder a
+               table per folder first; --json { before, after, diff } (with folders: [{ folder, before,
+               after, diff }]); a doc git has not changed since is read once, now; a doc whose real path
+               is outside the folder given (a link out) is refused (not with --csv, --markdown,
+               --sections, --readability, --top, --near, --since, --authors or --by tag, kind or owner)
   --by folder  one line per folder instead of per doc, most words first: its docs, words, headings,
                links, images and minutes, then a total line; --json { by, depth, folders: [{ folder,
                docs, words, ... }], total }, --markdown a table; with --since each folder's then, now
@@ -81,9 +88,9 @@ ${PICK_USAGE}
 With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
 shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
-Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since, --trend or --authors not in a git repository or no such commit.`;
+Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since, --compare, --trend or --authors not in a git repository or no such commit.`;
 
-export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=', '--trend': 'trend=', '--problems': 'problems' };
+export const flags = { ...PICK_FLAGS, '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--compare': 'compare=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=', '--trend': 'trend=', '--problems': 'problems' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 export function total(list) {
@@ -164,10 +171,27 @@ async function runSince(files, opts, io) {
   return result.failed ? 2 : 0;
 }
 
+// --compare: the docs' totals at a git commit and now, overall and with --by folder per folder.
+async function runCompare(files, opts, io) {
+  const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'since', 'all', 'authors'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  if (other) throw new UsageError(`--compare cannot be used with --${other}`);
+  if (opts.by !== undefined && opts.by !== 'folder') throw new UsageError(`--compare cannot be used with --by ${opts.by}`);
+  if (!files.length || files.includes('-')) throw new UsageError('--compare reads files and folders in a git repository, not stdin: give one');
+  const inputs = files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
+  const result = await statsCompare(opts.compare, files, inputs, io, opts.by === 'folder' ? opts.levels : undefined);
+  if (result.error) {
+    io.stderr(`${result.error}\n`);
+    return 2;
+  }
+  const { failed, ...counts } = result;
+  io.stdout(opts.json ? jsonText(counts) : compareText(counts, opts.compare));
+  return failed ? 2 : 0;
+}
+
 // --trend: the docs' size (and with --problems their problems) at the end of each week or month, from git.
 async function runTrend(files, opts, io) {
   if (!PERIODS.includes(opts.trend)) throw new UsageError(`--trend takes week or month, not "${shown(opts.trend)}"`);
-  const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'authors', 'by', 'all'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'authors', 'by', 'all', 'compare'].find((k) => opts[k] !== undefined && opts[k] !== false);
   if (other) throw new UsageError(`--trend cannot be used with --${other}`);
   if (!files.length || files.includes('-')) throw new UsageError('--trend reads files and folders in a git repository, not stdin: give one');
   const since = opts.since === undefined ? undefined : sinceDate(opts.since);
@@ -221,6 +245,7 @@ export async function run(args, io) {
   if ((opts.byDoc || opts.emails) && !opts.authors) throw new UsageError(`${opts.byDoc ? '--by-doc' : '--emails'} goes with --authors`);
   if (opts.by !== undefined) checkBy(files, opts);
   else if (opts.depth !== undefined) throw new UsageError('--depth goes with --by folder');
+  if (opts.compare !== undefined) return runCompare(files, opts, io);
   if (opts.authors) return runAuthors(files, opts, io);
   if (opts.since !== undefined) return runSince(files, opts, io);
   const config = opts.noConfig ? null : readConfig();
@@ -408,6 +433,20 @@ that the groups add up to more than the total. \`--json\` prints \`{ by,
 groups: [{ group, docs, words, headings, links, images, minutes }], total,
 overlap }\` and \`--markdown\` heads the first column Tag, Kind or Owner.
 They take no \`--depth\` and no \`--since\`.
+\`--compare <ref>\` puts the docs' totals at a git commit (a tag, a branch)
+beside the totals now, for a release note: docs, words, reading minutes,
+top-level titled sections, images and links, each with its value before and
+after, the change and the change in percent (\`new\` from nothing). With
+\`--by folder\` (and \`--depth N\`) each folder gets its own table first,
+then the total's. \`--json\` prints \`{ before, after, diff }\`, each
+\`{ docs, words, minutes, sections, images, links }\`, with
+\`folders: [{ folder, before, after, diff }]\` under \`--by folder\`. A doc
+git has not changed since the commit is counted once, from the file now; a
+changed one is read at the commit with git, run without a shell, under its
+old name when git's rename detection says it moved. Each doc now is read
+only when its real path is inside the folder given (a link that leads out
+is refused), at most 32 MiB; outside a git repository it exits 2.
+
 \`--trend week\` (or \`month\`) says whether the docs are growing, shrinking
 or rotting: at the end of each week (UTC, from Monday) or month it reads the
 last commit before that end from git, git run without a shell, and counts the
