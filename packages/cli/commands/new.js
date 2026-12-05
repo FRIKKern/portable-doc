@@ -155,7 +155,7 @@ export function shaped(name, title = 'Untitled', set = {}) {
 
 // Each --set, which may be given once per name, out of the arguments as { name: value }; the rest as they
 // were. It stays in flags only so a near miss such as --sett is named.
-function takeSets(args) {
+export function takeSets(args) {
   const sets = new Map();
   const rest = [];
   for (let i = 0; i < args.length; i++) {
