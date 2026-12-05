@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -114,6 +114,8 @@ published before `@portable-doc/cli`.
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`lock <file>#<anchor or /blocks/n> [--section] [--reason <text>] [--date <date>] [--list]`](#lock) | lock a block or a whole section so its approved text cannot change silently, or list the locked blocks |
+| [`unlock <file>#<anchor or /blocks/n> [--section]`](#unlock) | clear the lock and its reason from a block or a whole section |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -899,6 +901,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc becomes a directive. An expandable titled Notes is the speaker
   notes, a slide past 12 list items or 120 words goes on under its heading
   marked (continued), and an image with a width gets `w:N` in its alt text.
+- `--format markua -o chapter.md` writes the doc as Markua, the manuscript
+  markup Leanpub publishes books from: `#` headings (a level 1 heading is a
+  part, `{class: part}`, when `meta.kind` is `book`), `**` `*` `~~` marks and
+  links, an image or table with its figure's caption in a `{caption: …}` line,
+  code fences with its language and a `{title: …}` line for its file
+  name, callouts as `A>` asides for notes and `W>` `T>` `E>` `I>` blurbs for
+  warnings, tips, errors and info (`B>` for another tone), `>` quotes, lists
+  and `[^n]` footnotes. Doc text Markua would read as markup is escaped.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -1097,6 +1107,13 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
+  With `site.feedback` in `portable-doc.json`, an `email` such as
+  `"docs@example.com"` or an `issueUrl` (http, https or mailto, `{title}`,
+  `{path}`, `{url}` as above and `{answer}`, each URL-encoded),
+  the page ends, before the footer, with "Was this page helpful?" and Yes and
+  No links that open the reader's own mail client or forge, prefilled; the
+  page sends nothing and runs no script, and print hides it. Its words follow
+  `meta.lang` (en, nb, de, fr, es); `meta.feedback: false` leaves it off a doc.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -1259,6 +1276,8 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to vitepress -o site
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1343,6 +1362,31 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and `starlight-sidebar.json`, the
   `sidebar` to give `starlight()` in `astro.config.mjs` (the config is
   not written).
+- `--to gitbook` writes a GitBook space to sync from git: each doc as
+  `<name>.md` (a folder's index doc as its `README.md`, the top one the
+  space's), led by its title as a `#` heading; callouts as
+  `{% hint style="info" %}` (`warning`, `danger`, `success`), tabs and
+  code tabs as `{% tabs %}{% tab title="…" %}`, expandables as
+  `<details>`, the rest as `render --format markdown` writes it, each
+  `{%` and `{{` of the doc's words escaped; a link to a doc of the folder
+  as the relative path of its page; each local image under
+  `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
+  order, a folder's pages nested under its index doc. `import` reads the
+  pages' GitBook blocks back.
+- `--to vitepress` writes a VitePress site source (no package is installed
+  and nothing is built): each doc as `<name>.md` (an index doc as its
+  folder's page, the top one the home page), with front matter holding its
+  title and `meta.description`, led by its title as a `#` heading;
+  callouts as `::: tip`, `info`, `warning` or `danger` containers with
+  the title after, code tabs as `::: code-group` with `[label]` after each
+  fence's language, tabs as sections, expandables as `::: details`, the rest
+  as `render --format markdown` writes it; the body in a `::: v-pre`
+  container so Vue reads no `{{ }}`, each `<` of the words as `&lt;` and
+  code holding an `@include` as HTML, so VitePress imports no file; a link
+  to a doc of the folder as its clean route, `/folder/page#anchor`; each
+  local image under `public/`; and `.vitepress/sidebar.json`, the
+  `sidebar` for `.vitepress/config` in the outline's order, a folder as a
+  group (the config is not written).
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -3763,6 +3807,19 @@ a line per moved file before the rewritten addresses; `--json` adds
 `files: [{ from, to }]`. A new path inside the folder is refused, and so is
 a file already at a new path, unless `--force`.
 
+Docs ordered by name prefixes (`01-intro.json`, `02-setup.json`) need
+every later file renamed, and its links fixed, when one is inserted.
+`rename <folder> --number` renames each doc right in the folder (not
+`index.json`), and each subfolder whose name starts with a number, to
+`01-`, `02-` and on in reading order, keeping the rest of each name:
+first in the order the folder's `index.json` links them, then by their old
+number, then the unnumbered docs by title. `--width 3` gives `001-`. The
+moves are ordered so none lands on a name still in use (two docs swapping
+names go by a spare name), use `git mv` where git tracks the file, and
+rewrite every address and file-name `[[wikilink]]` to a renamed doc as a
+move does. A name it would take that another file holds is refused.
+`--dry-run` prints the renames and rewrites and writes nothing.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
@@ -4600,6 +4657,39 @@ is the page's file when it was written; `time` is when, in ISO form.
 ```json
 {"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
 ```
+
+## Lock
+
+```console
+$ npx portable-doc lock guide.json#install --section --reason "approved by counsel" --date 2026-12-01
+guide.json: locked install, 2 blocks (approved by counsel, 2026-12-01)
+$ npx portable-doc lock --list guide.json
+guide.json /blocks/2 "Install": approved by counsel (2026-12-01)
+guide.json /blocks/3 "Install the CLI with npm, then run check…": approved by counsel (2026-12-01)
+```
+
+Legal and policy text, once approved, should not change in passing. `lock`
+sets `locked: true` on the block named after the doc by its `#anchor`, its
+id or its block path (`guide.json#/blocks/4`), and with `--section` on the
+heading and every block of its section, cut as `section` cuts it.
+`--reason` keeps why in the doc's `meta.locks`, by block id (by block path
+for a block with no id), as `{ reason, date }` (`--date`, else today), where
+`check --locked-changed` and the editor's hover read it. The doc is written
+back as `format` writes it. A name the doc has not exits 2 and names the
+closest. `lock --list docs` prints each locked block with its doc, path,
+first words and reason. `portable-doc unlock guide.json#install --section`
+clears the locks and their reasons.
+
+## Unlock
+
+```console
+$ npx portable-doc unlock guide.json#install --section
+guide.json: unlocked install, 2 blocks
+```
+
+Clears what `lock` set: `locked: true` on the named block, or with
+`--section` on the heading and every block of its section, and each reason
+`meta.locks` kept for them. The doc is written back as `format` writes it.
 
 ## Lsp
 

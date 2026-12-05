@@ -13,7 +13,7 @@ import { HEADING_FORMS } from '../../packages/cli/lint-heading-form.js';
 /**
  * Each rule's options: its lint key and how the table edits it: `number` a number (a whole one but for lint.maxShare), `choice` one of
  * `choices` ('' leaves it unset), `switch` true or false as one of its `choices`, `list` words split at commas and line breaks, `dictionary` a pasted word
- * list, `text` the words as typed (lint.idStyle: kebab, snake or a regular expression), one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
+ * list, `text` the words as typed (lint.idStyle: kebab, snake or a regular expression), one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, and lint.bannedWords, a list of entries, are edited in the text.
  */
 export const RULE_OPTIONS = {
   'long-paragraph': [{ key: 'maxWords', kind: 'number' }],
@@ -46,6 +46,7 @@ export const RULE_OPTIONS = {
   'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
   'heading-form': [{ key: 'headingForm', kind: 'choice', choices: HEADING_FORMS }],
+  'equation-description': [{ key: 'equationDescription', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

@@ -308,6 +308,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
 | `marp` | a Marp slide deck in Markdown, a slide per section, with speaker notes | `.md` | `writers/marp.js` | no | yes |
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
+| `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -363,8 +364,10 @@ expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; a heatmap as a table
 of its labels and values, with marginals its totals; a task board or task
 list's stored snapshot as a bold label per status over its tasks, ☑ when done,
-else ☐; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+else ☐; agent chat blocks as a transcript (a plan or question a card with its
+status label, Approved or Pending, todos a checklist, an approval one line of
+tool, summary and outcome, a tool diff its rows in a `<pre>`); another block
+reads as a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
@@ -1800,6 +1803,10 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `man` | roff man page | `.man`, `.1`, `.2`, `.3`, `.4`, `.5`, `.6`, `.7`, `.8` | `formats/man.js` | yes |
+| `moinmoin` | MoinMoin wiki page | `.moin` | `formats/moinmoin.js` | yes |
+| `fountain` | Fountain screenplay | `.fountain`, `.spmd` | `formats/fountain.js` | yes |
+| `muse` | Emacs Muse text | `.muse` | `formats/muse.js` | yes |
+| `vimwiki` | VimWiki page | `.vimwiki` | `formats/vimwiki.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |

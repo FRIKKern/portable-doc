@@ -517,13 +517,14 @@ export async function run(args, given) {
     return each.length === 1 ? each[0] : JSON.stringify(each);
   };
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
+  // A lint row keeps the severity lint.severity gives its rule, else the rule's own (banned-words is an error).
   const rowsOf = (d, check) => {
     const fresh = (found) => RUN[check](d.file, d.doc, d.options, found);
     // lint's section rules run on the sections the cache has no problems for (counted apart from RUN's runs).
     const part = check === 'lint' ? (blocks) => lintDoc(d.file, d.doc, d.options, undefined, blocks) : undefined;
     // image-size reads the image files, and master the master docs, whose bytes the cache does not key on.
     const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh, part) : fresh());
-    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
+    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && (d.options.severity?.[p.rule] ?? p.severity) ? { severity: d.options.severity?.[p.rule] ?? p.severity } : {}) }));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
   const stream = ndjson ? streamOf({ io, sources, wanted, fails, baselineFile, before: newSince ? printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources) : null }) : null;

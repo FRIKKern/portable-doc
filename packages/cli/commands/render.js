@@ -13,6 +13,7 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { languageParts, versionsOf } from '../page-languages.js';
+import { feedbackFor } from '../page-feedback.js';
 import { footerFor } from '../page-footer.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
@@ -392,7 +393,7 @@ export async function run(args, io) {
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, cites.count > 0 && CITE_SCRIPT, stepChecks && STEP_SCRIPT, folded.count > 0 && FOLD_SCRIPT, tabbed && TABS_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
       const styled = [head, languages?.head, ...extras.map((x) => x.style), tables && TABLE_STYLE, zoomed.count > 0 && ZOOM_STYLE, notes.count > 0 && NOTE_STYLE, side.count > 0 && SIDENOTE_STYLE, cites.count > 0 && CITE_STYLE, stepChecks && STEP_STYLE, folded.count > 0 && FOLD_STYLE, tabbed && TABS_STYLE, linkStyle].filter(Boolean).join('\n');
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, printButton: !opts.noPrintButton });
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: styled, print, ...parts, theme, team, footer: footer.html, feedback: feedbackFor(doc, file, { title, url: pageUrl(opts.baseUrl, output) ?? '' }), printButton: !opts.noPrintButton });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output, themeCss: team ? `${theme}\n${team}` : theme, updated: footer.updated, editUrl: footer.editUrl });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -939,6 +940,13 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   \`--base-url\` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   \`--no-footer\` leaves the footer out.
+  With \`site.feedback\` in \`portable-doc.json\`, an \`email\` such as
+  \`"docs@example.com"\` or an \`issueUrl\` (http, https or mailto, \`{title}\`,
+  \`{path}\`, \`{url}\` as above and \`{answer}\`, each URL-encoded),
+  the page ends, before the footer, with "Was this page helpful?" and Yes and
+  No links that open the reader's own mail client or forge, prefilled; the
+  page sends nothing and runs no script, and print hides it. Its words follow
+  \`meta.lang\` (en, nb, de, fr, es); \`meta.feedback: false\` leaves it off a doc.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and

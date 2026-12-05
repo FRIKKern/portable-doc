@@ -137,6 +137,9 @@ const CASES = [
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
   // Indexes every doc's words, as search does; twenty docs, as search takes, keep it inside the default budget.
   ['related', 'related', { docs: DOCS.slice(0, 20), top: 10 }],
+  // Weighs words as related does and cuts every doc into sentences too, so ten docs keep it inside the default budget;
+  // one row of at most 10 tags and a summary of at most 600 characters a doc.
+  ['suggest', 'suggest', { docs: DOCS.slice(0, 10), all: true, top: 10, min_score: 0, sentences: 10 }],
   // Titles, aliases and headings only: the 50 docs, and at most 50 short rows back.
   ['which', 'which', { docs: docs('which'), words: 'harbour tide', limit: 50 }],
   ['duplicates', 'duplicates', { docs: DOCS.slice(0, 20), min_words: 3, similarity: 0.5 }],
@@ -149,6 +152,8 @@ const CASES = [
   ['format', 'format', { doc: DOC, indent: 8 }],
   ['anchors', 'anchors', { doc: DOC, before: REVERSED }],
   ['assets', 'assets', { doc: DOC, name: 'guide/setup.json' }],
+  // The 2 MiB doc, pretty and deflated, as base64, with one of the images it names: a few MiB at most.
+  ['bundle', 'bundle', { doc: DOC, files: [{ path: 'img/0.png', data: 'iVBORw0KGgo=' }] }],
   // The 2 MiB doc alone: the reply holds at most MAX_GROUPS groups however many docs are read.
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.

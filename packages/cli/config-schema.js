@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, SITE_KEYS, FEEDBACK_KEYS, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -112,7 +112,23 @@ export function configSchema() {
           videoCaptions: { type: 'boolean', description: 'true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc\'s folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset.' },
           contractions: { enum: CONTRACTION_STYLES, description: 'The contraction style contractions holds a doc to: use (don\'t), avoid (do not) or consistent (the doc\'s own majority); lint --fix writes it. Off when unset.' },
           linkTargetMismatch: { type: 'boolean', description: 'true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as "see Installation" linking #configuration, a sign of a section moved or renamed. Off when unset.' },
+          equationDescription: { type: 'boolean', description: 'true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset.' },
           headingForm: { enum: HEADING_FORMS, description: 'The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset.' },
+          bannedWords: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['word'],
+              additionalProperties: false,
+              properties: {
+                word: { type: 'string', minLength: 1, description: 'The word or phrase, matched as whole words, case aside.' },
+                reason: { type: 'string', description: 'Why it is banned, given with each problem.' },
+                allowIn: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs of the docs it may stand in, such as "internal/**".' },
+                inCode: { type: 'boolean', description: 'true to name it in code blocks and inline code too.' },
+              },
+            },
+            description: 'The words and phrases banned-words names as an error wherever a reader meets them: text, headings, alt text, captions, link words and address paths, meta.title and meta.description. Off when unset.',
+          },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
@@ -182,6 +198,16 @@ export function configSchema() {
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
       editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
       issueUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', description: 'An http or https address of a page\'s Report a problem with this page link, {title} the doc\'s title, {path} its path from the repo\'s root and {url} the page\'s --base-url address, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}&body={url}": render --standalone shows it beside Edit this page.' },
+      site: object(SITE_KEYS, {
+        feedback: {
+          ...object(FEEDBACK_KEYS, {
+            email: { type: 'string', pattern: '^[^\\s@?#&,;:<>"]+@[^\\s@?#&,;:<>"/]+$', description: 'The address Yes and No write to: a mailto: link whose subject is the page\'s title and the answer.' },
+            issueUrl: { type: 'string', pattern: '^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)', description: 'An http, https or mailto address Yes and No open, {title} the doc\'s title, {path} its path from the repo\'s root, {url} the page\'s --base-url address and {answer} the answer, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}%20{answer}".' },
+          }, 'A "Was this page helpful?" prompt at the end of each render --standalone page, its Yes and No plain links from one of these; the page sends nothing. meta.feedback false leaves it off a doc.'),
+          minProperties: 1,
+          maxProperties: 1,
+        },
+      }, 'Settings for the pages render --standalone writes.'),
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

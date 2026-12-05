@@ -98,9 +98,10 @@ export function starlightMdx(doc, title, order) {
     if (isCodeText(node)) return walk({ ...node, value: `${key}k${codes.push(node.value) - 1}y`, marks: asList(node.marks).filter((m) => !isCode(m)) });
     return Object.fromEntries(Object.entries(node).map(([k, v]) => [esc(lf(k)), walk(v)]));
   };
-  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was.
+  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was. A table cell's line
+  // break is the writer's <br> (every < of the doc is a token here), written <br /> since MDX wants each tag closed.
   const write = (blocks) =>
-    toMarkdown({ blocks }).trimEnd().replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
+    toMarkdown({ blocks }).trimEnd().replace(/<br>/g, '<br />').replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
       const rest = lead.replace(/[^\s>]/g, ' ');
       return parts[Number(n)].split('\n').map((line, i) => (i === 0 ? lead + line : line === '' ? rest.trimEnd() : rest + line)).join('\n');
     });
@@ -119,7 +120,8 @@ export function starlightMdx(doc, title, order) {
     if (b.type === 'tabs' || b.type === 'code-tabs') {
       used.add('Tabs').add('TabItem');
       const items = asList(b.tabs).filter(isMap).map((t) => {
-        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : write([{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }]);
+        // A code tab's fence holds its code as written (a <br> in an HTML sample stays <br>), so not through write.
+        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : toMarkdown({ blocks: [{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }] }).trimEnd();
         return `<TabItem label=${attr(oneLine(t.label))}>\n${body === '' ? '' : `\n${body}\n\n`}</TabItem>`;
       });
       return `<Tabs>\n${items.join('\n')}\n</Tabs>`;

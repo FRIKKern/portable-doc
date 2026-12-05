@@ -112,6 +112,16 @@ export const isFileInside = (root, p) => {
   return real !== null && fs.statSync(real, { throwIfNoEntry: false })?.isFile() === true;
 };
 
+/**
+ * Which file `p` inside `root` is: its device and inode as one string, the same for two names of one file (a
+ * hard link, or a name in other letter case on a disk that folds case). Null when it is not a plain file there.
+ */
+export function fileIdInside(root, p) {
+  const real = insideFolder(root, p);
+  const stat = real === null ? undefined : fs.statSync(real, { bigint: true, throwIfNoEntry: false });
+  return stat?.isFile() ? `${stat.dev}:${stat.ino}` : null;
+}
+
 /** The real path of the folder `p` holds its last name in, inside `root`, and that name; throws EOUTSIDE. */
 function parentInside(root, p) {
   const at = path.resolve(root, p);
