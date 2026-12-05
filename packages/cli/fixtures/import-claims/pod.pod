@@ -1,0 +1,16 @@
+=head1 NAME
+
+Pack - fill a bag
+
+=head1 SYNOPSIS
+
+  use Pack;
+  pack(water => 1);
+
+=over
+
+=item * Pack B<water> before I<noon>.
+
+=back
+
+=cut

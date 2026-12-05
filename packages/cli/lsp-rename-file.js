@@ -6,11 +6,11 @@
 // the rest of the text stays as it is. At most MAX_RENAME_DOCS docs are read, each at most MAX_DOC_BYTES; a rename
 // whose edits would touch more than MAX_RENAME_FILES files gets no edit, only a message.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isFolder, jsonFiles } from './check.js';
 import { pointerOffsets } from './check-sarif.js';
+import { readInside } from './inside-folder.js';
 import { readConfig } from './config.js';
 import { MAX_DOC_BYTES, rewriteLinks } from './commands/rename.js';
 import { isRenderable } from './shared.js';
@@ -100,7 +100,8 @@ export function willRenameFiles(params, roots, openText = () => undefined) {
     const uri = pathToFileURL(file).href;
     let text = openText(uri);
     try {
-      if (text === undefined && fs.statSync(file).size <= MAX_DOC_BYTES) text = fs.readFileSync(file, 'utf8');
+      // Only a doc inside the workspace folder by real path (a symlink out is not read), at most MAX_DOC_BYTES.
+      if (text === undefined) text = readInside(root, file, { encoding: 'utf8', max: MAX_DOC_BYTES });
     } catch {
       text = undefined;
     }

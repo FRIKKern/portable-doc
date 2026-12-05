@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 127 changes · import reads Ruby RDoc markup (.rdoc): = headings, *bold* _italic_ +code+ and their tag forms, nested * - 1. a. lists, [label] and label:: lists, indented code, ---, {words}[url], word[url], bare and link:path links, and directives such as :include: kept as words with a notice ([#2725](https://github.com/FRIKKern/portable-doc/pull/2725))
+- **Today** · 139 changes · diff --since-approval compares a doc with its version at the newest git commit where its approval matched its content, renames followed, so an approver reads only what changed ([#2751](https://github.com/FRIKKern/portable-doc/pull/2751))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
