@@ -5,12 +5,14 @@
 import { HEADING_CASES } from '../../packages/cli/lint-case.js';
 import { DATE_FORMATS } from '../../packages/cli/lint-dates.js';
 import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
+import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
+import { CONTRACTION_STYLES } from '../../packages/cli/lint-contractions.js';
 import { profileOf, settingsText } from './settings-profile.js';
 
 /**
  * Each rule's options: its lint key and how the table edits it: `number` a number (a whole one but for lint.maxShare), `choice` one of
- * `choices` ('' leaves it unset), `list` words split at commas and line breaks, `dictionary` a pasted word
- * list, one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
+ * `choices` ('' leaves it unset), `switch` true or false as one of its `choices`, `list` words split at commas and line breaks, `dictionary` a pasted word
+ * list, `text` the words as typed (lint.idStyle: kebab, snake or a regular expression), one word per line, written as one of lint.dictionaries' lists. lint.terms, a word map, is edited in the text.
  */
 export const RULE_OPTIONS = {
   'long-paragraph': [{ key: 'maxWords', kind: 'number' }],
@@ -25,6 +27,23 @@ export const RULE_OPTIONS = {
   'image-heavy': [{ key: 'maxKB', kind: 'number' }],
   'date-format': [{ key: 'dateFormat', kind: 'choice', choices: Object.keys(DATE_FORMATS) }],
   'emphasis-overuse': [{ key: 'maxShare', kind: 'number' }],
+  'id-style': [{ key: 'idStyle', kind: 'text' }],
+  typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
+  'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
+  'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
+  'callout-overuse': [{ key: 'calloutOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxCalloutsPerSection', kind: 'number' }, { key: 'maxCalloutShare', kind: 'number' }],
+  'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
+  'list-sequence': [{ key: 'listSequence', kind: 'switch', choices: ['true', 'false'] }],
+  'footnote-overuse': [{ key: 'footnoteOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxNotesPerHundredWords', kind: 'number' }, { key: 'maxNoteWords', kind: 'number' }],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
+  'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
+  'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
+  'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
+  'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
+  contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
+  'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
+  'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
@@ -53,6 +72,7 @@ function written(kind, raw) {
   const text = raw.trim();
   if (text === '') return undefined;
   if (kind === 'number') return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : text;
+  if (kind === 'switch') return text === 'true' ? true : text === 'false' ? false : text;
   if (kind === 'list') return words(text);
   if (kind === 'dictionary') return [words(text)];
   return text;

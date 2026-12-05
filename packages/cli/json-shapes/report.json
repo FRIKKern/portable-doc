@@ -1,5 +1,5 @@
 {
-  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with stub docs, stubs; with --baseline, baselined counts; with --show-baselined, the baselined list; with --new-since, only the changed docs and their new problems, the summary with since, new and totals; with --trend, trend per period)", "type": "object",
+  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with stub docs, stubs; with --baseline, baselined counts; with --show-baselined, the baselined list; with --new-since, only the changed docs and their new problems, the summary with since, new and totals; with --trend, trend per period; with --compare, changes since a saved report)", "type": "object",
   "additionalProperties": false, "required": ["summary", "docs", "deadLinks", "orphans"],
   "properties": {
     "summary": {
@@ -38,6 +38,13 @@
     },
     "trend": {"type": "array", "items": {"type": "object", "required": ["period", "docs", "words", "sections", "problems"]}},
     "orphans": {"type": "array", "items": {"type": "string"}},
+    "changes": {
+      "type": "object", "required": ["docs", "problems", "deadLinks", "words"],
+      "properties": {
+        "docs": {"type": "object", "required": ["added", "removed"]}, "problems": {"type": "object", "required": ["new", "fixed"]},
+        "deadLinks": {"type": "object", "required": ["new", "fixed"]}, "words": {"type": "object", "required": ["before", "after", "docs"]}
+      }
+    },
     "stubs": {"type": "array", "items": {"type": "string"}},
     "baselined": {
       "type": "array",

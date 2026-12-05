@@ -38,6 +38,9 @@ toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
 hard breaks, a list; a list into a checklist and back; and a callout into its content and body
 blocks. Each keeps the block id and is offered only when the doc it gives validates.
+On a table with a head row, labels in its first column and numbers in the rest, Make a chart
+makes it a chart block as table's chart option does; on a chart, Show as table turns it back.
+A block that cannot convert (a cell that is not a number) gets the action disabled, with why.
 On a relative .json link to a doc in its folder, Convert to wikilink puts [[Title#Heading]]
 there (the file name when titles clash), the link's words as alias; on a [[page#heading]]
 that resolves, Convert to relative link puts ./page.json#anchor there with the same words.
@@ -108,8 +111,10 @@ after initialized and again for each file changed on disk. At most 5,000 docs, 5
 A folder with check --cache's .portable-doc-cache.json gives each unchanged doc's problems from it
 without checking that doc again, and keeps each doc it checks there, written at most once a minute
 and on shutdown, so the next check --cache gains too; one from another version is ignored.
-Workspace symbols find headings across the folder: each heading of a doc under it whose text holds
-the query (case and accents folded, as search folds them), with its file and line, at most 200. The
+Workspace symbols find headings, doc titles, block ids (with their type) and tags (each once, with
+its count of docs, at its first use) across the folder that match the query (case and accents
+folded, as search folds them): the name itself, then its start, a word start, anywhere, then its
+letters in order, headings and titles first on a tie, with file and line, at most 200. The
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
@@ -122,6 +127,8 @@ which returns each linking place (doc, line, link words). At most 5,000 docs, ea
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
+On a code block followed by another in its list, Compare with next code block inserts after the
+second the diff block diff --as-block gives for the two.
 An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
 overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
 due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
@@ -222,7 +229,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as \`table --to-chart\` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
@@ -300,9 +310,12 @@ under the workspace folder, each relative link to it (its \`#anchor\` kept, the 
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as \`search\` folds
-them (\`cafe\` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (\`#api\`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as \`search\`
+folds them (\`cafe\` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
@@ -322,7 +335,9 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
 the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+are counted, and a doc over 32 MiB gets none. On a code block followed by
+another in its list, Compare with next code block inserts after the second the
+\`diff\` block \`diff --as-block\` gives for the two. On a list of two or more items the actions
 Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
 \`find\` folds it, numbers by value; each item moves with its nested lists, marks and
 \`checked\` state, and an ordered list keeps its \`start\`. An unchecked item whose \`due:\` date, read

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // What a writer declares for the writers-keep tests (`keeps` in its file's keeps, in its writer file)
-// is read by them: each topic names a test (writers-keep-<topic>.test.mjs, writers-escape or
-// writers-parse), and each field is one that test takes from the writer files. A misspelt topic or field
-// would excuse nothing and so would be lost; here it fails by name.
+// is read by them: each topic names a test (writers-keep-<topic>.test.mjs, writers-escape, writers-parse
+// or writers-block-coverage), and each field is one that test takes from the writer files. A misspelt
+// topic or field would excuse nothing and so would be lost; here it fails by name.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 
 const here = new URL('./', import.meta.url);
-const fileOf = (topic) => (topic === 'escape' || topic === 'parse' ? `writers-${topic}.test.mjs` : `writers-keep-${topic}.test.mjs`);
+const fileOf = (topic) => (['escape', 'parse', 'block-coverage'].includes(topic) ? `writers-${topic}.test.mjs` : `writers-keep-${topic}.test.mjs`);
 
 /** The fields the test of `topic` takes: declared(topic, field), excusedOf(topic) for excused (or the rows field it names), readOf(topic) for unread. */
 function fieldsRead(topic) {

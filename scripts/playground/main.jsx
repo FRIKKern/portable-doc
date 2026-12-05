@@ -20,6 +20,7 @@ import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { canRegrade, headingsOf, moveSection, regradeHeading } from './outline.js';
 import { outlineSizes, summaryLine } from './outline-sizes.js';
 import { contentsOf } from './contents.js';
+import { CONTENTS_DEPTH, CONTENTS_DEPTHS, contentsButton, contentsState, insertContents, refreshContents } from './toc-button.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
@@ -33,8 +34,9 @@ import { moveAcross, undoMove } from './folder-move.js';
 import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
-import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
-import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
+import { FindPane, FORMAT_TABS, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
+import { splitView, tabView, topIndexOf, viewIn, viewTab, withView } from './share-view.js';
+import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
@@ -52,13 +54,20 @@ import { VersionsPane } from './versions-pane.jsx';
 import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { CommandPalette } from './command-pane.jsx';
+import { actionById, recentActions, rememberAction, runAction, THEME_ROWS } from './actions.js';
+import { linkEdit, linkTargets } from './link-picker.js';
+import { MARK_KEYS, markEdit } from './format-keys.js';
+import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
 import { ImagesPane } from './images-pane.jsx';
+import { CompareOutputs } from './dual-view.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
+import { moveInList, wireReorder } from './reorder.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -111,6 +120,30 @@ function viewOf(text, previous, citing = { style: '', references: null }, vars =
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// Opens the link picker on the words selected in the preview, or says how to select some.
+function linkPicker(setLinking, setStatus) {
+  const words = previewWords();
+  return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
+}
+
+// The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
+// where they start in the block's text as shown; null for no selection there.
+function previewWords() {
+  const selection = window.getSelection?.();
+  const panel = document.getElementById('pg-panel-render');
+  if (!selection || selection.isCollapsed || !selection.rangeCount || !panel || panel.hidden) return null;
+  const range = selection.getRangeAt(0);
+  const markOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(`[${BLOCK_ATTR}]`) ?? null;
+  const marked = markOf(range.startContainer);
+  if (!marked || marked !== markOf(range.endContainer) || !panel.contains(marked)) return null;
+  const before = document.createRange();
+  before.setStart(marked, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  const words = raw.trim();
+  return words ? { block: Number(marked.getAttribute(BLOCK_ATTR)), words, offset: before.toString().length + raw.length - raw.trimStart().length } : null;
 }
 
 function dropHash() {
@@ -391,7 +424,7 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
   );
 }
 
-function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null }) {
+function App({ examples, initial, startSettings, startFlavor, startCite, startSlide = null, startView = null }) {
   // The last import's { name, source, notices } for the Import notices panel; any other doc coming in clears it.
   const [importNotes, setImportNotes] = useState(null);
   // Where the editor's doc goes in Recent (recent.js): its entry id, its folder path, and `quiet`, a text
@@ -437,8 +470,15 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const sizes = useMemo(() => (view.doc ? outlineSizes(view.doc, settings.config) : null), [view.doc, settings]);
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
+  // Share's "Include my view": the open tab, the selected block and the preview's top ride in the link.
+  const [shareView, setShareView] = useState(true);
+  const outputTab = useRef(null);
+  // A link's view, put back once the doc it came with renders.
+  const linkedView = useRef(startView);
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  // The Contents button's depth for a new toc block (1 to 4).
+  const [tocDepth, setTocDepth] = useState(CONTENTS_DEPTH);
   // Scroll sync: the JSON and the Render preview keep the same top-level block at their tops, and a click
   // in the preview or a caret move in the editor picks that block in both. The toolbar turns it off, kept per viewer.
   const [syncOn, setSyncOn] = useState(() => readSync(pageStorage()));
@@ -447,6 +487,10 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  const [showCommands, setShowCommands] = useState(false);
+  const [ranLast, setRanLast] = useState(() => recentActions(pageStorage()));
+  // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
+  const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -497,6 +541,21 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!heading) return;
     headingTo.current = null;
     heading.scrollIntoView({ block: 'start' });
+  }, [view]);
+  // A share link's view: its tab opened, its block selected and its top block at the preview's top; a path gone since is left out.
+  useEffect(() => {
+    if (!linkedView.current || !view.doc) return;
+    const here = viewIn(linkedView.current, view.doc);
+    linkedView.current = null;
+    outputTab.current?.setTab(viewTab(here));
+    if (here.block) jump(here.block);
+    if (here.top) {
+      requestAnimationFrame(() => {
+        const panel = renderPanel();
+        const top = panel && !panel.hidden ? topOfBlock(topsIn(panel), topIndexOf(here.top)) : null;
+        if (top !== null) panel.scrollTop = top;
+      });
+    }
   }, [view]);
   // A folder search hit in another doc selects its heading in the JSON once that doc is in the editor.
   useEffect(() => {
@@ -570,6 +629,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         event.preventDefault();
         return setShowGoto(true);
       }
+      // Ctrl+Shift+P (Cmd+Shift+P on a Mac) opens the command palette from anywhere.
+      if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'commands') {
+        event.preventDefault();
+        return setShowCommands(true);
+      }
+      // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
+      if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
+        event.preventDefault();
+        return linkPicker(setLinking, setStatus);
+      }
+      // Ctrl+B, I, E or Shift+X (Cmd on a Mac) with words selected in the preview toggles their mark; with none, the browser's own.
+      const format = event.defaultPrevented ? null : pageActionOf(event, MAC);
+      const selected = Object.hasOwn(MARK_KEYS, format ?? '') ? previewWords() : null;
+      if (selected) {
+        event.preventDefault();
+        return formatWords.current(selected, format);
+      }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
       setShowKeys(true);
@@ -622,7 +698,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
-      const { hash: rest, flavor: linkedFlavor } = splitFlavor(splitSlide(location.hash).hash);
+      const { hash: viewless, view: linkView } = splitView(splitSlide(location.hash).hash, FORMAT_TABS);
+      const { hash: rest, flavor: linkedFlavor } = splitFlavor(viewless);
       const { hash: inner, cite: linkedCite } = splitCite(rest);
       const { hash, field } = splitSettings(inner);
       const linked = field === null ? {} : settingsFromLink(field);
@@ -631,6 +708,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
         if (linked.text) setSettingsText(linked.text);
         if (linkedFlavor !== null) setFlavor(linkedFlavor);
         if (linkedCite !== null) setCite(linkedCite);
+        if (linkView !== null) linkedView.current = linkView;
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
@@ -855,11 +933,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!take('typed', laid.text)) return;
     setStatus(laid.moved ? `Reordered keys in ${laid.moved} block${laid.moved === 1 ? '' : 's'}.` : 'Reordered the title, meta and blocks keys.');
   };
+  // What the writer is looking at, for a share link: the open output tab, the selected block and the block at the preview's top.
+  const viewNow = () => {
+    const panel = renderPanel();
+    const at = panel && !panel.hidden ? blockAtTop(topsIn(panel), panel.scrollTop) : null;
+    return { ...tabView(outputTab.current?.tab, FORMAT_TABS), block: fieldsPath ?? undefined, top: at ? `/blocks/${at.index}` : undefined };
+  };
   const share = async () => {
     const parsed = parseJson(text);
     let hash;
     try {
       hash = withFlavor(withCite(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), cite), flavor);
+      hash = withView(hash, viewNow(), { formats: FORMAT_TABS, include: shareView, base: `${location.origin}${location.pathname}${location.search}`, limit: LONG_LINK });
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -952,6 +1037,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     return linesKept.current.blocks;
   };
   const renderPanel = () => document.getElementById('pg-panel-render');
+  const refocus = useRef(null);
   const topsIn = (panel) => {
     const base = panel.getBoundingClientRect().top - panel.scrollTop;
     return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
@@ -1013,6 +1099,29 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
     setPicked(index);
   };
+  // The link picker's pick: the selected words linked through the browser's own edit, so one Undo takes it back.
+  const linkWords = (href) => {
+    const area = editor.current;
+    const at = linking;
+    setLinking(null);
+    if (!at || !area || editingMarkdown) return setStatus('Cannot link while editing as Markdown: switch to Edit as JSON first.');
+    const made = linkEdit(area.value, { ...at, href });
+    if (made.error) return setStatus(`Cannot link: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  // A formatting key's toggle on the selected words, through the browser's own edit, so one Undo takes it back.
+  const formatWords = useRef(null);
+  formatWords.current = (at, action) => {
+    const area = editor.current;
+    if (!area || editingMarkdown) return setStatus('Cannot format while editing as Markdown: switch to Edit as JSON first.');
+    const made = markEdit(area.value, { ...at, action });
+    if (made.error) return setStatus(`Cannot format: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    const { label } = MARK_KEYS[action];
+    setStatus(made.on ? `Marked “${at.words}” ${label}.` : `Took ${label} off “${at.words}”.`);
+  };
+  const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
     saveSync(pageStorage(), !syncOn);
     setSyncOn(!syncOn);
@@ -1186,6 +1295,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setMarkdownMode(null);
   };
   const editingMarkdown = markdownMode !== null && !markdownMode.asking;
+  // Move handles on the Render preview's list items and table rows (reorder.js): each move one edit
+  // through the browser's own, as the Outline's section moves, so Undo takes it back. An error, or null.
+  const moveEntry = (list, from, to) => {
+    const area = editor.current;
+    const moved = area ? moveInList(area.value, list, from, to) : { error: 'the editor is not ready' };
+    if (moved.error) return `Cannot move that: ${moved.error}.`;
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    refocus.current = moved.path;
+    return null;
+  };
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel || editingMarkdown || view.stale || view.doc === undefined) return undefined;
+    const focus = refocus.current;
+    refocus.current = null;
+    return wireReorder(panel, view.doc, { onMove: moveEntry, say: setStatus, focus, mac: MAC });
+  }, [view.html, view.doc, editingMarkdown]);
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -1197,6 +1323,48 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!take('typed', added.text)) return;
     setExampleId('');
     setStatus(`Added a ${example.label} block.`);
+  };
+  // The Contents button: a toc block added at the caret, or a stale one refreshed, as toc --write builds it,
+  // put in through the browser's own edit so Undo takes it back in one step.
+  const contents = useMemo(() => contentsState(settled), [settled]);
+  const contentsNow = contentsButton(contents);
+  const doContents = () => {
+    const area = editor.current;
+    if (!area || editingMarkdown) return;
+    const done = contents === 'stale' ? refreshContents(area.value) : insertContents(area.value, area.selectionStart, tocDepth);
+    if (done.error) return setStatus(`Cannot change the contents: ${done.error}.`);
+    replaceRange(area, done.start, done.end, done.replacement);
+    setStatus(done.status);
+  };
+  // What each row of the actions table (actions.js) does: the toolbar's buttons and the command palette run these.
+  const run = {
+    format,
+    'type-first': typeFirst,
+    share,
+    'copy-rich': () => copyAsRich(),
+    'paste-markdown': () => setPasting(!pasting),
+    'open-file': () => fileInput.current?.click(),
+    'open-folder': () => folderInput.current?.click(),
+    'scroll-sync': toggleSync,
+    shortcuts: () => setShowKeys(true),
+    contents: doContents,
+    goto: () => setShowGoto(true),
+    link: () => linkPicker(setLinking, setStatus),
+    'fix-all': () => {
+      const fixed = editingMarkdown ? { error: 'the doc is open as Markdown' } : fixLint();
+      if (fixed?.error) setStatus(`Nothing fixed: ${fixed.error}.`);
+    },
+    download: (tab) => download.current?.(tab),
+    theme: setTheme,
+  };
+  // A toolbar button drawn from its row: its name and title, unless `attrs` give a label or title of the moment.
+  const bar = (id, { label, ...attrs } = {}) => {
+    const row = actionById(id);
+    return <button type="button" title={row.title} onClick={() => runAction(id, run)} {...attrs}>{label ?? row.name}</button>;
+  };
+  const runCommand = (id) => {
+    setRanLast(rememberAction(pageStorage(), id));
+    runAction(id, run);
   };
   // Use current names: each field stored under an old name moved to its current one, through the typed way.
   const useCurrentNames = () => {
@@ -1223,26 +1391,36 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             ))}
           </select>
         </label>
-        <button type="button" onClick={format}>Format JSON</button>
-        <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
-        <button type="button" onClick={share}>Share link</button>
-        <button type="button" title="Copy the doc as rich text (HTML and plain text) to paste formatted into Google Docs, Word or an email" onClick={() => copyAsRich()}>Copy as rich text</button>
-        <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
-        <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
+        {bar('format')}
+        {bar('type-first')}
+        {bar('share')}
+        <label className="pg-pick" title="Put the open tab, the selected block and where the preview is scrolled in the share link">
+          <input type="checkbox" checked={shareView} onChange={(event) => setShareView(event.target.checked)} /> Include my view
+        </label>
+        {bar('copy-rich')}
+        {bar('paste-markdown', { 'aria-expanded': pasting })}
+        {bar('open-file')}
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
-        <button type="button" title="Open every doc in a folder, with a file list; nothing is uploaded" onClick={() => folderInput.current?.click()}>Open folder</button>
+        {bar('open-folder')}
         <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
-        <button type="button" aria-pressed={syncOn} title="Scroll the JSON and the Render preview together, and outline the block the caret is in" onClick={toggleSync}>Scroll sync</button>
-        <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
+        {bar('scroll-sync', { 'aria-pressed': syncOn })}
+        {bar('shortcuts', { 'aria-haspopup': 'dialog' })}
         <label className="pg-pick">
           <span>Theme</span>
           <select value={theme} title="Follow the system's light or dark setting, or pick one; kept in this browser" onChange={(event) => setTheme(event.target.value)}>
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
+            {THEME_ROWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
+        <span className="pg-pick">
+          {bar('contents', { 'data-state': 'contents', title: contentsNow.title, disabled: contentsNow.disabled || editingMarkdown, label: contentsNow.label })}
+          {contents === 'none' ? (
+            <select value={tocDepth} title="How many heading levels a new contents block lists" aria-label="Contents depth" onChange={(event) => setTocDepth(Number(event.target.value))}>
+              {CONTENTS_DEPTHS.map((depth) => <option key={depth} value={depth}>{depth === 1 ? '1 level' : `${depth} levels`}</option>)}
+            </select>
+          ) : null}
+        </span>
         <span className="pg-status" role="status">{status}</span>
+        {contentsNow.note ? <span className="pg-hint" data-state="contents-stale">{contentsNow.note}</span> : null}
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
             Replaced your doc. <button type="button" className="pg-show" title="Put back the doc this one replaced" onClick={undoReplace}>Undo</button>
@@ -1252,7 +1430,9 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
+      {showCommands ? <CommandPalette recent={ranLast} onRun={runCommand} onClose={() => setShowCommands(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
@@ -1462,8 +1642,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={clickRender} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} tabRef={outputTab} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
       </div>
+      <section className="pg-pane pg-compare-pane" aria-labelledby="pg-compare">
+        <h2 id="pg-compare">Compare outputs</h2>
+        <CompareOutputs view={view} flavor={flavor} />
+      </section>
     </>
   );
 }
@@ -1472,14 +1656,15 @@ async function start() {
   applyTheme(document.documentElement, storedTheme(pageStorage()), matchMedia('(prefers-color-scheme: dark)').matches);
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
   const { hash: linkHash, slide } = splitSlide(location.hash);
-  const { hash: rest, flavor } = splitFlavor(linkHash);
+  const { hash: viewless, view } = splitView(linkHash, FORMAT_TABS);
+  const { hash: rest, flavor } = splitFlavor(viewless);
   const { hash: inner, cite } = splitCite(rest);
   const { hash, field } = splitSettings(inner);
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} startSlide={slide} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} startSlide={slide} startView={initial.broken ? null : view} />);
 }
 
 start();
