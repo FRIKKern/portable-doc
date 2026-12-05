@@ -29,6 +29,7 @@ export const RULE_OPTIONS = {
   'id-style': [{ key: 'idStyle', kind: 'text' }],
   typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
   'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
+  'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
   'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 

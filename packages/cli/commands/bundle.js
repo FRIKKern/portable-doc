@@ -7,6 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { leaves, safeName, sha256 } from '../bundle-import.js';
+import { variantFiles } from '../image-variants.js';
+import { IMAGE_ENDINGS } from '../images-unused.js';
 import { addresses, target } from '../link-list.js';
 import { UsageError, isRenderable, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -63,7 +65,9 @@ export function bundleEntries(file, text, doc, { withLinked = false } = {}) {
   let total = entries.get('doc.json').length;
   for (let i = 0; i < docs.length; i++) {
     const [at, blocks] = [docs[i][0], Array.isArray(docs[i][1]) ? docs[i][1] : docs[i][1].blocks];
-    for (const { href } of addresses(blocks)) {
+    // An image's @2x and -800w variants beside it (image-variants.js) are its references too, packed after it.
+    const hrefs = addresses(blocks).map((a) => a.href);
+    for (const href of hrefs) {
       const out = (why) => notices.push({ href: at === own ? href : `${at}: ${href}`, why });
       if (/^(?:file:|[a-z]:[/\\]|[/\\](?![/\\]))/i.test(href)) {
         out('an absolute address');
@@ -100,6 +104,10 @@ export function bundleEntries(file, text, doc, { withLinked = false } = {}) {
       if (isDoc) docs.push([name, linked.doc]);
       total += got.data.length;
       entries.set(name, got.data);
+      if (IMAGE_ENDINGS.includes(path.posix.extname(name).toLowerCase())) {
+        const { density, widths } = variantFiles(path.join(root, name));
+        for (const v of [...density, ...widths]) hrefs.push(path.posix.relative(path.posix.dirname(at), path.posix.join(path.posix.dirname(name), v.name)).split('/').map(encodeURIComponent).join('/'));
+      }
     }
   }
   return { entries, notices };

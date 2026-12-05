@@ -68,6 +68,7 @@ published before `@portable-doc/cli`.
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
+| [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -106,6 +107,8 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
+| [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -871,14 +874,31 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one `<script type="application/ld+json">` for search
+  engines: a TechArticle with the `headline` (the title), `description`
+  (`meta.summary`, else `meta.description`, else the excerpt),
+  `datePublished` (`meta.date`, else the doc's first commit),
+  `dateModified` (`meta.updated`, else `meta.date`, else the footer's
+  date), `author` as a Person per `meta.author`, `inLanguage` from
+  `meta.lang` and `url` with
+  `--base-url`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  `index.json` doc's title, else its own name. Every value is JSON-escaped
+  with `<` as `\u003c`, so doc text cannot close the script; nothing is
+  fetched. `--no-structured-data` leaves it out.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
   new page (`--break-level 3` breaks before h3 too, `1` only before h1),
   no table, code block or figure is cut across pages, each page after the
-  cover is numbered at its foot, and each web link's address follows its
-  words in brackets. The print rules are inline CSS, so the page's
-  Content-Security-Policy is unchanged:
+  cover carries the title and the current h2 at its head and "page n of m"
+  at its foot, and each web link's address follows its words in brackets.
+  `--print-header` and `--print-footer` set those lines from `{title}`,
+  `{section}`, `{page}`, `{pages}` and `{date}` (the doc's
+  `meta.date`, never today): `--print-footer "{title} - {page}"`. They
+  use CSS paged media; a browser without it prints the pages without them.
+  The print rules are inline CSS, so the page's Content-Security-Policy is
+  unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--standalone --search` adds a search box at the top of the page, for a
   long manual or runbook: typing ranks the page's sections as `portable-doc
@@ -1230,6 +1250,12 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--incremental` renders again only the pages whose doc changed since the
+  last publish, or whose linked doc's title or headings did, and keeps the rest
+  as written; a changed option, `portable-doc.json` or portable-doc version
+  renders every page. The nav, sitemap, search index and tag pages are always
+  written again, and it says how many pages it rendered and skipped. The site
+  is the one a full publish writes, byte for byte.
 - `--watch` keeps the site current while `mkdocs serve` or a site server runs:
   after the first publish it watches the folder as [`watch`](#watch) does
   (saves within 150 ms count as one) and publishes each saved doc again. Only
@@ -2151,6 +2177,28 @@ $ npx portable-doc toc --check --since origin/main
 docs/guide.json: toc out of date at /blocks/1; run portable-doc toc --write
 ```
 
+## Cards
+
+```console
+$ npx portable-doc cards docs
+docs/index.json: 2 cards, written
+$ npx portable-doc cards docs --check
+docs/index.json: 2 cards, up to date
+```
+
+A landing page of cards for a folder, kept in step with it. Each doc in the
+folder and each subfolder gets one card in a `cards` block of the landing
+doc (`index.json` in the folder, or `-o`): the doc's title, its
+`meta.summary` or else its first 25 words as `excerpt` gives them, its
+`meta.image` when set, and a relative link to it. A subfolder's card takes
+the title of its `index.json`, else the folder's name. Docs with
+`meta.draft` true are left out. A missing landing doc is made, titled with
+the folder's name. The block carries `meta.generated`, so a refresh replaces
+only it: the rest of the doc, written by hand, is kept. `--depth N` lists
+docs N folders down; `--sort title` orders the cards by title, else they
+follow `meta.order`, then the path. `--check` writes nothing and exits 1
+when the block is missing or out of date, for CI.
+
 ## Tree
 
 ```console
@@ -2887,7 +2935,9 @@ JSON as a list, `--path` a line each, other formats apart by a blank line; a key
 is named on stderr with its nearest, the rest still print, and the exit is 1.
 `--format csv` prints a table or sheet block as CSV (`get report.json sales --format csv > sales.csv`):
 its head, then each row, CRLF line ends, a text cell starting with `=`, `+`, `-` or `@` given a
-leading `'` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+leading `'` so a spreadsheet shows it, not runs it. A chart prints its data: a head row of `label`
+and each series' name, then a row per point, its x label first (`table --from-csv` reads it back);
+any other block is a usage error, exit 2.
 Every other text format `render --format` writes (`latex`, `asciidoc`, `rst`, `slack` and the rest of
 its table) prints the block alone as a doc of its own, as `render` writes that doc
 (`get guide.json '#install' --format latex`); `docx` and `slides` make a file of a whole doc, so
@@ -3025,7 +3075,11 @@ cell's text or its number from 1; one the table has not exits 1, naming its
 columns. Cells move whole, so bold, links and each cell's align go with them,
 and a `cols` entry, such as a `num` column's, follows its column. The changed
 doc must validate, else nothing is written (exit 1). Without `-o` or
-`--write` it prints the doc.
+`--write` it prints the doc. For a chart block, `--from-csv <file>` in place of an action
+replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
+(`table report.json sales --from-csv sales.csv --write`): the first column the x labels, each other
+column a series named by its head cell; its kind, caption and other axes stay. The file must be
+inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
 ## Apply
 
@@ -4231,6 +4285,52 @@ each doc that changed, largest change first. In JSON the data gains
 `changes: { docs, problems, deadLinks, words }`. A saved file from a newer
 version is read leniently, its unknown fields left; any other file is a
 usage error, exit 2. It cannot go with `--new-since`.
+
+## Inventory
+
+```console
+$ npx portable-doc inventory content/ --columns path,title,words,links_in,problems
+path,title,words,links_in,problems
+content/guide.json,Harbour guide,42,0,0
+content/notes.json,Harbour notes,30,1,0
+content/tides.json,Tides,6,1,0
+$ npx portable-doc inventory content/ -o inventory.csv
+```
+
+A docs audit or a content plan lives in a spreadsheet, and `inventory`
+writes it: one row per doc with its path, title, words, reading minutes,
+sections and images (as `stats` counts them), links out (as `links` lists
+them) and in (from the other docs, as `graph` finds them), owner
+(`meta.owner`), tags, kind, when it last changed and who changed it (from
+`git log`; outside git the file's time), how many problems `check` lists
+and `meta.summary` or its first 20 words. The counts come from the same
+functions those commands use, so the sheet agrees with them. The CSV is
+RFC 4180 with a byte order mark so Excel reads it as UTF-8, and a cell
+starting with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet
+does not run it as a formula. `--columns path,title,words` picks and orders
+the columns; `--format json` (or `-o` a `.json` file) writes the same rows
+as a JSON list, tags as a list. Exit 0 written, 2 for a usage error or a doc
+that cannot be read (the others are still written).
+
+## Badge
+
+```console
+$ npx portable-doc badge docs --metric problems --metric a11y -o badges
+badges/problems.svg  problems | 0
+badges/a11y.svg  accessibility | 100
+```
+
+Small flat SVG badges of a docs folder's health for a README, made in CI with no
+badge service: nothing is fetched or posted. `--metric` takes `docs`, `words`,
+`problems` (check's validate, lint and links, as `report` counts them),
+`links` (dead links) and `a11y` (the docs' average `accessibility` score);
+give it again for several badges, written to the folder `-o` names. Problems
+are green at 0, amber up to 10 and red past; dead links green at 0, amber up to
+2; accessibility green from 90, amber from 70; `--ok` and `--warn` move those
+limits. `--label` changes the left text. Text is measured with a fixed table
+for the badge's font, so the same folder gives the same bytes, and each badge
+has a title and `aria-label` for screen readers. Exit 0 written, 2 for a usage
+error or a doc that cannot be read.
 
 ## Watch
 

@@ -49,6 +49,10 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'code-long': [
+    { key: 'codeLong', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a code or terminal block of more than lint.maxLines lines is named; one in an expandable or with meta.full true is left alone.', example: true },
+    { key: 'maxLines', type: 'whole number from 10 to 2000', default: '60', meaning: 'The most lines a code or terminal block may hold.', example: 100 },
+  ],
   'time-relative': [
     { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether words that go stale, such as currently, recently, new, soon and next month, are named in a sentence with no ISO date or version number.', example: true },
     { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words or phrases to name; in a doc whose meta.lang is not English, the only ones.', example: ['right now'] },
@@ -234,6 +238,15 @@ export const LINT_EXAMPLES = {
     config: { lint: { sectionEmpty: true } },
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+  },
+  'code-long': {
+    options: { codeLong: true, maxLines: 10 },
+    config: { lint: { codeLong: true, maxLines: 10 } },
+    fails: [{ type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7', '  source: harbour office', 'boats:', '  - Kari', '  - Ola', '  - Sigrid', '  - Tor', '  - Ingrid', '  - Per'].join('\n') }],
+    fixed: [
+      { type: 'code', lang: 'yaml', value: ['tides:', '  port: Bergen', '  units: metres', '  days: 7'].join('\n') },
+      para('The rest is in ', link('https://example.com/harbour/tides.yaml', 'the full tides.yaml'), '.'),
+    ],
   },
   'time-relative': {
     options: { timeRelative: true },
