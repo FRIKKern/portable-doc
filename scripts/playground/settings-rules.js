@@ -31,6 +31,7 @@ export const RULE_OPTIONS = {
   'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
   'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
   'callout-overuse': [{ key: 'calloutOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxCalloutsPerSection', kind: 'number' }, { key: 'maxCalloutShare', kind: 'number' }],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

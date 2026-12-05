@@ -58,6 +58,7 @@ export const LINT_OPTIONS = {
     { key: 'maxCalloutsPerSection', type: 'whole number from 1 to 50', default: '2', meaning: 'The most callouts a section, from a heading to the next heading, may hold.', example: 3 },
     { key: 'maxCalloutShare', type: 'number from 0.05 to 0.9', default: '0.2', meaning: 'The most of a doc\'s words its callouts may hold.', example: 0.25 },
   ],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -73,7 +74,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'heading-repeats-title']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -263,6 +264,14 @@ export const LINT_EXAMPLES = {
       para('Spring tides come with the new and the full moon, and neap tides between them.'),
       { type: 'callout', tone: 'warning', text: 'Never anchor in the channel.' },
     ],
+  },
+  // The doc's title is not a block: lint takes it as an option, and the lsp and docs examples write it as the doc's title.
+  'heading-repeats-title': {
+    title: 'Tide tables',
+    options: { headingRepeatsTitle: true, title: 'Tide tables' },
+    config: { lint: { headingRepeatsTitle: true } },
+    fails: [heading(1, 'Tide Tables'), para('The tide tables list high and low water for each day.')],
+    fixed: [para('The tide tables list high and low water for each day.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

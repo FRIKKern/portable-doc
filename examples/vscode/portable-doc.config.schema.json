@@ -121,6 +121,7 @@
               "section-empty",
               "code-long",
               "callout-overuse",
+              "heading-repeats-title",
               "alt-long",
               "terms"
             ]
@@ -252,6 +253,10 @@
           "minimum": 0.05,
           "maximum": 0.9,
           "description": "The most of a doc's words its callouts may hold before callout-overuse warns (default 0.2)."
+        },
+        "headingRepeatsTitle": {
+          "type": "boolean",
+          "description": "true to have heading-repeats-title warn on a doc whose first block is a heading that only repeats its title, so pages show the same words twice; lint --fix removes it. The strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -575,6 +580,7 @@
           "section-empty",
           "code-long",
           "callout-overuse",
+          "heading-repeats-title",
           "alt-long",
           "terms"
         ]
