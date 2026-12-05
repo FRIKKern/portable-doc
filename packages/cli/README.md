@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or a GitBook space: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -108,6 +108,7 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
@@ -901,6 +902,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc becomes a directive. An expandable titled Notes is the speaker
   notes, a slide past 12 list items or 120 words goes on under its heading
   marked (continued), and an image with a width gets `w:N` in its alt text.
+- `--format markua -o chapter.md` writes the doc as Markua, the manuscript
+  markup Leanpub publishes books from: `#` headings (a level 1 heading is a
+  part, `{class: part}`, when `meta.kind` is `book`), `**` `*` `~~` marks and
+  links, an image or table with its figure's caption in a `{caption: …}` line,
+  code fences with its language and a `{title: …}` line for its file
+  name, callouts as `A>` asides for notes and `W>` `T>` `E>` `I>` blurbs for
+  warnings, tips, errors and info (`B>` for another tone), `>` quotes, lists
+  and `[^n]` footnotes. Doc text Markua would read as markup is escaped.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -1262,6 +1271,7 @@ $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to vitepress -o site
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1357,6 +1367,20 @@ $ npx portable-doc publish content --to gitbook -o space
   `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
   order, a folder's pages nested under its index doc. `import` reads the
   pages' GitBook blocks back.
+- `--to vitepress` writes a VitePress site source (no package is installed
+  and nothing is built): each doc as `<name>.md` (an index doc as its
+  folder's page, the top one the home page), with front matter holding its
+  title and `meta.description`, led by its title as a `#` heading;
+  callouts as `::: tip`, `info`, `warning` or `danger` containers with
+  the title after, code tabs as `::: code-group` with `[label]` after each
+  fence's language, tabs as sections, expandables as `::: details`, the rest
+  as `render --format markdown` writes it; the body in a `::: v-pre`
+  container so Vue reads no `{{ }}`, each `<` of the words as `&lt;` and
+  code holding an `@include` as HTML, so VitePress imports no file; a link
+  to a doc of the folder as its clean route, `/folder/page#anchor`; each
+  local image under `public/`; and `.vitepress/sidebar.json`, the
+  `sidebar` for `.vitepress/config` in the outline's order, a folder as a
+  group (the config is not written).
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -4058,6 +4082,36 @@ prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
 doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
+
+## Preflight
+
+```console
+$ npx portable-doc preflight docs
+check          fail 1
+links          fail 1
+accessibility  pass
+drafts         skipped: doc status is not in portable-doc yet
+reviews        skipped: review dates are not in portable-doc yet
+translations   pass
+
+check:
+  broken.json at /blocks/0/type: "nope" is not a PortableDoc block type
+
+links:
+  guide.json at /blocks/2: ./setup.json is not there
+```
+
+Before a docs release, `preflight` runs the checks a docs team would run one by
+one, through each command's own code: `check`'s errors (validate, docs that
+cannot be read, and lint rules `portable-doc.json`'s `lint.severity` makes
+errors), dead relative links and anchors as `links --check` finds them, docs
+scoring under `preflight.minA11y` (default 80) on `accessibility`, and
+source docs with no translation as `translations` finds them. Draft and review
+checks are listed as skipped until doc status and review dates are in
+portable-doc. Each area gets one line, pass, fail with its count, or skipped
+with why, then the first five problems of each area that fails; it exits 1
+when any area fails. `--skip links,translations` leaves areas out, and
+`--json` prints `{ areas: [{ name, status, count, problems, reason? }] }`.
 
 ## Check
 
