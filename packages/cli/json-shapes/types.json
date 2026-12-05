@@ -1,12 +1,12 @@
 {
-  "description": "types --json: every block type with its tier, and every old name", "type": "object",
-  "additionalProperties": false, "required": ["blocks", "aliases"],
+  "description": "types --json: every block type with its tier, and every old name; with --usage, each block type, mark and field the docs use, with its count and docs", "type": "object",
+  "additionalProperties": false, "required": ["blocks"],
   "properties": {
     "blocks": {
       "type": "array",
       "items": {
         "type": "object", "required": ["type", "tier"],
-        "properties": {"type": {"type": "string"}, "tier": {"type": ["string", "null"]}}
+        "properties": {"type": {"type": "string"}, "tier": {"type": ["string", "null"]}, "count": {"type": "integer"}, "docs": {"type": "integer"}, "aliases": {"type": "object"}}
       }
     },
     "aliases": {
@@ -15,6 +15,19 @@
         "type": "object", "required": ["type", "sets"],
         "properties": {"type": {"type": "string"}, "sets": {"type": "object"}}
       }
-    }
+    },
+    "marks": {
+      "type": "array",
+      "items": {"type": "object", "required": ["type", "count", "docs"], "properties": {"type": {"type": "string"}, "count": {"type": "integer"}, "docs": {"type": "integer"}}}
+    },
+    "fields": {
+      "type": "array",
+      "items": {"type": "object", "required": ["field", "count", "docs"], "properties": {"field": {"type": "string"}, "count": {"type": "integer"}, "docs": {"type": "integer"}}}
+    },
+    "where": {
+      "type": "array",
+      "items": {"type": "object", "required": ["file", "path", "type"], "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "type": {"type": "string"}}}
+    },
+    "unused": {"type": "array", "items": {"type": "string"}}
   }
 }

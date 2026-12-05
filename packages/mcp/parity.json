@@ -158,7 +158,8 @@
       "--staged": { "none": "git" }, "--since": { "none": "git" } } },
     "tree": { "tool": "tree", "flags": { "--at": "at", "--depth": "depth", "--json": { "none": "format" } } },
     "types": { "tool": "blocks", "flags": {
-      "--field": "field", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--example": { "none": "format" }, "--tier": { "none": "gap" } } },
+      "--field": "field", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--example": { "none": "format" }, "--tier": { "none": "gap" },
+      "--usage": { "none": "file" }, "--where": { "none": "file" }, "--unused": { "none": "file" } } },
     "upgrade": { "tool": "upgrade", "flags": {
       "--json": { "none": "format" }, "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--names": { "none": "gap" } } },

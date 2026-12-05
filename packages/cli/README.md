@@ -3317,6 +3317,16 @@ as JSON, its required fields filled with plain values, that `validate` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.
 
+`--usage docs` turns to the docs themselves, before you change a writer, a
+theme or the spec: each block type, nested ones too, each inline mark (link,
+strong…) and each field beyond the required ones (such as `table.spans`)
+that the docs use, by count, with the number of docs using it. An old name
+such as `h2` is counted under heading, noted `(3 as h2)`. `--where
+table.spans` lists the file and block path of each block using it (a type,
+type.field or a mark); none exits 1. `--unused` lists the block types no
+doc uses. `--json` gives `{ blocks, marks, fields }`, with `where` or
+`unused` beside them. An unreadable doc exits 2.
+
 ## Schema
 
 ```console

@@ -11,7 +11,7 @@ import { shown } from '../words.js';
 export const order = 8;
 export const synopsis = '[type]';
 export const summary = 'list the block types, or show one type\'s fields';
-export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--field name] [--json | --markdown] [--example]
+export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--field name] [--json | --markdown] [--example] [--usage [folder] [--where name | --unused]]
 
 With no type, every block type with its tier, then the aliases and what they stand for.
 With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
@@ -21,9 +21,13 @@ With a type (or an alias such as h2), its fields: name, JSON type, required or o
   --json      print the same as JSON
   --markdown  print the list, or the type's fields, as a Markdown table
   --example   with a type, print its smallest block as JSON, required fields only, that passes validate
-Exit: 0 listed, 1 no example can be built or no type has the field (with the closest field name), 2 usage error, unknown tier or unknown type (with the closest name).`;
+  --usage     count each block type, inline mark and field the docs of a folder (default .) use, with the
+              docs using each, by count; an alias is counted under its type, with a note; --json gives { blocks, marks, fields }
+  --where N   with --usage, list the file and block path of each block using N: a type, type.field or a mark
+  --unused    with --usage, list the block types no doc uses
+Exit: 0 listed, 1 no example can be built or no type has the field (with the closest field name) or no doc uses the --where name, 2 usage error, unknown tier or unknown type (with the closest name), or a doc that cannot be read.`;
 
-export const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=' };
+export const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=', '--usage': 'usage', '--where': 'where=', '--unused': 'unused' };
 const TIERS = ['element', 'widget', 'section'];
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};
@@ -127,6 +131,14 @@ function listText(list) {
 
 export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
+  if ((opts.where !== undefined || opts.unused) && !opts.usage) throw new UsageError('--where and --unused go with --usage');
+  if (opts.usage) {
+    if (opts.field !== undefined || opts.tier !== undefined || opts.example || opts.markdown) throw new UsageError('--usage takes folders and goes with --where, --unused and --json only');
+    if (opts.where !== undefined && opts.unused) throw new UsageError('--where and --unused cannot go together');
+    // Loaded here: the MCP tools and the LSP import this file, and only --usage reads files.
+    const { usageCommand } = await import('../types-usage.js');
+    return usageCommand(names, opts, io);
+  }
   if (names.length > 1) throw new UsageError('types takes one type');
   if (opts.field !== undefined && (names.length || opts.example)) throw new UsageError('--field lists types, so it takes no type and no --example');
   if (opts.example && !names.length) throw new UsageError('--example needs a type');
@@ -183,4 +195,14 @@ and allowed values, in the same table; an alias comes under its type and
 closest field name. With \`--example\`, the smallest block of that type
 as JSON, its required fields filled with plain values, that \`validate\` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
-unknown type exits 2 and names the closest one.`;
+unknown type exits 2 and names the closest one.
+
+\`--usage docs\` turns to the docs themselves, before you change a writer, a
+theme or the spec: each block type, nested ones too, each inline mark (link,
+strong…) and each field beyond the required ones (such as \`table.spans\`)
+that the docs use, by count, with the number of docs using it. An old name
+such as \`h2\` is counted under heading, noted \`(3 as h2)\`. \`--where
+table.spans\` lists the file and block path of each block using it (a type,
+type.field or a mark); none exits 1. \`--unused\` lists the block types no
+doc uses. \`--json\` gives \`{ blocks, marks, fields }\`, with \`where\` or
+\`unused\` beside them. An unreadable doc exits 2.`;
