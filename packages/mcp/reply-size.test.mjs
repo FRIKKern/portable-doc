@@ -128,6 +128,8 @@ const CASES = [
   ['check', 'check', { doc: DOC }],
   ['words', 'words', { doc: DOC }],
   ['excerpt', 'excerpt', { doc: DOC, words: 500 }],
+  // A card per doc, its words cut at 25: the 50 docs give a small block.
+  ['cards', 'cards', { docs: docs('cards'), sort: 'title' }],
   ['feed', 'feed', { docs: docs('feed'), base_url: 'https://example.com/', content: true }],
   ['digest', 'digest', { docs: docs('digest'), since: '1970-01-01', base_url: 'https://example.com/', by_tag: true }],
   ['tasks', 'tasks', { doc: DOC, all: true }],
