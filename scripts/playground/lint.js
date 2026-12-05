@@ -5,6 +5,7 @@ import { validate } from '@portable-doc/validate';
 import { withSeverity } from '../../packages/cli/config-parse.js';
 import { lint } from '../../packages/cli/lint-core.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
+import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
 import { fixTags } from '../../packages/cli/lint-tags.js';
 import { blocksOf } from './parse.js';
 
@@ -25,7 +26,7 @@ export function lintOf(doc, cap = MAX_PROBLEMS, options = {}) {
 }
 
 // A lint path (/blocks/...) as it points into `doc`: /0 for a bare array; a path outside the blocks (/meta/tags) as it is.
-const inDoc = (doc, path) => (path.startsWith('/blocks') ? (Array.isArray(doc) ? '' : '/blocks') + path.slice('/blocks'.length) : path);
+export const inDoc = (doc, path) => (path.startsWith('/blocks') ? (Array.isArray(doc) ? '' : '/blocks') + path.slice('/blocks'.length) : path);
 
 const isDoc = (doc) => Array.isArray(doc) || (typeof doc === 'object' && doc !== null && Array.isArray(doc.blocks));
 
@@ -38,17 +39,18 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang) and the folder's `linkedAnchors` when given, and with `footnotes` each
+ * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang), `quotes` and `dash` (typography), `idStyle` (each id renamed, its #links with it) and the folder's `linkedAnchors` when given, and with `footnotes` each
  * footnote no marker uses removed and the rest renumbered, as --fix-footnotes does. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, footnotes = false, linkedAnchors } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, quotes, dash, idStyle, footnotes = false, linkedAnchors } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, tags, skip);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
+  for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, idStyle, skip).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, quotes, dash, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
   if (!fixes.length) return { doc, fixes: [] };
   const checked = validate(copy);
   if (!checked.ok) {

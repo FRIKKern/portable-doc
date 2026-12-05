@@ -38,14 +38,14 @@ async function rendered(doc, format, file) {
     const css = stylesheet();
     if (css === null) return { refused: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
     const title = titleOf(doc, file);
-    // The footer render gives the saved doc; a portable-doc.json its reader refuses leaves the Edit link out.
+    // The footer render gives the saved doc; a portable-doc.json its reader refuses leaves its links out.
     let footer;
     try {
-      footer = footerFor(doc, file ?? '-');
+      footer = footerFor(doc, file ?? '-', { title });
     } catch {
       footer = pageFooter(doc, file);
     }
-    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto'), footer: footer.html }) };
+    return { output: standalonePage({ title, css, body: r.html, ...pageLang(doc), head: socialTags(doc, { title, base: undefined, output: undefined }), theme: themeCss('auto'), footer: footer.html, printButton: true }) };
   }
   if (format === 'markdown') return { output: toMarkdown(doc, {}) };
   if (format === 'text') return { output: toPlainText(doc, {}) };

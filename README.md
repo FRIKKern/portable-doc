@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 157 changes · portable-doc accessibility scores each doc from 0 to 100 for screen reader and keyboard readers, with its findings by kind and the three fixes that help most; report gains an Accessibility column and the MCP accessibility tool gives the same JSON ([#2313](https://github.com/FRIKKern/portable-doc/pull/2313))
-- **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
-- **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
+- **Today** · 12 changes · Shell completion offers doc paths, a doc's #anchors, check rule and check ids and import formats through a hidden portable-doc __complete ([#2408](https://github.com/FRIKKern/portable-doc/pull/2408))
+- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
+- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed

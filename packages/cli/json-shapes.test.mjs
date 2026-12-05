@@ -84,6 +84,8 @@ const RUNS = {
   tags: { args: (d) => ['tags', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
   terms: { args: (d) => ['terms', '--suggest', d, '--json'] },
+  // b.nb.json lacks b.json's section and a.json has no nb: an incomplete and a missing problem.
+  translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
@@ -154,6 +156,27 @@ for (const name of Object.keys(RUNS).sort()) {
     let output;
     assert.doesNotThrow(() => (output = JSON.parse(r.stdout)), `${name}: stdout is one JSON value\n${r.stdout}`);
     assert.deepEqual(mismatches(shapeOf(name), output).map((m) => `${name}: ${m}`), []);
+  });
+}
+
+// --format ndjson: check, lint and links --check print the lines json-shapes/ndjson/problems.json names.
+const NDJSON = {
+  check: (d) => ['check', d, '--format', 'ndjson', '--no-config'],
+  // The samples lint clean, so a third doc repeats a word.
+  lint: (d) => (fs.writeFileSync(path.join(d, 'c.json'), '{ "blocks": [{ "type": "paragraph", "text": "Moor the the boat." }] }\n'), ['lint', d, '--format', 'ndjson', '--no-config']),
+  links: (d) => (fs.writeFileSync(path.join(d, 'c.json'), '{ "blocks": [{ "type": "paragraph", "content": [{ "type": "link", "href": "./gone.json", "children": [] }] }] }\n'), ['links', d, '--check', '--format', 'ndjson']),
+};
+for (const [name, args] of Object.entries(NDJSON)) {
+  test(`${name} --format ndjson matches json-shapes/ndjson/problems.json`, async () => {
+    const r = { stdout: '', stderr: '' };
+    const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false };
+    const status = await main(args(samples()), io);
+    assert.notEqual(status, 2, `${name}: ${r.stderr}`);
+    const lines = r.stdout.trimEnd().split('\n').map((l) => JSON.parse(l));
+    assert.ok(lines.length > 1, `${name}: a problem line and the summary\n${r.stdout}`);
+    assert.deepEqual(lines.map((l) => l.type), [...lines.slice(0, -1).map(() => 'problem'), 'summary']);
+    assert.equal(lines.at(-1).exit, status);
+    assert.deepEqual(mismatches(JSON.parse(fs.readFileSync(new URL('ndjson/problems.json', shapes), 'utf8')), lines).map((m) => `${name}: ${m}`), []);
   });
 }
 

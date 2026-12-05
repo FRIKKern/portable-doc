@@ -38,10 +38,10 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('diff takes view, rows by default, one of the four', () => {
+test('diff takes view, rows by default, one of the five; apply_ops one of the four', () => {
   for (const name of ['diff', 'apply_ops']) {
     const view = TOOLS.find((t) => t.name === name).inputSchema.properties.view;
-    assert.deepEqual(view.enum, ['rows', 'text', 'markdown', 'html']);
+    assert.deepEqual(view.enum, ['rows', 'text', 'markdown', 'html', ...(name === 'diff' ? ['outline'] : [])]);
     assert.equal(view.default, 'rows');
   }
 });
@@ -101,7 +101,7 @@ test('apply_ops with diff: true and view text gives the text of the edit', async
   await assert.rejects(callTool({}, 'apply_ops', { doc: before, ops, view: 'text' }), invalid(/view goes with diff: true/));
 });
 
-test('an unknown view is InvalidParams naming the four', async () => {
-  await assert.rejects(callTool({}, 'diff', { a: before, b: edited, view: 'pdf' }), invalid(/view must be one of rows, text, markdown, html, not "pdf"/));
+test('an unknown view is InvalidParams naming the views', async () => {
+  await assert.rejects(callTool({}, 'diff', { a: before, b: edited, view: 'pdf' }), invalid(/view must be one of rows, text, markdown, html, outline, not "pdf"/));
   await assert.rejects(callTool({}, 'apply_ops', { doc: before, ops: [], diff: true, view: 'pdf' }), invalid(/view must be one of rows, text, markdown, html/));
 });
