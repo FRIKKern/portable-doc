@@ -130,6 +130,10 @@ placeholder address, its words kept as plain text, and leaves one with no words 
 With lint.contractions use, avoid or consistent, a contraction (don't) or written-out form (do not)
 other than the team's, or under consistent the doc's less used one, is contractions; quotes, code and
 headings are left alone, and --fix writes the other form, but not an it's or I'd that may mean has or had.
+With lint.timeRelative true, a word that goes stale (currently, recently, new, soon, next month,
+this year and the like) is time-relative, outside code, quotes, link words and headings, unless
+its sentence holds an ISO date or a version; lint.timeRelativeAdd and lint.timeRelativeRemove
+change the list (in a doc whose meta.lang is not English, only the added words count).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -149,7 +153,7 @@ A note is read as import reads it, so block paths in the output are its imported
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
-             api-endpoint-params, video-captions, link-empty, contractions,
+             api-endpoint-params, video-captions, link-empty, contractions, time-relative,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)

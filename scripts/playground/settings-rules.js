@@ -41,6 +41,7 @@ export const RULE_OPTIONS = {
   'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
   'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
   contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
+  'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

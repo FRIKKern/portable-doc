@@ -132,6 +132,7 @@
               "video-captions",
               "link-empty",
               "contractions",
+              "time-relative",
               "alt-long",
               "terms"
             ]
@@ -333,6 +334,26 @@
             "consistent"
           ],
           "description": "The contraction style contractions holds a doc to: use (don't), avoid (do not) or consistent (the doc's own majority); lint --fix writes it. Off when unset."
+        },
+        "timeRelative": {
+          "type": "boolean",
+          "description": "true to have time-relative suggest a date or version where a sentence says currently, recently, new, soon, next month or another word that goes stale; off when unset."
+        },
+        "timeRelativeAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More words or phrases time-relative names, such as \"right now\"; in a doc whose meta.lang is not English, the only ones."
+        },
+        "timeRelativeRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Words or phrases time-relative leaves alone, such as \"new\"."
         }
       },
       "additionalProperties": false,
@@ -667,6 +688,7 @@
           "video-captions",
           "link-empty",
           "contractions",
+          "time-relative",
           "alt-long",
           "terms"
         ]
