@@ -19,19 +19,22 @@ import { explainText, rulesText } from '../lint-explain.js';
 import { localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
-import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
+import { fixTarget, idMoves, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
-import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename } from '../shared.js';
+import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { problemSummary, summaryText } from '../lint-summary.js';
+import { configTarget, maxOf, suggestFlags, suggestion, suggestionText, writeSuggestion } from '../lint-suggest-config.js';
 
 export { RULES };
 
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact | --format ndjson] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact | --format ndjson] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--summary | --summary-only] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--config <file>] [--config-profile <profile>] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
+       portable-doc lint --suggest-config [file...] [--max <n>] [--write]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -71,6 +74,20 @@ nothing fetched). With lint.dateFormat
 04/12/2026, whose day and month are both 12 or less, is named as read two ways; code and links left alone).
 A paragraph that shows Markdown as typed, **bold**, __bold__, [words](https://...) or lines
 starting # , - , * or 1. (two of them, or one # heading), is literal-markdown (code left alone).
+With lint.maxShare (0.1 to 0.9; 0.34 to start), a paragraph of 12 words or more with more than
+that share in bold, or more than three paragraphs in a row opening in bold ("Note:" labels aside),
+is emphasis-overuse (italic, headings, table cells and callout titles left alone). With lint.idStyle
+(kebab, snake or a regular expression from ^ to $), a block id in another form is id-style
+(Setup_Steps or setupSteps where ids are kebab-case).
+With lint.quotes (any, curly or straight), two spaces between words, a space before , . ; : ! ?
+(a narrow one before ; : ! ? when meta.lang is fr), -- or --- between words (lint.dash en or em)
+and quotes other than the team's are typography (code, maths and addresses left alone).
+With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
+the next heading of its level or higher is section-empty, the topmost of empty subsections only
+(a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
+10 to 2000) is code-long, named with its count and language; one in an expandable or with
+meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -87,10 +104,16 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, alt-long, terms
+             date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
+             code-long, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
+  --summary  after the problems, print a table of each rule with its severity, problems and the docs it is
+             in, most problems first, then the 10 docs with the most problems, then the totals, in 80
+             columns; with --json, print { problems, summary }, summary as { rules: [{ rule, severity,
+             problems, docs }], top: [{ doc, problems }], totals: { problems, rules, docs, checked } }
+  --summary-only   print the summary alone, without the problems (with --json, { summary })
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
@@ -98,17 +121,23 @@ A note is read as import reads it, so block paths in the output are its imported
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
+             rename an id to lint.idStyle's kebab or snake form (-2 on a clash) and move
+             the links to it, in the other docs too when fixing a folder or more than one doc,
+             set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
              (a "Figure 3:" label off), give a code block of two lines or more with no language
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
-             javascript; never in a terminal), naming each one left and why,
+             javascript; never in a terminal), give a "click here" link to a heading or doc
+             in the folder that heading's words or the doc's title (an external one is left),
+             naming each one left and why,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
              after it and their markers; off by default, as a note may be wanted
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
-  --write    with --fix, rewrite each file that had a fix; files only, not stdin
+  --write    with --fix, rewrite each file that had a fix; files only, not stdin; with --suggest-config,
+             merge the proposed lint.severity into portable-doc.json, the rules it already sets kept
   --dry-run  with --fix, write nothing and lint nothing: print what each fix would change as
              diff prints it, block by block with changed words marked; exit 1 when a doc would change
   --diff[=json]   with --dry-run; or with -o or --write, after writing, print the same; =json (with
@@ -120,12 +149,19 @@ ${CONFIG_HELP}
              its folder; the file there is never read or written
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
+  --suggest-config   run every rule, lint.severity's off ones too, and print a lint section for portable-doc.json:
+             a rule with no problems an error, one with up to --max a warning (its problems listed to
+             fix now), one with more off (a # line with its count), then a table of rules and counts;
+             a rule needing a lint setting the config lacks (lint.terms, lint.tags, ...) is left out. Exit 0,
+             2 for a doc that cannot be read (then --write writes nothing)
+  --max <n>  with --suggest-config, the most problems a rule may have to be proposed a warning, a whole
+             number from 0 to 1000 (default 5)
 Then the fixed doc is linted, so the exit says what is left.
 Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--summary': 'summary', '--summary-only': 'summaryOnly', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--suggest-config': 'suggestConfig', '--max': 'max=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.allowHosts` as lint.allowHosts, `options.dateFormat` as lint.dateFormat. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -169,14 +205,22 @@ export async function run(args, given) {
     if (files.length || Object.keys(opts).some((k) => !['rules', 'explain', 'json'].includes(k))) throw new UsageError(`${asked} takes no file and no flag but --json`);
     return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
+  const suggest = opts.suggestConfig === true;
+  if (suggest) suggestFlags(opts);
+  else if (opts.max !== undefined) throw new UsageError('--max says how many problems --suggest-config allows a warning, so it goes with --suggest-config');
+  const most = suggest ? maxOf(opts.max) : undefined;
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
   const compact = formatOf(opts.format, ['ndjson']);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
+  const summed = opts.summary || opts.summaryOnly ? (opts.summaryOnly ? '--summary-only' : '--summary') : null;
+  if (opts.summary && opts.summaryOnly) throw new UsageError('give --summary or --summary-only, not both');
+  if (summed && (compact || opts.dryRun)) throw new UsageError(`${summed} cannot go with ${compact ? '--format' : '--dry-run, which lints nothing'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
-  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
+  // --suggest-config runs every rule: the config's ignore, only and off ones too.
+  const ignore = suggest ? new Set() : offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -186,7 +230,7 @@ export async function run(args, given) {
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
-  const target = fixTarget(opts, files, one);
+  const target = suggest ? null : fixTarget(opts, files, one);
   // With the fixed doc on stdout, the problems left go to stderr.
   const say = target && !target.write && target.output === null ? io.stderr : io.stdout;
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
@@ -196,11 +240,13 @@ export async function run(args, given) {
   const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
   // --format ndjson writes each doc's problems as soon as it is linted.
   const stream = compact === 'ndjson' ? ndjsonWriter({ stdout: say }, placed) : null;
+  // --fix over more than one doc: the ids id-style renames in each, so the links to them in the others move too.
+  const moves = target && !one && o.idStyle !== undefined && !ignore.has('id-style') ? await idMoves(inputs, io, o.idStyle) : null;
   const docs = [];
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, o, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -218,16 +264,43 @@ export async function run(args, given) {
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
+  if (suggest) {
+    const problems = docs.flatMap((d) => (d.problems ?? []).map((p) => ({ file: d.file, rule: p.rule, path: p.path, message: p.message })));
+    const rows = suggestion(problems, config?.lint, most);
+    say(suggestionText(rows, problems, (p) => line(p.file)(p)));
+    if (opts.write && failed) io.stderr('portable-doc lint: portable-doc.json left as it was, as a doc could not be read\n');
+    else if (opts.write) {
+      const file = configTarget(opts, configFrom(io));
+      let wrote;
+      try {
+        wrote = writeSuggestion(file, rows, configFrom(io));
+      } catch (error) {
+        if (error instanceof UsageError) throw error;
+        io.stderr(`portable-doc lint: ${shown(path.relative('.', file) || file)}: ${writeWords(error)}\n`);
+        return 2;
+      }
+      const { added, kept } = wrote;
+      say(`added ${added} ${added === 1 ? 'rule' : 'rules'} to lint.severity in ${shown(path.relative('.', file) || file)}${kept ? `, ${kept} it set kept` : ''}\n`);
+    }
+    return failed ? 2 : 0;
+  }
   const found = docs.some((d) => d.problems?.length);
   if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0);
   if (compact) {
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
     say(compactLines(rows, placed));
+  } else {
+    // One doc: its problems; one that failed: its error row under --json, so stdout is always JSON, else stderr said it.
+    const listed = one && !failed ? docs[0].problems : docs;
+    const text = docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join('');
+    if (!summed) say(opts.json ? jsonText(listed) : text);
+    else {
+      // --summary counts the problems as reported: lint.severity's severities, off rules and --ignore left out.
+      const s = problemSummary(docs.flatMap((d) => (d.problems ?? []).map((p) => ({ file: d.file, ...p }))), docs.length);
+      if (opts.json) say(jsonText(opts.summaryOnly ? { summary: s } : { problems: listed, summary: s }));
+      else say((opts.summaryOnly || !text ? '' : `${text}\n`) + summaryText(s));
+    }
   }
-  // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
-  else if (one && failed) say(opts.json ? jsonText(docs) : '');
-  else if (one) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
-  else say(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join(''));
   return failed ? 2 : found ? 1 : 0;
 }
 

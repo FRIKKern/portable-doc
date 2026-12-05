@@ -24,6 +24,8 @@ const BUDGET_MS = {
   check: 5000,
   // check's validate, lint and links, then stats and graph's links.
   report: 5000,
+  // check's checks, then stats, sections, tags, a summary and graph's links per doc.
+  inventory: 5000,
   // About 100,000 blocks from 2 MiB of HTML, parsed by a tokenizer that meters every tag.
   import_html: 5000,
 };
@@ -167,6 +169,7 @@ const ROWS = {
   anchors: (at) => ({ doc: at.doc, before: at.other }),
   assets: (at) => ({ doc: at.doc, name: 'guide/setup.json' }),
   report: (at) => ({ docs: at.list('docs') }),
+  inventory: (at) => ({ docs: at.list('docs') }),
   accessibility: (at) => ({ docs: at.list('docs') }),
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
@@ -177,6 +180,7 @@ const ROWS = {
   blame: (at) => ({ versions: at.list('versions'), deep: true }),
   config: () => ({ config: { extends: 'strict', lint: { maxWords: 120 } } }),
   formats: () => ({}),
+  translations: (at) => ({ docs: at.list('docs') }),
 };
 
 // The longest words, regular expression and query a tool matches, on the 2 MiB doc: each starts like

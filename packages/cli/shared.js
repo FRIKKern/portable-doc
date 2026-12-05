@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { closest, distance } from './closest.js';
+import { PRINT_BUTTON, PRINT_BUTTON_STYLE, PRINT_SCRIPT } from './render-print-button.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
@@ -239,13 +240,13 @@ export function stylesheet() {
 
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// The page's one script: follow the reader's light or dark setting.
+// The page's one script: follow the reader's light or dark setting, and wire the print button when the page has one.
 const themeScript = `
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
 theme();
 dark.addEventListener('change', theme);
-`;
+${PRINT_SCRIPT}`;
 
 // As preview's policy, but for a file: only the theme script runs (by its hash), and render --search's when given, inline styles apply,
 // and the page loads nothing but the doc's own media.
@@ -264,8 +265,9 @@ const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; pa
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
+ * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '' }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', printButton = false }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -280,10 +282,10 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
+${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
-${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
+${printButton ? `${PRINT_BUTTON}\n` : ''}${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
 ${body}</main>
 ${footer ? `${footer}\n` : ''}${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
 </html>

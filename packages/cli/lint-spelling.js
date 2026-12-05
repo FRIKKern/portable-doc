@@ -89,13 +89,11 @@ function known(key, dictionary) {
 }
 
 /**
- * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), outside
- * code, maths and addresses: { rule: 'spelling', path, message }, once per word at its first place,
- * with its count and up to three suggestions. Words with a digit, single letters and words in
- * capitals (API) are left alone.
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words), outside code, maths and
+ * addresses: Map folded word → { word, path, count }, the word as first seen and its first block path.
+ * Words with a digit, single letters and words in capitals (API) are left alone.
  */
-export function spellingProblems(blocks, dictionary, show = String) {
-  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
+export function unknownWords(blocks, dictionary) {
   const unknown = new Map();
   for (const { path, holder, key } of spots(blocks)) {
     for (const [w] of holder[key].replace(ADDRESS, ' ').matchAll(WORD)) {
@@ -106,9 +104,28 @@ export function spellingProblems(blocks, dictionary, show = String) {
       else if (!known(k, dictionary)) unknown.set(k, { word: w, path, count: 1 });
     }
   }
+  return unknown;
+}
+
+/** A dictionary word one edit (insert, delete, change, swap) from folded `word`, or undefined. */
+export function oneEditFrom(word, dictionary) {
+  const all = lengths(dictionary);
+  for (let n = word.length - 1; n <= word.length + 1; n++) {
+    for (const w of all.get(n) ?? []) if (editsApart(word, w) <= 1) return w;
+  }
+  return undefined;
+}
+
+/**
+ * Each word under `blocks` in no word of `dictionary` (a Set of folded words; none: nothing), as
+ * unknownWords finds them: { rule: 'spelling', path, message }, once per word at its first place,
+ * with its count and up to three suggestions.
+ */
+export function spellingProblems(blocks, dictionary, show = String) {
+  if (!(dictionary instanceof Set) || dictionary.size === 0) return [];
   const out = [];
   let asked = 0;
-  for (const [k, { word, path, count }] of unknown) {
+  for (const [k, { word, path, count }] of unknownWords(blocks, dictionary)) {
     const near = asked++ < MAX_SUGGESTED ? suggestions(k, dictionary) : [];
     const uses = count === 1 ? 'used once' : `used ${count} times`;
     const fix = near.length ? `did you mean ${near.map((s) => `"${show(s)}"`).join(', ')}?` : 'fix the spelling or add the word to lint.words';

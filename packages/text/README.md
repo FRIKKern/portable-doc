@@ -1778,6 +1778,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
 | `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
+| `man` | roff man page | `.man`, `.1`, `.2`, `.3`, `.4`, `.5`, `.6`, `.7`, `.8` | `formats/man.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |

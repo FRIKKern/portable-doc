@@ -22,6 +22,8 @@ const BUDGET_MS = {
   check: 4000,
   // check's validate, lint and links, then stats and graph's links, on the 2 MiB doc.
   report: 4000,
+  // check's checks, then stats, sections, tags and a summary, on the 2 MiB doc.
+  inventory: 4000,
   // validate, then two writers; the text part wraps every line at 72 cells, counted per character.
   'render email': 4000,
   // Writes each of about 100,000 blocks and reads it back on its own (text/round-trip.js), then the
@@ -145,6 +147,8 @@ const CASES = [
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // The 2 MiB doc alone, as report: one row a doc, but each doc linted.
+  ['inventory', 'inventory', { docs: [{ name: 'doc.json', doc: DOC }] }],
   // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
   ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
@@ -155,6 +159,8 @@ const CASES = [
   ['config', 'config', { config: { extends: 'strict', lint: { maxWords: 120 } } }],
   // No arguments: one row per format of the two tables, a few kilobytes.
   ['formats', 'formats', {}],
+  // The 2 MiB doc and an empty translation of it: every heading is a section the translation lacks.
+  ['translations', 'translations', { docs: [{ name: 'doc.json', doc: DOC }, { name: 'doc.nb.json', doc: { blocks: [] } }] }],
   ['blame', 'blame', { versions: [{ label: 'before', doc: DOC }, { label: 'after', doc: REVERSED }], deep: true }],
 ];
 

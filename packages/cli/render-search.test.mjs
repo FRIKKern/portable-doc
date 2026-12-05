@@ -84,7 +84,7 @@ test('doc text holding </script> or <!-- cannot leave the index data block', () 
   assert.doesNotMatch(parts.end, /<!--|<script>/);
   const r = page([], JSON.stringify(doc));
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.match(/<\/script>/g).length, 3, 'only the theme, data and search scripts close');
+  assert.equal(r.stdout.match(/<\/script>/g).length, 4, 'only the theme, JSON-LD, data and search scripts close');
   assert.equal(indexOf(r.stdout).sections[0][1], `Head ${evil}`, 'the text reads back whole');
 });
 

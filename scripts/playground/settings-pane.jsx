@@ -12,11 +12,11 @@ import { exported, PROFILE_NAMES, profileOf, ruleRows, withProfile, withRuleLeve
 import { meaningOf, optionsOf, withRuleOption } from './settings-rules.js';
 import { overCap } from './share.js';
 
-// One option's box: a select for a choice, else a field kept as typed until it is left, so a half-typed
+// One option's box: a select for a choice or a switch, else a field kept as typed until it is left, so a half-typed
 // value is not read; `key` on its value starts it over when the text changes it.
 function OptionBox({ rule, option, onSet }) {
   const label = `${rule}: lint.${option.key}`;
-  if (option.kind === 'choice') {
+  if (option.kind === 'choice' || option.kind === 'switch') {
     return (
       <select aria-label={label} value={option.value} onChange={(event) => onSet(event.target.value)}>
         <option value="">unset</option>
