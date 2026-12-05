@@ -233,8 +233,10 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   `https`, `mailto`, `tel`, a root-relative `/path` (not `//host`), and `#`,
   `?`, `./`, `../`. Any other link (`javascript:`, `data:`, …) shows its text only.
 - **Rich blocks say what they hold.** A chart is its title and a table of its
-  series; a heatmap, sheet or duel a table; stats, gauges and bars a list of
-  label and number; a task board its columns with their tasks; a form its
+  series; a heatmap, sheet or duel a table; stats and bars a list of label
+  and number; a gauge list a table of label, value, max (or total) and share,
+  a line a row in plain text and chat; a status legend each status's name and
+  meaning; a task board its columns with their tasks; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
   block; fields read "Label: value". An empty data block shows the same "no
   data" line the renderer does, except a route: the renderer shows "no data"

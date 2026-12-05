@@ -179,38 +179,54 @@ const capitalizeFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* ── proportional bars: gauge-list, bar-chart, criteria-progress ── */
 
-function gaugeRows(b) {
+/**
+ * A gauge-list's rows as the words and numbers its bars draw: each row's label, value, what it is
+ * a share of (`max`, else the rows' total) and that share as a percent, then its note (a column only
+ * when a row has one). A count list (a `snapshot` grouped by `groupBy`) gives each group's count of the
+ * snapshot's rows, under the groupBy field's name. 'epic' is the groupBy the renderer cannot back.
+ * Shared by the text writers and the email (email-html.js), so a bar is never its colour alone.
+ */
+export function gaugeTable(b) {
   const mode = shown(get(b, 'mode')).toLowerCase();
   const share = mode === 'share' || (mode !== 'count' && isMap(b) && 'rows' in b && !('snapshot' in b));
+  const pct = (n, of) => `${Math.round(Math.min(Math.max(n / of, 0), 1) * 100)}%`;
   if (share) {
     const items = asList(get(b, 'rows')).filter(isMap);
     const total = items.reduce((a, it) => a + (numeric(get(it, 'value')) ?? 0), 0);
     const max = numeric(get(b, 'max'));
     const denom = max !== null && max > 0 ? max : total > 0 ? total : 1;
-    return items.map((it) => {
-      const prop = Math.min(Math.max((numeric(get(it, 'value')) ?? 0) / denom, 0), 1);
-      return [shown(get(it, 'label')), `${Math.round(prop * 100)}%`, shown(get(it, 'note'))];
+    const rows = items.map((it) => {
+      const n = numeric(get(it, 'value')) ?? 0;
+      return [shown(get(it, 'label')), shown(get(it, 'value')) || '0', fmtNum(denom), pct(n, denom), shown(get(it, 'note'))];
     });
+    return gaugeOut(['Item', 'Value', max !== null && max > 0 ? 'Max' : 'Total', 'Share', 'Note'], rows);
   }
   const groupBy = shown(get(b, 'groupBy')) || 'status';
   if (groupBy === 'epic') return 'epic';
   const counts = new Map();
-  for (const r of asList(get(b, 'snapshot')).filter(isMap)) {
+  const snapshot = asList(get(b, 'snapshot')).filter(isMap);
+  for (const r of snapshot) {
     const raw = shown(get(r, groupBy));
     const key = raw === '' ? '(none)' : groupBy === 'priority' ? `P${raw}` : raw;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts.entries()]
+  const rows = [...counts.entries()]
     .sort((x, y) => (x[1] !== y[1] ? y[1] - x[1] : x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
-    .map(([label, count]) => [label, numberText(count), '']);
+    .map(([label, count]) => [label, numberText(count), numberText(snapshot.length), pct(count, snapshot.length), '']);
+  return gaugeOut([capitalizeFirst(groupBy), 'Count', 'Total', 'Share', 'Note'], rows);
 }
 
+const gaugeOut = (head, rows) => (rows.some((r) => r[4] !== '') ? { head, rows } : { head: head.slice(0, 4), rows: rows.map((r) => r.slice(0, 4)) });
+
+// Markdown: a table of label, value, max (or total), share and note. Plain text (and chat, which
+// writes other blocks as plain text does): a line a row, "Docs: 7 of 10, 70% — good".
 function gaugeList(b, ctx) {
   const title = titled(ctx, shown(get(b, 'title')));
-  const rows = gaugeRows(b);
-  if (rows === 'epic') return paras(title, 'groupBy "epic" is unbacked here — needs the epic resolver');
-  if (!rows.length) return noData('gauge-list');
-  const items = rows.map(([label, digit, note]) => ({ head: one(ctx, `${label}: ${digit}${note ? ` — ${note}` : ''}`) }));
+  const t = gaugeTable(b);
+  if (t === 'epic') return paras(title, 'groupBy "epic" is unbacked here — needs the epic resolver');
+  if (!t.rows.length) return noData('gauge-list');
+  if (ctx.md) return paras(title, tableOut(t.head, t.rows.map((r) => r.map((c) => one(ctx, c))), true, [1, 2, 3]));
+  const items = t.rows.map(([label, value, of, share, note]) => ({ head: one(ctx, `${label}: ${value} of ${of}, ${share}${note ? ` — ${note}` : ''}`) }));
   return paras(title, ctx.list(items));
 }
 

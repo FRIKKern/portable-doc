@@ -4,9 +4,10 @@
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, STATUS_ROLES, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
+import { gaugeTable } from './blocks-data.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 
@@ -203,6 +204,22 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// The status key: each status's name, then what it means, from the one status table (util.js).
+const statusLegend = () => tag('ul', S.list, STATUS_ROLES.map(([, name, meaning]) => tag('li', S.li, `<strong>${escapeHtml(name)}</strong>: ${escapeHtml(meaning)}`)).join(''));
+
+// A gauge list as its numbers, as the text writers write it (blocks-data.js gaugeTable): its title, then a
+// table of each row's label, value, max (or total), share and note. A mail app draws no bars.
+function gaugeList(b) {
+  const title = nonblank(b.title) ? tag('p', S.p, `<strong>${escapeHtml(str(b.title).trim())}</strong>`) : '';
+  const t = gaugeTable(b);
+  if (t === 'epic') return title + tag('p', S.p, 'groupBy &quot;epic&quot; is unbacked here — needs the epic resolver');
+  if (!t.rows.length) return title;
+  const num = (i) => i >= 1 && i <= 3;
+  const th = t.head.map((c, i) => tag('th', S.th, escapeHtml(c), ` align="${num(i) ? 'right' : 'left'}"`)).join('');
+  const rows = t.rows.map((r) => `<tr>${r.map((c, i) => tag('td', S.td, escapeHtml(c), num(i) ? ' align="right"' : '')).join('')}</tr>`);
+  return title + tag('table', S.table, `<thead><tr>${th}</tr></thead><tbody>${rows.join('')}</tbody>`, ' role="presentation"');
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +240,8 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'status-legend': return statusLegend();
+    case 'gauge-list': return gaugeList(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
