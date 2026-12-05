@@ -174,6 +174,7 @@ const ROWS = {
   table: (at) => ({ doc: at.doc, table: 't0', op: 'sort', column: 'Price', numeric: true, desc: true }),
   tags: (at) => ({ docs: at.list('docs'), similar: true }),
   related: (at) => ({ docs: at.list('docs'), top: 10 }),
+  which: (at) => ({ docs: at.list('docs'), words: 'harbour tide', limit: 50 }),
   duplicates: (at) => ({ docs: at.list('docs'), min_words: 3, similarity: 0.5 }),
   redact: (at) => ({ doc: at.doc }),
   history: (at) => ({ versions: at.list('versions') }),
