@@ -32,6 +32,7 @@ export const RULE_OPTIONS = {
   'code-long': [{ key: 'codeLong', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxLines', kind: 'number' }],
   'callout-overuse': [{ key: 'calloutOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxCalloutsPerSection', kind: 'number' }, { key: 'maxCalloutShare', kind: 'number' }],
   'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
+  'list-sequence': [{ key: 'listSequence', kind: 'switch', choices: ['true', 'false'] }],
   'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
 };
 
