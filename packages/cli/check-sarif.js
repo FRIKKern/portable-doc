@@ -86,6 +86,11 @@ export const LINT_OPTIONS = {
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
   'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, caption or paragraph beside it saying what it is is named.', example: true }],
+  'time-relative': [
+    { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a word that goes stale, such as currently, recently, new, soon or next month, is named in a sentence with no ISO date or version number.', example: true },
+    { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words named, for docs in other languages (the only list they get) or the team\'s own.', example: ['as yet'] },
+    { key: 'timeRelativeRemove', type: 'list of words or phrases', default: 'none', meaning: 'Words of the list, or of lint.timeRelativeAdd, left alone.', example: ['new'] },
+  ],
   'banned-words': [{ key: 'bannedWords', type: 'list of { word, reason?, allowIn?, inCode? }', default: 'unset: the rule is off', meaning: 'The words and phrases the team must never publish, each named as an error with its reason, case aside; allowIn the globs of docs it may stand in, inCode true to name it in code too.', example: [{ word: 'Project Falcon', reason: 'unreleased', allowIn: ['internal/**'] }] }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
@@ -391,6 +396,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { equationDescription: true } },
     fails: [para('The tide tables are on the harbour office wall.'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
     fixed: [para('The height of the tide is given by:'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
+  },
+  'time-relative': {
+    options: { timeRelative: true },
+    config: { lint: { timeRelative: true } },
+    fails: [para('The harbour office currently opens at six.')],
+    fixed: [para('Since 2026-03-01 the harbour office opens at six.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

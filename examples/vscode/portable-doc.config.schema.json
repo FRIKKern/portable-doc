@@ -139,6 +139,7 @@
               "banned-words",
               "heading-form",
               "equation-description",
+              "time-relative",
               "alt-long",
               "terms"
             ]
@@ -425,6 +426,26 @@
         "equationDescription": {
           "type": "boolean",
           "description": "true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset."
+        },
+        "timeRelative": {
+          "type": "boolean",
+          "description": "true to have time-relative warn on a word that goes stale as time passes, such as currently, recently, new, soon or next month, in a sentence with no ISO date or version number; code, quotes, headings and link words are left alone. Off when unset."
+        },
+        "timeRelativeAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More words time-relative names, such as \"as yet\"; a doc whose meta.lang is not English gets only these."
+        },
+        "timeRelativeRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Words time-relative leaves alone, from its list or lint.timeRelativeAdd, such as \"new\"."
         }
       },
       "additionalProperties": false,
@@ -789,6 +810,7 @@
           "banned-words",
           "heading-form",
           "equation-description",
+          "time-relative",
           "alt-long",
           "terms"
         ]
