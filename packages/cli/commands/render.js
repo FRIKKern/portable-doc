@@ -65,7 +65,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -108,7 +108,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         template has no {{social}}
   --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
                         properties: auto (the default) follows the reader's light or dark setting,
-                        light or dark forces one, print uses the print rules on screen too
+                        light or dark forces one, print uses the print rules on screen too,
+                        contrast is black on white at 7:1 with underlined links (auto turns to it
+                        when the reader's system asks for more contrast)
   --css <file>          with --standalone or --template: a stylesheet inside the doc's folder or the
                         working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
@@ -900,10 +902,17 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   read only those, each text on its background at a contrast of 4.5:1 or
   more. \`auto\`, the default, follows the reader's light or dark setting;
   \`light\` and \`dark\` force one; \`print\` uses the print rules
-  (as \`--print\` writes them) on screen too. \`--css team.css\` inlines a
-  stylesheet of your own after the built-in one, so it can set any property;
-  it must be inside the doc's folder or the working folder (else exit 2), and
-  one holding \`</style>\` is refused (exit 2), since a page cannot hold it.
+  (as \`--print\` writes them) on screen too. \`contrast\` is for readers
+  with low vision: black on white, every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted, and thick focus
+  outlines. \`auto\` turns to it (white on black in dark mode) when the
+  reader's system asks for more contrast (\`prefers-contrast: more\`), and
+  under \`forced-colors: active\` both let the system's own colours through
+  (\`Canvas\`, \`CanvasText\`, \`LinkText\`) with no background images.
+  \`--css team.css\` inlines a stylesheet of your own after the built-in
+  one, so it can set any property; it must be inside the doc's folder or the
+  working folder (else exit 2), and one holding \`</style>\` is refused
+  (exit 2), since a page cannot hold it.
   With \`--template\`, both go into \`{{themeCss}}\`.
 - \`--standalone\` pages end with a footer, a \`contentinfo\` landmark kept
   whole in print: "Last updated" and the day the doc last changed

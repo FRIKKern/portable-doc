@@ -1062,10 +1062,17 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too. `--css team.css` inlines a
-  stylesheet of your own after the built-in one, so it can set any property;
-  it must be inside the doc's folder or the working folder (else exit 2), and
-  one holding `</style>` is refused (exit 2), since a page cannot hold it.
+  (as `--print` writes them) on screen too. `contrast` is for readers
+  with low vision: black on white, every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted, and thick focus
+  outlines. `auto` turns to it (white on black in dark mode) when the
+  reader's system asks for more contrast (`prefers-contrast: more`), and
+  under `forced-colors: active` both let the system's own colours through
+  (`Canvas`, `CanvasText`, `LinkText`) with no background images.
+  `--css team.css` inlines a stylesheet of your own after the built-in
+  one, so it can set any property; it must be inside the doc's folder or the
+  working folder (else exit 2), and one holding `</style>` is refused
+  (exit 2), since a page cannot hold it.
   With `--template`, both go into `{{themeCss}}`.
 - `--standalone` pages end with a footer, a `contentinfo` landmark kept
   whole in print: "Last updated" and the day the doc last changed
