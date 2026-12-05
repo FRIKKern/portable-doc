@@ -103,7 +103,8 @@
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": "like", "--keep-text": "keep_text", "--list": { "none": "gap" }, "--set": "set", "--keep-placeholders": { "none": "gap" },
       "--daily": { "none": "file" }, "--date": { "none": "file" }, "--dir": { "none": "file" }, "--no-carry": { "none": "file" },
       "--save-template": { "none": "file" }, "--keep-words": { "none": "file" }, "--placeholders": { "none": "file" },
-      "--outline": { "none": "gap" }, "--level": { "none": "gap" }, "--hints": { "none": "gap" }, "--ids": { "none": "gap" } } },
+      "--outline": { "none": "gap" }, "--level": { "none": "gap" }, "--hints": { "none": "gap" }, "--ids": { "none": "gap" },
+      "--kind": { "none": "gap" }, "--required-only": { "none": "gap" } } },
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": "markdown", "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
     "redact": { "tool": "redact", "flags": { "-o": { "none": "file" }, "--check": { "none": "format" }, "--keep": "keep", "--json": { "none": "format" } } },
