@@ -18,6 +18,7 @@ import { fillAlts } from './alt-caption.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
+import { titleHeadingFix } from './lint-heading-title.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
@@ -132,9 +133,11 @@ function pinLinked(blocks, counts) {
  * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted);
  * `linkedAnchors` as lint's option of that name, the links that reach each #name (the doc's own #name links when unset);
  * `prose` { format, lang, quotes, dash }, lint.dateFormat and the doc's meta.lang: each date that reads one way only written in that
- * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography);
+ * form; lint.quotes and lint.dash: spacing, dashes and quotes set in the doc language's way (typography); with `repeatsTitle`
+ * true (lint.headingRepeatsTitle) a first heading that only repeats `title` (meta.title) removed, unless a link reaches it
+ * or another heading of its level follows (heading-repeats-title);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
- * `left` holds the vague links left, with why.
+ * `left` holds the vague links, code blocks and title headings left, with why.
  */
 export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, prose = {}, linkedTitle = undefined) {
   // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
@@ -143,7 +146,10 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   // First, so its path is the doc's as given: the footnote block stays where it is.
   const fixes = footnotes && !skip.has('footnote-unused') ? fixFootnotes(blocks) : [];
   // First too, so each id is the anchor the links reach in the doc as given.
-  const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
+  const counts = linkedAnchors ?? ownAnchorLinks(links(blocks));
+  const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, counts);
+  // Decided on the doc as given, the heading taken out last so every other fix's path stays as it is.
+  const titled = prose.repeatsTitle === true && !skip.has('heading-repeats-title') ? titleHeadingFix(blocks, prose.title, counts) : { remove: null, left: [] };
   // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
   // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
@@ -198,5 +204,9 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of alts) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: [...vague.left, ...code.left] };
+  if (titled.remove && blocks[0] === titled.remove) {
+    blocks.splice(0, 1);
+    fixes.push({ rule: 'heading-repeats-title', path: '/blocks/0', message: `${titled.words} -> removed` });
+  }
+  return { blocks, fixes, left: [...vague.left, ...code.left, ...titled.left] };
 }

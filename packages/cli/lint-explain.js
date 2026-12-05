@@ -2,7 +2,7 @@
 // `portable-doc lint --rules` and `lint --explain <rule>`: each rule's meaning, fix and example, read
 // from check --sarif's rule table (LINT_RULES, LINT_EXAMPLES), the one the docs site's Lint rules page reads.
 
-import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES } from './check-sarif.js';
+import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES, exampleDoc } from './check-sarif.js';
 import { RULES, lint } from './lint-core.js';
 import { UsageError, closest, jsonText } from './shared.js';
 import { shown } from './words.js';
@@ -41,10 +41,10 @@ function known(name) {
 export function explainText(name, json) {
   const info = ruleInfo(known(name));
   const ex = LINT_EXAMPLES[info.rule];
-  const problems = lint(structuredClone(ex.fails), shown, ex.options ?? {});
+  const problems = lint(structuredClone(ex.fails), shown, { ...ex.options, meta: ex.meta });
   const command = `portable-doc lint doc.json${ex.flags ? ` ${ex.flags}` : ''}`;
-  if (json) return jsonText({ ...info, example: { command, config: ex.config ?? null, fails: { blocks: ex.fails }, problems, fixed: { blocks: ex.fixed } } });
-  const doc = (blocks) => JSON.stringify({ blocks }, null, 2);
+  if (json) return jsonText({ ...info, example: { command, config: ex.config ?? null, fails: exampleDoc(ex, ex.fails), problems, fixed: exampleDoc(ex, ex.fixed) } });
+  const doc = (blocks) => JSON.stringify(exampleDoc(ex, blocks), null, 2);
   return [
     `${info.rule}: ${info.short}.`,
     `Fix: ${info.help}`,

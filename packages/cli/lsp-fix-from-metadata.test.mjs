@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES } from './check-sarif.js';
+import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES, exampleDoc } from './check-sarif.js';
 import { RULES } from './lint-core.js';
 import { frame, framer } from './lsp-core.js';
 import { jsonText } from './shared.js';
@@ -70,7 +70,7 @@ test('lsp offers Fix: <rule> on the diagnostic of every fixable rule, and applyi
     const { fails, config } = LINT_EXAMPLES[rule];
     if (config) fs.writeFileSync(path.join(dir, 'portable-doc.json'), jsonText(config));
     const uri = pathToFileURL(path.join(dir, 'notes.json')).href;
-    const text = jsonText({ blocks: fails });
+    const text = jsonText(exampleDoc(LINT_EXAMPLES[rule], fails));
     const published = () => lsp.next((m) => m.method === 'textDocument/publishDiagnostics' && m.params.uri === uri);
     const opened = published();
     lsp.send({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId: 'json', version: 1, text } } });

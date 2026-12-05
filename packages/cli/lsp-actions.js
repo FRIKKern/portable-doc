@@ -62,7 +62,8 @@ export function codeActions(text, params, options) {
   };
   const actions = [];
   // date-format's fix writes a long form's month in the doc's language.
-  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, lang: isMap(doc) && isMap(doc.meta) ? doc.meta.lang : undefined };
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
+  const dates = { format: options.dateFormat, quotes: options.quotes, dash: options.dash, lang: meta.lang, title: meta.title, repeatsTitle: options.headingRepeatsTitle };
   if (wanted('quickfix')) {
     const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
     // One parse and one fix pass per rule, not per problem, with lint --fix's functions and every other rule
@@ -77,7 +78,7 @@ export function codeActions(text, params, options) {
         // A paragraph literal-markdown made two blocks or more moves the blocks after it, and a renamed id moves links in other
         // blocks: a quick fix edits one block, so none is offered (fix all is).
         const grew = ids.links > 0 || fixes.some((f) => f.rule === 'literal-markdown' && f.message.includes(', '));
-        passes.set(rule, { copy, grew, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
+        passes.set(rule, { copy, grew, removed: new Set(fixes.filter((f) => f.message === 'removed' || f.rule === 'heading-repeats-title').map((f) => f.path)) });
       }
       return passes.get(rule);
     };

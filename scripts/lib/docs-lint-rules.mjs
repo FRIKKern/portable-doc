@@ -7,7 +7,7 @@
 // and a key the reader takes under "lint" that no rule lists, or the reverse, makes the build throw too.
 import fs from 'node:fs';
 import path from 'node:path';
-import { LINT_ALL_OPTIONS, LINT_EXAMPLES as EXAMPLES, LINT_OPTIONS, LINT_RULES } from '../../packages/cli/check-sarif.js';
+import { LINT_ALL_OPTIONS, LINT_EXAMPLES as EXAMPLES, LINT_OPTIONS, LINT_RULES, exampleDoc } from '../../packages/cli/check-sarif.js';
 import { LINT_KEYS, parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES, lint } from '../../packages/cli/lint-core.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
@@ -26,7 +26,7 @@ const escapeHtml = (value) => String(value)
   .replaceAll('"', '&quot;');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const json = (blocks) => JSON.stringify({ blocks }, null, 2);
+const json = (example, blocks) => JSON.stringify(exampleDoc(example, blocks), null, 2);
 
 /**
  * One rule's example worked through: { rule, lines (what lint prints for the failing doc), fixes
@@ -35,7 +35,7 @@ const json = (blocks) => JSON.stringify({ blocks }, null, 2);
  */
 export function workedExample(rule, example = EXAMPLES[rule]) {
   if (!example) throw new Error(`lint rule ${rule}: no example on the Lint rules page`);
-  const options = example.options ?? {};
+  const options = { ...example.options, meta: example.meta };
   const problems = lint(clone(example.fails), shown, options);
   const got = [...new Set(problems.map((p) => p.rule))];
   if (got.length !== 1 || got[0] !== rule) throw new Error(`lint rule ${rule}: its example gives ${got.join(', ') || 'no problem'}`);
@@ -45,7 +45,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, title: example.meta?.title, repeatsTitle: options.headingRepeatsTitle }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,
@@ -116,8 +116,8 @@ export function lintRulesBody(rules = RULES) {
       : '<p><strong>lint --fix leaves it to you</strong>: the words are yours to choose.</p>';
     const id = escapeHtml(rule);
     return `<section class="rule" id="${id}"><h2><a href="#${id}"><code>${id}</code></a></h2><p>${escapeHtml(meaning)}.</p><p>Fix: ${escapeHtml(help)}</p>${optionsHtml(rule)}`
-      + `<h3>Fails</h3>${config}<pre class="source"><code>${escapeHtml(json(example.fails))}</code></pre><p><code>${escapeHtml(command)}</code> prints:</p><pre class="source"><code>${escapeHtml(worked.lines.join('\n'))}</code></pre>`
-      + `<h3>Fixed</h3><pre class="source"><code>${escapeHtml(json(example.fixed))}</code></pre>${fix}</section>`;
+      + `<h3>Fails</h3>${config}<pre class="source"><code>${escapeHtml(json(example, example.fails))}</code></pre><p><code>${escapeHtml(command)}</code> prints:</p><pre class="source"><code>${escapeHtml(worked.lines.join('\n'))}</code></pre>`
+      + `<h3>Fixed</h3><pre class="source"><code>${escapeHtml(json(example, example.fixed))}</code></pre>${fix}</section>`;
   }).join('');
   return `<h1>Lint rules</h1><p class="lede">What <code>portable-doc lint</code>, <code>check</code> and the MCP lint tool flag in a doc the schema accepts. Each rule has its own anchor, so a message can link straight to it: <code>lint-rules.html#table-head</code>. The lint lines below come from running lint on each example when this page is built, and each <code>portable-doc.json</code> snippet passes the config reader.</p><nav class="contents" aria-label="Rules"><ul>${contents}</ul></nav>`
     + `<section id="options"><h2><a href="#options">Keys for every rule</a></h2><p>Under <code>"lint"</code> in <code>portable-doc.json</code>, beside each rule's own keys below:</p>${optionRows(LINT_ALL_OPTIONS)}</section>${sections}`;

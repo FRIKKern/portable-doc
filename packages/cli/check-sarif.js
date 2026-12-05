@@ -49,6 +49,7 @@ export const LINT_OPTIONS = {
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
   'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
+  'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a first heading that only repeats the doc\'s meta.title is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -64,7 +65,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'heading-repeats-title']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -77,7 +78,8 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
  * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
  * maxSentenceWords as --max-sentence-words, terms, headingCase, tags and domains as portable-doc.json lint.terms,
  * lint.headingCase, lint.tags and lint.domains, dictionary the Set lint.dictionaries' files make); `flags` and
- * `config` say how to give those options on the command line. The docs site's Lint rules page and
+ * `config` say how to give those options on the command line; `meta`, when set, is the meta of both docs (lint
+ * reads it as its `meta` option). The docs site's Lint rules page and
  * lint --explain print them; a test holds each to failing with exactly its rule and its fix to passing.
  */
 export const LINT_EXAMPLES = {
@@ -230,6 +232,13 @@ export const LINT_EXAMPLES = {
     fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
     fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
   },
+  'heading-repeats-title': {
+    options: { headingRepeatsTitle: true },
+    config: { lint: { headingRepeatsTitle: true } },
+    meta: { title: 'Harbour guide' },
+    fails: [heading(1, 'Harbour Guide'), para('The tide tables list high and low water for each day.')],
+    fixed: [para('The tide tables list high and low water for each day.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -241,6 +250,9 @@ export const LINT_EXAMPLES = {
     fixed: [para('Send an email to the harbour office.')],
   },
 };
+
+/** `blocks` of `example` as a doc: { meta, blocks } when the example has a meta, else { blocks }. */
+export const exampleDoc = (example, blocks) => (example.meta ? { meta: example.meta, blocks } : { blocks });
 
 /** Each budget rule: what it flags. */
 export const BUDGET_SHORT = {

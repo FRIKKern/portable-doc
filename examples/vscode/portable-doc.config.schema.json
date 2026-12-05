@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "heading-repeats-title",
               "alt-long",
               "terms"
             ]
@@ -224,6 +225,10 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "headingRepeatsTitle": {
+          "type": "boolean",
+          "description": "true to have heading-repeats-title warn on a first heading that only repeats the doc's meta.title, such as \"# Install guide\" in a doc titled Install guide, and lint --fix remove it; the strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -545,6 +550,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "heading-repeats-title",
           "alt-long",
           "terms"
         ]

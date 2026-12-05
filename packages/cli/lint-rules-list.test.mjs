@@ -14,7 +14,7 @@ async function call(args) {
   return r;
 }
 
-const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style'];
+const FIXED_BY_FIX = ['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'heading-repeats-title'];
 
 test('every rule in RULES has a meaning, a fix, an example that fails with exactly that rule and a fixed form that passes', () => {
   assert.deepEqual(Object.keys(LINT_RULES).sort(), [...RULES].sort());
@@ -22,7 +22,8 @@ test('every rule in RULES has a meaning, a fix, an example that fails with exact
   for (const rule of RULES) {
     const [short, help] = LINT_RULES[rule];
     assert.ok(short && help, `${rule}: no meaning or fix`);
-    const { fails, fixed, options = {} } = LINT_EXAMPLES[rule];
+    const { fails, fixed, meta } = LINT_EXAMPLES[rule];
+    const options = { ...LINT_EXAMPLES[rule].options, meta };
     assert.deepEqual([...new Set(lint(structuredClone(fails), String, options).map((p) => p.rule))], [rule], `${rule}: failing example`);
     assert.deepEqual(lint(structuredClone(fixed), String, options), [], `${rule}: fixed example`);
   }
@@ -40,6 +41,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('heading-case')], /\(off until portable-doc\.json sets lint\.headingCase\)$/);
   assert.doesNotMatch(lines[RULES.indexOf('table-head')], /off until/);
   assert.match(lines[RULES.indexOf('section-empty')], /^section-empty\s{3,}A heading has nothing under it .*\(off until portable-doc\.json sets lint\.sectionEmpty\)$/);
+  assert.match(lines[RULES.indexOf('heading-repeats-title')], /^heading-repeats-title\s+--fix\s+The doc's first block is a heading .*\(off until portable-doc\.json sets lint\.headingRepeatsTitle\)$/);
   assert.match(lines[RULES.indexOf('emphasis-overuse')], /^emphasis-overuse\s+A paragraph .*\(off until portable-doc\.json sets lint\.maxShare\)$/);
   for (const rule of ['alt-repeated', 'link-self', 'heading-long', 'link-local', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
   const json = JSON.parse((await call(['lint', '--rules', '--json'])).stdout);
