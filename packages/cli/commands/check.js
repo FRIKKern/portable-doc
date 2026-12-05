@@ -46,6 +46,7 @@ import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { isRelative, missingLinks } from './links.js';
 import { isStub } from '../links-create-missing.js';
+import { approvalProblems, approvalsOf } from '../approval.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -66,6 +67,8 @@ And image-size when a doc sets the width of a local image: each image or figure 
 the doc's folder, has a ratio over 2% off the declared one or is under half its declared width.
 And vars when portable-doc.json sets vars: each {{name}} it does not define, naming the closest,
 and a link address a var would make unsafe; a var no checked doc uses is a note on stderr.
+And approval when portable-doc.json sets approvals.required: each doc a glob there takes that has
+no approval, or whose content changed since it was approved (approve records one).
 And a stubs note when a doc is a stub links --create-missing wrote (meta.stub true): a last line
 naming them, never a problem, so stubs do not hide.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
@@ -104,7 +107,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit, --gitlab or --format markdown, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, master, stubs
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, master, approval, stubs
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -165,8 +168,8 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc) and stubs (a note, no problems). */
-export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'master', 'stubs'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'master', 'approval', 'stubs'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -191,6 +194,7 @@ export const RUN = {
   'image-size': (file, doc) => imageSizeProblems(blocksOf(doc), localImageSize(file)),
   vars: (file, doc, o) => (o.vars ? varsProblems(doc, o.vars) : []),
   master: (file, doc) => masterProblems(file, doc),
+  approval: (file, doc, o) => (o?.approvals?.required(file) ? approvalProblems(doc) : []),
 };
 
 /** Whether `doc` declares the size of a local image, the only docs image-size has anything to measure in. */
@@ -355,7 +359,7 @@ export async function run(args, given) {
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
-  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, citeKeys: skip.has('links') ? null : citeKeysOf(c) });
+  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, approvals: approvalsOf(c), citeKeys: skip.has('links') ? null : citeKeysOf(c) });
   const options = optionsOf(config, lintOptions);
   // A doc in a folder whose own portable-doc.json layers over the run's is checked with that one, read once a folder;
   // --config, --no-config and stdin give every doc the run's, and so does a folder with no file at all.
@@ -393,8 +397,8 @@ export async function run(args, given) {
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && named === undefined && ((!affected && !files.length) || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
-  // budget, structure and vars run only when portable-doc.json sets a budget, kinds and vars.
-  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars' };
+  // budget, structure, vars and approval run only when portable-doc.json sets a budget, kinds, vars and approvals.required.
+  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars', approval: !options.approvals && 'approvals' };
   const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);

@@ -414,6 +414,10 @@ function rulesOf(checks) {
     out.push({ check: 'master', rule: 'master-outdated', short: 'A doc is derived from an older version of its master', help: 'Bring the doc up to the master\'s meta.version, then set the master-ref\'s version to it.' });
     out.push({ check: 'master', rule: 'master-outside', short: 'A master-ref names a master outside the doc\'s folder', help: 'Name a master inside the doc\'s folder, as a relative address such as ./templates/policy.json.' });
   }
+  if (checks.includes('approval')) {
+    out.push({ check: 'approval', rule: 'unapproved', short: 'A doc portable-doc.json\'s approvals.required takes has no approval', help: 'Have it read, then run portable-doc approve <file> --by <name>.' });
+    out.push({ check: 'approval', rule: 'approval-stale', short: 'A doc\'s content changed since it was approved', help: 'Have the new text read, then run portable-doc approve <file> --by <name> again.' });
+  }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));

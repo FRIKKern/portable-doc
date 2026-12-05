@@ -88,6 +88,8 @@ const CASES = [
   ...read('related'),
   ...read('duplicates'),
   ...read('vars'),
+  ['approve', 'ok', [put('approve.json', { blocks: [{ type: 'paragraph', text: 'The policy.' }] }), '--by', 'Ana']],
+  ...['missing', 'json', 'not a doc'].map((cause) => ['approve', cause, [{ missing, json: bad, 'not a doc': notDoc }[cause], '--by', 'Ana']]),
   ...read('redact'),
   ...read('accessibility'),
   ...read('inventory'),
