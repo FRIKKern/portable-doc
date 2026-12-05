@@ -10,7 +10,7 @@ import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
 import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folders.js';
 import { docSection, page, writePage } from '../diff-html.js';
 import { outlineRows, printOutline } from '../diff-outline.js';
-import { atRev, readme as revReadme } from '../diff-rev.js';
+import { atApproval, atRev, readme as revReadme } from '../diff-rev.js';
 import { checkAsBlock, runAsBlock } from '../diff-as-block.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { isNotebook } from '../notebook-import.js';
@@ -50,6 +50,8 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
                     were regenerated; not with --git
   --rev <ref>       compare the one file with the same path at a git commit; not there: all added
+  --since-approval  compare the one doc with its version at the newest commit where its meta.approval
+                    matched its text (renames followed, last 500 commits); none: exit 2 naming why
   --outputs         compare a notebook's text and error outputs too (image outputs stay left out)
   --verbose         list each import notice on stderr, as import prints it; else one line counts a side's notices
   --as-block        write the change between two files (inside this folder) or two code blocks (doc.json#id)
@@ -72,7 +74,7 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose', '--outline': 'outline', '--as-block': 'asBlock', '--language': 'language=', '--into': 'into=', '--after': 'after=' };
+export const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--since-approval': 'sinceApproval', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose', '--outline': 'outline', '--as-block': 'asBlock', '--language': 'language=', '--into': 'into=', '--after': 'after=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
@@ -88,9 +90,12 @@ function parse(args) {
   if (opts.outline && plain) throw new UsageError(`--outline cannot go with --${plain}`);
   if (opts.output !== undefined && !opts.html) throw new UsageError('-o goes with --html');
   if (opts.output !== undefined && opts.output !== '-' && files.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
+  if (opts.sinceApproval && (opts.rev || opts.git)) throw new UsageError(`--since-approval cannot go with --${opts.rev ? 'rev' : 'git'}`);
+  if (opts.sinceApproval && files.length !== 1) throw new UsageError('give one file with --since-approval');
+  if (opts.sinceApproval && files[0] === '-') throw new UsageError('--since-approval compares a file, not stdin');
   if (opts.ignoreIds && opts.git) throw new UsageError('--ignore-ids cannot go with --git');
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
-  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== (opts.rev ? 1 : 2)) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : opts.rev ? 'give one file with --rev' : 'give two files');
+  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== (opts.rev || opts.sinceApproval ? 1 : 2)) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : opts.rev ? 'give one file with --rev' : 'give two files');
   if (opts.rev && (opts.git || files[0] === '-')) throw new UsageError(opts.git ? '--rev cannot go with --git' : '--rev compares a file, not stdin');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   return { files, opts };
@@ -113,9 +118,9 @@ function withoutOutputs(text) {
  * file unless git named another) is a note, page or notebook. git passes /dev/null for a side that does not exist:
  * an empty doc. With rev: file as at that git commit. `outputs`: keep a notebook's outputs.
  */
-async function load(file, io, { git, rev, kind = file, outputs } = {}) {
+async function load(file, io, { git, rev, approved, kind = file, outputs } = {}) {
   if (git && file === '/dev/null') return { doc: { blocks: [], rest: {} } };
-  const old = rev ? atRev(file, rev) : {};
+  const old = approved ?? (rev ? atRev(file, rev) : {});
   if (old.error) return old;
   if (old.missing) return { doc: { blocks: [], rest: {} } };
   let text = old.text;
@@ -249,6 +254,10 @@ function tellNotices(name, notices, verbose, io) {
 export async function run(args, io) {
   const { files, opts } = parse(args);
   if (opts.asBlock) return runAsBlock(files, opts, io);
+  // The approved version is found first: with none, it is a usage error naming why.
+  const approved = opts.sinceApproval ? atApproval(files[0], readUtf8) : undefined;
+  if (approved?.error) throw new UsageError(approved.error);
+  if (approved) opts.rev = approved.commit;
   const folders = opts.git || opts.rev ? 0 : files.filter((f) => f !== '-' && isFolder(f)).length;
   if (folders) {
     // A note a folder diff loads twice (to pair a move) tells its notices once.
@@ -266,7 +275,7 @@ export async function run(args, io) {
   const head = `${opts.git ? 'portable-doc diff ' : ''}${names[0]}${opts.git ? ' ' : ' → '}${names[1]}`;
   // Under git the format is the repository path's, not the temporary file's.
   const kinds = opts.git ? [files[0], files[7] ?? files[0]] : [oldFile, newFile];
-  const sides = [await load(oldFile, io, { git: opts.git, rev: opts.rev, kind: kinds[0], outputs: opts.outputs }), await load(newFile, io, { git: opts.git, kind: kinds[1], outputs: opts.outputs })];
+  const sides = [await load(oldFile, io, { git: opts.git, rev: opts.rev, approved, kind: kinds[0], outputs: opts.outputs }), await load(newFile, io, { git: opts.git, kind: kinds[1], outputs: opts.outputs })];
   sides.forEach((s, k) => tellNotices(names[k], s.notices, opts.verbose, io));
   const errors = sides.map((s, k) => s.error && { file: names[k], message: s.error }).filter(Boolean);
   const failed = errors.map((e) => `${e.file}: ${e.message}`);
