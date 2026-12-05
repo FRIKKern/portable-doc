@@ -85,6 +85,9 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+A zero-width space, word joiner, byte order mark, soft hyphen or bidi control in text, link words
+or an id, a bidi control in code, a no-break space beside another space, or a Cyrillic or Greek
+letter that looks Latin inside a Latin word is hidden-characters, named by code point and character.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -102,7 +105,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             alt-long, terms
+             hidden-characters, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -127,6 +130,8 @@ A note is read as import reads it, so block paths in the output are its imported
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
+             take zero-width characters, soft hyphens and bidi controls out of text (one beside
+             right-to-left text, or in a right-to-left meta.lang doc, kept),
              naming each one left and why,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)

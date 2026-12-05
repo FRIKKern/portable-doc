@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "hidden-characters",
               "alt-long",
               "terms"
             ]
@@ -545,6 +546,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "hidden-characters",
           "alt-long",
           "terms"
         ]
