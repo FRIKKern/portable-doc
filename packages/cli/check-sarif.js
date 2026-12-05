@@ -322,6 +322,10 @@ export const LINT_EXAMPLES = {
     fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
     fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a berth', href: '' }],
+    fixed: [{ type: 'action', label: 'Book a berth', href: 'https://example.com/berths', priority: 'primary' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],

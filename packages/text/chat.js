@@ -180,6 +180,9 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // An action is a link of its label in Discord, as the page's button is; its label alone when the address is not
+    // http, https or mailto. Slack keeps "label (address)", whose address it links itself, as a card's action reads.
+    case 'action': return f === FLAVORS.slack ? asText(f, b) : inline(f, { type: 'link', href: str(b.href), children: [plain(str(b.label))] }).trim();
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }

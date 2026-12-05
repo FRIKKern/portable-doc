@@ -37,7 +37,7 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'action-label', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -73,6 +73,29 @@ const VAGUE = new Set(['click here', 'here', 'read more', 'more', 'this link', '
 
 /** Are a link's words only "click here", "read more" and the like: whole words, any case, outer punctuation aside. */
 export const isVague = (text) => VAGUE.has(text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '').replace(/\s+/g, ' ').toLowerCase());
+
+// An address a page opens as a link: http, https, mailto or one with no scheme (a doc, a path, an
+// #anchor), read as a browser reads it, with spaces and control characters dropped; //host is another site.
+const linkable = (href) => {
+  const h = href.replace(/[\x00-\x20\x7f]/g, '');
+  return /^(?:https?|mailto):/i.test(h) || (!/^[a-z][a-z0-9+.-]*:/i.test(h) && !h.startsWith('//'));
+};
+
+/** Each action block with no label, a vague one (link-vague's words) or an empty or unsafe address, as action-label problems. */
+function actionProblems(byPath, show) {
+  const out = [];
+  for (const [path, b] of byPath) {
+    if (b.type !== 'action') continue;
+    const label = typeof b.label === 'string' ? b.label.trim() : '';
+    const href = typeof b.href === 'string' ? b.href.trim() : '';
+    const named = label === '' ? 'the action' : `the action "${show(label)}"`;
+    if (label === '') out.push({ rule: 'action-label', path, message: 'the action has no label; give it words that say what it does' });
+    else if (isVague(label)) out.push({ rule: 'action-label', path, message: `${named} says nothing of what it does; give it words such as "Book a berth"` });
+    if (href === '') out.push({ rule: 'action-label', path, message: `${named} has no address; give it the page or mail address it opens` });
+    else if (!linkable(href)) out.push({ rule: 'action-label', path, message: `${named} goes to ${show(href)}, which writers drop; use an http, https or mailto address or a relative link` });
+  }
+  return out;
+}
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const filled = (v) => Array.isArray(v) && v.length > 0;
@@ -241,6 +264,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     // An image's or a video's own address is not a link a reader clicks.
     const b = byPath.get(l.path);
     if (b && (b.src === l.href || b.poster === l.href)) continue;
+    // An action's own words are action-label's.
+    if (b && b.type === 'action' && b.href === l.href) continue;
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
   mark('link-vague');
@@ -341,6 +366,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('latin-abbreviations');
   for (const p of listLeadInProblems(byPath, listLeadIn, meta)) out.push(p);
   mark('list-lead-in');
+  for (const p of actionProblems(byPath, show)) out.push(p);
+  mark('action-label');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
