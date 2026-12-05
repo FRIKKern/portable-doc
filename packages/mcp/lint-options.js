@@ -66,7 +66,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.maxNoteWords, lint.headingRepeatsTitle and lint.listLeadIn, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.maxNoteWords, lint.headingRepeatsTitle, lint.futureTense and lint.listLeadIn, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }
@@ -118,7 +118,7 @@ export function lintFix(args, linkedAnchors, fileName) {
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);
   for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, opts.idStyle, opts.skip).fixes) fixes.push(f);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence: opts.listSequence, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, futureTense: opts.futureTense, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence: opts.listSequence, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
   // After fixDoc, so its path is the doc's as given: the heading it removes is the first block.
   for (const f of fixTitleHeading(Array.isArray(copy) ? copy : copy.blocks, { on: opts.headingRepeatsTitle, title: titleOf(copy), linked: linkedAnchors }, opts.skip).fixes) fixes.push(f);
   const checked = validate(copy);
