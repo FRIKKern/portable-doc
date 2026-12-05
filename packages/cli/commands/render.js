@@ -13,7 +13,7 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { footerFor } from '../page-footer.js';
-import { printCover, printStyle } from '../print-page.js';
+import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
@@ -55,7 +55,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -63,6 +63,10 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --print               with --standalone: also print-ready: a cover (title, author, date), a page
                         break before each h1 and h2, page numbers and link addresses after links
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
+  --print-header <text> with --print: each page's header, from {title}, {section}, {page}, {pages}
+                        and {date} (meta.date); else the title left and the current h2 right
+  --print-footer <text> with --print: each page's footer, read as --print-header is; else
+                        "page {page} of {pages}"
   --search              with --standalone: a search box that ranks the page's sections as search does,
                         its index and script inline; hidden with scripts off and in print
   --progress            with --standalone: a reading-progress bar at the top and an "N min left" note
@@ -141,7 +145,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -154,6 +158,11 @@ export async function run(args, io) {
   if (opts.fragments && format !== 'revealjs') throw new UsageError('--fragments is for --format revealjs');
   if (opts.print && !opts.standalone) throw new UsageError('--print is for --standalone');
   if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
+  for (const [flag, template] of [['--print-header', opts.printHeader], ['--print-footer', opts.printFooter]]) {
+    if (template !== undefined && !opts.print) throw new UsageError(`${flag} is for --print`);
+    const problem = printTemplateError(flag, template);
+    if (problem) throw new UsageError(problem);
+  }
   if (opts.search && (!opts.standalone || format !== 'html')) throw new UsageError('--search is for --format html --standalone');
   if (opts.progress && (!opts.standalone || format !== 'html')) throw new UsageError('--progress is for --format html --standalone');
   if (opts.tableTools && (!opts.standalone || format !== 'html')) throw new UsageError('--table-tools is for --format html --standalone');
@@ -291,7 +300,9 @@ export async function run(args, io) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
-      const print = opts.print ? { style: printStyle(breakAt), cover: printCover(doc, title) } : undefined;
+      const date = typeof doc?.meta?.date === 'string' ? doc.meta.date.trim() : '';
+      const pageParts = { title, date, header: opts.printHeader, footer: opts.printFooter };
+      const print = opts.print ? { style: printStyle(breakAt, pageParts), cover: printCover(doc, title) } : undefined;
       const head = socialTags(doc, { title, base: opts.baseUrl, output });
       if (backToTop) out = markSections(out);
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
@@ -672,9 +683,14 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   the doc's title, \`meta.author\` and \`meta.date\`. Each h1 and h2 starts a
   new page (\`--break-level 3\` breaks before h3 too, \`1\` only before h1),
   no table, code block or figure is cut across pages, each page after the
-  cover is numbered at its foot, and each web link's address follows its
-  words in brackets. The print rules are inline CSS, so the page's
-  Content-Security-Policy is unchanged:
+  cover carries the title and the current h2 at its head and "page n of m"
+  at its foot, and each web link's address follows its words in brackets.
+  \`--print-header\` and \`--print-footer\` set those lines from \`{title}\`,
+  \`{section}\`, \`{page}\`, \`{pages}\` and \`{date}\` (the doc's
+  \`meta.date\`, never today): \`--print-footer "{title} - {page}"\`. They
+  use CSS paged media; a browser without it prints the pages without them.
+  The print rules are inline CSS, so the page's Content-Security-Policy is
+  unchanged:
   \`npx portable-doc render notes.json --format html --standalone --print -o notes.html\`.
 - \`--standalone --search\` adds a search box at the top of the page, for a
   long manual or runbook: typing ranks the page's sections as \`portable-doc
