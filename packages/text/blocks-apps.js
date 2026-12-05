@@ -4,7 +4,7 @@
 
 import { scaleOptions } from './form-scale.js';
 import { numberText } from './number-text.js';
-import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, quote, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
+import { STATUS_ROLES, asList, capitalize, isMap, nonblank, paras, parasOf, quote, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
 import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
@@ -72,7 +72,7 @@ function chatToolDiff(b, ctx) {
   if (!d) return '';
   const name = d.file ? `${ctx.md ? ctx.code(d.file) : d.file} ` : '';
   const rows = d.rows.join('\n');
-  return paras(`${d.verb} ${name}${d.counts}`, ctx.md ? fence(rows, 'diff') : rows);
+  return paras(`${d.verb} ${name}${d.counts}`, ctx.md ? ctx.fence(rows, 'diff') : rows);
 }
 
 function chatTodo(b, ctx) {
@@ -148,7 +148,7 @@ const dash = (s) => (s.trim() === '' ? '—' : s);
 
 function row(b, ctx, value) {
   const label = one(ctx, stringish(b.label));
-  return label === '' ? ctx.start(value) : `${ctx.md ? `**${label}:**` : `${label}:`} ${value}`;
+  return label === '' ? ctx.start(value) : `${ctx.bold(`${label}:`)} ${value}`;
 }
 
 const plain = (b, ctx) => row(b, ctx, one(ctx, dash(stringish(b.value))));
@@ -244,7 +244,7 @@ function equation(b, ctx) {
   // flavor: 'myst': a {math} directive or role (myst-flavor.js).
   if (mystOf(ctx)) return mystEquation(b, tex);
   // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
-  return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
+  return b.display === true ? ctx.fence(tex, 'math') : `$${ctx.code(tex)}$`;
 }
 
 /* ── tasks ── */

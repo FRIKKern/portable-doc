@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook or vitepress> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space or a VitePress site source: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress, azure-devops-wiki or mdbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source, an Azure DevOps wiki or an mdBook source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -108,6 +108,7 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
@@ -1087,7 +1088,13 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  (as `--print` writes them) on screen too. `contrast`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; `auto` turns to it when the reader's system asks for more
+  contrast (`prefers-contrast: more`), and under `forced-colors: active`
+  both use the system's own colours (`Canvas`, `CanvasText`, `LinkText`)
+  with no background images. `--css team.css` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
@@ -1271,6 +1278,8 @@ $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
 $ npx portable-doc publish content --to vitepress -o site
+$ npx portable-doc publish content --to azure-devops-wiki -o wiki
+$ npx portable-doc publish content --to mdbook -o book
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1380,6 +1389,26 @@ $ npx portable-doc publish content --to vitepress -o site
   local image under `public/`; and `.vitepress/sidebar.json`, the
   `sidebar` for `.vitepress/config` in the outline's order, a folder as a
   group (the config is not written).
+- `--to azure-devops-wiki` writes the git tree of an Azure DevOps wiki:
+  each doc as `<Page-Name>.md`, its title with spaces as hyphens and
+  `-` `%` `#` encoded, a subfolder as its index doc's page with its
+  docs in a folder of that name; contents blocks as `[[_TOC_]]`, diagrams
+  as `::: mermaid`, the rest as `render --format markdown` writes it, each
+  line-leading `:::` and `#<digits>` of the doc's words escaped; a link to
+  a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
+  local image under `.attachments/`; and a `.order` file per folder, its
+  pages in the outline's order.
+- `--to mdbook` writes an mdBook source, ready for `mdbook build` (mdbook
+  is not run): each doc as `src/<name>.md` (a folder's index doc as its
+  `README.md`), led by its title as a `#` heading, as `render --format
+  markdown` writes it, callouts as quotes with a bold tone label (mdBook has
+  no admonitions without plugins), each `{{#` of the doc's words escaped so
+  mdBook includes no file; a link to a doc of the folder as the relative path
+  of its chapter; each local image under `src/` beside its page;
+  `src/SUMMARY.md`, the top index doc as the introduction, then a link per
+  page in the outline's order, a folder's pages nested under its index doc;
+  and `book.toml` with the top index doc's title (else the folder's name),
+  `meta.author` as `authors` and `meta.lang` as `language`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -4081,6 +4110,36 @@ prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
 doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
+
+## Preflight
+
+```console
+$ npx portable-doc preflight docs
+check          fail 1
+links          fail 1
+accessibility  pass
+drafts         skipped: doc status is not in portable-doc yet
+reviews        skipped: review dates are not in portable-doc yet
+translations   pass
+
+check:
+  broken.json at /blocks/0/type: "nope" is not a PortableDoc block type
+
+links:
+  guide.json at /blocks/2: ./setup.json is not there
+```
+
+Before a docs release, `preflight` runs the checks a docs team would run one by
+one, through each command's own code: `check`'s errors (validate, docs that
+cannot be read, and lint rules `portable-doc.json`'s `lint.severity` makes
+errors), dead relative links and anchors as `links --check` finds them, docs
+scoring under `preflight.minA11y` (default 80) on `accessibility`, and
+source docs with no translation as `translations` finds them. Draft and review
+checks are listed as skipped until doc status and review dates are in
+portable-doc. Each area gets one line, pass, fail with its count, or skipped
+with why, then the first five problems of each area that fails; it exits 1
+when any area fails. `--skip links,translations` leaves areas out, and
+`--json` prints `{ areas: [{ name, status, count, problems, reason? }] }`.
 
 ## Check
 
