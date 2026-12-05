@@ -69,7 +69,7 @@ function readDoc(file) {
 const entriesOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules').sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 const isDocName = (name) => name.endsWith('.json') && name !== 'portable-doc.json';
 
-/** The cards under `dir`, `left` levels down, into `out` ({ cards, failed }); the landing doc `output` is never one. */
+/** The docs and folders under `dir`, `left` levels down, into `out` ({ found, failed }) for cardsOf; the landing doc `output` is never one. */
 function collect(dir, left, output, out) {
   let entries;
   try {
@@ -77,7 +77,6 @@ function collect(dir, left, output, out) {
   } catch (error) {
     return void out.failed.push(`${shown(dir)}: cannot read the folder: ${readWords(error)}`);
   }
-  const from = path.dirname(output);
   for (const e of entries) {
     const at = path.join(dir, e.name);
     if (e.isDirectory() && left > 1) collect(at, left - 1, output, out);
@@ -86,32 +85,46 @@ function collect(dir, left, output, out) {
       if (fs.existsSync(index) && !sameFile(index, output)) {
         const read = readDoc(index);
         if (read.failure) out.failed.push(read.failure);
-        else if (metaOf(read.doc).draft !== true) out.cards.push(cardOf(read.doc, index, from, linkTo(from, index), titleOf(read.doc, at)));
+        else out.found.push({ doc: read.doc, file: index, name: at });
       } else {
         let docs = [];
         try {
           docs = entriesOf(at).filter((d) => d.isFile() && isDocName(d.name) && !sameFile(path.join(at, d.name), output));
         } catch {}
-        if (docs.length) out.cards.push({ item: { title: e.name, text: '', href: `${linkTo(from, at)}/` }, order: Infinity });
+        if (docs.length) out.found.push({ folder: at });
       }
     } else if (e.isFile() && isDocName(e.name) && !sameFile(at, output)) {
       const read = readDoc(at);
       if (read.failure) out.failed.push(read.failure);
-      else if (metaOf(read.doc).draft !== true) out.cards.push(cardOf(read.doc, at, from, linkTo(from, at), titleOf(read.doc, at)));
+      else out.found.push({ doc: read.doc, file: at });
     }
   }
 }
 
-const SORTS = {
+export const SORTS = {
   order: (a, b) => a.order - b.order || (a.item.href < b.item.href ? -1 : a.item.href > b.item.href ? 1 : 0),
   title: (a, b) => a.item.title.localeCompare(b.item.title, 'en') || (a.item.href < b.item.href ? -1 : 1),
 };
 
+/**
+ * The cards of a landing doc in the folder `from`, sorted by `sort`, drafts left out. Each of `found` is
+ * { doc, file, name? } (the doc at `file`, `name` the path its title falls back to) or { folder } (a folder with no index.json).
+ * The command and the MCP cards tool both build their cards here.
+ */
+export function cardsOf(found, from, sort = 'order') {
+  const cards = [];
+  for (const f of found) {
+    if (f.folder) cards.push({ item: { title: path.basename(f.folder), text: '', href: `${linkTo(from, f.folder)}/` }, order: Infinity });
+    else if (metaOf(f.doc).draft !== true) cards.push(cardOf(f.doc, f.file, from, linkTo(from, f.file), titleOf(f.doc, f.name ?? f.file)));
+  }
+  return cards.sort(SORTS[sort]).map((c) => c.item);
+}
+
 /** The cards of `folder` for the landing doc `output`, sorted: { items, failed }. */
 export function folderCards(folder, output, { depth = 1, sort = 'order' } = {}) {
-  const out = { cards: [], failed: [] };
+  const out = { found: [], failed: [] };
   collect(folder, depth, output, out);
-  return { items: out.cards.sort(SORTS[sort]).map((c) => c.item), failed: out.failed };
+  return { items: cardsOf(out.found, path.dirname(output), sort), failed: out.failed };
 }
 
 /** The generated cards block among `blocks` (top level): its index, or -1. */

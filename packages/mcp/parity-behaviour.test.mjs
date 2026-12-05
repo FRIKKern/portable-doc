@@ -76,6 +76,10 @@ const intl = path.join(tmp, 'intl');
 fs.mkdirSync(intl);
 const intlDocs = [{ name: 'guide.json', doc: guide }, { name: 'guide.nb.json', doc: { ...guide, blocks: guide.blocks.slice(0, 7) } }, { name: 'moorings.json', doc: moorings }];
 for (const { name, doc } of intlDocs) write(intl, name, doc);
+// cards writes index.json into the folder it reads, so it gets a folder of its own.
+const landing = path.join(tmp, 'landing');
+fs.mkdirSync(landing);
+for (const { name, doc } of docs) write(landing, name, doc);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -118,6 +122,8 @@ const PAIRS = {
       const named = ({ docs: files, ...row }) => ({ ...row, names: files.map(base) });
       return { cited: r.cited.map(named), missing: r.missing.map(named), unused: r.unused };
     } },
+  cards: { cli: [landing, '--sort', 'title'], file: path.join(landing, 'index.json'), tool: { docs, sort: 'title' }, shape: ['wrapped'],
+    cli_: (text) => JSON.parse(text).blocks.find((b) => b.type === 'cards'), tool_: (r) => r.block },
   convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
     cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },
