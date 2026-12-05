@@ -36,6 +36,7 @@ export const RULE_OPTIONS = {
   'footnote-overuse': [{ key: 'footnoteOveruse', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxNotesPerHundredWords', kind: 'number' }, { key: 'maxNoteWords', kind: 'number' }],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
   'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
+  'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
 };
 

@@ -67,6 +67,10 @@ export const LINT_OPTIONS = {
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'latin-abbreviations': [
+    { key: 'latinAbbreviations', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether e.g., i.e., etc., et al., cf., viz., vs. and via in English words are named, and lint --fix writes the first five as plain words.', example: true },
+    { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
+  ],
   'image-format': [
     { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether BMP, TIFF and HEIC images, and GIFs over lint.maxGifKB, are named with the format to save them as.', example: true },
     { key: 'maxGifKB', type: 'whole number from 50 to 20000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, or a data: image.', example: 2048 },
@@ -86,7 +90,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -308,6 +312,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { futureTense: true } },
     fails: [para('The command will print the tide tables.')],
     fixed: [para('The command prints the tide tables.')],
+  },
+  'latin-abbreviations': {
+    options: { latinAbbreviations: true },
+    config: { lint: { latinAbbreviations: true } },
+    fails: [para('Check the tide tables, e.g. the harbour office board, before you sail.')],
+    fixed: [para('Check the tide tables, for example the harbour office board, before you sail.')],
   },
   'image-format': {
     options: { imageFormat: true },
