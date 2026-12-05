@@ -26,6 +26,7 @@ const ROWS = [
   ['bundle', ['bundle', 'guide.json', '-o', 'out/guide.pdoc.zip'], ['out/']],
   ['cards', ['cards', '.', '-o', 'out/index.json'], ['out/']],
   ['faq', ['faq', '--from', 'faq.csv', '-o', 'out/faq.json'], ['out/']],
+  ['meta', ['meta', 'guide.json', '--suggest-summary', '--write'], ['guide.json']],
   ['changelog', ['changelog', '.', '--since', 'HEAD', '-o', 'out/changes.json'], ['out/', '.git/'], { git: 'commit' }],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],

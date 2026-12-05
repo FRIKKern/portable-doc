@@ -33,6 +33,7 @@ const ROWS = [
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
   ['excerpt', '--words', [file], { max: 500 }],
   ['excerpt', '--chars', [file], { min: 20, max: 1000 }],
+  ['meta', '--sentences', [file, '--suggest-summary'], { max: 10 }],
   ['explain', '--max-errors', [file], { max: 1000 }],
   ['format', '--headings', [file, '--check'], { max: 6 }],
   ['format', '--sort-sections', [file, '--check'], { max: 6 }],
