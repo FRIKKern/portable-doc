@@ -172,17 +172,28 @@ function card(b, ctx) {
 
 /* ── pipeline and stage ── */
 
-function nodeLine(n, ctx) {
-  const title = titled(ctx, str(n.title));
-  const kind = ctx.text(str(n.kind), { oneLine: true });
-  const head = [title, kind && `(${kind})`].filter(Boolean).join(' ');
-  const rest = [str(n.detail), str(n.files), typeof n.source === 'string' ? n.source : '']
-    .filter(Boolean)
-    .map((s) => ctx.text(s, { oneLine: true }));
-  return [head, rest.join(' · ')].filter(Boolean).join(' — ');
+/** A pipeline node's words: its title, its kind, and the notes after them (detail, files, source text). */
+export function nodeParts(n) {
+  const notes = [str(n.detail), str(n.files), typeof n.source === 'string' ? n.source : ''].filter(Boolean);
+  return { title: str(n.title), kind: str(n.kind), notes };
 }
 
-const pipeline = (b, ctx) => ctx.list(shown(asList(b.nodes).map((n) => nodeLine(isMap(n) ? n : {}, ctx))), { ordered: true });
+/** A pipeline's nodes in order as nodeParts, without a node that has nothing to show (the React pipeline's rule). Email reads it too. */
+export const pipelineNodes = (b) =>
+  asList(b.nodes)
+    .map((n) => nodeParts(isMap(n) ? n : {}))
+    .filter((p) => p.title !== '' || p.kind !== '' || p.notes.length > 0);
+
+function partsLine({ title, kind, notes }, ctx) {
+  const kindText = ctx.text(kind, { oneLine: true });
+  const head = [titled(ctx, title), kindText && `(${kindText})`].filter(Boolean).join(' ');
+  return [head, notes.map((s) => ctx.text(s, { oneLine: true })).join(' · ')].filter(Boolean).join(' — ');
+}
+
+const nodeLine = (n, ctx) => partsLine(nodeParts(n), ctx);
+
+// An ordered list: its numbers are the arrows between the stages the page draws.
+const pipeline = (b, ctx) => ctx.list(shown(pipelineNodes(b).map((p) => partsLine(p, ctx))), { ordered: true });
 
 function stage(b, ctx) {
   const field = (name) => {
