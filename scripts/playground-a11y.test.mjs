@@ -164,6 +164,7 @@ const PANES = [
   { pane: 'FindPane', props: { doc: DOC, onJump: nothing, onReplace: () => ({ replaced: 0 }) } },
   { pane: 'ShortcutsPanel', props: { onClose: nothing } },
   { pane: 'GotoPalette', props: { view, onJump: nothing, onClose: nothing } },
+  { pane: 'CommandPalette', props: { recent: ['download:markdown'], onRun: nothing, onClose: nothing } },
   { pane: 'LinkPicker', props: { targets: [{ kind: 'heading', label: 'Tides', detail: '#tides', href: '#tides' }, { kind: 'doc', label: 'Ports', detail: './ports.json', href: './ports.json' }], words: 'tide', onPick: nothing, onClose: nothing } },
   { pane: 'ImportNotices', props: { notes: { name: 'harbour.html', source: '<p>one</p>\n<blink>two</blink>\n', notices: [{ code: 'dropped', path: '/blocks/0', line: 2 }, { code: 'dropped', path: '/blocks/1' }] }, onJump: nothing } },
   { pane: 'SettingsPane', props: { text: SETTINGS_TEXT, settings: readSettings(SETTINGS_TEXT), onText: nothing, say: nothing } },
