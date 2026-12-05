@@ -37,6 +37,7 @@ export const RULE_OPTIONS = {
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
   'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
   'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
+  'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));

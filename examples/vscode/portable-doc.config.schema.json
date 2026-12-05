@@ -127,6 +127,7 @@
               "heading-repeats-title",
               "future-tense",
               "latin-abbreviations",
+              "video-captions",
               "alt-long",
               "terms"
             ]
@@ -312,6 +313,10 @@
             ]
           },
           "description": "The abbreviations latin-abbreviations leaves alone, such as [\"vs.\"]."
+        },
+        "videoCaptions": {
+          "type": "boolean",
+          "description": "true to have video-captions warn on a video with no captions track and on a local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse; meta.silent true exempts a video; the strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -641,6 +646,7 @@
           "heading-repeats-title",
           "future-tense",
           "latin-abbreviations",
+          "video-captions",
           "alt-long",
           "terms"
         ]
