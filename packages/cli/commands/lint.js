@@ -151,6 +151,10 @@ siblings (the headings of its level under one parent; with consistent, the form 
 heading-form, as "Configuring" among "Install the CLI" and "Run a check"; one opening with neither,
 such as "Overview", is left alone, and so are docs not in English and meta.kind reference or glossary.
 --fix leaves it: reword the heading.
+With lint.timeRelative true, a word that goes stale (currently, recently, new, soon, next month,
+this year and the like) in a sentence with no ISO date or version is time-relative; code, quotes,
+links' words and headings are left alone, lint.timeRelativeAdd and lint.timeRelativeRemove change
+the English list (only the add list in a doc whose meta.lang is not English); --fix leaves it.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -171,7 +175,7 @@ A note is read as import reads it, so block paths in the output are its imported
              code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
              api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
-             link-target-mismatch, hidden-characters, heading-form, alt-long, terms
+             link-target-mismatch, hidden-characters, heading-form, time-relative, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)

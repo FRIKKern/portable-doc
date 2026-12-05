@@ -85,6 +85,11 @@ export const LINT_OPTIONS = {
   ],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
   'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
+  'time-relative': [
+    { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a word that goes stale, such as "currently", "soon" or "next month", is named in a sentence with no ISO date or version.', example: true },
+    { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words named, for docs in other languages or the team\'s own.', example: ['for now'] },
+    { key: 'timeRelativeRemove', type: 'list of words or phrases', default: 'none', meaning: 'Words of the list, or of lint.timeRelativeAdd, left alone.', example: ['new'] },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -377,6 +382,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { headingForm: 'consistent' } },
     fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
     fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
+  },
+  'time-relative': {
+    options: { timeRelative: true },
+    config: { lint: { timeRelative: true } },
+    fails: [para('The tide alerts are currently in beta.')],
+    fixed: [para('As of 2026-12, the tide alerts are in beta.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
