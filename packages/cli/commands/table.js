@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc table`: sort, transpose, add or remove a column of, or drop the empty rows from one
 // table block, by its id or block path. Cells move whole, so their marks, links and align go with them;
-// the column edits are MCP apply_ops' own table actions (ops/table.js).
+// the column edits are MCP apply_ops' own table actions (ops/table.js). --from-csv replaces a chart's data (chart-csv.js).
 
 import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
+import { outside } from '../config.js';
 import { lossyAt } from '../json.js';
-import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
+import path from 'node:path';
+import { chartFromCsv } from '../chart-csv.js';
 import { Refused, editTableWith } from '../table-core.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
@@ -25,6 +28,8 @@ Finds the table as get finds a block (its id, or a block path such as /blocks/3)
   add-column <title>       an empty column at the end, <title> its head cell (the table needs a head row)
   remove-column <column>   the column, its head cell and its cols entry
   drop-empty-rows          the body rows whose cells hold no words
+In place of an action, --from-csv <file> replaces a chart block's data from CSV as get --format csv
+writes it: the first column the x labels, each other column a series named by its head cell.
 A column is its head cell's text (any case when only one matches) or its number from 1. Cells move
 whole, so marks, links and each cell's align move with them, and a cols entry (a num column, say)
 follows its column. A table with merged cells (spans) is refused. The changed doc must validate,
@@ -33,16 +38,19 @@ else its errors are listed and nothing is written. Without -o or --write it prin
   --numeric             sort by number: a cell's text read as numberText writes a number (12, -3.5,
                         1e6); cells that are not a number go last, in the order they were
   --after <column>      add-column puts the new column after this one, not at the end
+  --from-csv <file>     a chart's series and x labels from this CSV file, inside the doc's folder, at
+                        most 10,000 rows; kind, caption and the other axes stay; a value that is not a
+                        number is refused, naming its line and column
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
-Exit: 0 changed, 1 no such table, a column the table has not (naming its columns), a table these
-edits cannot change, or a changed doc that would not validate, 2 usage error, unreadable file, bad
-JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a file that
-cannot be written.`;
+Exit: 0 changed, 1 no such table or chart, a column the table has not (naming its columns), a table these
+edits cannot change, a CSV value that is not a number, or a changed doc that would not validate, 2 usage error, unreadable file, bad
+JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, a CSV file outside
+the doc's folder or unreadable, or a file that cannot be written.`;
 
 export { Refused };
 
-export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
+export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--from-csv': 'fromCsv=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
 
 // Each action and how many words it takes after it.
 const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0 };
@@ -59,24 +67,17 @@ export async function editTable(block, action, word, opts) {
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const [file, key, action, ...words] = files;
+  if (opts.fromCsv !== undefined) return fromCsv(file, key, files, opts, io);
   if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column or drop-empty-rows');
   if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
   if (!Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column or drop-empty-rows`);
   if (words.length !== ACTIONS[action]) throw new UsageError(ACTIONS[action] ? `${action} takes one ${action === 'add-column' ? 'title' : 'column'}` : `${action} takes no more words`);
   if ((opts.desc || opts.numeric) && action !== 'sort') throw new UsageError('--desc and --numeric go with sort');
   if (opts.after !== undefined && action !== 'add-column') throw new UsageError('--after goes with add-column');
-  if (opts.write && opts.output !== undefined) throw new UsageError('give -o or --write, not both');
-  const output = opts.write ? file : opts.output === undefined || opts.output === '-' ? null : opts.output;
-  if (!opts.write && output !== null && sameFile(file, output)) throw new UsageError('-o would overwrite the input file (--write rewrites it)');
-  const raw = await read(file, io);
-  const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
-  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
-  if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
-  const lossy = lossyAt(raw.text);
-  if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
-  if (!found.block) return io.stderr(`${input.name}: no block ${key.startsWith('/') ? 'at' : 'with id'} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
-  if (found.block.type !== 'table') return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a table\n`), 1;
+  const output = outputOf(file, opts);
+  const at = await openBlock(file, key, 'table', io);
+  if (at.status !== undefined) return at.status;
+  const { input, found } = at;
   let done;
   try {
     done = await editTable(found.block, action, words[0], opts);
@@ -84,7 +85,64 @@ export async function run(args, io) {
     if (!(error instanceof Refused)) throw error;
     return io.stderr(`${input.name}: table ${shown(found.path)}: ${error.message}\n`), 1;
   }
-  replaceBlock(found.block, done.table);
+  return save(input, found, done.table, done.did, output, io);
+}
+
+// Where the changed doc goes: the file itself (--write), another file (-o), or stdout (null).
+function outputOf(file, opts) {
+  if (opts.write && opts.output !== undefined) throw new UsageError('give -o or --write, not both');
+  const output = opts.write ? file : opts.output === undefined || opts.output === '-' ? null : opts.output;
+  if (!opts.write && output !== null && sameFile(file, output)) throw new UsageError('-o would overwrite the input file (--write rewrites it)');
+  return output;
+}
+
+// The doc at `file` and its block `key`, which must be a `type` block: { input, found }, or { status } once named on stderr.
+async function openBlock(file, key, type, io) {
+  const raw = await read(file, io);
+  const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
+  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), { status: 2 };
+  if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), { status: 2 };
+  const lossy = lossyAt(raw.text);
+  if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), { status: 2 };
+  const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
+  if (!found.block) return io.stderr(`${input.name}: no block ${key.startsWith('/') ? 'at' : 'with id'} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), { status: 1 };
+  if (found.block.type !== type) return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a ${type}\n`), { status: 1 };
+  return { input, found };
+}
+
+// table <file> <chart> --from-csv <csv>: the chart's series and x labels from a CSV file inside the doc's folder.
+async function fromCsv(file, key, files, opts, io) {
+  if (files.length !== 2) throw new UsageError('--from-csv takes a file and a chart id or block path, and no action');
+  if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
+  if (opts.desc || opts.numeric || opts.after !== undefined) throw new UsageError('--desc, --numeric and --after go with a table action, not --from-csv');
+  const output = outputOf(file, opts);
+  let csv;
+  try {
+    const folder = fs.realpathSync(path.dirname(path.resolve(file)));
+    const real = fs.realpathSync(opts.fromCsv);
+    if (outside(path.relative(folder, real))) throw new UsageError(`--from-csv ${shown(opts.fromCsv)} is outside the doc's folder`);
+    csv = await read(real, io);
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    return io.stderr(`${shown(opts.fromCsv)}: ${readWords(error)}\n`), 2;
+  }
+  if (csv.failure) return io.stderr(`${shown(opts.fromCsv)}: ${csv.failure.message}\n`), 2;
+  const at = await openBlock(file, key, 'chart', io);
+  if (at.status !== undefined) return at.status;
+  const { input, found } = at;
+  let chart;
+  try {
+    chart = chartFromCsv(found.block, csv.text);
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return io.stderr(`${shown(opts.fromCsv)}: chart ${shown(found.path)} not changed: ${error.message}\n`), 1;
+  }
+  return save(input, found, chart, `read ${chart.series.length} series from ${shown(opts.fromCsv)}`, output, io);
+}
+
+// The doc with `found`'s block replaced by `block`, written to `output` (stdout when null) if it still validates.
+function save(input, found, block, did, output, io) {
+  replaceBlock(found.block, block);
   const result = validate(input.doc);
   if (!result.ok) {
     io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more));
@@ -96,7 +154,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stdout(`${shown(output)}: table ${shown(found.path)} ${done.did}\n`);
+  io.stdout(`${shown(output)}: ${found.block.type} ${shown(found.path)} ${did}\n`);
   return 0;
 }
 
@@ -122,4 +180,8 @@ cell's text or its number from 1; one the table has not exits 1, naming its
 columns. Cells move whole, so bold, links and each cell's align go with them,
 and a \`cols\` entry, such as a \`num\` column's, follows its column. The changed
 doc must validate, else nothing is written (exit 1). Without \`-o\` or
-\`--write\` it prints the doc.`;
+\`--write\` it prints the doc. For a chart block, \`--from-csv <file>\` in place of an action
+replaces its data from a spreadsheet's CSV, as \`get --format csv\` writes it
+(\`table report.json sales --from-csv sales.csv --write\`): the first column the x labels, each other
+column a series named by its head cell; its kind, caption and other axes stay. The file must be
+inside the doc's folder; a value that is not a number exits 1, naming its line and column.`;

@@ -2887,7 +2887,9 @@ JSON as a list, `--path` a line each, other formats apart by a blank line; a key
 is named on stderr with its nearest, the rest still print, and the exit is 1.
 `--format csv` prints a table or sheet block as CSV (`get report.json sales --format csv > sales.csv`):
 its head, then each row, CRLF line ends, a text cell starting with `=`, `+`, `-` or `@` given a
-leading `'` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+leading `'` so a spreadsheet shows it, not runs it. A chart prints its data: a head row of `label`
+and each series' name, then a row per point, its x label first (`table --from-csv` reads it back);
+any other block is a usage error, exit 2.
 Every other text format `render --format` writes (`latex`, `asciidoc`, `rst`, `slack` and the rest of
 its table) prints the block alone as a doc of its own, as `render` writes that doc
 (`get guide.json '#install' --format latex`); `docx` and `slides` make a file of a whole doc, so
@@ -3025,7 +3027,11 @@ cell's text or its number from 1; one the table has not exits 1, naming its
 columns. Cells move whole, so bold, links and each cell's align go with them,
 and a `cols` entry, such as a `num` column's, follows its column. The changed
 doc must validate, else nothing is written (exit 1). Without `-o` or
-`--write` it prints the doc.
+`--write` it prints the doc. For a chart block, `--from-csv <file>` in place of an action
+replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
+(`table report.json sales --from-csv sales.csv --write`): the first column the x labels, each other
+column a series named by its head cell; its kind, caption and other axes stay. The file must be
+inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
 ## Apply
 
