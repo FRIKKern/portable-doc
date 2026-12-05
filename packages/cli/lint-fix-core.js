@@ -15,6 +15,7 @@
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
+import { fixAltRedundant } from './lint-alt-redundant.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
@@ -146,6 +147,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
+  // After image-alt, so alt it takes from a caption is read too; it only changes alt text, so it moves no block.
+  const altWords = skip.has('alt-redundant') ? { fixes: [], left: [] } : fixAltRedundant(blocks, prose);
   // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
@@ -196,7 +199,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
+  for (const fix of altWords.fixes) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: [...vague.left, ...code.left] };
+  return { blocks, fixes, left: [...vague.left, ...code.left, ...altWords.left] };
 }

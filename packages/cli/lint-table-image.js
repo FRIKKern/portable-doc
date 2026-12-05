@@ -15,10 +15,10 @@ export const MAX_IMAGE_KB = 500;
 export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [50, 20000] };
 
 // The keys limitsOf passes on: these limits, emphasis-overuse's lint.maxShare (lint-emphasis.js SHARE_RANGE), a fraction,
-// id-style's lint.idStyle (lint-id-style.js), typography's lint.quotes and lint.dash (lint-typography.js), and section-empty's lint.sectionEmpty, true or false.
-const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty'];
+// id-style's lint.idStyle (lint-id-style.js), typography's lint.quotes and lint.dash (lint-typography.js), section-empty's lint.sectionEmpty, true or false, and alt-redundant's lint.altRedundant, lint.altRedundantAdd and lint.altRedundantRemove.
+const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'altRedundant', 'altRedundantAdd', 'altRedundantRemove'];
 
-/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash and lint.sectionEmpty too. */
+/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty and alt-redundant's keys too. */
 export const limitsOf = (o) => Object.fromEntries(LIMIT_KEYS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

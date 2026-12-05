@@ -3,6 +3,7 @@
 import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
+import { altRedundantOf } from '../cli/lint-alt-redundant.js';
 import { fixDoc } from '../cli/lint-fix.js';
 import { fixIdStyle } from '../cli/lint-id-style.js';
 import { fixTags } from '../cli/lint-tags.js';
@@ -65,7 +66,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle and lint.sectionEmpty, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty and alt-redundant's keys, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }
@@ -116,7 +117,7 @@ export function lintFix(args, linkedAnchors, fileName) {
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);
   for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, opts.idStyle, opts.skip).fixes) fixes.push(f);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, ...altRedundantOf(opts), lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

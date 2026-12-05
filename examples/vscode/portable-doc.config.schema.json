@@ -119,6 +119,7 @@
               "emphasis-overuse",
               "id-style",
               "section-empty",
+              "alt-redundant",
               "alt-long",
               "terms"
             ]
@@ -224,6 +225,26 @@
         "sectionEmpty": {
           "type": "boolean",
           "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
+        },
+        "altRedundant": {
+          "type": "boolean",
+          "description": "true to have alt-redundant warn on image alt text opening \"image of\", \"screenshot of\" and the like, or only \"image\", which a screen reader says already; the strict profile sets it. Off when unset."
+        },
+        "altRedundantAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More openings alt-redundant names, such as \"diagram of\"; in a doc whose meta.lang is not English, the only ones."
+        },
+        "altRedundantRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Openings or words alt-redundant leaves alone, such as \"icon of\"."
         }
       },
       "additionalProperties": false,
@@ -545,6 +566,7 @@
           "emphasis-overuse",
           "id-style",
           "section-empty",
+          "alt-redundant",
           "alt-long",
           "terms"
         ]

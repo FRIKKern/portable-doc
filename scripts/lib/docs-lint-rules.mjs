@@ -10,6 +10,7 @@ import path from 'node:path';
 import { LINT_ALL_OPTIONS, LINT_EXAMPLES as EXAMPLES, LINT_OPTIONS, LINT_RULES } from '../../packages/cli/check-sarif.js';
 import { LINT_KEYS, parseConfig } from '../../packages/cli/config-parse.js';
 import { RULES, lint } from '../../packages/cli/lint-core.js';
+import { altRedundantOf } from '../../packages/cli/lint-alt-redundant.js';
 import { ruleInfo } from '../../packages/cli/lint-explain.js';
 import { fixDoc } from '../../packages/cli/lint-fix-core.js';
 import { fixIdStyle } from '../../packages/cli/lint-id-style.js';
@@ -45,7 +46,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   // Tags first, as lint --fix renames them.
   const fixes = fixTags({ blocks: fixing }, options.tags);
   for (const f of fixIdStyle(fixing, options.idStyle).fixes) fixes.push(f);
-  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash }).fixes) fixes.push(f);
+  for (const f of fixDoc(fixing, new Set(), options.terms, options.headingCase, false, undefined, { format: options.dateFormat, quotes: options.quotes, dash: options.dash, ...altRedundantOf(options) }).fixes) fixes.push(f);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,
