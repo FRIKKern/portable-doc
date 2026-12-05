@@ -8,11 +8,11 @@
 // portable-doc.json is the folder's own uses it, as check reads one config for the whole folder. Links are never
 // taken from it (lsp looks up #anchors too), nor written, so check's links entries stay as it left them.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { CACHE_FILE, cachePath, openCache, settingsOf } from './check-cache.js';
 import { lintOptionsOf } from './commands/check.js';
 import { findConfig, readConfig } from './config.js';
+import { existsInside, realPath } from './inside-folder.js';
 import { shown } from './words.js';
 
 export const SAVE_EVERY = 60_000;
@@ -23,9 +23,11 @@ function opened(root) {
   try {
     const config = readConfig(root);
     const file = config ? cachePath({}, config) : path.join(root, CACHE_FILE);
-    if (!fs.existsSync(file)) return null;
+    // Only a cache file that is itself in its folder (not a symlink out), as check --cache reads it.
+    const dir = realPath(path.dirname(path.resolve(file)));
+    if (dir === null || !existsInside(dir, path.join(dir, path.basename(file)))) return null;
     const settings = settingsOf(config, lintOptionsOf({}, config));
-    return { file, dir: fs.realpathSync(path.dirname(file)), config: config?.file ?? null, budget: Boolean(config?.budget), cache: openCache(file, settings, [], false, quiet), dirty: false };
+    return { file, dir, config: config?.file ?? null, budget: Boolean(config?.budget), cache: openCache(file, settings, [], false, quiet), dirty: false };
   } catch {
     return null;
   }
@@ -61,7 +63,9 @@ export function checkCaches() {
       let name;
       try {
         if ((findConfig(path.dirname(file)) ?? null) !== c.config) return undefined;
-        name = shown(path.relative(c.dir, fs.realpathSync(file)));
+        const real = realPath(file);
+        if (real === null) return undefined;
+        name = shown(path.relative(c.dir, real));
       } catch {
         return undefined;
       }

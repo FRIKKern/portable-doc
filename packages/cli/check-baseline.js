@@ -4,7 +4,8 @@
 // --write-baseline writes, one { file, check, rule, path, fingerprint } per problem; the fingerprint
 // is --gitlab's, from the file, rule and block path, so moving a block down a few lines keeps it.
 
-import fs from 'node:fs';
+import path from 'node:path';
+import { MAX_ASSET_BYTES, readInside } from './inside-folder.js';
 import { shown } from './words.js';
 
 const isEntry = (e) => typeof e === 'object' && e !== null && !Array.isArray(e) && typeof e.fingerprint === 'string' && typeof e.file === 'string' && typeof e.check === 'string';
@@ -13,7 +14,8 @@ const isEntry = (e) => typeof e === 'object' && e !== null && !Array.isArray(e) 
 export function readBaseline(file) {
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // As itself in its folder by real path: a baseline that is a symlink out of it is not read.
+    data = JSON.parse(readInside(path.dirname(path.resolve(file)), path.resolve(file), { encoding: 'utf8', max: MAX_ASSET_BYTES }));
   } catch (error) {
     return { error: `${shown(file)}: cannot be read as a baseline (${shown(error.message)}); check --write-baseline ${shown(file)} writes one` };
   }
