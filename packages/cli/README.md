@@ -106,6 +106,7 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -876,9 +877,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
   new page (`--break-level 3` breaks before h3 too, `1` only before h1),
   no table, code block or figure is cut across pages, each page after the
-  cover is numbered at its foot, and each web link's address follows its
-  words in brackets. The print rules are inline CSS, so the page's
-  Content-Security-Policy is unchanged:
+  cover carries the title and the current h2 at its head and "page n of m"
+  at its foot, and each web link's address follows its words in brackets.
+  `--print-header` and `--print-footer` set those lines from `{title}`,
+  `{section}`, `{page}`, `{pages}` and `{date}` (the doc's
+  `meta.date`, never today): `--print-footer "{title} - {page}"`. They
+  use CSS paged media; a browser without it prints the pages without them.
+  The print rules are inline CSS, so the page's Content-Security-Policy is
+  unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--standalone --search` adds a search box at the top of the page, for a
   long manual or runbook: typing ranks the page's sections as `portable-doc
@@ -914,6 +920,14 @@ $ cat notes.json | npx portable-doc render --format text
   allows it by its hash. With storage blocked the page works as before; in
   print the bar is hidden. Headings get ids, as with `--heading-ids`.
   `meta.resume` set to `true` turns it on for a shorter doc, `false` off.
+- `--format html --standalone` on a doc over 2,000 words adds a "Back to
+  top" link fixed at the bottom right and, when the doc has a contents list,
+  a "Back to contents" link at the end of each top-level section. Both are
+  plain links with no script; where the browser supports scroll-linked CSS
+  the fixed link shows once the reader is a screen down, else always.
+  Scrolling is smooth only when the reader has not asked for reduced
+  motion, and print hides both. `meta.backToTop` set to `false` turns them
+  off, `true` on for a shorter doc.
 - `--standalone --table-tools` makes reference tables (endpoints, error
   codes, plans) easy to scan: each table with a head row gets header buttons
   that sort its rows by that column, ascending then descending, with
@@ -937,6 +951,16 @@ $ cat notes.json | npx portable-doc render --format text
   which holds no doc text, uses the image's own `src`, so nothing more is
   fetched; with scripts off and in print the images are plain:
   `npx portable-doc render notes.json --format html --standalone --image-zoom -o notes.html`.
+- `--standalone` lets readers read a footnote in place: each `[n]` marker
+  whose note is in the notes list becomes a link to that note, and hovering
+  over it, focusing it or tapping it shows the note's text in a small
+  popover beside the marker (`role="tooltip"`, named by the marker's
+  `aria-describedby`), kept inside the window. Escape, moving away or a tap
+  elsewhere closes it; a second tap, a click or Enter follows the link to
+  the note. One small fixed script, which holds no doc text, copies the
+  note from the list when the popover opens, so the list stays at the end
+  for print, scripts off and screen readers, and print hides the popover.
+  `--no-note-popovers` leaves the markers as plain text.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -965,6 +989,12 @@ $ cat notes.json | npx portable-doc render --format text
   holding `{path}` such as `"https://forge.example.com/edit/main/{path}"`,
   an Edit this page link follows, `{path}` the doc's path from the repo's root,
   URL-encoded. A doc from stdin gets a date only from `meta.updated`.
+  With `issueUrl`, an http or https address such as
+  `"https://forge.example.com/issues/new?title={title}&body={url}"`, a
+  Report a problem with this page link follows, `{title}` the doc's title,
+  `{path}` its path as above and `{url}` the page's address from
+  `--base-url` (empty without), each URL-encoded; it is a plain link, so
+  nothing is sent.
   `--no-footer` leaves the footer out.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
@@ -986,6 +1016,15 @@ $ cat notes.json | npx portable-doc render --format text
 - `--format text --width 72` wraps the plain text at 72 cells; the width is a
   whole number from 20 to 1000. Either flag with another format is a usage
   error (exit 2), as is a width outside that range.
+- `--format markdown --wrap 80` wraps paragraphs, list items and quotes at
+  80 columns, so Markdown kept in git diffs line by line. It breaks only at
+  spaces, never inside a link's text and address, a code span or an image, nor
+  before a word that would open a block; continuation lines keep their list or
+  quote indent; headings, tables and code stay whole. Wide CJK characters and
+  emoji count as two columns, as `--width` counts them. `import` reads the
+  wrapped Markdown back as the same blocks and words. The width is 0 (no
+  wrapping, the default) or 40 to 200; it works with `--flavor`, not with
+  `--round-trip`.
 - `--links reference` (markdown) writes `[the docs][1]` with `[1]: address`
   under the text; `--links notes` (text) writes `the docs [1]` and a numbered
   note per address. `--images alt` writes each image as its alt text alone,
@@ -1197,6 +1236,12 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--incremental` renders again only the pages whose doc changed since the
+  last publish, or whose linked doc's title or headings did, and keeps the rest
+  as written; a changed option, `portable-doc.json` or portable-doc version
+  renders every page. The nav, sitemap, search index and tag pages are always
+  written again, and it says how many pages it rendered and skipped. The site
+  is the one a full publish writes, byte for byte.
 - `--watch` keeps the site current while `mkdocs serve` or a site server runs:
   after the first publish it watches the folder as [`watch`](#watch) does
   (saves within 150 ms count as one) and publishes each saved doc again. Only
@@ -1370,6 +1415,32 @@ How blocks are matched, so that a move never shows as a remove plus an add:
 4. Of the pairs, the longest run that keeps its order stays in place; the
    others are moved. Nested blocks (`blocks`, `children`, `items`) are
    compared by position inside their block, as field changes.
+
+### Before and after as a diff block
+
+```console
+$ npx portable-doc diff --as-block old.yaml new.yaml --into guide.json --after intro
+guide.json: diff block: +1 −1, after intro
+```
+
+`--as-block` turns two versions of a config or a command into a
+`diff` block, so an upgrade guide shows the change as a rendered
+diff instead of two code blocks to compare by eye. Each side is a file inside
+the folder the command runs in, or a code block named `doc.json#block-id`.
+The two texts are diffed line by line, as `--text` diffs them, into unified
+lines (`---`, `+++`, `@@` hunks with three lines of context); the
+block's `lang` is `--language`, else the first side's code block
+language or file extension (`.yml` is `yaml`). The block prints as JSON
+on stdout and its tally, `+N −M` as the renderer shows it, on stderr.
+With `--into doc.json --after <block-id>` it is inserted after that block
+(an id or a block path) and the doc is written as `format` writes it, only
+when it still validates (else exit 1). Two sides that are the same give an
+empty diff and say so. It exits 0, or 2 for a side that is not a file inside
+the folder, not a code block, cannot be read, or is longer than 20,000 lines.
+It cannot go with the other outputs, `--rev` or `--git` (exit 2). In the
+editor, `portable-doc lsp` offers the same as the action Compare with next
+code block on a code block followed by another, inserting the diff block after
+the second.
 
 ### In git
 
@@ -2472,6 +2543,17 @@ rows carry `owner` and `due` when the item names them, and `--markdown`
 names them after the file. `--check --overdue` exits 1 only while an item is
 overdue.
 
+`--ics` turns the action items into a calendar file, so they show up in
+Outlook, Google Calendar or Apple Calendar: one to-do (an iCalendar VTODO)
+per open item with a due date, `--all` adds the open items with none.
+Each to-do has the item's words, its due day, the doc's title and heading,
+the doc's `meta.tags` as categories and the owner as `X-OWNER`; with
+`--base-url` its page's address too. `-o tasks.ics` writes the file.
+Its UIDs come from each doc's path and the item's id (else its block path)
+and its DTSTAMP from the newest doc's last git commit, so a second run gives
+the same file and a calendar that imports it again updates the to-dos rather
+than doubling them. `--owner ana --ics` makes one person's calendar.
+
 ## Words
 
 ```console
@@ -2505,6 +2587,17 @@ ending in s counts with the word without it when the docs use both, and the
 common words search skips are left out. `--bigrams` counts two words side by
 side instead, such as `rate limit`; `--per-doc` gives each doc its own top
 ten; `--json` prints `{ word, count, share }` rows.
+
+`--unknown` lists the words lint's spelling rule names, from the same
+dictionaries (portable-doc.json's `lint.dictionaries` and `lint.words`) and
+the same words: text runs, not code, links, ids or terms, folded as the rule
+folds them. Each comes with its count, the `file:path` it is first seen at and
+`likely typo of "receive"` when a known word is one edit away and the word is
+seen once or twice; `--json` gives `{ word, count, first, typo }`.
+`--write words.txt` then adds every listed word not flagged as a typo to that
+word list, a file inside the folder read, one per line, sorted and without the
+words it holds, and prints how many it added, so a team turns on the spelling
+rule in one step and is left with the typos to fix.
 
 ## Terms
 
@@ -2806,7 +2899,9 @@ JSON as a list, `--path` a line each, other formats apart by a blank line; a key
 is named on stderr with its nearest, the rest still print, and the exit is 1.
 `--format csv` prints a table or sheet block as CSV (`get report.json sales --format csv > sales.csv`):
 its head, then each row, CRLF line ends, a text cell starting with `=`, `+`, `-` or `@` given a
-leading `'` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+leading `'` so a spreadsheet shows it, not runs it. A chart prints its data: a head row of `label`
+and each series' name, then a row per point, its x label first (`table --from-csv` reads it back);
+any other block is a usage error, exit 2.
 Every other text format `render --format` writes (`latex`, `asciidoc`, `rst`, `slack` and the rest of
 its table) prints the block alone as a doc of its own, as `render` writes that doc
 (`get guide.json '#install' --format latex`); `docx` and `slides` make a file of a whole doc, so
@@ -2944,7 +3039,11 @@ cell's text or its number from 1; one the table has not exits 1, naming its
 columns. Cells move whole, so bold, links and each cell's align go with them,
 and a `cols` entry, such as a `num` column's, follows its column. The changed
 doc must validate, else nothing is written (exit 1). Without `-o` or
-`--write` it prints the doc.
+`--write` it prints the doc. For a chart block, `--from-csv <file>` in place of an action
+replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
+(`table report.json sales --from-csv sales.csv --write`): the first column the x labels, each other
+column a series named by its head cell; its kind, caption and other axes stay. The file must be
+inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
 ## Apply
 
@@ -4060,6 +4159,26 @@ a VS Code task that runs it on the open file with a problem matcher, so each
 problem shows in the Problems panel at its line: copy it into your own
 `.vscode` folder.
 
+```console
+$ npx portable-doc check content/ --format ndjson
+{"type":"problem","file":"content/broken.json","line":4,"col":5,"severity":"error","check":"validate","rule":"unknown_block_type","code":"validate/unknown_block_type","path":"/blocks/1/type","message":"\"nope\" is not a PortableDoc block type"}
+{"type":"summary","docs":2,"problems":1,"errors":1,"warnings":0,"exit":1}
+```
+
+`--format ndjson` prints one JSON object per line as each doc is checked, so
+an editor or CI tool shows the first problem on a folder of thousands of docs
+long before the run ends, instead of waiting for `--json`'s one list. Each
+problem is `{ type: "problem", file, line, col, severity, check, rule, code,
+path, message }`: `--json`'s row, placed as `--format compact` places it,
+with `code` as `check/rule`; a message is JSON-escaped, so a line never holds
+a raw newline. The last line is `{ type: "summary", docs, problems, errors,
+warnings, exit }`, with `baselined` and `fixed` beside a baseline and `old`
+with `--new-since`. `--fail-on`, `--rule`, `--baseline`, `--new-since`
+and `--cache` hold as with `--json`, so the problems are the same set;
+`--write-baseline` cannot go with it. `lint --format ndjson` and `links
+--check --format ndjson` print the same lines (`links` adds `checked` and
+`skipped` to the summary).
+
 ## Report
 
 ```console
@@ -4118,6 +4237,38 @@ right) with no chart library, and beside it a table of each period's docs,
 words, sections and problems by check for screen readers. In JSON the data
 gains `trend: [{ period, docs, words, sections, problems }]`. It cannot go
 with `--markdown`; outside a git repository it exits 2.
+
+A release review asks what changed since the last release: `--save <file>`
+also writes the report's data as JSON (each doc's problems, words and links,
+the dead links and the totals) with `kind: "portable-doc report"`, and a
+later `--compare <file>` adds a Changes section to the page and to
+`--markdown`: the docs added and removed, the problems new and fixed
+(matched by doc, check, rule and message, so a problem that only moved is
+neither), the dead links gained and fixed, and the words then and now of
+each doc that changed, largest change first. In JSON the data gains
+`changes: { docs, problems, deadLinks, words }`. A saved file from a newer
+version is read leniently, its unknown fields left; any other file is a
+usage error, exit 2. It cannot go with `--new-since`.
+
+## Badge
+
+```console
+$ npx portable-doc badge docs --metric problems --metric a11y -o badges
+badges/problems.svg  problems | 0
+badges/a11y.svg  accessibility | 100
+```
+
+Small flat SVG badges of a docs folder's health for a README, made in CI with no
+badge service: nothing is fetched or posted. `--metric` takes `docs`, `words`,
+`problems` (check's validate, lint and links, as `report` counts them),
+`links` (dead links) and `a11y` (the docs' average `accessibility` score);
+give it again for several badges, written to the folder `-o` names. Problems
+are green at 0, amber up to 10 and red past; dead links green at 0, amber up to
+2; accessibility green from 90, amber from 70; `--ok` and `--warn` move those
+limits. `--label` changes the left text. Text is measured with a fixed table
+for the badge's font, so the same folder gives the same bytes, and each badge
+has a title and `aria-label` for screen readers. Exit 0 written, 2 for a usage
+error or a doc that cannot be read.
 
 ## Watch
 
@@ -4318,7 +4469,9 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+are counted, and a doc over 32 MiB gets none. On a code block followed by
+another in its list, Compare with next code block inserts after the second the
+`diff` block `diff --as-block` gives for the two. On a list of two or more items the actions
 Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
 `find` folds it, numbers by value; each item moves with its nested lists, marks and
 `checked` state, and an ordered list keeps its `start`. An unchecked item whose `due:` date, read
@@ -4712,8 +4865,14 @@ a flag's usage names as `a|b|c` (`diff --color`, `render --format`,
 `new --template`) and the shells after `completion`, the block
 types and aliases after `types` and `--type`, the reason codes after
 `codes`, and files otherwise; it is built from the command files, so a new
-command completes too. The lists are written into the script, so completing
-runs no process.
+command completes too. Those lists are written into the script. What changes
+with the folder comes from a hidden `portable-doc __complete` the script runs:
+the docs under the current folder (less `portable-doc.json`'s `exclude`)
+after `section`, `get`, `links`, `anchors` and `move-section`, a doc's
+anchors after `guide.json#` (or after `#` following the doc), and the rule,
+check and format ids after `check --rule`, `--only`, `--skip`,
+`--ignore` and `import --from`. It reads no file outside the current folder
+and parses only the doc before the `#`.
 Install it once per shell:
 
 - bash: add `eval "$(portable-doc completion bash)"` to `~/.bashrc`.
@@ -4749,7 +4908,9 @@ set `table-wide`'s and `image-heavy`'s limits. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
-`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `lint.quotes`, `"any"`,
+`"curly"` or `"straight"`, turns on `typography`, with `lint.dash` (`"en"` or `"em"`) the dash
+`--fix` writes for `--` between words. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. For one run, such as a CI job for one

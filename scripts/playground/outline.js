@@ -96,7 +96,7 @@ export function headingsOf(doc) {
 // higher level, as the section tool cuts them (packages/text/section.js), moved only past sections
 // of the same level in the same list and under the same parent heading, so nesting stays as it was.
 const unescape = (k) => k.replace(/~1/g, '/').replace(/~0/g, '~');
-const valueAt = (doc, path) => path.split('/').slice(1).map(unescape).reduce((n, k) => (isMap(n) || Array.isArray(n) ? n[k] : undefined), doc);
+export const valueAt = (doc, path) => path.split('/').slice(1).map(unescape).reduce((n, k) => (isMap(n) || Array.isArray(n) ? n[k] : undefined), doc);
 const headingAt = (blocks, i) => isMap(blocks[i]) && typeof blocks[i].type === 'string' && isHeading(blocks[i]);
 const endOf = (blocks, i) => {
   const level = levelOf(blocks[i]);
@@ -155,23 +155,34 @@ export function moveSection(text, path, where) {
   if (!parsed.ok) return { error: 'the JSON does not parse; fix it first' };
   const move = sectionMove(parsed.value, path, where);
   if (move.error) return move;
-  const changed = move.order.map((old, i) => old !== i);
+  const done = reorderText(text, move.list, move.order);
+  return done.error ? done : { ...done, path: `${move.list}/${move.to}`, count: move.count };
+}
+
+/**
+ * The editor's text with the array at pointer `list` put in `order` (its old indexes in their new
+ * order), each entry's own text and the spacing between entries kept: { start, end, replacement,
+ * text } to put in place of start..end, or { error }. Section moves and the Render preview's item
+ * and row moves (reorder.js) both edit through it.
+ */
+export function reorderText(text, list, order) {
+  const changed = order.map((old, i) => old !== i);
   const lo = changed.indexOf(true);
   if (lo === -1) return { error: 'it is already there' };
   const hi = changed.lastIndexOf(true) + 1;
   const ranges = [];
   for (let i = lo; i < hi; i += 1) {
-    const r = rangeOfPointer(text, `${move.list}/${i}`);
+    const r = rangeOfPointer(text, `${list}/${i}`);
     const last = ranges.at(-1);
     if (!r || (last && r.start < last.end)) return { error: 'the blocks could not be found in the text' };
     ranges.push(r);
   }
-  const block = (i) => text.slice(ranges[i - lo].start, ranges[i - lo].end);
+  const entry = (i) => text.slice(ranges[i - lo].start, ranges[i - lo].end);
   let replacement = '';
-  for (let i = lo; i < hi; i += 1) replacement += (i > lo ? text.slice(ranges[i - lo - 1].end, ranges[i - lo].start) : '') + block(move.order[i]);
+  for (let i = lo; i < hi; i += 1) replacement += (i > lo ? text.slice(ranges[i - lo - 1].end, ranges[i - lo].start) : '') + entry(order[i]);
   const start = ranges[0].start;
   const end = ranges[ranges.length - 1].end;
-  return { start, end, replacement, text: text.slice(0, start) + replacement + text.slice(end), path: `${move.list}/${move.to}`, count: move.count };
+  return { start, end, replacement, text: text.slice(0, start) + replacement + text.slice(end) };
 }
 
 // Promote and Demote: a top-level heading and every heading in its section one level up (-1) or down (1),

@@ -20,6 +20,7 @@ import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { canRegrade, headingsOf, moveSection, regradeHeading } from './outline.js';
 import { outlineSizes, summaryLine } from './outline-sizes.js';
 import { contentsOf } from './contents.js';
+import { CONTENTS_DEPTH, CONTENTS_DEPTHS, contentsButton, contentsState, insertContents, refreshContents } from './toc-button.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
@@ -34,7 +35,7 @@ import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
 import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
-import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
+import { actionOf, comboOf, keysFor, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
@@ -52,6 +53,8 @@ import { VersionsPane } from './versions-pane.jsx';
 import { clearRecent, keepRecent, readRecent, RECENT_PAUSE_MS, removeRecent } from './recent.js';
 import { RecentPane } from './recent-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { linkEdit, linkTargets } from './link-picker.js';
+import { LinkPicker } from './link-picker.jsx';
 import { ImportNotices } from './import-notices.jsx';
 import { ReadAloud } from './read-aloud-pane.jsx';
 import { Present } from './present-pane.jsx';
@@ -59,6 +62,7 @@ import { ImagesPane } from './images-pane.jsx';
 import { slideHash, splitSlide } from './present.js';
 import { applyTheme, storedTheme, storeTheme } from './theme.js';
 import { fillVars } from '../../packages/cli/vars.js';
+import { moveInList, wireReorder } from './reorder.js';
 import { BLOCK_ATTR, blockAtLine, blockAtOffset, blockAtTop, blockLines, blockMark, lineOfBlock, readSync, saveSync, scrollSync, tagBlocks, topOfBlock } from './scroll-sync.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
@@ -111,6 +115,24 @@ function viewOf(text, previous, citing = { style: '', references: null }, vars =
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// The words selected in the Render preview inside one top-level block: { block, words, offset }, offset
+// where they start in the block's text as shown; null for no selection there.
+function previewWords() {
+  const selection = window.getSelection?.();
+  const panel = document.getElementById('pg-panel-render');
+  if (!selection || selection.isCollapsed || !selection.rangeCount || !panel || panel.hidden) return null;
+  const range = selection.getRangeAt(0);
+  const markOf = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(`[${BLOCK_ATTR}]`) ?? null;
+  const marked = markOf(range.startContainer);
+  if (!marked || marked !== markOf(range.endContainer) || !panel.contains(marked)) return null;
+  const before = document.createRange();
+  before.setStart(marked, 0);
+  before.setEnd(range.startContainer, range.startOffset);
+  const raw = range.toString();
+  const words = raw.trim();
+  return words ? { block: Number(marked.getAttribute(BLOCK_ATTR)), words, offset: before.toString().length + raw.length - raw.trimStart().length } : null;
 }
 
 function dropHash() {
@@ -439,6 +461,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  // The Contents button's depth for a new toc block (1 to 4).
+  const [tocDepth, setTocDepth] = useState(CONTENTS_DEPTH);
   // Scroll sync: the JSON and the Render preview keep the same top-level block at their tops, and a click
   // in the preview or a caret move in the editor picks that block in both. The toolbar turns it off, kept per viewer.
   const [syncOn, setSyncOn] = useState(() => readSync(pageStorage()));
@@ -447,6 +471,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const syncNow = useRef({ on: syncOn, follow: () => {} });
   const sync = useMemo(() => scrollSync({ on: () => syncNow.current.on, follow: (lead) => syncNow.current.follow(lead), frame: (fn) => requestAnimationFrame(fn) }), []);
   const [showGoto, setShowGoto] = useState(false);
+  // The link picker (Ctrl+K): null, or the words selected in the preview, { block, words, offset }.
+  const [linking, setLinking] = useState(null);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -569,6 +595,12 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'goto') {
         event.preventDefault();
         return setShowGoto(true);
+      }
+      // Ctrl+K (Cmd+K on a Mac) with words selected in the preview opens the link picker.
+      if (!event.defaultPrevented && pageActionOf(event, MAC) === 'link') {
+        event.preventDefault();
+        const words = previewWords();
+        return words ? setLinking(words) : setStatus(`Select words in the Render preview, then press ${keysFor('Mod+K', MAC)} to link them.`);
       }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
@@ -952,6 +984,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     return linesKept.current.blocks;
   };
   const renderPanel = () => document.getElementById('pg-panel-render');
+  const refocus = useRef(null);
   const topsIn = (panel) => {
     const base = panel.getBoundingClientRect().top - panel.scrollTop;
     return [...panel.querySelectorAll(`[${BLOCK_ATTR}]`)].map((el) => {
@@ -1013,6 +1046,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     selectIn(area, block.start, block.start, window.getSelection?.()?.isCollapsed !== false);
     setPicked(index);
   };
+  // The link picker's pick: the selected words linked through the browser's own edit, so one Undo takes it back.
+  const linkWords = (href) => {
+    const area = editor.current;
+    const at = linking;
+    setLinking(null);
+    if (!at || !area || editingMarkdown) return setStatus('Cannot link while editing as Markdown: switch to Edit as JSON first.');
+    const made = linkEdit(area.value, { ...at, href });
+    if (made.error) return setStatus(`Cannot link: ${made.error}.`);
+    replaceRange(area, made.start, made.end, made.text);
+    setStatus(`Linked “${at.words}” to ${href}.`);
+  };
+  const linkTo = useMemo(() => (linking ? linkTargets({ outline: view.outline ?? [], index: searchIndex, open: folder ? folder.docs[folder.open].path : null }) : []), [linking, view.outline, searchIndex, folder]);
   const toggleSync = () => {
     saveSync(pageStorage(), !syncOn);
     setSyncOn(!syncOn);
@@ -1186,6 +1231,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setMarkdownMode(null);
   };
   const editingMarkdown = markdownMode !== null && !markdownMode.asking;
+  // Move handles on the Render preview's list items and table rows (reorder.js): each move one edit
+  // through the browser's own, as the Outline's section moves, so Undo takes it back. An error, or null.
+  const moveEntry = (list, from, to) => {
+    const area = editor.current;
+    const moved = area ? moveInList(area.value, list, from, to) : { error: 'the editor is not ready' };
+    if (moved.error) return `Cannot move that: ${moved.error}.`;
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    refocus.current = moved.path;
+    return null;
+  };
+  useEffect(() => {
+    const panel = renderPanel();
+    if (!panel || editingMarkdown || view.stale || view.doc === undefined) return undefined;
+    const focus = refocus.current;
+    refocus.current = null;
+    return wireReorder(panel, view.doc, { onMove: moveEntry, say: setStatus, focus, mac: MAC });
+  }, [view.html, view.doc, editingMarkdown]);
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -1197,6 +1259,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     if (!take('typed', added.text)) return;
     setExampleId('');
     setStatus(`Added a ${example.label} block.`);
+  };
+  // The Contents button: a toc block added at the caret, or a stale one refreshed, as toc --write builds it,
+  // put in through the browser's own edit so Undo takes it back in one step.
+  const contents = useMemo(() => contentsState(settled), [settled]);
+  const contentsNow = contentsButton(contents);
+  const doContents = () => {
+    const area = editor.current;
+    if (!area || editingMarkdown) return;
+    const done = contents === 'stale' ? refreshContents(area.value) : insertContents(area.value, area.selectionStart, tocDepth);
+    if (done.error) return setStatus(`Cannot change the contents: ${done.error}.`);
+    replaceRange(area, done.start, done.end, done.replacement);
+    setStatus(done.status);
   };
   // Use current names: each field stored under an old name moved to its current one, through the typed way.
   const useCurrentNames = () => {
@@ -1242,7 +1316,16 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <option value="dark">Dark</option>
           </select>
         </label>
+        <span className="pg-pick">
+          <button type="button" data-state="contents" title={contentsNow.title} disabled={contentsNow.disabled || editingMarkdown} onClick={doContents}>{contentsNow.label}</button>
+          {contents === 'none' ? (
+            <select value={tocDepth} title="How many heading levels a new contents block lists" aria-label="Contents depth" onChange={(event) => setTocDepth(Number(event.target.value))}>
+              {CONTENTS_DEPTHS.map((depth) => <option key={depth} value={depth}>{depth === 1 ? '1 level' : `${depth} levels`}</option>)}
+            </select>
+          ) : null}
+        </span>
         <span className="pg-status" role="status">{status}</span>
+        {contentsNow.note ? <span className="pg-hint" data-state="contents-stale">{contentsNow.note}</span> : null}
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
             Replaced your doc. <button type="button" className="pg-show" title="Put back the doc this one replaced" onClick={undoReplace}>Undo</button>
@@ -1252,6 +1335,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       <RecentPane recent={recent} note={recentNote} onOpen={openRecent} onRemove={(id) => setRecent(removeRecent(pageStorage(), id))} onClear={() => { setRecent(clearRecent(pageStorage())); setRecentNote(''); }} />
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {linking ? <LinkPicker targets={linkTo} words={linking.words} onPick={linkWords} onClose={() => setLinking(null)} /> : null}
       {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
