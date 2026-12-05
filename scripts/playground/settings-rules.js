@@ -8,6 +8,7 @@ import { LINT_RULES } from '../../packages/cli/lint-meaning.js';
 import { DASHES, QUOTES } from '../../packages/cli/lint-typography.js';
 import { CONTRACTION_STYLES } from '../../packages/cli/lint-contractions.js';
 import { profileOf, settingsText } from './settings-profile.js';
+import { HEADING_FORMS } from '../../packages/cli/lint-heading-form.js';
 
 /**
  * Each rule's options: its lint key and how the table edits it: `number` a number (a whole one but for lint.maxShare), `choice` one of
@@ -44,6 +45,7 @@ export const RULE_OPTIONS = {
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
+  'heading-form': [{ key: 'headingForm', kind: 'choice', choices: HEADING_FORMS }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
