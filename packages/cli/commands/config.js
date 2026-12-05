@@ -39,7 +39,7 @@ const DEFAULTS = {
   lint: {
     severity: Object.fromEntries(RULES.map((rule) => [rule, 'warning'])),
     ignore: [], only: null, maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, terms: null, headingCase: null,
-    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, quotes: null, dash: null, maxShare: null, idStyle: null, sectionEmpty: false, codeLong: false, maxLines: MAX_CODE_LINES, calloutOveruse: false, maxCalloutsPerSection: MAX_CALLOUTS_PER_SECTION, maxCalloutShare: MAX_CALLOUT_SHARE, chartCaption: false, listSequence: false, footnoteOveruse: false, maxNotesPerHundredWords: MAX_PER_100_WORDS, maxNoteWords: MAX_NOTE_WORDS, headingRepeatsTitle: false,
+    dictionaries: null, words: null, tags: null, domains: null, headingMaxWords: HEADING_MAX_WORDS, allowHosts: null, dateFormat: null, maxColumns: MAX_COLUMNS, maxCellWords: MAX_CELL_WORDS, maxKB: MAX_IMAGE_KB, quotes: null, dash: null, maxShare: null, idStyle: null, sectionEmpty: false, codeLong: false, maxLines: MAX_CODE_LINES, calloutOveruse: false, maxCalloutsPerSection: MAX_CALLOUTS_PER_SECTION, maxCalloutShare: MAX_CALLOUT_SHARE, chartCaption: false, listSequence: false, listLeadIn: false, footnoteOveruse: false, maxNotesPerHundredWords: MAX_PER_100_WORDS, maxNoteWords: MAX_NOTE_WORDS, headingRepeatsTitle: false,
   },
   exclude: [],
   format: { canonical: false },
