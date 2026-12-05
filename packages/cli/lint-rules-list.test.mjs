@@ -54,6 +54,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('video-captions')], /^video-captions\s{3,}A video has no captions track .*\(off until portable-doc\.json sets lint\.videoCaptions\)$/);
   assert.match(lines[RULES.indexOf('contractions')], /^contractions\s+--fix\s+With portable-doc\.json lint\.contractions set, a contraction .*\(off until portable-doc\.json sets lint\.contractions\)$/);
   assert.match(lines[RULES.indexOf('alt-redundant')], /^alt-redundant\s+--fix\s+With portable-doc\.json lint\.altRedundant true .*\(off until portable-doc\.json sets lint\.altRedundant\)$/);
+  assert.match(lines[RULES.indexOf('time-relative')], /^time-relative\s{3,}With portable-doc\.json lint\.timeRelative true, a word that goes stale, .*\(off until portable-doc\.json sets lint\.timeRelative\)$/);
   assert.match(lines[RULES.indexOf('emphasis-overuse')], /^emphasis-overuse\s+A paragraph .*\(off until portable-doc\.json sets lint\.maxShare\)$/);
   for (const rule of ['alt-repeated', 'link-self', 'heading-long', 'link-local', 'table-wide', 'image-heavy']) assert.doesNotMatch(lines[RULES.indexOf(rule)], /^\S+\s+--fix\s|off until/, `${rule}: not fixable, always on`);
   const json = JSON.parse((await call(['lint', '--rules', '--json'])).stdout);
