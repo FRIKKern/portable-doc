@@ -79,6 +79,11 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
+  'time-relative': [
+    { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a word that goes stale, such as "currently", "soon" or "next month", is named in a sentence with no ISO date or version.', example: true },
+    { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words named, for docs in other languages or the team\'s own.', example: ['for now'] },
+    { key: 'timeRelativeRemove', type: 'list of words or phrases', default: 'none', meaning: 'Words of the list, or of lint.timeRelativeAdd, left alone.', example: ['new'] },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -351,6 +356,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { altRedundant: true } },
     fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
+  },
+  'time-relative': {
+    options: { timeRelative: true },
+    config: { lint: { timeRelative: true } },
+    fails: [para('The tide alerts are currently in beta.')],
+    fixed: [para('As of 2026-12, the tide alerts are in beta.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

@@ -42,6 +42,7 @@ export const RULE_OPTIONS = {
   'video-captions': [{ key: 'videoCaptions', kind: 'switch', choices: ['true', 'false'] }],
   contractions: [{ key: 'contractions', kind: 'choice', choices: CONTRACTION_STYLES }],
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
+  'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
