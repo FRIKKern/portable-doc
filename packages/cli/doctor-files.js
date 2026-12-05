@@ -10,6 +10,7 @@ import { docsAndNotes } from './check.js';
 import { readBaseline } from './check-baseline.js';
 import { CACHE_FILE, readCache } from './check-cache.js';
 import { dictionaryOf, findConfig, parseConfig, readConfig } from './config.js';
+import { parseJsonc } from './config-jsonc.js';
 import { isCurrent } from './commands/index.js';
 import { INDEX_FORMAT } from './search-reader.js';
 import { sameFile } from './shared.js';
@@ -32,7 +33,7 @@ export function fileChecks(dir, docs) {
   const file = findConfig(dir);
   let raw;
   try {
-    raw = file && JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw = file && parseJsonc(fs.readFileSync(file, 'utf8'));
   } catch {
     return [];
   }

@@ -40,6 +40,12 @@ export function socialImage(doc, base) {
   return image ? fullSrc(image.src, base) : null;
 }
 
+/** The page's published address: `base` (a --base-url, already checked) with `output`'s file name joined, else the base; null with no base. */
+export function pageUrl(base, output) {
+  const baseHref = base ? baseUrl(String(base)) : null;
+  return baseHref ? (output ? new URL(encodeURIComponent(path.basename(output)), baseHref).href : baseHref.href) : null;
+}
+
 /**
  * The og: and twitter: <meta> lines for `doc` shown as `title`, one per line, each value attribute-escaped.
  * `base` (a --base-url, already checked) makes a relative image src full and, with `output` (the file
@@ -50,7 +56,7 @@ export function socialTags(doc, { title, base, output } = {}) {
   const description = toExcerpt(blocksOf(doc), { chars: 160 });
   const image = socialImage(doc, baseHref);
   const { lang } = pageLang(doc);
-  const url = baseHref ? (output ? new URL(encodeURIComponent(path.basename(output)), baseHref).href : baseHref.href) : null;
+  const url = pageUrl(base, output);
   const tags = [
     ['property', 'og:type', 'article'],
     ['property', 'og:title', title],

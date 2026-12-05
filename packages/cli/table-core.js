@@ -24,12 +24,18 @@ function columnOf(p, word) {
   throw new Refused(`no column "${shown(word)}"; ${has}, or give a number from 1 to ${width}`);
 }
 
+/** The number a cell's text means as sort --numeric reads it (trimmed, finite), or null; the playground's chart grid reads values the same way. */
+export function numberOf(text) {
+  const n = String(text).trim() === '' ? NaN : Number(String(text).trim());
+  return Number.isFinite(n) ? n : null;
+}
+
 /** Body row order for sort: stable, ties keep their order, and with --numeric cells that are not numbers go last. */
 function sortOrder(cells, { desc, numeric }) {
   const dir = desc ? -1 : 1;
   const keys = cells.map((c) => {
     const text = textOf(c);
-    return { text, n: numeric && text.trim() !== '' ? Number(text.trim()) : NaN };
+    return { text, n: numeric ? (numberOf(text) ?? NaN) : NaN };
   });
   const cmp = (a, b) => {
     if (!numeric) return (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) * dir;

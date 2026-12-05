@@ -8,6 +8,7 @@
 // generate-docs-site.mjs runs this file as a child and puts what it prints on the page.
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import { approved } from '../../packages/cli/approval.js';
 import { TOOLS_DIR, callTool, loadTools } from '../../packages/mcp/tools.js';
 
 export const MAX_LINES = 40;
@@ -54,11 +55,14 @@ const NOTEBOOK = {
 export const EXAMPLES = {
   accessibility: { docs: DOCS },
   anchors: { doc: MOORINGS, before: { ...MOORINGS, blocks: [{ type: 'heading', level: 2, text: 'Mooring' }, para('south-pier', 'Tie up at the south pier.')] } },
+  approvals: { docs: [{ name: 'tides.json', doc: approved(TIDES, { by: 'Harbour office', date: '2026-11-03' }) }, { name: 'moorings.json', doc: MOORINGS }] },
   assets: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }, { id: 'logo', type: 'image', src: '../shared/logo.png', alt: 'Harbour office' }] }, name: 'harbour/tides.json' },
   apply_ops: { doc: MOORINGS, ops: [{ op: 'patch-block', id: 'north-pier', patch: { text: 'Tie up at the south pier.' } }] },
+  badge: { docs: DOCS, metric: 'problems' },
   blame: { versions: [{ label: 'turn 1', doc: MOORINGS }, { label: 'turn 2', doc: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } }] },
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
+  cards: { docs: DOCS },
   check: { doc: TIDES },
   cite: {
     docs: [{ name: 'tides.json', doc: { blocks: [{ type: 'paragraph', content: [words('Tides follow the moon '), { type: 'code', value: '[@darwin1898; @kelvn1882]' }, words('.')] }] } }],
@@ -67,6 +71,7 @@ export const EXAMPLES = {
   concat: { docs: [TIDES, MOORINGS] },
   config: { config: { extends: './team.json', lint: { maxWords: 120 } }, files: { 'team.json': { extends: 'strict', exclude: ['drafts/**'] } } },
   formats: {},
+  translations: { docs: [{ name: 'tides.json', doc: TIDES }, { name: 'moorings.json', doc: MOORINGS }, { name: 'tides.nb.json', doc: { ...TIDES, blocks: TIDES.blocks.slice(0, 1) } }] },
   convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
   excerpt: { doc: TIDES, words: 8 },
@@ -98,7 +103,9 @@ export const EXAMPLES = {
   related: { docs: DOCS, top: 2 },
   duplicates: { docs: DOCS, min_words: 5 },
   report: { docs: DOCS },
+  inventory: { docs: DOCS },
   search: { docs: DOCS, query: 'pier' },
+  which: { docs: DOCS, words: 'moorings' },
   section: { doc: TIDES, id: 'berths' },
   set_doc: { doc: MOORINGS, set: { 'meta.lang': 'en' } },
   split: { doc: TIDES },
