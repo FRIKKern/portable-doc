@@ -59,6 +59,7 @@ export const EXAMPLES = {
   blame: { versions: [{ label: 'turn 1', doc: MOORINGS }, { label: 'turn 2', doc: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } }] },
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
+  cards: { docs: DOCS },
   check: { doc: TIDES },
   cite: {
     docs: [{ name: 'tides.json', doc: { blocks: [{ type: 'paragraph', content: [words('Tides follow the moon '), { type: 'code', value: '[@darwin1898; @kelvn1882]' }, words('.')] }] } }],

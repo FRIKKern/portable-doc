@@ -30,6 +30,7 @@
     "translations": { "tool": "translations", "flags": { "--source": "source", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "formats": { "tool": "formats", "flags": { "--json": { "none": "format" }, "--reads": { "none": "format" }, "--writes": { "none": "format" } } },
     "config": { "tool": "config", "flags": { "--json": { "none": "format" }, "--key": { "none": "format" }, "--check": { "none": "format" } } },
+    "cards": { "tool": "cards", "flags": { "--output": { "none": "file" }, "-o": { "none": "file" }, "--depth": "depth", "--sort": "sort", "--check": { "none": "file" } } },
     "cite": { "tool": "cite", "flags": { "--references": "references", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "check": { "tool": "check", "flags": { "--include": { "none": "file" }, "--exclude": { "none": "file" },
       "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": "fail_on",

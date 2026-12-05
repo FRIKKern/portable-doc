@@ -165,6 +165,7 @@ const ROWS = {
   tree: (at) => ({ doc: at.doc }),
   replace: (at) => ({ doc: at.doc, old: 'harbour', new: 'haven' }),
   book: (at) => ({ docs: at.list('docs') }),
+  cards: (at) => ({ docs: at.list('docs'), depth: 10 }),
   format: (at) => ({ docs: at.list('docs'), indent: 8 }),
   anchors: (at) => ({ doc: at.doc, before: at.other }),
   assets: (at) => ({ doc: at.doc, name: 'guide/setup.json' }),
