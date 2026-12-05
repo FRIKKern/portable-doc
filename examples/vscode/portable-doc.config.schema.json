@@ -118,6 +118,7 @@
               "typography",
               "emphasis-overuse",
               "id-style",
+              "chart-caption",
               "alt-long",
               "terms"
             ]
@@ -219,6 +220,10 @@
           "minLength": 1,
           "maxLength": 200,
           "description": "The form id-style holds block ids to: kebab (setup-steps), snake (setup_steps) or a regular expression starting ^ and ending $, with no repeated group that repeats; lint --fix renames ids to kebab or snake and moves the links to them."
+        },
+        "chartCaption": {
+          "type": "boolean",
+          "description": "true to have chart-caption warn on a chart, bar chart or diagram with no caption, a chart whose series have no names, and a chart with no axis labels; the strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -539,6 +544,7 @@
           "typography",
           "emphasis-overuse",
           "id-style",
+          "chart-caption",
           "alt-long",
           "terms"
         ]

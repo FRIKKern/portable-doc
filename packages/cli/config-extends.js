@@ -16,6 +16,7 @@ export const PROFILES = {
     config: {
       lint: {
         headingCase: 'sentence',
+        chartCaption: true,
         severity: { 'heading-jump': 'error', 'image-alt': 'error', 'link-words': 'error', 'table-head': 'error', 'long-sentence': 'warning', 'heading-case': 'warning' },
       },
       exclude: [],

@@ -44,6 +44,7 @@ export const LINT_OPTIONS = {
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   'id-style': [{ key: 'idStyle', type: '"kebab", "snake" or a regular expression from ^ to $', default: 'unset: the rule is off', meaning: 'The form block ids take: kebab setup-steps, snake setup_steps, or a pattern such as ^[a-z][a-z0-9-]*$ (at most 200 characters, no repeated group that repeats); lint --fix renames to kebab or snake only.', example: 'kebab' }],
   'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
+  'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart, bar chart or diagram with no caption, a chart with unnamed series and a chart with no axis labels are named.', example: true }],
   typography: [
     { key: 'quotes', type: '"any", "curly" or "straight"', default: 'unset: the rule is off', meaning: 'The quotes the team writes: curly in the doc\'s meta.lang (\u201c \u201d for en, \u00ab \u00bb for nb and fr, \u201e \u201c for de), straight, or any to run the spacing and dash checks only.', example: 'curly' },
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
@@ -222,6 +223,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { quotes: 'curly' } },
     fails: [para('Check the "tide tables" before you sail.')],
     fixed: [para('Check the \u201ctide tables\u201d before you sail.')],
+  },
+  'chart-caption': {
+    options: { chartCaption: true },
+    config: { lint: { chartCaption: true } },
+    fails: [{ type: 'chart', kind: 'line', series: [{ label: 'High water (m)', points: [4.1, 4.4, 4.2] }], axes: { xLabels: ['Mon', 'Tue', 'Wed'] } }],
+    fixed: [{ type: 'chart', kind: 'line', caption: 'High water at the harbour, Monday to Wednesday', series: [{ label: 'High water (m)', points: [4.1, 4.4, 4.2] }], axes: { xLabels: ['Mon', 'Tue', 'Wed'] } }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
