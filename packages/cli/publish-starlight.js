@@ -120,7 +120,8 @@ export function starlightMdx(doc, title, order) {
     if (b.type === 'tabs' || b.type === 'code-tabs') {
       used.add('Tabs').add('TabItem');
       const items = asList(b.tabs).filter(isMap).map((t) => {
-        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : write([{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }]);
+        // A code tab's fence holds its code as written (a <br> in an HTML sample stays <br>), so not through write.
+        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : toMarkdown({ blocks: [{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }] }).trimEnd();
         return `<TabItem label=${attr(oneLine(t.label))}>\n${body === '' ? '' : `\n${body}\n\n`}</TabItem>`;
       });
       return `<Tabs>\n${items.join('\n')}\n</Tabs>`;
