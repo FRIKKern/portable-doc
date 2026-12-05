@@ -1087,7 +1087,13 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  (as `--print` writes them) on screen too. `contrast`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; `auto` turns to it when the reader's system asks for more
+  contrast (`prefers-contrast: more`), and under `forced-colors: active`
+  both use the system's own colours (`Canvas`, `CanvasText`, `LinkText`)
+  with no background images. `--css team.css` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
