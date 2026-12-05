@@ -876,9 +876,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
   new page (`--break-level 3` breaks before h3 too, `1` only before h1),
   no table, code block or figure is cut across pages, each page after the
-  cover is numbered at its foot, and each web link's address follows its
-  words in brackets. The print rules are inline CSS, so the page's
-  Content-Security-Policy is unchanged:
+  cover carries the title and the current h2 at its head and "page n of m"
+  at its foot, and each web link's address follows its words in brackets.
+  `--print-header` and `--print-footer` set those lines from `{title}`,
+  `{section}`, `{page}`, `{pages}` and `{date}` (the doc's
+  `meta.date`, never today): `--print-footer "{title} - {page}"`. They
+  use CSS paged media; a browser without it prints the pages without them.
+  The print rules are inline CSS, so the page's Content-Security-Policy is
+  unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--standalone --search` adds a search box at the top of the page, for a
   long manual or runbook: typing ranks the page's sections as `portable-doc
