@@ -108,7 +108,7 @@ test('an https src is shown as is and never fetched; ../outside.png is not read'
     const lsp = client(uri);
     lsp.open(DOC);
     const web = lsp.request('textDocument/hover', { textDocument: { uri }, position: on(4, 'https') });
-    assert.match(web.contents.value, /^\*\*image\*\* https:\/\/example\.com\/map\.png\n\nFile size: not read: a web address is shown as is\n\nBlock sets: 640 x 480\n\nAlt: Map\n\nProblems: none$/);
+    assert.match(web.contents.value, /^\*\*image\*\* https\\:\/\/example\.com\/map\.png\n\nFile size: not read: a web address is shown as is\n\nBlock sets: 640 x 480\n\nAlt: Map\n\nProblems: none$/);
     const out = lsp.request('textDocument/hover', { textDocument: { uri }, position: on(5, '../outside.png') });
     assert.match(out.contents.value, /File size: not read: it is outside the doc's folder/);
     assert.doesNotMatch(out.contents.value, /1 x 1\n\nBlock/);
