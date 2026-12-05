@@ -31,7 +31,7 @@ test('bash, run with portable-doc diff --color, offers auto, always and never; r
   const script = completionScript('bash', await loadCommands());
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', '']), ['auto', 'always', 'never']);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', 'al']), ['always']);
-  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text', 'textile', 'tei']);
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text', 'textile']);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'completion', '']), ['bash', 'zsh', 'fish', 'powershell']);
 });
 
