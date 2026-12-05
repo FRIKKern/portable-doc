@@ -44,6 +44,8 @@ export async function closestCommand(word, commands) {
  * Resolves to the exit code.
  */
 export async function main(argv, io) {
+  // The completion scripts' hidden helper: no command file, so no usage line and no help.
+  if (argv[0] === '__complete') return (await import('./completion-dynamic.js')).complete(argv.slice(1), io);
   const commands = await listCommands();
   // "help <command>" is "<command> --help"; so are "--help <command>" and "-h <command>" for a known command.
   const asHelp = argv.length > 1 && (argv[0] === 'help' || (BUILT_IN.usage.includes(argv[0]) && commands.has(argv[1])));
@@ -74,20 +76,30 @@ export async function main(argv, io) {
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
   const command = await loadCommand(name);
-  if (options.includes('--help') || options.includes('-h')) return io.stdout(`${command.usage}\n`), 0;
-  const { UsageError } = await import('./shared.js');
+  const { UsageError, helpText, takeCwd } = await import('./shared.js');
+  if (options.includes('--help') || options.includes('-h')) return io.stdout(`${helpText(command)}\n`), 0;
+  const home = process.cwd();
+  let moved = false;
   try {
     // -h=1 and --help=1 are help given a value, not an unknown option.
     const help = options.find((arg) => /^(-h|--help)=/.test(arg));
     if (help) throw new UsageError(`${help.slice(0, help.indexOf('='))} takes no value`);
+    // -C <dir> runs the command in that folder (shared.js), so it comes off first, for every command with a parser table.
+    const { args: here, dir } = command.flags ? takeCwd(args) : { args };
+    if (dir !== undefined) {
+      process.chdir(dir);
+      moved = true;
+    }
     // --include and --exclude narrow every folder walk of the run (pick.js), and may repeat, so they come off here.
-    if (!Object.hasOwn(command.flags ?? {}, '--include')) return await command.run(args, io);
+    if (!Object.hasOwn(command.flags ?? {}, '--include')) return await command.run(here, io);
     const { picking, takePicks } = await import('./pick.js');
-    const { args: rest, include, exclude } = takePicks(args);
+    const { args: rest, include, exclude } = takePicks(here);
     return await picking({ include, exclude }, (line) => io.stderr(`portable-doc ${name}: ${line}\n`), () => command.run(rest, io));
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.stderr(`portable-doc ${name}: ${error.message}\n\n${command.usage}\n`);
     return 2;
+  } finally {
+    if (moved) process.chdir(home);
   }
 }

@@ -2,7 +2,7 @@
 // The redact MCP tool. tools.js lists this file as the tool redact, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { KINDS, redactDoc } from '../../cli/commands/redact.js';
+import { KINDS, RedactRefused, redactDoc } from '../../cli/commands/redact.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 460;
@@ -36,5 +36,13 @@ export function handler(args, size) {
   if (!Array.isArray(keep) || !keep.every((k) => KINDS.includes(k))) throw bad(`keep must be a list of kinds: ${KINDS.join(', ')}`);
   const allow = args.allow ?? [];
   if (!Array.isArray(allow) || !allow.every((s) => typeof s === 'string' && s !== '')) throw bad('allow must be a list of strings, such as ["press@example.com"]');
-  return result(redactDoc(args.doc, { keep, allow }), false, 'redact');
+  let redacted;
+  try {
+    redacted = redactDoc(args.doc, { keep, allow });
+  } catch (error) {
+    // checkDoc refuses a doc too deep already; this keeps the tool closed if the two limits ever part.
+    if (error instanceof RedactRefused) throw bad(`doc: ${error.message}`, error.code);
+    throw error;
+  }
+  return result(redacted, false, 'redact');
 }

@@ -2,7 +2,7 @@
 // `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or a Starlight content tree, pages, images and the nav file.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { toAsciiDoc, toMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
@@ -24,26 +24,28 @@ import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publi
 import { docsifyHref, docsifyHtml, docsifyPage, docsifySidebar } from '../publish-docsify.js';
 import { APP_JSON, noteFiles, vaultNames } from '../publish-obsidian.js';
 import { notionFiles, notionPages, writeNotionZip } from '../publish-notion.js';
-import { starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
+import { starlightAsset, starlightMdx, starlightPage, starlightRoute, starlightSidebar } from '../publish-starlight.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 import { EXT, feedRoot } from './feed.js';
 import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
+import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
+import { MAX_ASSET_BYTES, existsInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
 export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline";
-export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--watch [--prune]]
+export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -81,6 +83,10 @@ starlight: src/content/docs/<name>.mdx).
   -o, --output <folder>     the site folder to write (notion: or a .zip file)
   --force                   overwrite a file publish did not write, or one changed since it wrote it
   --dry-run                 list each file it would write; write nothing
+  --clean                   also delete each file the last publish wrote (as .portable-doc-publish lists it) that this
+                            one does not, and folders it leaves empty: a renamed or deleted doc's old page; a file
+                            publish did not write, or one changed since (unless --force), is kept; never through a
+                            symlink; with --dry-run lists them; with no record of a last publish deletes nothing
   --watch                   then watch the folder as watch does (saves within 150 ms count once) and publish each
                             saved doc again: its page, and the nav file only when the outline's order or titles
                             change; a file is written, and named, only when its bytes differ. Runs until Ctrl-C.
@@ -89,10 +95,19 @@ starlight: src/content/docs/<name>.mdx).
                             changed (its last git commit, else its file's time), and robots.txt naming it (one there
                             is kept unless --force), where the site serves its top: docs/ (mkdocs), static/ (docusaurus,
                             hugo) or the site folder (docsify); a doc with meta.draft or meta.noindex true is left out
-  --base-url <url>          with --sitemap: the http or https address the pages live under
-  --ext <e>                 with --sitemap: what replaces .json in each address: .html (the default), another .ext or /
+  --search                  with --base-url (mkdocs, docusaurus, hugo or docsify): also write search-index.json, as index
+                            writes it, and search.html beside it, where --sitemap writes, a page with a search box that
+                            ranks every section as search does (up to 20, each with its heading, page link and snippet)
+                            from that file, no server; each page opens with a Search link to search.html?q= (not with
+                            --watch); a doc with meta.draft or meta.noindex true is left out; an index over 20 MB, exit 2
+  --base-url <url>          with --sitemap or --search: the http or https address the pages live under
+  --ext <e>                 with --sitemap or --search: what replaces .json in each address: .html (the default), another .ext or /
   --tag-pages               also publish tags/<tag> for each tag, linking the docs that carry it, and tags/index, as
                             tags --index writes them (not with --watch); a doc there with meta.generated true is replaced
+  --incremental             render again only the pages whose doc changed since the last publish (its words, or the
+                            title or anchors of a doc it links to), keeping the rest as written; a changed option,
+                            portable-doc.json or portable-doc version renders every page; the nav, sitemap, search
+                            index and tag pages are always written again; says how many pages it rendered and skipped
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
                             also write the newest version's pages under its latest name (default latest/), and open
                             each older version's page with a callout linking to the same page in the newest version
@@ -108,7 +123,7 @@ doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -117,12 +132,17 @@ const RECORD = '.portable-doc-publish';
 const SITEMAP_DIR = { mkdocs: 'docs/', docusaurus: 'static/', hugo: 'static/', docsify: '' };
 // --latest: the folder of the site source each site keeps its pages under.
 const LATEST_DIR = { mkdocs: 'docs/', docusaurus: 'docs/', hugo: 'content/', docsify: '' };
+const { version: VERSION } = createRequire(import.meta.url)('../package.json');
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const posix = (rel) => rel.split(path.sep).join('/');
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+// What a kept page may copy: an image file, never a template, a page or a script (a doc may show x.html as an image).
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico|tiff?)$/i;
+// A path with a name that starts with a dot (.git, .github, ..): publish writes no page or image there.
+const dotted = (rel) => rel.split(/[\\/]/).some((name) => name.startsWith('.'));
 const decoded = (s) => {
   try {
     return decodeURIComponent(s);
@@ -130,13 +150,7 @@ const decoded = (s) => {
     return s;
   }
 };
-const realOf = (at) => {
-  try {
-    return fs.realpathSync(at);
-  } catch {
-    return null;
-  }
-};
+const realOf = realPath;
 
 /** The address a site page uses for `to` (a doc id: its path less .json) from page `from`: page.md for mkdocs, the doc id for docusaurus. */
 export function pageHref(site, from, to) {
@@ -211,14 +225,68 @@ export function antoraYml(old, name, version) {
   return `${out.join('\n')}\n`;
 }
 
-// The output folder's record of what publish wrote: { relative path: sha-256 }.
-function readRecord(out) {
+// The output folder's record of what publish wrote: { relative path: sha-256 }; `key` 'pages' gives
+// each doc's page key and files instead, { id: { key, files: [[site path, image path in the folder or null]] } }.
+function readRecord(out, key = 'files') {
   try {
-    const files = JSON.parse(fs.readFileSync(path.join(out, RECORD), 'utf8')).files;
+    const files = JSON.parse(readInside(out, RECORD, { encoding: 'utf8' }))[key];
     return isMap(files) ? files : {};
   } catch {
     return {};
   }
+}
+
+/**
+ * A page's key: what its files follow. The tool version, the options and portable-doc.json; the doc as published
+ * (vars filled, notices and search links added); the id, title and headings of each doc it links to; and where
+ * each local image it shows is. A page whose key is the last publish's is the same bytes again.
+ */
+function pageKey(site, d, byFile, heads) {
+  // Sorted, so flags in another order are the same options; how and where it is run is not what a page holds.
+  const opts = Object.entries(site.opts).filter(([name]) => !['output', 'force', 'dryRun', 'incremental', 'clean'].includes(name)).sort(([x], [y]) => (x < y ? -1 : 1));
+  const links = [];
+  for (const a of addresses(blocksOf(d.doc))) {
+    if (!isRelative(a.href) || !/\.json$/i.test(target(a.href))) continue;
+    const to = byFile.get(path.resolve(path.dirname(d.file), target(a.href)));
+    if (to && !heads.has(to.file)) heads.set(to.file, sha(JSON.stringify([to.id, titleOf(to.doc, to.file), outline(blocksOf(to.doc))])));
+    links.push(to ? heads.get(to.file) : null);
+  }
+  const pics = images(blocksOf(d.doc)).map((img) => (img.type !== 'field-image' && isRelative(img.src) ? realOf(path.resolve(path.dirname(d.file), target(img.src))) : null));
+  return sha(JSON.stringify([VERSION, opts, site.name, site.version, site.config, d.id, d.doc, links, pics]));
+}
+
+/** --incremental: each doc's files kept from the last publish into `pages` when its key is the same and its page is as written; the docs kept. */
+function keepPages(site, docs, keys, pages) {
+  const record = readRecord(site.out);
+  const last = readRecord(site.out, 'pages');
+  const kept = new Map();
+  for (const d of docs) {
+    const was = last[d.id];
+    if (!isMap(was) || was.key !== keys.get(d.file) || !Array.isArray(was.files) || site.tagged.has(d.file)) continue;
+    // The images this doc shows now, by real path inside the folder: the only files a kept page may copy.
+    const pics = new Set(images(blocksOf(d.doc)).flatMap((img) => (img.type !== 'field-image' && isRelative(img.src) ? [insideFolder(site.folder, path.resolve(path.dirname(d.file), target(img.src)))] : [])));
+    const files = [];
+    for (const entry of was.files) {
+      // The record is a file in the site folder anyone can edit, so what it says is checked: a site path inside the
+      // site folder by real path, with no dot name (.git, .github); a copied file one of this doc's own images,
+      // to a site path of the same extension. Anything else is not taken, and the page is rendered again.
+      const [rel, from] = Array.isArray(entry) ? entry : [];
+      if (typeof rel !== 'string' || !inside(path.normalize(rel)) || dotted(rel) || insideFolder(site.out, rel) === null) continue;
+      if (from !== null) {
+        const at = typeof from === 'string' ? insideFolder(site.folder, from) : null;
+        if (at !== null && pics.has(at) && IMAGE_EXT.test(rel) && path.extname(rel).toLowerCase() === path.extname(at).toLowerCase()) files.push([rel, { from: at }]);
+        continue;
+      }
+      try {
+        const data = readInside(site.out, rel, { max: MAX_ASSET_BYTES });
+        if (record[rel] === sha(data)) files.push([rel, { data }]);
+      } catch {
+        /* gone: rendered again */
+      }
+    }
+    if (files.length === was.files.length) pages.set(d.file, files), kept.set(d.file, files);
+  }
+  return kept;
 }
 
 /** One doc read and checked: { d }, or { code } (2 unreadable, 1 invalid) with why on stderr. */
@@ -274,7 +342,9 @@ function pageFiles(site, d, byFile, io) {
   }
   for (const img of images(blocksOf(copy))) {
     if (img.type === 'field-image' || !isRelative(img.src)) continue;
-    const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
+    // Only a plain file inside the folder by real path: no ../, no symlink that leads out.
+    const at = path.resolve(path.dirname(d.file), target(img.src));
+    const real = isFileInside(site.folder, at) ? insideFolder(site.folder, at) : null;
     const rel = real === null || site.realFolder === null ? '' : path.relative(site.realFolder, real);
     if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
     else if (site.wiki) {
@@ -287,7 +357,8 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if (site.docsify || site.starlight) {
+    } else if (site.starlight && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file Astro would build as a page or run; not copied\n`);
+    else if (site.docsify || site.starlight) {
       // Beside its page, at its path in the folder; Docsify and Astro read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : ''}${posix(rel)}`, { from: real }]);
       const up = path.posix.relative(path.posix.dirname(d.id), posix(rel));
@@ -376,14 +447,14 @@ function siteFiles(site, docs, pages, io) {
   if (site.starlight) return { planned: planned.set('starlight-sidebar.json', { data: starlightSidebar(nav) }), yml: null };
   if (site.obsidian) {
     // .obsidian/ is the vault's to edit once it is open: app.json is written when absent, or with --force.
-    if (site.opts.force || !fs.existsSync(path.join(site.out, '.obsidian/app.json'))) planned.set('.obsidian/app.json', { data: APP_JSON });
+    if (site.opts.force || !existsInside(site.out, '.obsidian/app.json')) planned.set('.obsidian/app.json', { data: APP_JSON });
     return { planned, yml: null };
   }
   if (site.docsify) {
     planned.set('_sidebar.md', { data: docsifySidebar(nav) });
     // index.html is the site's to edit: written when absent, or with --force.
     const home = docs.length && !planned.has('README.md') ? docsifyPage(docs[0].id) : '';
-    if (site.opts.force || !fs.existsSync(path.join(site.out, 'index.html'))) planned.set('index.html', { data: docsifyHtml(site.name, home) });
+    if (site.opts.force || !existsInside(site.out, 'index.html')) planned.set('index.html', { data: docsifyHtml(site.name, home) });
     return { planned, yml: null };
   }
   if (site.ymlName === undefined) {
@@ -392,7 +463,7 @@ function siteFiles(site, docs, pages, io) {
   }
   let old = null;
   try {
-    old = fs.readFileSync(path.join(site.out, site.ymlName), 'utf8');
+    old = readInside(site.out, site.ymlName, { encoding: 'utf8' });
   } catch (error) {
     if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(site.output, site.ymlName))}: cannot read: ${readWords(error)}\n`), 2;
   }
@@ -445,50 +516,76 @@ function withSitemap(site, docs, files) {
   const dir = SITEMAP_DIR[site.to];
   const pages = sitemapPages(docs.map((d) => ({ file: d.file, rel: `${d.id}.json`, dir: site.folder, doc: d.doc })), root, ext);
   for (const [name, text] of sitemapFiles(pages, root)) files.planned.set(dir + name, { data: text });
-  if (site.opts.force || !fs.existsSync(path.join(site.out, dir, 'robots.txt'))) files.planned.set(`${dir}robots.txt`, { data: robotsTxt(root) });
+  if (site.opts.force || !existsInside(site.out, `${dir}robots.txt`)) files.planned.set(`${dir}robots.txt`, { data: robotsTxt(root) });
   return files;
+}
+
+/**
+ * --clean: each file of the record that `keep` does not hold, as `stale`, or as `changed` when its bytes are not
+ * what publish wrote (and no --force). Only a plain file inside the site folder, reached through no symlink.
+ */
+function staleFiles(site, record, keep) {
+  const realOut = realOf(site.out);
+  const stale = [];
+  const changed = [];
+  for (const [rel, hash] of Object.entries(record)) {
+    const norm = path.normalize(rel);
+    // Only a path publish could have written: none with a dot name (.git/HEAD), whatever the record says.
+    if (keep.has(rel) || rel === RECORD || realOut === null || !inside(norm) || dotted(norm)) continue;
+    // A symlink on its way, or at it: publish wrote none of those.
+    if (insideFolder(site.out, norm) !== path.join(realOut, norm)) continue;
+    try {
+      if (!isFileInside(site.out, norm)) continue; // gone or a folder
+      (sha(readInside(site.out, norm, { max: MAX_ASSET_BYTES })) === hash || site.opts.force ? stale : changed).push(rel);
+    } catch {
+      continue;
+    }
+  }
+  return { stale, changed };
 }
 
 /**
  * Write each planned file whose bytes differ from the file there; one publish did not write, or that changed
  * since, is in the way (unless --force) and then nothing is written. Returns { code, wrote: [site paths] }.
  */
-function writeSite(site, { planned, yml }, io) {
+function writeSite(site, { planned, yml }, io, manifest = null) {
   const { out, output, opts } = site;
   const record = readRecord(out);
   const blocked = [];
   const had = new Map();
   for (const [rel, entry] of planned) {
     try {
-      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : fs.readFileSync(entry.from);
+      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : readInside(site.folder, entry.from, { max: MAX_ASSET_BYTES });
     } catch (error) {
       return io.stderr(`${shown(entry.from)}: cannot read: ${readWords(error)}\n`), { code: 2 };
     }
     try {
-      had.set(rel, fs.readFileSync(path.join(out, rel)));
+      had.set(rel, readInside(out, rel, { max: MAX_ASSET_BYTES }));
     } catch {
       continue; // not there: nothing in the way
     }
     if (!had.get(rel).equals(entry.bytes) && record[rel] !== sha(had.get(rel)) && !opts.force) blocked.push(rel);
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
+  let clean = { stale: [], changed: [] };
+  if (opts.clean && !existsInside(out, RECORD)) io.stderr(`${shown(output)}: no record of a last publish; --clean deletes nothing\n`);
+  else if (opts.clean) clean = staleFiles(site, record, new Set([...planned.keys(), site.ymlName]));
+  for (const rel of clean.changed) io.stderr(`${shown(path.join(output, rel))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
   if (opts.dryRun) {
     const names = [...planned.keys(), ...(yml === null ? [] : [site.ymlName])].filter((rel) => !blocked.includes(rel));
-    io.stdout(names.map((rel) => `would write ${shown(path.join(output, rel))}\n`).join(''));
+    io.stdout(names.map((rel) => `would write ${shown(path.join(output, rel))}\n`).join('') + clean.stale.map((rel) => `would delete ${shown(path.join(output, rel))}\n`).join(''));
     return { code: blocked.length ? 1 : 0, wrote: [] };
   }
   if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), { code: 1, wrote: [] };
   const written = { ...record };
   const wrote = [];
   const put = (rel, data) => {
-    const at = path.join(out, rel);
     try {
-      if (fs.readFileSync(at).equals(data)) return false; // the same bytes: a site server sees no change
+      if (readInside(out, rel, { max: MAX_ASSET_BYTES }).equals(data)) return false; // the same bytes: a site server sees no change
     } catch {
       /* not there yet */
     }
-    fs.mkdirSync(path.dirname(at), { recursive: true });
-    fs.writeFileSync(at, data);
+    writeInside(out, rel, data);
     return true;
   };
   for (const [rel, entry] of [...planned, ...(yml === null ? [] : [[site.ymlName, { bytes: Buffer.from(yml) }]])]) {
@@ -499,14 +596,34 @@ function writeSite(site, { planned, yml }, io) {
     }
     written[rel] = sha(entry.bytes);
   }
+  // --clean: a file the last publish wrote and this one did not goes, and each folder it leaves empty, up to the site folder.
+  let failed = false;
+  for (const rel of clean.stale) {
+    try {
+      removeInside(out, rel);
+    } catch (error) {
+      failed = true;
+      io.stderr(`${shown(path.join(output, rel))}: cannot delete: ${writeWords(error)}\n`);
+      continue;
+    }
+    delete written[rel];
+    io.stdout(`${shown(path.join(output, rel))}: deleted, publish no longer writes it\n`);
+    for (let dir = path.dirname(path.normalize(rel)); dir !== '.'; dir = path.dirname(dir)) {
+      try {
+        rmdirInside(out, dir); // only an empty folder goes
+      } catch {
+        break;
+      }
+    }
+  }
   // A page gone (--prune) leaves the record too.
-  for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !fs.existsSync(path.join(out, rel))) delete written[rel];
+  for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !existsInside(out, rel)) delete written[rel];
   try {
-    put(RECORD, Buffer.from(`${JSON.stringify({ files: written }, null, 2)}\n`));
+    put(RECORD, Buffer.from(`${JSON.stringify(manifest === null ? { files: written } : { files: written, pages: manifest }, null, 2)}\n`));
   } catch (error) {
     return io.stderr(`${shown(path.join(output, RECORD))}: cannot write: ${writeWords(error)}\n`), { code: 2, wrote };
   }
-  return { code: 0, wrote };
+  return { code: failed ? 2 : 0, wrote };
 }
 
 /**
@@ -557,13 +674,14 @@ function watchSite(site, docs, pages, list, io, hooks) {
 }
 
 /** --tag-pages: `docs` with tags --index's pages as docs of the folder at tags/; true when a doc of its own is in the way. */
-function withTagPages(docs, folder, given, io) {
+function withTagPages(docs, folder, given, io, tagged) {
   const { pages, skipped } = tagPages(docs, path.join(folder, 'tags'), readConfig(folder)?.lint?.tags);
   for (const tag of skipped) io.stderr(`portable-doc publish: ${shown(tag)} is not in lint.tags; no page published for it\n`);
   for (const p of pages) {
     const at = docs.findIndex((d) => d.file === p.file);
     const id = posix(path.relative(folder, p.file)).replace(/\.json$/i, '');
     const d = { file: p.file, name: path.join(given, `${id}.json`), doc: p.doc, id };
+    tagged.add(p.file);
     if (at === -1) docs.push(d);
     else if (isMap(docs[at].doc) && isMap(docs[at].doc.meta) && docs[at].doc.meta.generated === true) docs[at] = d;
     else return io.stderr(`${shown(docs[at].name)}: a doc of the folder is where --tag-pages puts a tag page; nothing written\n`), true;
@@ -580,9 +698,12 @@ export async function run(args, io, hooks = {}) {
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.watch && opts.tagPages) throw new UsageError('--tag-pages lists every doc, so it does not go with --watch');
+  if (opts.watch && opts.incremental) throw new UsageError('--watch publishes only each saved doc again already, so --incremental does not go with it');
+  if (opts.watch && opts.clean) throw new UsageError('--clean goes without --watch; --watch --prune removes a deleted doc\'s page');
   if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
   const zipped = opts.to === 'notion' && /\.zip$/i.test(opts.output);
   if (zipped && opts.watch) throw new UsageError('--watch writes a folder; publish --to notion -o <folder> --watch');
+  if (zipped && opts.clean) throw new UsageError('--clean cleans a site folder; a .zip is written whole each time');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
@@ -595,11 +716,13 @@ export async function run(args, io, hooks = {}) {
   const name = opts.name ?? (docsify ? path.basename(folder) : path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
   if (docsify && (name.trim() === '' || /[\n\r]/.test(name))) throw new UsageError('--name is one line of words');
   if (!docsify && !/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
-  if (!opts.sitemap && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap');
+  if (!opts.sitemap && !opts.search && (opts.baseUrl !== undefined || opts.ext !== undefined)) throw new UsageError('--base-url and --ext go with --sitemap or --search');
+  if (opts.search && (SITEMAP_DIR[opts.to] === undefined || opts.watch)) throw new UsageError('--search is for mkdocs, docusaurus, hugo or docsify, and indexes every doc, so it does not go with --watch');
+  if (opts.search && opts.baseUrl === undefined) throw new UsageError('--search needs --base-url, the address the pages live under');
   if (opts.sitemap && SITEMAP_DIR[opts.to] === undefined) throw new UsageError('--sitemap is for mkdocs, docusaurus, hugo or docsify: an Antora component, a GitHub wiki, an Obsidian vault or a Notion import is not served as it is');
   if (opts.sitemap && opts.baseUrl === undefined) throw new UsageError('--sitemap needs --base-url, the address the pages live under');
-  const siteRoot = opts.sitemap ? feedRoot(opts.baseUrl) : null;
-  if (opts.sitemap && siteRoot === null) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
+  const siteRoot = opts.sitemap || opts.search ? feedRoot(opts.baseUrl) : null;
+  if (siteRoot === null && opts.baseUrl !== undefined) throw new UsageError(`--base-url takes an http or https address, not ${shown(opts.baseUrl)}`);
   const ext = opts.ext ?? '.html';
   if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   if (opts.latest && (LATEST_DIR[opts.to] === undefined || opts.watch)) throw new UsageError('--latest is for mkdocs, docusaurus, hugo or docsify, and does not go with --watch');
@@ -617,9 +740,13 @@ export async function run(args, io, hooks = {}) {
     else docs.push(got.d);
   }
   if (invalid) return io.stderr('portable-doc publish: nothing written, a doc is invalid\n'), 1;
-  if (opts.tagPages && withTagPages(docs, folder, files[0], io)) return 1;
+  const tagged = new Set(); // --tag-pages' docs: they list other docs, so they are rendered on each publish
+  if (opts.tagPages && withTagPages(docs, folder, files[0], io, tagged)) return 1;
   if (latest && docs.some((d) => d.id.startsWith(`${latest.latest}/`))) throw new UsageError(`--latest writes ${shown(latest.latest)}, a folder that holds docs already`);
   if (latest) addNotices(docs, latest);
+  const search = opts.search ? searchFiles(docs, siteRoot, ext) : null;
+  if (typeof search === 'string') return io.stderr(search), 2;
+  if (search) addSearchLinks(docs, siteRoot);
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
   // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
   const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
@@ -628,12 +755,24 @@ export async function run(args, io, hooks = {}) {
   const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
   // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
   const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: siteRoot === null ? null : { root: siteRoot, ext }, latest };
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, docsify, obsidian: opts.to === 'obsidian', notion: opts.to === 'notion', starlight: opts.to === 'starlight', via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName, sitemap: opts.sitemap ? { root: siteRoot, ext } : null, latest, config: readConfig(folder), tagged };
   const pages = new Map(); // doc file -> its page's files, kept for --watch
+  const byFile = new Map(docs.map((d) => [d.file, d]));
+  const heads = new Map(); // doc file -> the sha-256 of its id, title and headings, what a link to it follows
+  const keys = new Map(docs.map((d) => [d.file, pageKey(site, d, byFile, heads)]));
+  const kept = opts.incremental ? keepPages(site, docs, keys, pages) : new Map();
   const planned = withLatest(site, withSitemap(site, docs, siteFiles(site, docs, pages, io)));
   if (typeof planned === 'number') return planned;
-  const code = zipped ? writeNotionZip(site, planned.planned, io) : writeSite(site, planned, io).code;
+  for (const [name, text] of search ?? []) planned.planned.set(SITEMAP_DIR[opts.to] + name, { data: text });
+  // Each doc's page key and files, so the next --incremental knows which pages it can keep.
+  const manifest = Object.fromEntries(docs.map((d) => [d.id, { key: keys.get(d.file), files: pages.get(d.file).map(([rel, e]) => [rel, e.from === undefined ? null : posix(path.relative(site.realFolder ?? folder, e.from))]) }]));
+  const code = zipped ? writeNotionZip(site, planned.planned, io) : writeSite(site, planned, io, manifest).code;
   if (code !== 0 || opts.dryRun) return code;
+  if (opts.incremental) {
+    // A site that renders every page on each publish (its names or weights follow every title) keeps none.
+    const skipped = [...kept].filter(([file, files]) => pages.get(file) === files).length;
+    io.stderr(`${shown(opts.output)}: ${docs.length - skipped} page${docs.length - skipped === 1 ? '' : 's'} rendered, ${skipped} skipped as unchanged since the last publish\n`);
+  }
   const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
   const app = planned.planned.has('.obsidian/app.json');
   const tail = hugo || site.notion ? '' : site.obsidian ? (app ? ' and .obsidian/app.json' : '') : docsify ? (planned.planned.has('index.html') ? ', _sidebar.md and index.html' : ' and _sidebar.md') : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : site.starlight ? 'starlight-sidebar.json' : 'sidebars.js')}`;
@@ -741,6 +880,18 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only
   when its bytes differ. \`--dry-run\` lists the files it would write.
+- \`--clean\` also deletes each file the last publish wrote, as that record
+  lists it, that this one does not, such as a renamed or deleted doc's old
+  page, and each folder that leaves empty. A file publish did not write is
+  never touched, one changed since is kept unless \`--force\`, and no symlink
+  is followed. With \`--dry-run\` it lists them; with no record it deletes
+  nothing and says so.
+- \`--incremental\` renders again only the pages whose doc changed since the
+  last publish, or whose linked doc's title or headings did, and keeps the rest
+  as written; a changed option, \`portable-doc.json\` or portable-doc version
+  renders every page. The nav, sitemap, search index and tag pages are always
+  written again, and it says how many pages it rendered and skipped. The site
+  is the one a full publish writes, byte for byte.
 - \`--watch\` keeps the site current while \`mkdocs serve\` or a site server runs:
   after the first publish it watches the folder as [\`watch\`](#watch) does
   (saves within 150 ms count as one) and publishes each saved doc again. Only
@@ -756,6 +907,13 @@ $ npx portable-doc publish content --to starlight -o site
   kept unless \`--force\`), where the site serves its top: \`docs/\` for
   MkDocs, \`static/\` for Docusaurus and Hugo, the site folder for Docsify.
   Drafts and docs with \`meta.noindex\` are left out.
+- \`--search --base-url <url>\` also writes \`search-index.json\`, as
+  [\`index\`](#index) writes it, and \`search.html\` beside it, where
+  \`--sitemap\` writes: a page with a labelled search box that ranks every
+  section as \`search\` does, up to 20, each with its heading, page link and
+  snippet, read from that file with the reader inline, no server. Each page
+  opens with a Search link to \`search.html?q=\`. Drafts and docs with
+  \`meta.noindex\` are left out; an index over 20 MB is refused (exit 2).
 - \`--latest\` (MkDocs, Docusaurus, Hugo, Docsify) reads
   [\`versions\`](#versions) from \`portable-doc.json\`: it also writes the
   newest version's pages under the latest folder (default \`latest/\`), and

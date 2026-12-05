@@ -15,6 +15,7 @@ import { readConfig } from './config.js';
 import { eachBlock } from './block-walk.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, rangeAt, valueEnd } from './lsp-text.js';
+import { markdownText as plain } from './markdown-text.js';
 
 const WARNING = 2;
 const REFERENCE = 18;
@@ -32,8 +33,6 @@ const wordsOf = (v, out = []) => {
   }
   return out;
 };
-// Text as Markdown shows it, its marks escaped.
-const plain = (s) => s.replace(/[\\`*_[\]<>#|~]/g, '\\$&');
 const line = (parts) => parts.join('').replace(/\s+/g, ' ').trim();
 
 // The references doc read last, by its path: its size and time on disk, and its entries.

@@ -11,6 +11,7 @@ import { diffDocs, withoutIds } from './diff-core.js';
 import { docSection, page, writePage } from './diff-html.js';
 import { countsLine } from './diff-sections.js';
 import { pairMoved } from './diff-moved.js';
+import { printFoldersOutline } from './diff-outline.js';
 import { UsageError, jsonText } from './shared.js';
 import { shown } from './words.js';
 
@@ -84,9 +85,9 @@ export async function compareSets(olds, news, ignoreIds, load) {
 
 /**
  * Compare two folders of docs. `folders` is how many of `files` are folders; `load(file)` resolves to
- * { doc } or { error }, as diff loads one side. Resolves to the exit code: 0 the same docs, 1 they differ, 2 an error.
+ * { doc } or { error }, as diff loads one side; `paint(code, text)` colors --outline. Resolves to the exit code: 0 the same docs, 1 they differ, 2 an error.
  */
-export async function diffFolders(files, folders, opts, io, load) {
+export async function diffFolders(files, folders, opts, io, paint, load) {
   if (folders !== 2) {
     const folder = files.find((f) => f !== '-' && isFolder(f));
     throw new UsageError(`give two folders or two files, not a folder and a file: ${shown(folder)} is a folder`);
@@ -95,7 +96,9 @@ export async function diffFolders(files, folders, opts, io, load) {
   if (refused) throw new UsageError(`${refused} cannot go with folders`);
   const [olds, news] = files.map(docsUnder);
   if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
-  const { out, errors, diffs, lines } = await compareSets(olds, news, opts.ignoreIds, load);
+  const set = await compareSets(olds, news, opts.ignoreIds, load);
+  if (opts.outline) return printFoldersOutline(set, files.map(shown), opts, io, paint);
+  const { out, errors, diffs, lines } = set;
   const code = errors.length ? 2 : lines.length ? 1 : 0;
   if (opts.json) return io.stdout(jsonText(errors.length ? { ...out, errors } : out)), code;
   if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));

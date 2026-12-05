@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MAX_ASSET_BYTES, insideFolder, readInside } from '../inside-folder.js';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, renderHtml, sameFile, stylesheet, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -157,7 +158,13 @@ function packImages(doc, file, packed, io, read) {
       io.stderr(`${shown(file)}: image ${shown(img.src)} at ${img.path} is a local file, and no file is read; left as a link\n`);
       continue;
     }
-    const at = path.resolve(path.dirname(file), target(img.src));
+    // Only a plain file inside the doc's folder by real path: no ../, no absolute path, no symlink out.
+    const dir = path.dirname(path.resolve(file));
+    const at = insideFolder(dir, path.resolve(dir, target(img.src)));
+    if (at === null) {
+      io.stderr(`${shown(file)}: image ${shown(img.src)} at ${img.path} is not a file in the doc's folder; left as a link\n`);
+      continue;
+    }
     const media = MEDIA[path.extname(at).toLowerCase()];
     let entry = packed.get(at);
     if (!entry) {
@@ -167,7 +174,7 @@ function packImages(doc, file, packed, io, read) {
       }
       let data;
       try {
-        data = fs.readFileSync(at);
+        data = readInside(dir, at, { max: MAX_ASSET_BYTES });
       } catch {
         io.stderr(`${shown(file)}: image ${shown(img.src)} at ${img.path} is not there; left as a link\n`);
         continue;

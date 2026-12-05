@@ -4,6 +4,9 @@ import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
+import { fixTitleHeading, titleOf } from '../cli/lint-heading-title.js';
+import { altRedundantOptions } from '../cli/lint-alt-redundant.js';
+import { fixIdStyle } from '../cli/lint-id-style.js';
 import { fixTags } from '../cli/lint-tags.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
 import { termsWrong } from '../cli/lint-terms.js';
@@ -64,7 +67,7 @@ function options(args) {
   const headingMaxWords = Number.isInteger(args[HEADING_MAX_WORDS]) ? args[HEADING_MAX_WORDS] : undefined;
   // config's lint.allowHosts, the same.
   const allowHosts = Array.isArray(args[ALLOW_HOSTS]) ? args[ALLOW_HOSTS] : undefined;
-  // config's lint.maxColumns, lint.maxCellWords and lint.maxKB, and lint.dateFormat, the same.
+  // config's lint.maxColumns, lint.maxCellWords, lint.maxKB, lint.maxShare, lint.idStyle, lint.sectionEmpty, lint.codeLong, lint.maxLines, lint.calloutOveruse, lint.maxCalloutsPerSection, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.maxNoteWords, lint.headingRepeatsTitle, lint.futureTense, lint.latinAbbreviations, lint.latinKeep, lint.listLeadIn, lint.videoCaptions, lint.contractions, lint.altRedundant, lint.altRedundantAdd, lint.altRedundantRemove, lint.linkTargetMismatch, lint.imageFormat, lint.maxGifKB and lint.headingForm, lint.bannedWords, and lint.dateFormat, the same.
   const dateFormat = typeof args[DATE_FORMAT] === 'string' ? args[DATE_FORMAT] : undefined;
   return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains, headingMaxWords, allowHosts, dateFormat, ...args[LIMITS] };
 }
@@ -78,10 +81,11 @@ const problems = lintRows;
 /**
  * The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at
  * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset);
- * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self).
+ * `fileName` the doc's name among them, its own ./name links read as links to itself (link-self); `targetDoc(href)` the blocks
+ * of the doc sent with it a relative link goes to (link-target-mismatch).
  */
-export function lintProblems(args, linkedAnchors, fileName) {
-  return problems(args.doc, { ...options(args), linkedAnchors, fileName });
+export function lintProblems(args, linkedAnchors, fileName, targetDoc) {
+  return problems(args.doc, { ...options(args), linkedAnchors, fileName, targetDoc });
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -99,6 +103,7 @@ export function fixingFootnotes(args) {
 // A fix row from lint --fix's message: note 2 -> removed or [3] -> [2] for a footnote, h4 -> h3 for a heading, e-mail -> email for a term, Install The Tool -> Install the tool for a heading's case, the the -> the for a repeated word, removed for an empty paragraph.
 function row({ rule, path, message }) {
   if (rule === 'empty-paragraph') return { rule, path, before: 'empty paragraph', after: null };
+  if (rule === 'heading-repeats-title') return { rule, path, before: 'heading repeating the title', after: null };
   const cut = message.indexOf(' -> ');
   return { rule, path, before: message.slice(0, cut), after: message.slice(cut + 4) };
 }
@@ -107,14 +112,17 @@ function row({ rule, path, message }) {
  * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
  * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
- * `linkedAnchors` and `fileName` as lintProblems takes them.
+ * `linkedAnchors`, `fileName` and `targetDoc` as lintProblems takes them.
  */
-export function lintFix(args, linkedAnchors, fileName) {
-  const opts = { ...options(args), linkedAnchors, fileName };
+export function lintFix(args, linkedAnchors, fileName, targetDoc) {
+  const opts = { ...options(args), linkedAnchors, fileName, targetDoc };
   const copy = structuredClone(args.doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, opts.tags, opts.skip);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, lang: Array.isArray(copy) ? undefined : copy.meta?.lang }).fixes) fixes.push(f);
+  for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, opts.idStyle, opts.skip).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true, linkedAnchors, { format: opts.dateFormat, quotes: opts.quotes, dash: opts.dash, futureTense: opts.futureTense, latinAbbreviations: opts.latinAbbreviations, latinKeep: opts.latinKeep, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence: opts.listSequence, contractions: opts.contractions, kind: Array.isArray(copy) ? undefined : copy.meta?.kind, ...altRedundantOptions(opts) }).fixes) fixes.push(f);
+  // After fixDoc, so its path is the doc's as given: the heading it removes is the first block.
+  for (const f of fixTitleHeading(Array.isArray(copy) ? copy : copy.blocks, { on: opts.headingRepeatsTitle, title: titleOf(copy), linked: linkedAnchors }, opts.skip).fixes) fixes.push(f);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

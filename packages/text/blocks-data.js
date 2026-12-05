@@ -3,9 +3,10 @@
 // and sheets. A picture turns into its numbers: a small table or list.
 
 import { numberText, stringOf } from './number-text.js';
-import { asList, fmtNum, isMap, maxOf, paras, str, tableOut } from './util.js';
+import { asList, cellWidth, fmtNum, isMap, maxOf, paras, parasOf, str, tableOut } from './util.js';
 import { titled } from './blocks-layout.js';
 import { fieldOf, itemOf, readField, readItem } from './read-aliases.js';
+import { routeCaption, routeStats } from './route-stats.js';
 
 const get = (m, k) => (isMap(m) ? m[k] : undefined);
 
@@ -133,28 +134,79 @@ function lineage(b, ctx) {
 
 /* ── heatmap ── */
 
-function heatmap(b, ctx) {
+/** A heatmap figure as the React renderer shows it (dataviz.ts fmt): a whole number in full, any other to one decimal. */
+export const heatNum = (v) => (Number.isInteger(v) ? numberText(v, 'whole') : numberText(v, 1));
+
+/** Over this many columns, a heatmap with fewer rows than columns is written turned, its columns as rows. */
+const HEAT_COLS = 20;
+export const HEAT_TURNED = 'Turned for reading: each row here is a column of the heatmap.';
+
+/**
+ * A heatmap as the table every text writer writes, in plain strings: `head` (a blank corner over the
+ * row labels, the column labels, Σ with marginals), `body` (each row's label, values and total, then
+ * a Σ row of the column totals), `gutter` when the first column holds labels, and `turned` when it
+ * had more than 20 columns and fewer rows, so its columns are rows here. Null when it has no cells.
+ */
+export function heatmapTable(b) {
   const grid = asList(get(b, 'cells'))
     .map((row) => asList(row).map((v) => numeric(v) ?? 0))
     .filter((row) => row.length);
-  if (!grid.length) return noData('heatmap');
+  if (!grid.length) return null;
   const rowLabels = asList(get(b, 'rowLabels')).map(shown);
   const colLabels = asList(get(b, 'colLabels')).map(shown);
   const marginals = get(b, 'marginals') === true;
   const cols = maxOf(grid.map((r) => r.length));
-  const gutter = rowLabels.length > 0 || marginals;
+  const turned = cols > HEAT_COLS && grid.length < cols;
+  const gutter = rowLabels.length > 0 || marginals || turned;
   const head = [...(gutter ? [''] : []), ...Array.from({ length: cols }, (_, j) => colLabels[j] ?? numberText(j + 1)), ...(marginals ? ['Σ'] : [])];
   const sum = (xs) => xs.reduce((a, v) => a + v, 0);
-  const rows = grid.map((row, i) => [
-    ...(gutter ? [rowLabels[i] ?? ''] : []),
-    ...Array.from({ length: cols }, (_, j) => (j < row.length ? fmtNum(row[j]) : '')),
-    ...(marginals ? [fmtNum(sum(row))] : []),
+  const body = grid.map((row, i) => [
+    ...(gutter ? [rowLabels[i] ?? (turned ? numberText(i + 1) : '')] : []),
+    ...Array.from({ length: cols }, (_, j) => (j < row.length ? heatNum(row[j]) : '')),
+    ...(marginals ? [heatNum(sum(row))] : []),
   ]);
   if (marginals) {
     const colSums = Array.from({ length: cols }, (_, j) => sum(grid.map((r) => r[j] ?? 0)));
-    rows.push(['Σ', ...colSums.map(fmtNum), fmtNum(sum(colSums))]);
+    body.push(['Σ', ...colSums.map(heatNum), heatNum(sum(colSums))]);
   }
-  return tableOut(head.map((s) => one(ctx, s)), rows.map((r) => r.map((s) => one(ctx, s))), ctx.md);
+  if (!turned) return { head, body, gutter, turned };
+  const all = [head, ...body];
+  const flipped = head.map((_, j) => all.map((r) => r[j] ?? ''));
+  return { head: flipped[0], body: flipped.slice(1), gutter, turned };
+}
+
+/** The column indexes of a plain-text table cut into bands that each fit `max` cells, the label column first in each. */
+function heatBands(all, gutter, max) {
+  const w = all[0].map((_, j) => maxOf(all.map((r) => cellWidth(r[j] ?? ''))));
+  const lead = gutter ? [0] : [];
+  const start = gutter ? w[0] : -2;
+  const out = [];
+  let band = [];
+  let used = start;
+  for (let j = lead.length; j < w.length; j++) {
+    if (band.length && used + 2 + w[j] > max) {
+      out.push(band);
+      band = [];
+      used = start;
+    }
+    band.push(j);
+    used += 2 + w[j];
+  }
+  return [...out, band].map((cols) => [...lead, ...cols]);
+}
+
+function heatmap(b, ctx) {
+  const t = heatmapTable(b);
+  if (!t) return noData('heatmap');
+  const head = t.head.map((s) => one(ctx, s));
+  const body = t.body.map((r) => r.map((s) => one(ctx, s)));
+  let table = tableOut(head, body, ctx.md);
+  // Plain text with a width: a grid wider than it is cut into bands of columns, each with the row labels.
+  if (!ctx.md && ctx.width && maxOf(table.split('\n').map(cellWidth)) > ctx.width) {
+    const pick = (r, cols) => cols.map((j) => r[j] ?? '');
+    table = parasOf(heatBands([head, ...body], t.gutter, ctx.width).map((cols) => tableOut(pick(head, cols), body.map((r) => pick(r, cols)), false)));
+  }
+  return paras(t.turned ? HEAT_TURNED : '', table);
 }
 
 /* ── chart: its title, then the series as a table ── */
@@ -230,11 +282,17 @@ function criteriaProgress(b, ctx) {
   return ctx.list(rows.map((r) => ({ head: one(ctx, `${shown(get(r, 'label'))}: ${fmtNum(count(r, 'met'))}/${fmtNum(count(r, 'total'))}`) })));
 }
 
+// A route is its caption, then its stats: one line in plain text, a two-column table in Markdown
+// (route-stats.js). The map is dropped: its polyline is never written, nor made a link.
 function route(b, ctx) {
-  const meta = ['sport', 'distance', 'elevation', 'duration'].map((k) => shown(get(b, k))).filter(Boolean).join(' · ');
-  const caption = shown(get(b, 'caption'));
-  if (!meta && !caption) return noData('route');
-  return ctx.start([caption && ctx.bold(one(ctx, caption)), one(ctx, meta)].filter(Boolean).join(' — '));
+  const stats = routeStats(b, ctx.state?.lang);
+  const caption = routeCaption(b);
+  if (!stats.length && !caption) return noData('route');
+  const head = caption && ctx.start(ctx.md ? ctx.bold(one(ctx, caption)) : one(ctx, caption));
+  if (!stats.length) return head;
+  if (ctx.md) return paras(head, tableOut(stats[0].map((s) => one(ctx, s)), stats.slice(1).map((r) => r.map((s) => one(ctx, s))), true));
+  const line = one(ctx, stats.map(([, v]) => v).join(' · '));
+  return head ? `${head}\n${line}` : ctx.start(line);
 }
 
 /* ── tables ── */
