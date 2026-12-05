@@ -12,7 +12,7 @@ export const MAX_CELL_WORDS = 60;
 /** The most kilobytes an image may weigh before image-heavy flags it, unless told otherwise. */
 export const MAX_IMAGE_KB = 500;
 /** Each limit's portable-doc.json lint key, as [least, most]. */
-export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [50, 20000], maxLines: [10, 2000], maxCalloutsPerSection: [1, 50], maxNoteWords: [10, 1000] };
+export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [50, 20000], maxGifKB: [100, 50000], maxLines: [10, 2000], maxCalloutsPerSection: [1, 50], maxNoteWords: [10, 1000] };
 
 // The keys limitsOf passes on: these limits, emphasis-overuse's lint.maxShare (lint-emphasis.js SHARE_RANGE), a fraction,
 // id-style's lint.idStyle (lint-id-style.js), typography's lint.quotes and lint.dash (lint-typography.js), and section-empty's lint.sectionEmpty
@@ -21,10 +21,11 @@ export const LIMITS = { maxColumns: [3, 30], maxCellWords: [10, 1000], maxKB: [5
 // lint.chartCaption, true or false, and list-sequence's lint.listSequence, true or false, and footnote-overuse's lint.footnoteOveruse,
 // true or false, and lint.maxNotesPerHundredWords (lint-footnote-overuse.js PER_100_WORDS_RANGE; its lint.maxNoteWords is one of LIMITS), and
 // heading-repeats-title's lint.headingRepeatsTitle, true or false, and future-tense's lint.futureTense, true or false, latin-abbreviations'
-// lint.latinAbbreviations, true or false, and lint.latinKeep, a list, and list-lead-in's lint.listLeadIn, true or false.
-const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong', 'calloutOveruse', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'listLeadIn'];
+// lint.latinAbbreviations, true or false, and lint.latinKeep, a list, and list-lead-in's lint.listLeadIn, true or false, and image-format's
+// lint.imageFormat, true or false (its lint.maxGifKB is one of LIMITS).
+const LIMIT_KEYS = [...Object.keys(LIMITS), 'maxShare', 'idStyle', 'quotes', 'dash', 'sectionEmpty', 'codeLong', 'calloutOveruse', 'maxCalloutShare', 'chartCaption', 'listSequence', 'footnoteOveruse', 'maxNotesPerHundredWords', 'headingRepeatsTitle', 'futureTense', 'latinAbbreviations', 'latinKeep', 'listLeadIn', 'imageFormat'];
 
-/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty, lint.codeLong, lint.calloutOveruse, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.headingRepeatsTitle, lint.futureTense, lint.latinAbbreviations, lint.latinKeep and lint.listLeadIn too. */
+/** The limits set in `o` (portable-doc.json's lint section, or lint's options), unset ones left out; lint.maxShare, lint.idStyle, lint.quotes, lint.dash, lint.sectionEmpty, lint.codeLong, lint.calloutOveruse, lint.maxCalloutShare, lint.chartCaption, lint.listSequence, lint.footnoteOveruse, lint.maxNotesPerHundredWords, lint.headingRepeatsTitle, lint.futureTense, lint.latinAbbreviations, lint.latinKeep, lint.listLeadIn and lint.imageFormat too. */
 export const limitsOf = (o) => Object.fromEntries(LIMIT_KEYS.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]]));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

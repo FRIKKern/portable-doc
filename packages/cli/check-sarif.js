@@ -41,6 +41,10 @@ export const LINT_OPTIONS = {
     { key: 'maxCellWords', type: 'whole number from 10 to 1000', default: '60', meaning: 'The most words a table cell may hold.', example: 40 },
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
+  'image-format': [
+    { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a BMP, TIFF, HEIC or HEIF image (by its address\'s ending, or a data: image\'s type) and a GIF over lint.maxGifKB are named.', example: true },
+    { key: 'maxGifKB', type: 'whole number from 100 to 50000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, a data: GIF for MCP and the playground.', example: 2048 },
+  ],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   'id-style': [{ key: 'idStyle', type: '"kebab", "snake" or a regular expression from ^ to $', default: 'unset: the rule is off', meaning: 'The form block ids take: kebab setup-steps, snake setup_steps, or a pattern such as ^[a-z][a-z0-9-]*$ (at most 200 characters, no repeated group that repeats); lint --fix renames to kebab or snake only.', example: 'kebab' }],
   'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
@@ -218,6 +222,12 @@ export const LINT_EXAMPLES = {
     options: { imageBytes: (src) => (src === 'harbour.png' ? 2400 * 1024 : 180 * 1024) },
     fails: [{ type: 'image', src: 'harbour.png', alt: 'Fishing boats moored in the harbour at dawn' }],
     fixed: [{ type: 'image', src: 'harbour.webp', alt: 'Fishing boats moored in the harbour at dawn' }],
+  },
+  'image-format': {
+    options: { imageFormat: true },
+    config: { lint: { imageFormat: true } },
+    fails: [{ type: 'image', src: 'harbour.heic', alt: 'Fishing boats moored in the harbour at dawn' }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }],
   },
   'date-format': {
     options: { dateFormat: 'iso' },
