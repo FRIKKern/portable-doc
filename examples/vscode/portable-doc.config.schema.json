@@ -141,6 +141,7 @@
               "alt-redundant",
               "link-target-mismatch",
               "hidden-characters",
+              "time-relative",
               "alt-long",
               "terms"
             ]
@@ -376,6 +377,26 @@
         "linkTargetMismatch": {
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
+        },
+        "timeRelative": {
+          "type": "boolean",
+          "description": "true to have time-relative warn on a word that goes stale, such as \"currently\", \"soon\" or \"next month\", in a sentence with no ISO date or version. Off when unset."
+        },
+        "timeRelativeAdd": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "More words or phrases time-relative names, such as \"for now\"; in a doc whose meta.lang is not English, the only ones."
+        },
+        "timeRelativeRemove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Words time-relative leaves alone, from its list or lint.timeRelativeAdd, such as \"new\"."
         }
       },
       "additionalProperties": false,
@@ -737,6 +758,7 @@
           "alt-redundant",
           "link-target-mismatch",
           "hidden-characters",
+          "time-relative",
           "alt-long",
           "terms"
         ]

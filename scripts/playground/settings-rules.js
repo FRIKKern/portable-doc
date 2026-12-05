@@ -44,6 +44,7 @@ export const RULE_OPTIONS = {
   'alt-redundant': [{ key: 'altRedundant', kind: 'switch', choices: ['true', 'false'] }, { key: 'altRedundantAdd', kind: 'list' }, { key: 'altRedundantRemove', kind: 'list' }],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', kind: 'switch', choices: ['true', 'false'] }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
+  'time-relative': [{ key: 'timeRelative', kind: 'switch', choices: ['true', 'false'] }, { key: 'timeRelativeAdd', kind: 'list' }, { key: 'timeRelativeRemove', kind: 'list' }],
 };
 
 const KIND = Object.fromEntries(Object.values(RULE_OPTIONS).flat().map((option) => [option.key, option.kind]));
