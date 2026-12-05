@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { RULES } from '../cli/lint-core.js';
+import { ruleInfo } from '../cli/lint-explain.js';
 import { TOOLS, callTool } from './tools.js';
 
 const doc = {
@@ -17,10 +18,22 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all forty-nine rules, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config, profile, suggest_config and max', () => {
+// Each rule is checked on its own, with no count of them, so two changes that each add a rule do not clash here.
+test('each rule says what it flags and the lint description names it, and lint takes doc or docs, ignore, only, max_words, max_sentence_words, terms, heading_case, fix, fix_footnotes, config, profile, suggest_config and max', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 49);
-  for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
+  assert.ok(RULES.length > 0, 'no rules');
+  assert.equal(new Set(RULES).size, RULES.length, 'a rule is listed twice');
+  for (const rule of RULES) {
+    // Named as a whole name: link-vague is not named by link-vague-ish, nor link by link-vague.
+    assert.match(tool.description, new RegExp(`(^|[^a-z-])${rule}([^a-z-]|$)`), `the lint description does not name ${rule}`);
+    let info;
+    try {
+      info = ruleInfo(rule);
+    } catch (error) {
+      assert.fail(`${rule} has no row in lint --rules and --explain (lint-explain.js): ${error.message}`);
+    }
+    for (const key of ['short', 'help']) assert.ok(typeof info[key] === 'string' && info[key].trim().length > 0, `${rule} has no ${key}: it does not say what it flags`);
+  }
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'docs', 'ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'heading_case', 'fix', 'fix_footnotes', 'config', 'profile', 'suggest_config', 'max']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
   assert.equal(tool.inputSchema.properties.max_words.minimum, 20);

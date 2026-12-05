@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 52 changes · render --standalone --notes sidenotes puts each footnote in the margin beside its paragraph on screens wider than 72em, by CSS alone; narrower screens and print show the notes list at the end; meta.notes sidenotes too ([#2515](https://github.com/FRIKKern/portable-doc/pull/2515))
+- **Today** · 106 changes · lint gains banned-words: each word or phrase of lint.bannedWords is named as an error with its reason in text, headings, alt text, captions, link words and address paths, meta.title and meta.description; code only with inCode true, and a doc under an allowIn glob is left alone ([#2689](https://github.com/FRIKKern/portable-doc/pull/2689))
 - **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **Last week** · 1 change

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { closest, distance } from './closest.js';
 import { PRINT_BUTTON, PRINT_BUTTON_STYLE, PRINT_SCRIPT } from './render-print-button.js';
+import { TARGET_STYLE } from './target-highlight.js';
 import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
@@ -71,6 +72,50 @@ export function number(flag, value, { min = 1, max = Infinity, integer = true, f
   if (n >= min && n <= max) return n;
   throw new UsageError(`${flag} takes ${integer ? 'a whole number' : 'a number'} from ${min}${max === Infinity ? '' : ` to ${max}`}, not "${shown(value)}"`);
 }
+
+// -C <dir> and --cwd <dir>, which every command with a parser table takes: index.js takes them off
+// before the command runs and runs it in that folder, as git -C does, so its files, portable-doc.json,
+// git, caches, baselines and outputs all resolve from there, and its messages name paths from there.
+export const CWD_USAGE = `  -C, --cwd <dir>  run as if started in <dir>: files, portable-doc.json, git, caches and
+                   outputs resolve from it; a second -C is taken from the first`;
+
+/**
+ * `args` less each -C and --cwd before --, with the folder they name, resolved from the current one
+ * (each later one from the one before): { args, dir }, dir undefined when none is given. A missing
+ * value, or a folder that is not there, is a usage error.
+ */
+export function takeCwd(args) {
+  const rest = [];
+  let dir;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      for (const word of args.slice(i)) rest.push(word);
+      break;
+    }
+    const m = /^(-C|--cwd)(?:=([\s\S]*))?$/.exec(arg);
+    if (!m) {
+      rest.push(arg);
+      continue;
+    }
+    const value = m[2] ?? args[++i];
+    if (value === undefined || value === '' || (m[2] === undefined && value.startsWith('-'))) throw new UsageError(`${m[1]} needs a folder`);
+    dir = path.resolve(dir ?? '.', value);
+    let stat;
+    try {
+      stat = fs.statSync(dir);
+    } catch {}
+    if (!stat?.isDirectory()) throw new UsageError(`${m[1]} ${shown(value)}: ${stat ? 'is a file, not a folder' : 'no such folder'}`);
+  }
+  return { args: rest, dir };
+}
+
+/** A command's --help: its usage, with the -C line before its Exit paragraph when it has a parser table. */
+export const helpText = (command) => {
+  if (!command.flags) return command.usage;
+  const at = command.usage.indexOf('\nExit:');
+  return at === -1 ? `${command.usage}\n${CWD_USAGE}` : `${command.usage.slice(0, at)}\n${CWD_USAGE}${command.usage.slice(at)}`;
+};
 
 // The engine's text for a read that failed, in plain words where one is known.
 const READ_WORDS = { TOO_BIG: 'is over 32 MiB, the most read from stdin', ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
@@ -254,6 +299,18 @@ const hashOf = (script) => `'sha256-${crypto.createHash('sha256').update(script)
 const policyOf = (scripts) => `default-src 'none'; script-src ${scripts.map(hashOf).join(' ')}; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
 export const standalonePolicy = policyOf([themeScript]);
 
+// Printed pages keep tables and figures readable: a table's head row repeats on each page, a row, image, figure,
+// quote, callout or code block is not split across pages when it fits on one, a heading never sits alone at a page's
+// foot, and a paragraph leaves at least 3 lines on each side of a break. A code block longer than a page still breaks,
+// its frame drawn again on the next page. Print only: the screen page is as it was.
+export const PAGE_PRINT_STYLE = `@media print {
+  thead { display: table-header-group; }
+  tr, img, figure, pre, blockquote, .bp-callout { break-inside: avoid; page-break-inside: avoid; }
+  pre { box-decoration-break: clone; -webkit-box-decoration-break: clone; orphans: 3; widows: 3; }
+  h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
+  p { orphans: 3; widows: 3; }
+}`;
+
 // The page footer's look (page-footer.js): quiet under the text, kept whole in print with its link's address shown.
 const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); font-size: 0.875rem; }
 @media print { .pd-page-footer { break-inside: avoid; } .pd-page-footer a[href]::after { content: " (" attr(href) ")"; } }`;
@@ -263,6 +320,7 @@ const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; pa
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
+ * Every page marks the section a link pointed to (target-highlight.js), screen only.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
  * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
@@ -281,6 +339,10 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 <style>
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
+${PAGE_PRINT_STYLE}
+</style>
+<style>
+${TARGET_STYLE}
 </style>
 ${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>

@@ -21,6 +21,7 @@ const named = (count) => Array.from({ length: count }, (_, i) => ({ name: `${Str
 // What a tool needs beside its doc to reach the doc check; a tool that needs only doc has no row.
 const BASE = {
   apply_ops: { doc: DOC, ops: [] },
+  badge: { docs: named(1), metric: 'problems' },
   cite: { docs: named(1) },
   concat: { docs: [DOC, DOC] },
   diff: { a: DOC, b: DOC },
@@ -37,6 +38,7 @@ const BASE = {
   rename_doc: { docs: named(2), from: 'a.json', to: 'c.json' },
   replace: { doc: DOC, old: 'water', new: 'juice' },
   search: { docs: named(1), query: 'water' },
+  which: { docs: named(1), words: 'start' },
   section: { doc: DOC, id: 'start' },
   strings: { action: 'export', doc: DOC, to: 'nb' },
   table: { doc: DOC, table: 'start', op: 'transpose' },

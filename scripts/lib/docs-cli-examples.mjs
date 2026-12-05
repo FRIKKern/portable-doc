@@ -81,6 +81,7 @@ export const SAMPLE = {
   'ops.json': json([{ op: 'patch-block', id: 'north', patch: { content: words('Tie up at the south pier.') } }]),
   'intro.json': json({ title: 'Intro', blocks: [heading('intro', 2, 'Intro'), para('hello', 'Welcome aboard.')] }),
   'usage.json': json({ blocks: [heading('usage', 2, 'Usage'), para('run', 'Run check before you sail.')] }),
+  'faq.csv': 'question,answer\nHow do I book a berth?,Use the [booking page](https://example.com/berths).\nWhen is the fuel dock open?,Weekdays 8 to 18.\n',
   'words.txt': '# words the harbour docs may use\nharbour\nthe\ntides\n',
   'guide/setup.json': json({ title: 'Setup', blocks: [para('setup', 'Install the CLI.')] }),
   'content/guide.json': json(GUIDE),

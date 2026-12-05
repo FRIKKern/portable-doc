@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // The output formats and the writer registry, pinned as they were when each was a hand-kept table
 // (packages/cli/formats.js and text-formats.js, scripts/lib/writers.mjs): their order, each row but its
-// functions, and what every row and writer writes for each golden, as one digest. Each writer is now one
-// file (packages/text/writers/, packages/cli/render-formats/, scripts/lib/writers/); these pins hold the
+// functions, and what every row and writer writes for each golden. Each writer is now one file
+// (packages/text/writers/, packages/cli/render-formats/, scripts/lib/writers/); these pins hold the
 // writers that were in those tables, so a writer added since may sit anywhere among them and needs no
 // edit here.
+// What they write is pinned per golden and format, not as one total: writers-order/<golden>.txt holds a
+// line for each format row and writer, its digests of what that row or writer writes for that golden. So
+// two changes to what different goldens write edit different files, and neither turns the other red. A
+// changed line, a golden with no file and a file with no golden each fail, naming the file and the lines.
+// After a change you meant, write the files anew and review their diff:
+//   WRITERS_ORDER_PINS=write node --test packages/cli/writers-order.test.mjs
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -49,25 +55,59 @@ test('each format row and each writer is as it was, but its functions', () => {
   assert.equal(digest(writers), WRITERS_DIGEST, `a writer changed:\n${writers.join('\n')}`);
 });
 
-// Every golden's input as a doc of its own, and a doc of sections, code and a title.
+// Every golden's input as a doc of its own, named by its file less .golden.json, and a doc of sections,
+// code and a title, _guide (a leading _ keeps the docs that are not goldens apart from them).
 const GOLDENS = new URL('../../goldens/blocks/', import.meta.url);
 const DOCS = [
-  ...fs.readdirSync(GOLDENS).filter((f) => f.endsWith('.golden.json')).sort().map((f) => [f, { blocks: [JSON.parse(fs.readFileSync(new URL(f, GOLDENS), 'utf8')).input] }]),
-  ['guide', { title: 'Harbour guide', meta: { lang: 'en' }, blocks: [{ id: 'intro', type: 'heading', level: 2, text: 'Intro' }, { id: 'p1', type: 'paragraph', text: 'Tides turn twice a day.' }, { id: 'run', type: 'code', value: 'make tide' }] }],
+  ...fs.readdirSync(GOLDENS).filter((f) => f.endsWith('.golden.json')).sort().map((f) => [f.slice(0, -'.golden.json'.length), { blocks: [JSON.parse(fs.readFileSync(new URL(f, GOLDENS), 'utf8')).input] }]),
+  ['_guide', { title: 'Harbour guide', meta: { lang: 'en' }, blocks: [{ id: 'intro', type: 'heading', level: 2, text: 'Intro' }, { id: 'p1', type: 'paragraph', text: 'Tides turn twice a day.' }, { id: 'run', type: 'code', value: 'make tide' }] }],
 ];
 const hash = (value) => crypto.createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex').slice(0, 12);
 
-test('every format row and every writer writes each golden as it did: one digest over the lot', () => {
-  const lines = [];
+// The pins: one file per doc, one sorted line per format row or writer, `<kind> <name>=<digests>`.
+const PINS = new URL('./writers-order/', import.meta.url);
+const PINS_SHOWN = 'packages/cli/writers-order/';
+const WRITE_PINS = process.env.WRITERS_ORDER_PINS === 'write';
+const pinFile = (doc) => new URL(`${doc}.txt`, PINS);
+const readPins = (doc) => (fs.existsSync(pinFile(doc)) ? fs.readFileSync(pinFile(doc), 'utf8').split('\n').filter(Boolean) : null);
+
+/**
+ * Each doc's lines (`byDoc`, doc name to lines) against its pins file, as far as the file holds lines of
+ * `kinds` (each test owns its kinds; the files hold them all). With WRITERS_ORDER_PINS=write it writes a
+ * file that differs instead, keeping the other kinds' lines.
+ */
+function matchPins(kinds, byDoc, what) {
+  const own = (line) => kinds.includes(line.slice(0, line.indexOf(' ')));
+  const bad = [];
+  for (const [doc, lines] of byDoc) {
+    const got = [...lines].sort();
+    const have = readPins(doc);
+    const want = (have ?? []).filter(own).sort();
+    if (got.join('\n') === want.join('\n')) continue;
+    if (WRITE_PINS) {
+      fs.mkdirSync(PINS, { recursive: true });
+      fs.writeFileSync(pinFile(doc), `${[...(have ?? []).filter((line) => !own(line)), ...got].sort().join('\n')}\n`);
+      continue;
+    }
+    const gone = want.filter((line) => !got.includes(line));
+    const now = got.filter((line) => !want.includes(line));
+    bad.push(`${PINS_SHOWN}${doc}.txt${have ? '' : ' is missing'}:\n${gone.map((line) => `  - ${line}`).join('\n')}${gone.length && now.length ? '\n' : ''}${now.map((line) => `  + ${line}`).join('\n')}`);
+  }
+  assert.equal(bad.length, 0, `${what} (- pinned, + written now; if you meant it, WRITERS_ORDER_PINS=write node --test packages/cli/writers-order.test.mjs):\n${bad.join('\n')}`);
+}
+
+test('every format row and every writer writes each golden as it did: one pinned line per golden and format', () => {
+  const byDoc = new Map();
   for (const [name, doc] of DOCS) {
+    const lines = [];
     for (const row of FORMATS.filter((r) => FORMAT_ORDER.includes(r.name) && typeof r.write === 'function')) {
       let out;
       try {
         out = hash(row.write(structuredClone(doc), {}));
       } catch (error) {
-        out = `threw ${error.message}`;
+        out = `threw ${JSON.stringify(error.message)}`; // one line, so the pins stay a line each
       }
-      lines.push(`format ${row.name} ${name}=${out}`);
+      lines.push(`format ${row.name}=${out}`);
     }
     for (const w of WRITERS.filter((x) => WRITER_ORDER.includes(x.name))) {
       let out;
@@ -76,13 +116,13 @@ test('every format row and every writer writes each golden as it did: one digest
         // The editor's source mode reads back with ids it mints anew each time: those are left out.
         out = `${hash(output)} ${hash(lost ?? null)} ${hash(JSON.stringify(readBack ?? null, (k, v) => (k === 'id' ? undefined : v)))}`;
       } catch (error) {
-        out = `threw ${error.message}`;
+        out = `threw ${JSON.stringify(error.message)}`; // one line, so the pins stay a line each
       }
-      lines.push(`writer ${w.name} ${name}=${out}`);
+      lines.push(`writer ${w.name}=${out}`);
     }
+    byDoc.set(name, lines);
   }
-  const digest = crypto.createHash('sha256').update(lines.sort().join('\n')).digest('hex');
-  assert.equal(digest, OUTPUT_DIGEST, `a writer writes something else:\n${lines.join('\n')}`);
+  matchPins(['format', 'writer'], byDoc, 'a writer writes something else');
 });
 
 // Every option render hands a row's write (commands/render.js; each row reads those it takes), each set off
@@ -93,12 +133,13 @@ const OPTIONS = {
   bibliography: { name: 'refs', keys: ['knuth1984', 'lamport1986'] }, base: fileURLToPath(new URL('../../docs/images/journeys/', import.meta.url)),
 };
 // A doc with a local image beside it in `base`, which docx, odt and pptx read and embed; the goldens' images are web addresses.
-const LOCAL_IMAGE = ['a local image', { title: 'Journey', blocks: [{ type: 'paragraph', text: 'Before:' }, { type: 'image', src: './barkdown--E03--before.png', alt: 'the page before' }] }];
+const LOCAL_IMAGE = ['_local-image', { title: 'Journey', blocks: [{ type: 'paragraph', text: 'Before:' }, { type: 'image', src: './barkdown--E03--before.png', alt: 'the page before' }] }];
 
-test("every format row writes each golden with render's options as it did, and prints it as render prints it: one digest", () => {
-  const lines = [];
+test("every format row writes each golden with render's options as it did, and prints it as render prints it: one pinned line per golden and format", () => {
+  const byDoc = new Map([...DOCS, LOCAL_IMAGE].map(([name]) => [name, []]));
   for (const row of FORMATS.filter((r) => FORMAT_ORDER.includes(r.name))) {
-    if (row.print) lines.push(`print ${row.name} page=${hash(row.print(row.write ? row.write(structuredClone(DOCS.at(-1)[1]), {}) : '<p>Tides</p>'))}`);
+    // What a row prints, of _guide (or of a bit of HTML for a row that writes nothing), sits in _guide's file.
+    if (row.print) byDoc.get('_guide').push(`print ${row.name}=${hash(row.print(row.write ? row.write(structuredClone(DOCS.at(-1)[1]), {}) : '<p>Tides</p>'))}`);
     if (typeof row.write !== 'function') continue;
     for (const [name, doc] of [...DOCS, LOCAL_IMAGE]) {
       let out;
@@ -106,16 +147,26 @@ test("every format row writes each golden with render's options as it did, and p
         const value = row.write(structuredClone(doc), { ...OPTIONS });
         out = `${hash(value)} ${row.print ? hash(row.print(value)) : '-'}`;
       } catch (error) {
-        out = `threw ${error.message}`;
+        out = `threw ${JSON.stringify(error.message)}`; // one line, so the pins stay a line each
       }
-      lines.push(`options ${row.name} ${name}=${out}`);
+      byDoc.get(name).push(`options ${row.name}=${out}`);
     }
   }
-  const digest = crypto.createHash('sha256').update(lines.sort().join('\n')).digest('hex');
-  assert.equal(digest, OPTIONS_DIGEST, `a writer writes something else with options, or prints it otherwise:\n${lines.join('\n')}`);
+  matchPins(['options', 'print'], byDoc, 'a writer writes something else with options, or prints it otherwise');
 });
 
-const OPTIONS_DIGEST = '9e547d9f83d93f065a8547f8597f836b18b9532fa3a76591510267142e3cba20';
+test('each pins file is a golden\'s or one of the docs above, so a golden taken out takes its file with it', () => {
+  const docs = new Set([...DOCS, LOCAL_IMAGE].map(([name]) => `${name}.txt`));
+  const stale = fs.readdirSync(PINS).filter((f) => !docs.has(f));
+  if (WRITE_PINS) for (const f of stale) fs.rmSync(new URL(f, PINS));
+  else assert.deepEqual(stale, [], `pins with no golden in ${PINS_SHOWN}; a golden was taken out or renamed`);
+  // No skip-pass: every doc has its file, and every line in it is one a test above checks.
+  for (const doc of docs) assert.ok(fs.existsSync(new URL(doc, PINS)), `${PINS_SHOWN}${doc} is missing`);
+  for (const f of fs.readdirSync(PINS).filter((name) => docs.has(name))) {
+    const strange = fs.readFileSync(new URL(f, PINS), 'utf8').split('\n').filter(Boolean).filter((line) => !/^(format|writer|options|print) [^=]+=/.test(line));
+    assert.deepEqual(strange, [], `${PINS_SHOWN}${f} holds lines no test checks`);
+  }
+});
+
 const ROWS_DIGEST = '6cebac8aee343c0cf6e9c703d4218a547fb1a6f52146b1c59357ba73972f5f0d';
 const WRITERS_DIGEST = 'c5e39559c91dd400fbb7ec5b56f9eda7e45f54ac3266c9d455c3616013a701e6';
-const OUTPUT_DIGEST = '7a7bdf89cdc6b8cddaf909f3306edb4dd24d06bc9ac2ce23183da7972a0d56c4';

@@ -82,12 +82,27 @@ function matchOf(doc, wanted) {
   return top.score > 0 ? { ...top, title: title || heads[0]?.text || '' } : null;
 }
 
+/** The query words of `words` folded as search folds them; a UsageError when they hold only common words. */
+export function wantedWords(words) {
+  const wanted = queryWords(words);
+  if (!wanted.length) throw new UsageError(`"${shown(words)}" holds only common words such as "the" or "og"; give a word to match`);
+  return wanted;
+}
+
+/** One doc's row { path, anchor, title, score } for `wanted`, score rounded to two places, or null; no title or heading titles it by `file`'s name. */
+export function whichRow({ path: where, doc, file = where }, wanted) {
+  const hit = matchOf(doc, wanted);
+  return hit ? { path: where, anchor: hit.anchor, title: hit.title || path.basename(file).replace(/\.(?:json|md|markdown)$/i, ''), score: Math.round(hit.score * 100) / 100 } : null;
+}
+
+/** Rows best first, ties by path. */
+export const ranked = (rows) => rows.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
 export async function run(args, io) {
   const { files: all, opts } = parseArgs(flags, args);
   const [words, ...given] = all;
   if (words === undefined || words.trim() === '') throw new UsageError('give the words of a title, alias or heading to look for');
-  const wanted = queryWords(words);
-  if (!wanted.length) throw new UsageError(`"${shown(words)}" holds only common words such as "the" or "og"; give a word to match`);
+  const wanted = wantedWords(words);
   if (given.includes('-')) throw new UsageError('which reads files and folders, not stdin');
   const inputs = given.length ? given : ['.'];
   const docs = inputs.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
@@ -100,10 +115,10 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const hit = matchOf(input.doc, wanted);
-    if (hit) rows.push({ path: input.name, anchor: hit.anchor, title: hit.title || path.basename(file).replace(/\.(?:json|md|markdown)$/i, ''), score: Math.round(hit.score * 100) / 100 });
+    const row = whichRow({ path: input.name, doc: input.doc, file }, wanted);
+    if (row) rows.push(row);
   }
-  rows.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  ranked(rows);
   const shownRows = rows.slice(0, opts.all ? 10 : 1);
   const where = (r) => shown(r.anchor === null ? r.path : `${r.path}#${r.anchor}`);
   if (opts.json) io.stdout(jsonText(shownRows));

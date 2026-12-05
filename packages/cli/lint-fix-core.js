@@ -6,26 +6,36 @@
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
 // team's case (lint.headingCase) is recased, its marks kept; a heading ending in . : ; or , loses the
 // mark, its marks kept; a list of one item becomes a paragraph of its words, marks and id kept; a bullet list that
-// reads as steps (lint.listSequence) becomes a numbered list, a leading "First, " off; a paragraph
+// reads as steps (lint.listSequence) becomes a numbered list, a leading "First, " off; a don't or do not
+// other than lint.contractions asks is written the other way, capitals and apostrophe kept; a paragraph
 // of Markdown typed as text is read as Markdown into its blocks, the first with its id; a heading
 // with no id that links reach gets the anchor they reach as its id. Asked for (--fix-footnotes), a note no
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
-// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
+// with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt); alt opening on "Image of" (lint.altRedundant)
+// loses the phrase (alt-redundant). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. An api-endpoint
+// method in lower case is uppercased, and a {placeholder} of its path no param names gets a path param stub.
+// A link to no address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
+// Zero-width characters, soft hyphens and bidi controls lint names in text are taken out (hidden-characters).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
+import { fixApiEndpoints } from './lint-api-endpoint.js';
 import { fixSingleItemLists } from './lint-callout-list.js';
 import { fixListSequences } from './lint-list-sequence.js';
+import { fixRedundantAlts } from './lint-alt-redundant.js';
+import { fixContractions } from './lint-contractions.js';
 import { fixLiteralMarkdown } from './lint-literal-markdown.js';
 import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
+import { fixHiddenChars } from './lint-hidden-chars.js';
+import { fixEmptyLinks } from './lint-link-empty.js';
 import { fixVagueLinks } from './lint-link-vague.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
@@ -140,8 +150,11 @@ function pinLinked(blocks, counts) {
  * "will <verb>" after you, we, they or a singular subject written in the present (future-tense); lint.latinAbbreviations
  * true and lint.latinKeep: e.g., i.e., etc., vs. and cf. in English words written as plain words (latin-abbreviations);
  * `prose` { listSequence, kind }, lint.listSequence and the doc's meta.kind: each bullet list that reads as steps made numbered (list-sequence);
+ * `prose` { altRedundant, altRedundantAdd, altRedundantRemove }: an alt's opening "Image of" taken off (alt-redundant);
+ * `prose` { lang }: zero-width characters, soft hyphens and bidi controls taken out of text, a bidi control kept with no lang key (hidden-characters);
+ * `prose` { contractions }, lint.contractions: each contraction or written-out form written the team's way (contractions);
  * `linkedTitle(file, name)` the title a relative link opens, as fixVagueLinks takes it (unset, such vague links are left).
- * `left` holds the vague links left, with why.
+ * `left` holds the vague links, code blocks and alts left, with why.
  */
 export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false, linkedAnchors = undefined, prose = {}, linkedTitle = undefined) {
   // Before all, so the headings and lists it makes get the fixes below in this same pass and a second
@@ -153,10 +166,18 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const pinned = skip.has('linked-heading-id') ? [] : pinLinked(blocks, linkedAnchors ?? ownAnchorLinks(links(blocks)));
   // Before empty paragraphs go, so each path is the doc's as given; alt only from a caption, never made up.
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
+  // The same: it only rewrites an alt, so it moves no block.
+  const redundant = skip.has('alt-redundant') ? { fixes: [], left: [] } : fixRedundantAlts(blocks, prose);
   // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
+  // Before empty paragraphs go too; a link it unwraps keeps its words, so no paragraph empties.
+  const unwrapped = skip.has('link-empty') ? [] : fixEmptyLinks(blocks);
+  // Before empty paragraphs go too; it only takes characters out of words, so it moves no block.
+  const hiddenChars = skip.has('hidden-characters') ? [] : fixHiddenChars(blocks, prose);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
+  // Before empty paragraphs go too; it only sets a method and adds params, so it moves no block.
+  const endpoints = skip.has('api-endpoint-params') ? [] : fixApiEndpoints(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case')) || !skip.has('heading-punctuation') || (prose.format !== undefined && !skip.has('date-format')) || (prose.quotes !== undefined && !skip.has('typography')) || (prose.futureTense === true && !skip.has('future-tense')) || (prose.latinAbbreviations === true && !skip.has('latin-abbreviations'));
   const before = wording ? anchors(outline(blocks)) : [];
@@ -173,6 +194,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
       ...(skip.has('typography') ? [] : fixTypography(blocks, prose)),
       ...(skip.has('future-tense') ? [] : fixFutureTense(blocks, { on: prose.futureTense, lang: prose.lang })),
       ...(skip.has('latin-abbreviations') ? [] : fixLatin(blocks, prose)),
+      ...(skip.has('contractions') ? [] : fixContractions(blocks, prose.contractions)),
     ];
     if (!found.length) break;
     for (const fix of found) words.push(fix);
@@ -207,7 +229,11 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of literal) fixes.push(fix);
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
+  for (const fix of redundant.fixes) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
+  for (const fix of unwrapped) fixes.push(fix);
+  for (const fix of hiddenChars) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
-  return { blocks, fixes, left: [...vague.left, ...code.left] };
+  for (const fix of endpoints) fixes.push(fix);
+  return { blocks, fixes, left: [...vague.left, ...code.left, ...redundant.left] };
 }

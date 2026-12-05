@@ -8,7 +8,7 @@ import { distance } from './closest.js';
 import { retag, similarKey, tagsOf } from './tags-core.js';
 
 /** Is `tag` allowed by the Set `allowed`: in it, or nested under a tag in it. */
-function isAllowed(tag, allowed) {
+export function isAllowed(tag, allowed) {
   const parts = tag.split('/');
   for (let n = 1; n <= parts.length; n++) if (allowed.has(parts.slice(0, n).join('/'))) return true;
   return false;

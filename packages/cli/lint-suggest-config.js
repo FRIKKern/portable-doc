@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE, findConfig, readConfig } from './config.js';
+import { parseJsonc, writeConfigKeeping } from './config-jsonc.js';
 import { RULES } from './lint-core.js';
 import { UsageError, number } from './shared.js';
 import { shown } from './words.js';
@@ -52,16 +53,20 @@ export const configTarget = (opts, from) => (opts.configFile !== undefined ? pat
 /** Merge the proposed severities into `file`'s lint.severity, the ones it already sets kept; the rest of the file as it was. { added, kept }. */
 export function writeSuggestion(file, rows, from) {
   let data = {};
+  let text = null;
   if (fs.existsSync(file)) {
     readConfig(from, { file }); // a config with a mistake is named before anything is added to it
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    text = fs.readFileSync(file, 'utf8');
+    data = parseJsonc(text);
   }
   const lint = isMap(data.lint) ? data.lint : {};
   const severity = isMap(lint.severity) ? { ...lint.severity } : {};
-  let added = 0;
-  for (const [rule, level] of Object.entries(proposed(rows).lint.severity)) if (!Object.hasOwn(severity, rule)) (severity[rule] = level), added++;
+  const fresh = Object.entries(proposed(rows).lint.severity).filter(([rule]) => !Object.hasOwn(severity, rule));
+  const added = fresh.length;
+  for (const [rule, level] of fresh) severity[rule] = level;
   if (!added) return { added, kept: Object.keys(severity).length };
-  fs.writeFileSync(file, `${JSON.stringify({ ...data, lint: { ...lint, severity } }, null, 2)}\n`);
+  // A file with comments keeps them: the new rules are added to its text in place.
+  writeConfigKeeping(file, shown(path.relative(process.cwd(), file) || file), text, { ...data, lint: { ...lint, severity } }, ['lint', 'severity'], fresh);
   return { added, kept: Object.keys(severity).length - added };
 }
 

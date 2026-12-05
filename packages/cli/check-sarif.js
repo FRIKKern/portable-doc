@@ -41,6 +41,10 @@ export const LINT_OPTIONS = {
     { key: 'maxCellWords', type: 'whole number from 10 to 1000', default: '60', meaning: 'The most words a table cell may hold.', example: 40 },
   ],
   'image-heavy': [{ key: 'maxKB', type: 'whole number from 50 to 20000', default: '500', meaning: 'The most kilobytes an image may weigh: a local file in the doc\'s folder for lint and check, a data: image for MCP and the playground.', example: 300 }],
+  'image-format': [
+    { key: 'imageFormat', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a BMP, TIFF, HEIC or HEIF image (by its address\'s ending, or a data: image\'s type) and a GIF over lint.maxGifKB are named.', example: true },
+    { key: 'maxGifKB', type: 'whole number from 100 to 50000', default: '1024', meaning: 'The most kilobytes a GIF may weigh: a local file in the doc\'s folder for lint and check, a data: GIF for MCP and the playground.', example: 2048 },
+  ],
   'date-format': [{ key: 'dateFormat', type: '"iso", "long", "us-long", "dmy", "dmy-dot" or "mdy"', default: 'unset: the rule is off', meaning: 'The form dates are written in: 2026-12-04, 4 December 2026, December 4, 2026, 04/12/2026, 04.12.2026 or 12/04/2026.', example: 'iso' }],
   'id-style': [{ key: 'idStyle', type: '"kebab", "snake" or a regular expression from ^ to $', default: 'unset: the rule is off', meaning: 'The form block ids take: kebab setup-steps, snake setup_steps, or a pattern such as ^[a-z][a-z0-9-]*$ (at most 200 characters, no repeated group that repeats); lint --fix renames to kebab or snake only.', example: 'kebab' }],
   'emphasis-overuse': [{ key: 'maxShare', type: 'number from 0.1 to 0.9', default: 'unset: the rule is off', meaning: 'The most of a paragraph\'s words (from 12 words) that may be bold or strong; 0.34, a third and a little, is the share to start with.', example: 0.34 }],
@@ -72,6 +76,16 @@ export const LINT_OPTIONS = {
     { key: 'latinKeep', type: 'list of e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via', default: 'unset: none kept', meaning: 'The abbreviations the team allows, left alone.', example: ['vs.'] },
   ],
   'list-lead-in': [{ key: 'listLeadIn', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a list, checklist or table straight after a heading, or straight after another list or table, is named.', example: true }],
+  'video-captions': [{ key: 'videoCaptions', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a video with no captions track, or whose local .vtt or .srt captions file is missing, empty or does not parse, is named.', example: true }],
+  contractions: [{ key: 'contractions', type: 'use, avoid or consistent', default: 'unset: the rule is off', meaning: 'Whether the team writes contractions (use: don\'t), writes them out (avoid: do not), or holds each doc to its own majority (consistent).', example: 'avoid' }],
+  'alt-redundant': [
+    { key: 'altRedundant', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether alt text that opens on "Image of", "Screenshot of" or the like, or is only "image", is named, and lint --fix takes the phrase off.', example: true },
+    { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
+    { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
+  ],
+  'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
+  'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
+  'banned-words': [{ key: 'bannedWords', type: 'list of { word, reason?, allowIn?, inCode? }', default: 'unset: the rule is off', meaning: 'The words and phrases the team must never publish, each named as an error with its reason, case aside; allowIn the globs of docs it may stand in, inCode true to name it in code too.', example: [{ word: 'Project Falcon', reason: 'unreleased', allowIn: ['internal/**'] }] }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -80,6 +94,7 @@ export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
   { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'maxWarnings', type: 'whole number from 0', default: 'unset: any warning fails', meaning: 'The most warnings check and lint let pass; one more fails the run, and errors fail as before; --max-warnings sets it for one run.' },
 ];
 
 /**
@@ -87,7 +102,7 @@ export const LINT_ALL_OPTIONS = [
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
  */
-export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations']);
+export const LINT_FIXABLE = new Set(['heading-jump', 'image-alt', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'heading-punctuation', 'list-single-item', 'date-format', 'literal-markdown', 'code-language', 'typography', 'terms', 'link-vague', 'id-style', 'list-sequence', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'link-empty', 'contractions', 'alt-redundant', 'hidden-characters']);
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
@@ -219,6 +234,12 @@ export const LINT_EXAMPLES = {
     fails: [{ type: 'image', src: 'harbour.png', alt: 'Fishing boats moored in the harbour at dawn' }],
     fixed: [{ type: 'image', src: 'harbour.webp', alt: 'Fishing boats moored in the harbour at dawn' }],
   },
+  'image-format': {
+    options: { imageFormat: true },
+    config: { lint: { imageFormat: true } },
+    fails: [{ type: 'image', src: 'harbour.heic', alt: 'Fishing boats moored in the harbour at dawn' }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }],
+  },
   'date-format': {
     options: { dateFormat: 'iso' },
     config: { lint: { dateFormat: 'iso' } },
@@ -322,6 +343,48 @@ export const LINT_EXAMPLES = {
     fails: [heading(2, 'What to bring'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
     fixed: [heading(2, 'What to bring'), para('Bring these on every trip:'), { type: 'list', items: [[text('A tide table')], [text('A life jacket')]] }],
   },
+  'api-endpoint-params': {
+    fails: [{ type: 'api-endpoint', method: 'get', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
+    fixed: [{ type: 'api-endpoint', method: 'GET', path: '/harbours/{harbourId}/tides', params: [{ name: 'harbourId', in: 'path', type: 'string', description: 'The harbour whose tide table to read' }] }],
+  },
+  'video-captions': {
+    options: { videoCaptions: true },
+    config: { lint: { videoCaptions: true } },
+    fails: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4' }],
+    fixed: [{ type: 'video', src: 'https://example.com/harbour-tour.mp4', captions: [{ lang: 'en', label: 'English', src: 'https://example.com/harbour-tour.vtt' }] }],
+  },
+  'link-empty': { fails: [para('Check the ', link('', 'tide tables'), ' before you sail.')], fixed: [para('Check the ', 'tide tables', ' before you sail.')] },
+  contractions: {
+    options: { contractions: 'avoid' },
+    config: { lint: { contractions: 'avoid' } },
+    fails: [{ type: 'paragraph', content: [text('Don\'t run the import twice.')] }],
+    fixed: [{ type: 'paragraph', content: [text('Do not run the import twice.')] }],
+  },
+  'alt-redundant': {
+    options: { altRedundant: true },
+    config: { lint: { altRedundant: true } },
+    fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
+  },
+  'link-target-mismatch': {
+    options: { linkTargetMismatch: true },
+    config: { lint: { linkTargetMismatch: true } },
+    fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+    fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
+  },
+  'hidden-characters': { fails: [para('Check the tide tab\u200bles before you sail.')], fixed: [para('Check the tide tables before you sail.')] },
+  'heading-form': {
+    options: { headingForm: 'consistent' },
+    config: { lint: { headingForm: 'consistent' } },
+    fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
+    fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
+  },
+  'banned-words': {
+    options: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] },
+    config: { lint: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] } },
+    fails: [para('Project Falcon ships to the harbour office in May.')],
+    fixed: [para('The new tide planner ships to the harbour office in May.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -371,6 +434,15 @@ function rulesOf(checks) {
   if (checks.includes('vars')) {
     out.push({ check: 'vars', rule: 'unknown-var', short: 'A {{name}} names no var portable-doc.json defines', help: 'Fix the name, or add the var to portable-doc.json\'s vars.' });
     out.push({ check: 'vars', rule: 'unsafe-var', short: 'A var makes a link address no output keeps', help: 'Give the var a web, mail or relative address, not javascript: or data:.' });
+  }
+  if (checks.includes('master')) {
+    out.push({ check: 'master', rule: 'master-missing', short: 'A master-ref names a master doc that is not there', help: 'Point master at the master doc\'s relative address, or add the doc.' });
+    out.push({ check: 'master', rule: 'master-outdated', short: 'A doc is derived from an older version of its master', help: 'Bring the doc up to the master\'s meta.version, then set the master-ref\'s version to it.' });
+    out.push({ check: 'master', rule: 'master-outside', short: 'A master-ref names a master outside the doc\'s folder', help: 'Name a master inside the doc\'s folder, as a relative address such as ./templates/policy.json.' });
+  }
+  if (checks.includes('approval')) {
+    out.push({ check: 'approval', rule: 'unapproved', short: 'A doc portable-doc.json\'s approvals.required takes has no approval', help: 'Have it read, then run portable-doc approve <file> --by <name>.' });
+    out.push({ check: 'approval', rule: 'approval-stale', short: 'A doc\'s content changed since it was approved', help: 'Have the new text read, then run portable-doc approve <file> --by <name> again.' });
   }
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });

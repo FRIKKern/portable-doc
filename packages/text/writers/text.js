@@ -31,6 +31,12 @@ export const keeps = {
       // No bold in the format: the summary is the first line, the body after it.
       marks: { mark: /^[ \t]*(\S.*)$/m },
     },
+    'eyebrow-badge': {
+      drops: [
+        ['tone', "a badge's colour: its tone is written as a word in its brackets, so no meaning rides on colour alone"],
+        ['anchor', "a badge's placement: under the byline or in the flow, a layout plain text has no place for"],
+      ],
+    },
     headings: {
       excused: [
         ['level', 'plain text writes a heading as a line of its words, with no mark of its level'],

@@ -4,7 +4,7 @@
 
 import { scaleOptions } from './form-scale.js';
 import { numberText } from './number-text.js';
-import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
+import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, quote, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
 import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
@@ -12,68 +12,106 @@ import { texText } from './tex-text.js';
 import { obsidianEquation, obsidianOf } from './obsidian-flavor.js';
 import { mystEquation, mystOf } from './myst-flavor.js';
 import { notionOf } from './notion-flavor.js';
+import { gitlabOf } from './gitlab-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
 const chatStatus = (s) => STATUS_WORD[s] ?? s;
-const chatHead = (ctx, title, status) => `${ctx.bold(one(ctx, title))} — ${one(ctx, chatStatus(status))}`;
 const present = (b, k, dflt) => (b[k] == null ? dflt : str(b[k]));
+// Markdown and email write the status as a label (Approved, Rejected, Pending, ✓ Allowed); plain text as the renderer's word.
+const chatHead = (ctx, title, status) => `${ctx.bold(one(ctx, title))} — ${one(ctx, ctx.md ? chatStatusLabel(status) : chatStatus(status))}`;
 
-/* ── chat ── */
+/* ── chat: the readers Markdown, plain text and email share ── */
 
-function chatToolDiff(b, ctx) {
-  const input = isMap(b.input) ? b.input : {};
-  const lines = diffLines(input);
-  if (!lines.length) return '';
-  const added = lines.filter((l) => l.op === '+').length;
-  const removed = lines.filter((l) => l.op === '-').length;
-  // The verb follows the branch diffLines took: rows from edits or old/new strings are an Edit, else a Write.
-  const edited = (Array.isArray(input.edits) && input.edits.length > 0) || (typeof input.old_string === 'string' && typeof input.new_string === 'string');
-  const verb = edited ? 'Edit' : 'Write';
-  const file = str(input.file_path);
-  const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
-  const head = `${verb} ${name}(+${added} −${removed})`;
-  const rows = lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)).join('\n');
-  return paras(head, ctx.md ? fence(rows, 'diff') : rows);
-}
+/** A chat card's approval status as written, pending when it has none. */
+export const chatStatusOf = (b) => present(b, 'approval_status', 'pending');
+/** A status as a label: its renderer word with a capital, Approved, Rejected, Pending, ⊘ Denied. */
+export const chatStatusLabel = (s) => chatStatus(s).replace(/\p{Ll}/u, (c) => c.toUpperCase());
+export const planTitle = (b) => present(b, 'title', 'Proposed plan');
+/** An approval's title: the tool, asked as "Allow <tool>?" while it is pending, as the renderer writes it. */
+export const approvalTitle = (b) => (chatStatusOf(b) === 'pending' ? `Allow ${present(b, 'tool_name', 'tool')}?` : present(b, 'tool_name', 'tool'));
+export const thinkingLabel = (b) => (Number.isInteger(b.tokens) ? `thought for ~${b.tokens} tokens` : 'thought');
 
-function chatTodo(b, ctx) {
-  const todos = asList(b.todos);
-  const done = todos.filter((t) => isMap(t) && t.status === 'completed').length;
-  const head = `${ctx.bold('Update todos')}${todos.length ? ` · ${done}/${todos.length} done` : ''}`;
-  if (!todos.length) return paras(head, 'no items');
-  const items = todos.map((t) => {
+/** Each todo as { content, status, active }: status pending when it has none, active the in-progress line. */
+export const todoRows = (b) =>
+  asList(b.todos).map((t) => {
     const m = isMap(t) ? t : {};
     const status = str(m.status) || 'pending';
     // The renderer's "→ active_form" line under an in-progress item (react blocks/chat.ts).
     const active = status === 'in_progress' && typeof m.active_form === 'string' ? nonblank(m.active_form) : '';
-    return { head: one(ctx, str(m.content) + (status === 'in_progress' ? ' (in progress)' : '')), checked: status === 'completed', body: active && `→ ${one(ctx, active)}` };
+    return { content: str(m.content), status, active };
   });
+
+/** Each question with words as { question, options }, its blank options left out. */
+export const questionRows = (b) =>
+  asList(b.questions)
+    .map((q) => (isMap(q) ? q : {}))
+    .map((m) => ({ question: str(m.question), options: asList(m.options).map(str).filter(Boolean) }))
+    .filter((q) => q.question || q.options.length);
+
+/** A tool diff as { verb, file, counts, rows }, "Edit", "a.js", "(+1 −1)" and its "+ x" rows, or null with no lines. */
+export function toolDiffOf(b) {
+  const input = isMap(b.input) ? b.input : {};
+  const lines = diffLines(input);
+  if (!lines.length) return null;
+  // The verb follows the branch diffLines took: rows from edits or old/new strings are an Edit, else a Write.
+  const edited = (Array.isArray(input.edits) && input.edits.length > 0) || (typeof input.old_string === 'string' && typeof input.new_string === 'string');
+  const count = (op) => lines.filter((l) => l.op === op).length;
+  return {
+    verb: edited ? 'Edit' : 'Write',
+    file: str(input.file_path).trim() ? str(input.file_path) : '',
+    counts: `(+${count('+')} −${count('-')})`,
+    rows: lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)),
+  };
+}
+
+/* ── chat ── */
+
+function chatToolDiff(b, ctx) {
+  const d = toolDiffOf(b);
+  if (!d) return '';
+  const name = d.file ? `${ctx.md ? ctx.code(d.file) : d.file} ` : '';
+  const rows = d.rows.join('\n');
+  return paras(`${d.verb} ${name}${d.counts}`, ctx.md ? fence(rows, 'diff') : rows);
+}
+
+function chatTodo(b, ctx) {
+  const todos = todoRows(b);
+  const done = todos.filter((t) => t.status === 'completed').length;
+  const head = `${ctx.bold('Update todos')}${todos.length ? ` · ${done}/${todos.length} done` : ''}`;
+  if (!todos.length) return paras(head, 'no items');
+  const items = todos.map((t) => ({
+    head: one(ctx, t.content + (t.status === 'in_progress' ? ' (in progress)' : '')),
+    checked: t.status === 'completed',
+    body: t.active && `→ ${one(ctx, t.active)}`,
+  }));
   return paras(head, ctx.list(items, { task: true }));
 }
 
+// Markdown folds it in a <details> where the flavour shows HTML (GitLab, as its expandables), else quotes it.
 function chatThinking(b, ctx) {
-  const label = Number.isInteger(b.tokens) ? `thought for ~${b.tokens} tokens` : 'thought';
-  return ctx.md ? `*${label}*` : label;
+  const label = thinkingLabel(b);
+  if (!ctx.md) return label;
+  return gitlabOf(ctx) ? `<details><summary>${label}</summary>\n\n</details>` : quote(`*${label}*`);
 }
 
+// Markdown writes it on one line: the tool, the summary, the outcome.
 function chatApproval(b, ctx) {
-  const tool = present(b, 'tool_name', 'tool');
-  const status = present(b, 'approval_status', 'pending');
-  return paras(chatHead(ctx, status === 'pending' ? `Allow ${tool}?` : tool, status), ctx.text(nonblank(b.summary)));
+  const [title, status, summary] = [approvalTitle(b), chatStatusOf(b), nonblank(b.summary)];
+  if (!ctx.md) return paras(chatHead(ctx, title, status), ctx.text(summary));
+  return summary ? `${ctx.bold(one(ctx, title))} · ${one(ctx, summary)} — ${one(ctx, chatStatusLabel(status))}` : chatHead(ctx, title, status);
 }
 
+// Plain text writes each question's options after it in brackets; Markdown as a list under it.
 function chatQuestion(b, ctx) {
-  const questions = asList(b.questions).map((q) => {
-    const m = isMap(q) ? q : {};
-    const options = asList(m.options).map(str).filter(Boolean);
-    return { head: one(ctx, str(m.question) + (options.length ? ` (${options.join(' / ')})` : '')) };
-  }).filter((q) => q.head);
-  return paras(chatHead(ctx, 'Question', present(b, 'approval_status', 'pending')), questions.length ? ctx.list(questions) : 'no question');
+  const questions = questionRows(b).map(({ question, options }) =>
+    ctx.md && options.length
+      ? { head: one(ctx, question), body: ctx.list(options.map((o) => ({ head: one(ctx, o) }))) }
+      : { head: one(ctx, question + (options.length ? ` (${options.join(' / ')})` : '')) }).filter((q) => q.head || q.body);
+  return paras(chatHead(ctx, 'Question', chatStatusOf(b)), questions.length ? ctx.list(questions) : 'no question');
 }
 
-const chatPlan = (b, ctx) =>
-  paras(chatHead(ctx, present(b, 'title', 'Proposed plan'), present(b, 'approval_status', 'pending')), ctx.text(nonblank(b.preview)));
+const chatPlan = (b, ctx) => paras(chatHead(ctx, planTitle(b), chatStatusOf(b)), ctx.text(nonblank(b.preview)));
 
 /* ── forms: one numbered question each, its choices as boxes ── */
 
@@ -227,43 +265,56 @@ const criteria = (c) => {
 };
 const draft = (r) => (r.draft === true ? 'DRAFT ' : '');
 
-function taskLine(r, ctx, { status = true } = {}) {
-  const meta = [status ? statusText(r.status) : '', priority(r.priority), criteria(r.criteria), nonblank(r.blocked_by) && `! ${nonblank(r.blocked_by)}`, nonblank(r.worker)].filter(Boolean);
+/** A task row as words: its title, then its status, priority, criteria, blocker, phase and owner. */
+export function taskWords(r, { status = true, phase = false } = {}) {
+  const meta = [status ? statusText(r.status) : '', priority(r.priority), criteria(r.criteria), nonblank(r.blocked_by) && `! ${nonblank(r.blocked_by)}`, phase ? nonblank(r.phase) : '', nonblank(r.worker)].filter(Boolean);
   const depth = typeof r.depth === 'number' && r.depth > 0 && r.depth < 6 ? '↳ ' : '';
-  return one(ctx, `${depth}${draft(r)}${str(r.title)}${meta.length ? ` (${meta.join(' · ')})` : ''}`);
+  return `${depth}${draft(r)}${str(r.title)}${meta.length ? ` (${meta.join(' · ')})` : ''}`;
 }
+const taskLine = (r, ctx, o) => one(ctx, taskWords(r, o));
 
 const BOARD_ROLES = [...STATUS_ROLES.map(([role]) => role).filter((r) => r !== 'cancel'), 'cancel'];
 
-function taskBoard(b, ctx) {
-  const rows = asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
-  if (!rows.length) return 'No tasks yet.';
+/**
+ * A task snapshot's rows by status, in the board's column order (react blocks/taskboard.ts): a row
+ * whose status has no column goes in Open. Only the rows stored in the doc are read; nothing is queried.
+ */
+export function taskGroups(snapshot) {
   const by = new Map();
-  for (const r of rows) {
-    const role = BOARD_ROLES.includes(roleOf(r.status)) ? roleOf(r.status) : 'open';
-    by.set(role, [...(by.get(role) ?? []), r]);
+  for (const r of asList(snapshot)) {
+    const row = isMap(r) ? r : {};
+    const role = BOARD_ROLES.includes(roleOf(row.status)) ? roleOf(row.status) : 'open';
+    if (!by.has(role)) by.set(role, []);
+    by.get(role).push(row);
   }
-  return parasOf(
-    BOARD_ROLES.filter((role) => by.has(role)).map((role) =>
-      paras(`${ctx.bold(capitalize(roleLabel(role)))} (${by.get(role).length})`, ctx.list(by.get(role).map((r) => ({ head: taskLine(r, ctx, { status: false }) })))),
-    ),
-  );
+  return BOARD_ROLES.filter((role) => by.has(role)).map((role) => ({ role, label: capitalize(roleLabel(role)), rows: by.get(role) }));
+}
+
+/** Whether a task row is ticked in a checklist: its status is done. */
+export const taskChecked = (r) => roleOf(r.status) === 'done';
+/** The words a row needs beside its group: an unknown status is not its group's label. */
+export const groupedTaskWords = (r, o) => taskWords(r, { ...o, status: roleOf(r.status) === 'unknown' });
+/** A task list's counts line, as the renderer's momentum bar reads. */
+export function taskMomentum(rows) {
+  const count = (role) => rows.filter((r) => roleOf(r.status) === role).length;
+  return `${count('progress')} in flight · ${count('ready')} ready · ${count('done')} done · ${Math.round((count('done') / rows.length) * 100)}%`;
+}
+
+/** Each status group as its label and count, then its tasks as a checklist, done ones checked. */
+const checklist = (groups, ctx, o) =>
+  groups.map(({ label, rows }) => paras(`${ctx.bold(label)} (${rows.length})`, ctx.list(rows.map((r) => ({ head: one(ctx, groupedTaskWords(r, o)), checked: taskChecked(r) })), { task: true })));
+
+function taskBoard(b, ctx) {
+  const groups = taskGroups(b.snapshot);
+  return groups.length ? parasOf(checklist(groups, ctx)) : 'No tasks yet.';
 }
 
 function tasks(b, ctx) {
-  const rows = asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
-  if (!rows.length) return 'No tasks yet.';
-  const count = (rs, role) => rs.filter((r) => roleOf(r.status) === role).length;
-  const momentum = `${count(rows, 'progress')} in flight · ${count(rows, 'ready')} ready · ${count(rows, 'done')} done · ${Math.round((count(rows, 'done') / rows.length) * 100)}%`;
-  const phases = new Map();
-  for (const r of rows) {
-    const key = nonblank(r.phase);
-    phases.set(key, [...(phases.get(key) ?? []), r]);
-  }
-  const groups = [...phases].map(([name, rs]) =>
-    paras(name && `${ctx.bold(one(ctx, name))} · ${count(rs, 'done')}/${rs.length}`, ctx.list(rs.map((r) => ({ head: taskLine(r, ctx) })))),
-  );
-  return parasOf([titled(ctx, nonblank(b.title)), momentum, ...groups]);
+  const groups = taskGroups(b.snapshot);
+  const title = titled(ctx, nonblank(b.title));
+  if (!groups.length) return parasOf([title, 'No tasks yet.']);
+  // A row's phase follows its title: the groups are by status, as on the board.
+  return parasOf([title, taskMomentum(groups.flatMap((g) => g.rows)), ...checklist(groups, ctx, { phase: true })]);
 }
 
 function taskDetail(b, ctx) {

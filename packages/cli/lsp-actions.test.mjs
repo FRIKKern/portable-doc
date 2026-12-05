@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { codeActions } from './lsp-actions.js';
 import { frame, framer, lintOptions } from './lsp-core.js';
 
@@ -86,7 +87,7 @@ test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix 
   assert.equal(actions.length, 4000);
   assert.ok(actions.every((a) => /empty-paragraph/.test(a.title)));
   assert.deepEqual(JSON.parse(apply(text, actions[1].edit)).blocks.length, 3999);
-  assert.ok(user + system < 1e6, `${Math.round((user + system) / 1000)} ms of CPU`);
+  withinBudget(1000, user + system, 'quickfixes over 4,000 empty paragraphs');
 });
 
 test('lsp completion: block types in a "type" value, a callout\'s missing fields at its keys', async () => {

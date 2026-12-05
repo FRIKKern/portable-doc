@@ -3,15 +3,19 @@
 // The MCP blocks tool shows the same facts to agents; the wording here follows it.
 
 import { blockSchema } from '@portable-doc/validate';
+import { docsAndNotes, isFolder } from '../check.js';
+import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { example } from '../type-example.js';
 import { allowed, fieldTypesTable, fieldsTable, typesTable } from '../types-out.js';
+import { countUsage, unusedTypes, usageJson, usageText, whereKey } from '../types-usage.js';
 import { shown } from '../words.js';
 
 export const order = 8;
 export const synopsis = '[type]';
 export const summary = 'list the block types, or show one type\'s fields';
 export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--field name] [--json | --markdown] [--example]
+  [--usage [folder] [--where <name>] [--unused] [--json]]
 
 With no type, every block type with its tier, then the aliases and what they stand for.
 With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
@@ -21,9 +25,15 @@ With a type (or an alias such as h2), its fields: name, JSON type, required or o
   --json      print the same as JSON
   --markdown  print the list, or the type's fields, as a Markdown table
   --example   with a type, print its smallest block as JSON, required fields only, that passes validate
-Exit: 0 listed, 1 no example can be built or no type has the field (with the closest field name), 2 usage error, unknown tier or unknown type (with the closest name).`;
+  --usage     count each block type, inline mark and field (as table.spans) the docs under a folder use
+              (default the current folder; nested blocks too), most used first, with the number of docs
+              using each; an alias is counted under its current type with a note. With --json,
+              { blocks, marks, fields }
+  --where W   with --usage, list the file and block path of each use of W: a type, type.field or mark
+  --unused    with --usage, list the spec's block types no doc uses
+Exit: 0 listed, 1 no example can be built, no type has the field (with the closest field name) or no doc uses the --where name, 2 usage error, unknown tier or unknown type (with the closest name), or a doc that cannot be read.`;
 
-export const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=' };
+export const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=', '--usage': 'usage', '--where': 'where=', '--unused': 'unused' };
 const TIERS = ['element', 'widget', 'section'];
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};
@@ -125,8 +135,44 @@ function listText(list) {
   return `Block types:\n${blocks}\n\nAliases:\n${aliases}\n`;
 }
 
+/** --usage: one pass over every doc under `folder` (or one file); the counts, the --where places or the unused types. */
+async function usageRun(folder, opts, io) {
+  if (opts.tier !== undefined || opts.field !== undefined || opts.example || opts.markdown) throw new UsageError('--usage cannot go with --tier, --field, --example or --markdown');
+  if (opts.where !== undefined && opts.unused) throw new UsageError('--where and --unused are two lists; give one');
+  if (opts.where === '') throw new UsageError('--where needs a type, type.field or mark');
+  const docs = [];
+  let failed = false;
+  for (const file of isFolder(folder) ? docsAndNotes(folder) : [folder]) {
+    const input = await loadDoc(file, io, { markdown: true });
+    if (input.failure) {
+      failed = true;
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      continue;
+    }
+    docs.push({ file: input.name, blocks: Array.isArray(input.doc) ? input.doc : input.doc.blocks });
+  }
+  const used = countUsage(docs, opts.where);
+  if (opts.unused) {
+    const types = unusedTypes(used);
+    io.stdout(opts.json ? jsonText(types) : `Block types no doc uses:\n${types.length ? types.map((t) => `  ${t}\n`).join('') : '  none\n'}`);
+  } else if (opts.where !== undefined) {
+    if (!used.places.length) {
+      io.stderr(`portable-doc types: no doc uses ${shown(whereKey(opts.where))}\n`);
+      return failed ? 2 : 1;
+    }
+    io.stdout(opts.json ? jsonText(used.places) : used.places.map((p) => `${shown(p.file)}  ${shown(p.path)}\n`).join(''));
+  } else io.stdout(opts.json ? jsonText(usageJson(used)) : usageText(used, docs.length));
+  return failed ? 2 : 0;
+}
+
 export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
+  if ((opts.where !== undefined || opts.unused) && !opts.usage) throw new UsageError('--where and --unused go with --usage');
+  if (opts.usage) {
+    if (names.length > 1) throw new UsageError('--usage takes one folder');
+    if (names[0] === '-') throw new UsageError('--usage reads a folder, not stdin');
+    return usageRun(names[0] ?? '.', opts, io);
+  }
   if (names.length > 1) throw new UsageError('types takes one type');
   if (opts.field !== undefined && (names.length || opts.example)) throw new UsageError('--field lists types, so it takes no type and no --example');
   if (opts.example && !names.length) throw new UsageError('--example needs a type');
@@ -183,4 +229,14 @@ and allowed values, in the same table; an alias comes under its type and
 closest field name. With \`--example\`, the smallest block of that type
 as JSON, its required fields filled with plain values, that \`validate\` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
-unknown type exits 2 and names the closest one.`;
+unknown type exits 2 and names the closest one.
+
+\`--usage [folder]\` turns to the docs: in one pass over every doc under the
+folder (the current one by default), nested blocks included, it counts each
+block type, each inline mark and each field in use (such as \`table.spans\` or
+\`image.darkSrc\`), most used first, with the number of docs using each, so a
+team knows what its docs depend on before it changes a writer, a theme or the
+spec. An alias such as \`h2\` is counted under its current type, with a note.
+\`--where table.spans\` lists the file and block path of each use of a type,
+field or mark, and exits 1 when no doc uses it; \`--unused\` lists the spec's
+block types no doc uses. \`--json\` gives \`{ blocks, marks, fields }\`.`;

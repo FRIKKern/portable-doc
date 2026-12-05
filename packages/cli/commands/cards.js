@@ -52,6 +52,11 @@ function cardOf(doc, file, from, href, title) {
   return { item, order: typeof meta.order === 'number' && Number.isFinite(meta.order) ? meta.order : Infinity };
 }
 
+/** The card of `doc` at `file` for a landing doc in `from`, titled `title`; null for a draft. Shared with the MCP cards tool. */
+export const docCard = (doc, file, from, title) => (metaOf(doc).draft === true ? null : cardOf(doc, file, from, linkTo(from, file), title));
+/** The card of a subfolder `at` with no index.json: its name, linking to it. */
+export const folderCard = (at, from) => ({ item: { title: path.basename(at), text: '', href: `${linkTo(from, at)}/` }, order: Infinity });
+
 /** Read `file` as a doc: { doc } or { failure } as a line naming it. */
 function readDoc(file) {
   let text;
@@ -86,32 +91,35 @@ function collect(dir, left, output, out) {
       if (fs.existsSync(index) && !sameFile(index, output)) {
         const read = readDoc(index);
         if (read.failure) out.failed.push(read.failure);
-        else if (metaOf(read.doc).draft !== true) out.cards.push(cardOf(read.doc, index, from, linkTo(from, index), titleOf(read.doc, at)));
+        else out.cards.push(docCard(read.doc, index, from, titleOf(read.doc, at)));
       } else {
         let docs = [];
         try {
           docs = entriesOf(at).filter((d) => d.isFile() && isDocName(d.name) && !sameFile(path.join(at, d.name), output));
         } catch {}
-        if (docs.length) out.cards.push({ item: { title: e.name, text: '', href: `${linkTo(from, at)}/` }, order: Infinity });
+        if (docs.length) out.cards.push(folderCard(at, from));
       }
     } else if (e.isFile() && isDocName(e.name) && !sameFile(at, output)) {
       const read = readDoc(at);
       if (read.failure) out.failed.push(read.failure);
-      else if (metaOf(read.doc).draft !== true) out.cards.push(cardOf(read.doc, at, from, linkTo(from, at), titleOf(read.doc, at)));
+      else out.cards.push(docCard(read.doc, at, from, titleOf(read.doc, at)));
     }
   }
 }
 
-const SORTS = {
+export const SORTS = {
   order: (a, b) => a.order - b.order || (a.item.href < b.item.href ? -1 : a.item.href > b.item.href ? 1 : 0),
   title: (a, b) => a.item.title.localeCompare(b.item.title, 'en') || (a.item.href < b.item.href ? -1 : 1),
 };
+
+/** The items of `cards` (docCard and folderCard values, null for a draft), in `sort` order. */
+export const sortedItems = (cards, sort = 'order') => cards.filter(Boolean).sort(SORTS[sort]).map((c) => c.item);
 
 /** The cards of `folder` for the landing doc `output`, sorted: { items, failed }. */
 export function folderCards(folder, output, { depth = 1, sort = 'order' } = {}) {
   const out = { cards: [], failed: [] };
   collect(folder, depth, output, out);
-  return { items: out.cards.sort(SORTS[sort]).map((c) => c.item), failed: out.failed };
+  return { items: sortedItems(out.cards, sort), failed: out.failed };
 }
 
 /** The generated cards block among `blocks` (top level): its index, or -1. */
