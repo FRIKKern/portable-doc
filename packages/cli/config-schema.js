@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, SITE_KEYS, FEEDBACK_KEYS, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
+import { APPROVALS_KEYS, DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, PREFLIGHT_KEYS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
 import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { PER_100_WORDS_RANGE } from './lint-footnote-overuse.js';
@@ -113,6 +113,9 @@ export function configSchema() {
           contractions: { enum: CONTRACTION_STYLES, description: 'The contraction style contractions holds a doc to: use (don\'t), avoid (do not) or consistent (the doc\'s own majority); lint --fix writes it. Off when unset.' },
           linkTargetMismatch: { type: 'boolean', description: 'true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as "see Installation" linking #configuration, a sign of a section moved or renamed. Off when unset.' },
           equationDescription: { type: 'boolean', description: 'true to have equation-description warn on a display equation with no alt or caption and no paragraph straight before it ending in a colon or saying equation, formula or where in the sentence touching it, nor one straight after it, so text, email and screen-reader readers get its meaning. Off when unset.' },
+          timeRelative: { type: 'boolean', description: 'true to have time-relative warn on a word that goes stale as time passes, such as currently, recently, new, soon or next month, in a sentence with no ISO date or version number; code, quotes, headings and link words are left alone. Off when unset.' },
+          timeRelativeAdd: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'More words time-relative names, such as "as yet"; a doc whose meta.lang is not English gets only these.' },
+          timeRelativeRemove: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Words time-relative leaves alone, from its list or lint.timeRelativeAdd, such as "new".' },
           headingForm: { enum: HEADING_FORMS, description: 'The form heading-form holds sibling headings (one level under one parent) to: imperative (Install the CLI), gerund (Installing the CLI) or consistent (the form most of them use); a heading opening with neither, such as Overview, is left alone, and so are docs not in English and reference or glossary docs. Off when unset.' },
           bannedWords: {
             type: 'array',
@@ -189,6 +192,9 @@ export function configSchema() {
         required: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of the docs that need an approval, such as ["policies/**"]: check\'s approval check names each one unapproved, or changed since it was approved.' },
         approvers: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The names portable-doc approve --by takes; another name is refused. Unset: any name.' },
       }, 'Who approved a doc\'s exact text, recorded in its meta.approval by portable-doc approve. A record, not a signature.'),
+      preflight: object(PREFLIGHT_KEYS, {
+        minA11y: range(0, 100, 'The accessibility score, 0 to 100, under which portable-doc preflight fails a doc. 80 by default.'),
+      }, 'What portable-doc preflight holds a docs release to.'),
       vars: {
         type: 'object',
         propertyNames: { pattern: '^[A-Za-z0-9-]+$' },
@@ -198,16 +204,6 @@ export function configSchema() {
       root: { type: 'boolean', description: 'true: this file layers no portable-doc.json above it under itself. A nearer file in a subfolder layers over the ones above it, up to the git root.' },
       editUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://.*\\{path\\}', description: 'An http or https address of a page\'s Edit this page link, {path} the doc\'s path from the repo\'s root, URL-encoded, such as "https://forge.example.com/edit/main/{path}": render --standalone and --template show it with the date the doc last changed.' },
       issueUrl: { type: 'string', pattern: '^[Hh][Tt][Tt][Pp][Ss]?://', description: 'An http or https address of a page\'s Report a problem with this page link, {title} the doc\'s title, {path} its path from the repo\'s root and {url} the page\'s --base-url address, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}&body={url}": render --standalone shows it beside Edit this page.' },
-      site: object(SITE_KEYS, {
-        feedback: {
-          ...object(FEEDBACK_KEYS, {
-            email: { type: 'string', pattern: '^[^\\s@?#&,;:<>"]+@[^\\s@?#&,;:<>"/]+$', description: 'The address Yes and No write to: a mailto: link whose subject is the page\'s title and the answer.' },
-            issueUrl: { type: 'string', pattern: '^([Hh][Tt][Tt][Pp][Ss]?://|[Mm][Aa][Ii][Ll][Tt][Oo]:)', description: 'An http, https or mailto address Yes and No open, {title} the doc\'s title, {path} its path from the repo\'s root, {url} the page\'s --base-url address and {answer} the answer, each URL-encoded, such as "https://forge.example.com/issues/new?title={title}%20{answer}".' },
-          }, 'A "Was this page helpful?" prompt at the end of each render --standalone page, its Yes and No plain links from one of these; the page sends nothing. meta.feedback false leaves it off a doc.'),
-          minProperties: 1,
-          maxProperties: 1,
-        },
-      }, 'Settings for the pages render --standalone writes.'),
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

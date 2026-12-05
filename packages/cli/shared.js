@@ -315,11 +315,6 @@ export const PAGE_PRINT_STYLE = `@media print {
 const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); font-size: 0.875rem; }
 @media print { .pd-page-footer { break-inside: avoid; } .pd-page-footer a[href]::after { content: " (" attr(href) ")"; } }`;
 
-// The feedback prompt's look (page-feedback.js), hidden in print: a printed page has no one to click Yes or No.
-const FEEDBACK_STYLE = `.pd-feedback { max-width: 48rem; margin: 2rem auto 0; font-size: 0.875rem; }
-.pd-feedback a { margin-inline-start: 0.75rem; }
-@media print { .pd-feedback { display: none; } }`;
-
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
@@ -327,10 +322,10 @@ const FEEDBACK_STYLE = `.pd-feedback { max-width: 48rem; margin: 2rem auto 0; fo
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
  * Every page marks the section a link pointed to (target-highlight.js), screen only.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
- * `footer` (page-footer.js's html) goes after <main>, with its stylesheet; `feedback` (page-feedback.js's html) before it, with its own.
+ * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', feedback = '', printButton = false }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print, top = '', end = '', script, theme = '', team = '', footer = '', printButton = false }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -349,12 +344,12 @@ ${PAGE_PRINT_STYLE}
 <style>
 ${TARGET_STYLE}
 </style>
-${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${feedback ? `<style>\n${FEEDBACK_STYLE}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
+${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
 ${printButton ? `${PRINT_BUTTON}\n` : ''}${print ? `${print.cover}\n` : ''}${top ? `${top}\n` : ''}<main>
 ${body}</main>
-${feedback ? `${feedback}\n` : ''}${footer ? `${footer}\n` : ''}${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
+${footer ? `${footer}\n` : ''}${end ? `${end}\n` : ''}${script === undefined ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 
