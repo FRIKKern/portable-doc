@@ -40,18 +40,18 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang), `quotes` and `dash` (typography), `futureTense` (future-tense), `latinAbbreviations` and `latinKeep` (latin-abbreviations), `idStyle` (each id renamed, its #links with it), `listSequence` (a bullet list read as steps made numbered), `headingRepeatsTitle` (a first heading that only repeats the title removed) and the folder's `linkedAnchors` when given, and with `footnotes` each
+ * rules in `skip`, with the team's `terms`, `headingCase`, allowed `tags`, `dateFormat` (a long form's month in the doc's meta.lang), `quotes` and `dash` (typography), `futureTense` (future-tense), `latinAbbreviations` and `latinKeep` (latin-abbreviations), `idStyle` (each id renamed, its #links with it), `listSequence` (a bullet list read as steps made numbered), `headingRepeatsTitle` (a first heading that only repeats the title removed), `contractions` (don't or do not, the team's way) and the folder's `linkedAnchors` when given, and with `footnotes` each
  * footnote no marker uses removed and the rest renumbered, as --fix-footnotes does. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, quotes, dash, futureTense, latinAbbreviations, latinKeep, idStyle, listSequence, headingRepeatsTitle, footnotes = false, linkedAnchors } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase, tags, dateFormat, quotes, dash, futureTense, latinAbbreviations, latinKeep, idStyle, listSequence, headingRepeatsTitle, contractions, footnotes = false, linkedAnchors } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
   // Tags first, as lint --fix renames them: a rename moves no block.
   const fixes = fixTags(copy, tags, skip);
   for (const f of fixIdStyle(Array.isArray(copy) ? copy : copy.blocks, idStyle, skip).fixes) fixes.push(f);
-  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, quotes, dash, futureTense, latinAbbreviations, latinKeep, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
+  for (const f of fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes, linkedAnchors, { format: dateFormat, quotes, dash, futureTense, latinAbbreviations, latinKeep, lang: Array.isArray(copy) ? undefined : copy.meta?.lang, listSequence, contractions, kind: Array.isArray(copy) ? undefined : copy.meta?.kind }).fixes) fixes.push(f);
   // After fixDoc, so its paths are the doc's as given: the heading it removes is the first block.
   for (const f of fixTitleHeading(Array.isArray(copy) ? copy : copy.blocks, { on: headingRepeatsTitle, title: titleOf(copy), linked: linkedAnchors }, skip).fixes) fixes.push(f);
   if (!fixes.length) return { doc, fixes: [] };
