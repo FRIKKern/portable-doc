@@ -45,7 +45,7 @@ published before `@portable-doc/cli`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
@@ -88,6 +88,7 @@ published before `@portable-doc/cli`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`translations [folder] [--source <lang>] [--json] [--check]`](#translations) | check a docs folder kept in several languages for missing, incomplete and stale translations |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`meta <file or folder...> --suggest-summary [--sentences <n>] [--write] [--force]`](#meta) | draft each doc's meta.summary from its own most representative sentences, or fill the empty ones |
 | [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
@@ -265,6 +266,17 @@ words a top-level section, and writes the pre-commit hook in its
 `portable-doc.json` the config reader takes; an unknown key in it is a usage
 error naming the key. `--json` then adds `profile: { name, keys: [{ key,
 value, does }] }`.
+
+`--template <name>` starts a docs repo from a working shape in place of the
+starter doc: `docs-site` writes `guides/`, `reference/` and `faq/` under the
+docs folder, an `index.json` whose cards link a guide with steps, a glossary
+and an FAQ; `handbook` and `api-reference` do the same for a team handbook
+and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
+the strict profile and site settings (`index` and `root`), and
+`package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
+fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
+No prompt is asked, an existing file is kept without `--yes`, and the result
+passes `check`. An unknown name lists the templates.
 
 ## Doctor
 
@@ -2963,6 +2975,26 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
 
+## Meta
+
+```console
+$ npx portable-doc meta guide.json --suggest-summary
+The fuel dock opens at six; see the harbour notes. Install the CLI with npm, then run check on your docs.
+```
+
+`meta.summary` feeds excerpts, feeds and search, but most docs have none.
+`meta --suggest-summary` drafts one from the doc's own sentences for a writer
+to accept or edit. The prose is cut into sentences as `long-sentence` cuts it,
+headings, code, tables and callouts left out; each sentence scores the sum of
+its words' weights, a word's count in the doc against how many of the docs
+given hold it, as `related` weighs words. The best `--sentences N` (default 2)
+are printed in the doc's order, at most 600 characters, cut after a whole word;
+a tie goes to the earlier sentence. No model and no network, so two runs print
+the same lines. A folder prints one `file: summary` line per doc.
+
+`--write` sets `meta.summary` where it is missing or blank, if the doc still
+validates, and keeps a summary written by hand unless `--force` is given too.
+
 ## Versions
 
 ```console
@@ -4678,9 +4710,12 @@ under the workspace folder, each relative link to it (its `#anchor` kept, the pa
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as `search` folds
-them (`cafe` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (`#api`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as `search`
+folds them (`cafe` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time

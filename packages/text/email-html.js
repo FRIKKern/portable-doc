@@ -12,6 +12,7 @@ import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
 import { docLang, routeCaption, routeStats } from './route-stats.js';
 import { texText } from './tex-text.js';
 import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
+import { HEAT_TURNED, heatmapTable } from './blocks-data.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -222,6 +223,21 @@ function table(b) {
 }
 
 /**
+ * A heatmap as its numbers, never its colours: a table with the column labels over the values, each
+ * row's label first, and with marginals each row's total and a Σ row of column totals (heatmapTable).
+ */
+function heatmap(b) {
+  const t = heatmapTable(b);
+  if (!t) return '';
+  const label = (i) => i === 0 && t.gutter;
+  const th = (s, i) => tag('th', S.th, escapeHtml(s), label(i) ? ' align="left"' : ' align="right"');
+  const td = (s, i) => (label(i) ? tag('th', `${S.td};font-weight:600`, escapeHtml(s), ' align="left" scope="row"') : tag('td', S.td, escapeHtml(s), ' align="right"'));
+  const rows = t.body.map((r) => `<tr>${r.map(td).join('')}</tr>`).join('');
+  const note = t.turned ? tag('p', S.p, escapeHtml(HEAT_TURNED)) : '';
+  return note + tag('table', S.table, `<thead><tr>${t.head.map(th).join('')}</tr></thead><tbody>${rows}</tbody>`);
+}
+
+/**
  * A task board or list's stored snapshot (never a query): the list's title and counts, then each
  * status as a bold label and count over its tasks, each ticked (☑) when done, else a box (☐).
  */
@@ -264,6 +280,7 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    case 'heatmap': return heatmap(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
