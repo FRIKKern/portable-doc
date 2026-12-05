@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
-// email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address;
+// a pre-gate badge links its anchor, a #name.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { body, bodyOf, codeSource, LIST_TYPES, preGateBadgeOf } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
@@ -41,6 +42,7 @@ const S = {
   details: `border-left:4px solid ${RULE};padding:16px;margin:0 0 16px;color:${INK}`,
   summary: 'cursor:pointer;font-weight:bold',
   detailsBody: 'margin-top:8px',
+  eyebrow: `margin:0 0 6px;font-family:${FONT};font-size:12px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED}`,
 };
 const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
 
@@ -220,6 +222,21 @@ function taskBlock(b) {
   return head + counts + groups.map(({ label, rows }) => tag('p', S.p, `<strong>${escapeHtml(label)}</strong> (${rows.length})`) + tag('ul', S.tasks, items(rows))).join('');
 }
 
+// An eyebrow: a small uppercase label line over the heading it introduces (the words stay as written).
+const eyebrow = (b) => {
+  const text = inline(body(b));
+  return text === '' ? '' : tag('p', S.eyebrow, text);
+};
+
+// A pre-gate badge: "[label: tone]", the tone a word as well as a colour, a link to its anchor when it has one, then its title.
+function preGateBadge(b) {
+  const { tone, title, anchor, words } = preGateBadgeOf(b);
+  if (words === '') return '';
+  const head = `<strong style="color:${TONES[tone]}">${escapeHtml(words)}</strong>`;
+  const linkedHead = anchor === '' ? head : `<a href="#${anchor}" style="${S.link}">${head}</a>`;
+  return tag('p', S.p, linkedHead + (title === '' ? '' : ` ${escapeHtml(title)}`));
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -241,6 +258,8 @@ function block(b, depth) {
     case 'table': return table(b);
     case 'action': return action(b);
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
+    case 'eyebrow': return eyebrow(b);
+    case 'pre-gate-badge': return preGateBadge(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

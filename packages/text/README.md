@@ -238,7 +238,10 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   query) as a checklist per status, in the board's column order, done tasks
   checked and each task's owner after its title; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
-  block; fields read "Label: value". An empty data block shows the same "no
+  block; fields read "Label: value". An eyebrow is a label line above the
+  heading it introduces, italic in Markdown; a pre-gate badge reads "[label:
+  tone]" (the tone a word, never a colour alone), a link to its anchor in
+  Markdown, then its title. An empty data block shows the same "no
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
   shows "no data" only when those are blank too.
@@ -347,7 +350,8 @@ stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; a task board or task
 list's stored snapshot as a bold label per status over its tasks, ☑ when done,
-else ☐; another block reads as
+else ☐; an eyebrow as a small uppercase line; a pre-gate badge as "[label:
+tone]" linking its `#anchor`, then its title; another block reads as
 a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format

@@ -283,9 +283,38 @@ const action = (b, ctx) => ctx.start(linked(ctx, ctx.text(str(b.label), { oneLin
  */
 export const unknown = (b, ctx) => ctx.inline(spaced(unknownPieces(b)));
 
-const preGateBadge = (b, ctx) => ctx.line(str(b.label));
+/**
+ * A pre-gate badge as every text writer reads it, the React renderer's reading: its label, its tone
+ * ("warning", or "neutral" for any other value, so the tone is always a word, never a colour alone),
+ * its title, and its anchor (an id-like name, else ''). `words` is "[label: tone]", or "[tone]" with
+ * no label; '' when it has neither a label nor a title.
+ */
+export function preGateBadgeOf(b) {
+  const label = str(b.label).replace(/\s+/g, ' ').trim();
+  const tone = str(b.tone) === 'warning' ? 'warning' : 'neutral';
+  const title = str(b.title).replace(/\s+/g, ' ').trim();
+  const anchor = /^[A-Za-z][\w-]*$/.test(str(b.anchor)) ? str(b.anchor) : '';
+  const words = label === '' && title === '' ? '' : `[${label === '' ? tone : `${label}: ${tone}`}]`;
+  return { label, tone, title, anchor, words };
+}
 
-const eyebrow = paragraph;
+// A badge as "[label: tone]", a link to its anchor where the format has links, then its title.
+function preGateBadge(b, ctx) {
+  const { title, anchor, words } = preGateBadgeOf(b);
+  if (words === '') return '';
+  const head = ctx.text(words, { oneLine: true });
+  const linkedHead = anchor === '' ? head : ctx.link(head, `#${anchor}`);
+  return ctx.start([linkedHead, ctx.text(title, { oneLine: true })].filter(Boolean).join(' '));
+}
+
+// An eyebrow is a small label line above the heading it introduces: an italic line in Markdown
+// (underscores when its own words start or end with a star), its words in plain text.
+function eyebrow(b, ctx) {
+  if (!ctx.md) return paragraph(b, ctx);
+  const t = ctx.inline(body(b), { oneLine: true }).trim();
+  if (t === '') return '';
+  return /^\*|\*$/.test(t) ? `_${t}_` : `*${t}*`;
+}
 
 export const proseHandlers = {
   heading,
