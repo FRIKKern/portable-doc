@@ -203,6 +203,15 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// A route: its caption, then its stats as a two-column table, in the renderer's meta order. A value left
+// out is not written; the map (the polyline) is dropped, as a mail app draws no SVG and nothing is fetched.
+const ROUTE_STATS = [['sport', 'Sport'], ['distance', 'Distance'], ['elevation', 'Elevation'], ['duration', 'Duration']];
+function route(b) {
+  const caption = str(b.caption).trim();
+  const rows = ROUTE_STATS.filter(([k]) => str(b[k]).trim() !== '').map(([k, label]) => `<tr>${tag('th', S.th, escapeHtml(label), ' align="left" scope="row"')}${tag('td', S.td, escapeHtml(str(b[k]).trim()))}</tr>`);
+  return (caption ? tag('p', S.p, escapeHtml(caption)) : '') + (rows.length ? tag('table', S.table, `<tbody>${rows.join('')}</tbody>`, ' role="presentation"') : '');
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +232,7 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'route': return route(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
