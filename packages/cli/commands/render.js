@@ -16,7 +16,8 @@ import { footerFor } from '../page-footer.js';
 import { printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
-import { structuredData } from '../structured-data.js';
+import { rootOf, structuredData } from '../structured-data.js';
+import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -58,7 +59,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -83,6 +84,10 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --no-step-checks      with --standalone: steps get no checkboxes to tick them off as done, kept in
                         the reader's browser; meta.stepChecks false does the same
   --no-print-button     with --standalone: no "Print or save as PDF" button at the top of the page
+  --breadcrumbs         with --standalone: a Home > Guides > Setup trail above the page from the doc's
+                        folders under its portable-doc.json (else git) folder, each linking to that
+                        folder's index.html when it has an index.json; meta.breadcrumbs true too
+  --no-breadcrumbs      with --standalone: no breadcrumb trail, even with meta.breadcrumbs true
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{updated}}, {{editUrl}},
                         {{social}} and {{meta.key}}
@@ -151,7 +156,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -176,6 +181,10 @@ export async function run(args, io) {
   if (opts.noNotePopovers && (!opts.standalone || format !== 'html')) throw new UsageError('--no-note-popovers is for --format html --standalone');
   if (opts.noStepChecks && (!opts.standalone || format !== 'html')) throw new UsageError('--no-step-checks is for --format html --standalone');
   if (opts.noPrintButton && (!opts.standalone || format !== 'html')) throw new UsageError('--no-print-button is for --format html --standalone');
+  for (const [flag, on] of [['--breadcrumbs', opts.breadcrumbs], ['--no-breadcrumbs', opts.noBreadcrumbs]]) {
+    if (on && (!opts.standalone || format !== 'html')) throw new UsageError(`${flag} is for --format html --standalone`);
+  }
+  if (opts.breadcrumbs && opts.noBreadcrumbs) throw new UsageError('--breadcrumbs and --no-breadcrumbs cannot go together; give one');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -319,9 +328,12 @@ export async function run(args, io) {
       // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
       const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
       if (backToTop) out = markSections(out);
+      // Home > each folder > this page, from the doc's place under its docs' root; a root doc, or stdin, has none.
+      const file = files[0] ?? '-';
+      const crumbs = wantsBreadcrumbs(doc, opts) && file !== '-' ? breadcrumbParts(rootOf(file), file, title) : null;
       // Search, progress and resume share the page's one extra script slot with the table script, joined, so the policy allows all by one hash.
       // Back to top has no script; it goes first so its anchor tops the page.
-      const extras = [backToTop, search, progress, resume].filter(Boolean);
+      const extras = [backToTop, crumbs, search, progress, resume].filter(Boolean);
       const joined = (key) => extras.map((x) => x[key]).filter(Boolean).join('\n');
       const scripts = [joined('script'), tables && TABLE_SCRIPT, zoomed.count > 0 && ZOOM_SCRIPT, notes.count > 0 && NOTE_SCRIPT, stepChecks && STEP_SCRIPT].filter(Boolean);
       const parts = { ...(extras.length ? { top: joined('top'), end: joined('end') } : {}), ...(scripts.length ? { script: scripts.join('\n') } : {}) };
@@ -802,6 +814,15 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   One fixed script, which holds no doc text, adds the checkboxes, so with
   scripts off the steps render as before, and print leaves them out.
   \`--no-step-checks\`, or \`meta.stepChecks: false\` in a doc, turns it off.
+- \`--standalone --breadcrumbs\` (or \`meta.breadcrumbs: true\` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its \`index.json\` doc's title, else its name title-cased, and links to that
+  doc's page (\`index.html\`, relative) when there is one. The page comes last
+  with \`aria-current="page"\`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. \`--no-breadcrumbs\` turns it off.
 - \`--standalone\` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules

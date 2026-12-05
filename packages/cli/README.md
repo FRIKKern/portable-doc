@@ -984,6 +984,15 @@ $ cat notes.json | npx portable-doc render --format text
   One fixed script, which holds no doc text, adds the checkboxes, so with
   scripts off the steps render as before, and print leaves them out.
   `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
+- `--standalone --breadcrumbs` (or `meta.breadcrumbs: true` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its `index.json` doc's title, else its name title-cased, and links to that
+  doc's page (`index.html`, relative) when there is one. The page comes last
+  with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. `--no-breadcrumbs` turns it off.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -3096,6 +3105,14 @@ replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
 inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
+`--to-chart`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as `render --table-tools` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. `--from-chart` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.
+
 ## Apply
 
 ```console
@@ -4446,7 +4463,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as `table --to-chart` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's

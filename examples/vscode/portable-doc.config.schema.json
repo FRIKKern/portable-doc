@@ -123,6 +123,7 @@
               "code-long",
               "callout-overuse",
               "chart-caption",
+              "list-sequence",
               "alt-long",
               "terms"
             ]
@@ -258,6 +259,10 @@
         "chartCaption": {
           "type": "boolean",
           "description": "true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset."
+        },
+        "listSequence": {
+          "type": "boolean",
+          "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
         },
         "linkTargetMismatch": {
           "type": "boolean",
@@ -587,6 +592,7 @@
           "code-long",
           "callout-overuse",
           "chart-caption",
+          "list-sequence",
           "alt-long",
           "terms"
         ]
