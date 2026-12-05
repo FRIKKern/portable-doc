@@ -26,11 +26,6 @@
           "minimum": 10,
           "description": "The most words a sentence may have before long-sentence warns."
         },
-        "maxWarnings": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "The most warnings check and lint let pass; one more fails the run, as --max-warnings does. Errors fail as before."
-        },
         "terms": {
           "description": "The team's words, { \"e-mail\": \"email\" }, or the path of a JSON file holding them, from this file's folder.",
           "anyOf": [
@@ -378,6 +373,11 @@
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on an internal link whose words name another heading of the doc it goes to than the one it reaches, such as \"see Installation\" linking #configuration, a sign of a section moved or renamed. Off when unset."
         },
+        "maxWarnings": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most warnings check and lint let pass; one more fails the run, as --max-warnings does. Errors fail as before."
+        },
         "headingForm": {
           "enum": [
             "imperative",
@@ -680,6 +680,19 @@
             "minLength": 1
           },
           "description": "The names portable-doc approve --by takes; another name is refused. Unset: any name."
+        }
+      },
+      "additionalProperties": false
+    },
+    "preflight": {
+      "type": "object",
+      "description": "What portable-doc preflight holds a docs release to.",
+      "properties": {
+        "minA11y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "The accessibility score, 0 to 100, under which portable-doc preflight fails a doc. 80 by default."
         }
       },
       "additionalProperties": false

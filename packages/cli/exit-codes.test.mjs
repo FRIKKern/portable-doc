@@ -144,6 +144,8 @@ const CASES = [
   ['config', 'ok', ['--check', tmp]],
   ['versions', 'ok', [tmp]],
   ['versions', 'usage', [missing]],
+  ['preflight', 'fails', [tmp], /an area fails/],
+  ['preflight', 'usage', [missing]],
 ];
 
 // The commands whose other causes need what a temp folder cannot give, so only their unknown flag is driven here.
