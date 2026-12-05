@@ -1230,6 +1230,12 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--incremental` renders again only the pages whose doc changed since the
+  last publish, or whose linked doc's title or headings did, and keeps the rest
+  as written; a changed option, `portable-doc.json` or portable-doc version
+  renders every page. The nav, sitemap, search index and tag pages are always
+  written again, and it says how many pages it rendered and skipped. The site
+  is the one a full publish writes, byte for byte.
 - `--watch` keeps the site current while `mkdocs serve` or a site server runs:
   after the first publish it watches the folder as [`watch`](#watch) does
   (saves within 150 ms count as one) and publishes each saved doc again. Only
