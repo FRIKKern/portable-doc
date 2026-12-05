@@ -45,16 +45,16 @@ published before `@portable-doc/cli`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`init [folder] [--docs <folder>] [--profile <name>] [--template <name> [--set NAME=VALUE]...] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--fix [--dry-run] [--only <step>] [--yes]] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`config [folder or doc] [--json] [--key <dotted.key>] [--check]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
-| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`config [folder or doc] [--json] [--key <dotted.key>] [--check] [--validate]`](#config) | print every setting in effect for a folder, with the file, extends, profile or default it came from |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>] [--sort-sections <n>] [--renumber-notes]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight or gitbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree or a GitBook space: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -68,10 +68,13 @@ published before `@portable-doc/cli`.
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
+| [`cards <folder> [-o file] [--depth N] [--sort <by>] [--check]`](#cards) | write or refresh a landing cards block for a folder: one card per doc and subfolder, linking to it |
+| [`faq --from <file.csv> [-o file] [--question-col name] [--answer-col name] [--group-col name]`](#faq) | build an FAQ doc from a question and answer CSV: each row a question heading, its answer read as Markdown |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`which <words> [file or folder...]`](#which) | find a doc by words of its title, an alias or a heading: its path and the best section's #anchor |
 | [`related <folder or file...> [--top <n>] [--doc <file>] [--write] [--json]`](#related) | name the docs most like each doc by shared words, tags and links, or write a Related section |
 | [`duplicates <folder or file...> [--min-words <n>] [--similarity <n>] [--json]`](#duplicates) | group the paragraphs, list items and callouts copied across docs, word for word or nearly |
 | [`vars [file or folder...] [--json]`](#vars) | list the vars portable-doc.json defines, each with its value and how many times the docs use it |
@@ -85,6 +88,7 @@ published before `@portable-doc/cli`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`translations [folder] [--source <lang>] [--json] [--check]`](#translations) | check a docs folder kept in several languages for missing, incomplete and stale translations |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`meta <file or folder...> --suggest-summary [--sentences <n>] [--write] [--force]`](#meta) | draft each doc's meta.summary from its own most representative sentences, or fill the empty ones |
 | [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
@@ -105,8 +109,13 @@ published before `@portable-doc/cli`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
+| [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
+| [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
+| [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`lock <file>#<anchor or /blocks/n> [--section] [--reason <text>] [--date <date>] [--list]`](#lock) | lock a block or a whole section so its approved text cannot change silently, or list the locked blocks |
+| [`unlock <file>#<anchor or /blocks/n> [--section]`](#unlock) | clear the lock and its reason from a block or a whole section |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -259,6 +268,17 @@ words a top-level section, and writes the pre-commit hook in its
 `portable-doc.json` the config reader takes; an unknown key in it is a usage
 error naming the key. `--json` then adds `profile: { name, keys: [{ key,
 value, does }] }`.
+
+`--template <name>` starts a docs repo from a working shape in place of the
+starter doc: `docs-site` writes `guides/`, `reference/` and `faq/` under the
+docs folder, an `index.json` whose cards link a guide with steps, a glossary
+and an FAQ; `handbook` and `api-reference` do the same for a team handbook
+and an API reference (with an `api-endpoint` doc). `portable-doc.json` gets
+the strict profile and site settings (`index` and `root`), and
+`package.json` `docs:check` and `docs:publish` scripts. `--set NAME=VALUE`
+fills each `{{NAME}}` in the docs; `project` defaults to the folder's name.
+No prompt is asked, an existing file is kept without `--yes`, and the result
+passes `check`. An unknown name lists the templates.
 
 ## Doctor
 
@@ -435,6 +455,9 @@ $ npx portable-doc config --key lint.severity.long-paragraph
 lint.severity.long-paragraph = "error"  (portable-doc.json)
 $ npx portable-doc config --check
 portable-doc.json is valid
+$ npx portable-doc config --validate
+portable-doc.json:2:3: unknown key "lnit"; the keys: lint, exclude, ...; did you mean "lint"?
+...
 ```
 
 When a rule seems on or off for no reason, `config` says what set it: every
@@ -445,7 +468,11 @@ extends, `profile:strict`, `profile:relaxed` or `default`. `--json` prints
 exits 1 when it is unset. With no `portable-doc.json` it prints the defaults
 after a note; a file its reader refuses exits 2. `--check` only reads the file
 and its `extends` chain, and exits 1 with the reader's message, such as an
-unknown key, when it refuses it.
+unknown key, when it refuses it. `--validate` lists every problem of the file and the files its
+`extends` chain reaches, one `file:line:column: message` each with the closest known key, and exits 1
+with any: unknown keys, wrong types and values, unknown rules, missing paths and globs that never match.
+`--json` prints `{ file, valid, problems: [{ file, line, column, key, message, near }] }`. Other commands
+still stop at the first problem.
 
 ## Format
 
@@ -518,6 +545,26 @@ adds an entry at the end. `--check` names each doc whose sections would move,
 with each moved heading's old and new path (such as `/blocks/7 -> /blocks/1: apple`),
 and exits 1; `--write` sorts the doc and lists the same lines under its name.
 
+`--renumber-notes` tidies footnotes after edits moved or removed text: it
+numbers each doc's notes by the order of their first `[n]` marker in reading
+order, so the text reads `[1]`, `[2]`, `[3]` again, rewrites every marker
+and puts the notes in that order (a note cited twice keeps one number), the
+same renumbering the lsp's Add footnote here does. Each note no marker cites is
+removed and named on stderr. A note's content, marks and id are kept, and a
+marker with no note stays as written. A doc with `meta.renumberNotes` true is
+renumbered on every `format` run without the flag. `--check` names each doc
+whose notes would change, with each marker's old and new number, and exits 1.
+
+```console
+$ npx portable-doc format --check --renumber-notes content/
+content/essay.json: notes would be renumbered
+  [3] -> [1]
+  [1] -> [2]
+  [5] -> [3]
+  note 2 removed, as no marker cites it: An early draft.
+  note 4 removed, as no marker cites it: See above.
+```
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, and nothing changed
@@ -537,7 +584,7 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
-| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move |
+| 1 | with `--check`, some file is not, or with `--headings` its headings would change, or with `--sort-sections` its sections would move, or with `--renumber-notes` its notes would change |
 | 2 | a usage error, a `meta.sortSections` that is not 1 to 6, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
@@ -871,14 +918,31 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+  It also holds one `<script type="application/ld+json">` for search
+  engines: a TechArticle with the `headline` (the title), `description`
+  (`meta.summary`, else `meta.description`, else the excerpt),
+  `datePublished` (`meta.date`, else the doc's first commit),
+  `dateModified` (`meta.updated`, else `meta.date`, else the footer's
+  date), `author` as a Person per `meta.author`, `inLanguage` from
+  `meta.lang` and `url` with
+  `--base-url`; and a BreadcrumbList from the doc's folder path under the
+  portable-doc.json (else the git repo) above it, each folder named by its
+  `index.json` doc's title, else its own name. Every value is JSON-escaped
+  with `<` as `\u003c`, so doc text cannot close the script; nothing is
+  fetched. `--no-structured-data` leaves it out.
 - `--standalone --print` makes the page print, or save as PDF, as a
   document; on screen it looks the same. Printed, it opens with a cover page:
   the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
   new page (`--break-level 3` breaks before h3 too, `1` only before h1),
   no table, code block or figure is cut across pages, each page after the
-  cover is numbered at its foot, and each web link's address follows its
-  words in brackets. The print rules are inline CSS, so the page's
-  Content-Security-Policy is unchanged:
+  cover carries the title and the current h2 at its head and "page n of m"
+  at its foot, and each web link's address follows its words in brackets.
+  `--print-header` and `--print-footer` set those lines from `{title}`,
+  `{section}`, `{page}`, `{pages}` and `{date}` (the doc's
+  `meta.date`, never today): `--print-footer "{title} - {page}"`. They
+  use CSS paged media; a browser without it prints the pages without them.
+  The print rules are inline CSS, so the page's Content-Security-Policy is
+  unchanged:
   `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--standalone --search` adds a search box at the top of the page, for a
   long manual or runbook: typing ranks the page's sections as `portable-doc
@@ -955,6 +1019,43 @@ $ cat notes.json | npx portable-doc render --format text
   note from the list when the popover opens, so the list stays at the end
   for print, scripts off and screen readers, and print hides the popover.
   `--no-note-popovers` leaves the markers as plain text.
+- `--standalone --notes sidenotes` (or `meta.notes: "sidenotes"` in a doc)
+  writes each footnote again after the paragraph holding its marker, in an
+  `<aside role="note">` numbered like the marker, for long-form pages that
+  read better with notes beside the text. On screens wider than 72em CSS
+  places each aside in the right margin beside its paragraph, one that would
+  overlap an earlier note pushed below it, and hides the notes list when
+  every note has an aside; on narrower screens and in print the asides hide
+  and the notes list at the end shows. No script; markers keep linking to
+  the list. `--notes end`, the default, writes the list only.
+- `--standalone` pages let the reader tick off each step of a steps block
+  as done, for long setup guides followed between the page and a terminal:
+  each step gets a checkbox named "Mark step N as done", an "N of M done"
+  line and a Reset button sit above the steps, and ticked steps are muted.
+  The ticks are kept in the reader's own browser, for that page and block,
+  and nothing is sent; where storage is blocked they last for the visit.
+  One fixed script, which holds no doc text, adds the checkboxes, so with
+  scripts off the steps render as before, and print leaves them out.
+  `--no-step-checks`, or `meta.stepChecks: false` in a doc, turns it off.
+- `--standalone --breadcrumbs` (or `meta.breadcrumbs: true` in a doc) puts
+  a trail such as Home › Guides › Setup › Install above the page, so a reader
+  landing from search knows where the page sits. It follows the doc's folders
+  under its portable-doc.json's folder (else the git repo's): each is named by
+  its `index.json` doc's title, else its name title-cased, and links to that
+  doc's page (`index.html`, relative) when there is one. The page comes last
+  with `aria-current="page"`; the trail is a nav labelled Breadcrumb holding an
+  ordered list, and its separators are CSS, so screen readers skip them. A doc
+  at the root gets none. `--no-breadcrumbs` turns it off.
+- `--standalone --collapsible 2` (or `meta.collapsible: 2` in a doc) folds
+  each section at that heading level, 1 to 6, from its heading to the next
+  heading at the same level or above, into a `<details>` whose summary is
+  the heading, id and all, so long reference pages and FAQs scan at a glance.
+  Sections start closed; `--open` starts them open. Expand all and Collapse
+  all buttons sit above the first section, and an `#anchor` in the address,
+  or a click on a contents or other link to a heading inside a closed
+  section, opens it first. One fixed script, which holds no doc text, adds
+  the buttons and the opening; with scripts off the sections still open and
+  close, and print opens them all.
 - `--standalone` pages open with a "Print or save as PDF" button at the top
   right, for readers who do not know the browser prints to PDF: a click
   opens the browser's print dialog, so the page prints with its print rules
@@ -963,6 +1064,14 @@ $ cat notes.json | npx portable-doc render --format text
   line of the page's script, which holds no doc text, shows it, so with
   scripts off there is no button; print hides it, and nothing is stored or
   sent. `--no-print-button` leaves it out.
+- `--standalone` pages print where their web links go, so a paper or PDF
+  copy still tells readers: by default each `http` or `https` link's address
+  is printed after its words in small text, wrapping when long.
+  `--print-links endnotes` numbers each link with a superscript instead and
+  adds a Links list of the numbered addresses, in order, at the end of the
+  page; both are print only, hidden on screen. `#` links, and links whose
+  words already are the address, get nothing. `--print-links none` prints
+  no addresses.
 - `--standalone --theme <t>` picks the page's look. Its colours, fonts and
   spacing are CSS custom properties (`--pd-bg`, `--pd-ink`, `--pd-accent`,
   `--pd-code-bg`, `--pd-info-bg`, `--pd-font`, `--pd-measure`, ...), with a
@@ -1082,6 +1191,16 @@ $ cat notes.json | npx portable-doc render --format text
   `references` names; nothing else is read and nothing is fetched. A key it
   has not is kept as written and named on stderr. `--latex-bib` with
   `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
+- `--cite` on a `--format html --standalone` page shows each marker's
+  reference in place: hovering over `[1]` or `(Knuth 1984)`, focusing it or
+  tapping it shows its entry as the References section renders it, links
+  kept, in a small popover beside the marker (`role="tooltip"`, named by
+  the marker's `aria-describedby`). The entries are written into the page,
+  hidden, when it is built, so one small fixed script with no doc text shows
+  them and nothing is fetched. Escape, moving away or a tap elsewhere closes
+  it; a second tap, a click or Enter follows the link to the entry. The
+  References section stays for print, scripts off and screen readers, and
+  print hides the popovers. `--no-cite-popovers` leaves the plain links.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -1142,6 +1261,7 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish content --to gitbook -o space
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1226,10 +1346,33 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and `starlight-sidebar.json`, the
   `sidebar` to give `starlight()` in `astro.config.mjs` (the config is
   not written).
+- `--to gitbook` writes a GitBook space to sync from git: each doc as
+  `<name>.md` (a folder's index doc as its `README.md`, the top one the
+  space's), led by its title as a `#` heading; callouts as
+  `{% hint style="info" %}` (`warning`, `danger`, `success`), tabs and
+  code tabs as `{% tabs %}{% tab title="…" %}`, expandables as
+  `<details>`, the rest as `render --format markdown` writes it, each
+  `{%` and `{{` of the doc's words escaped; a link to a doc of the folder
+  as the relative path of its page; each local image under
+  `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
+  order, a folder's pages nested under its index doc. `import` reads the
+  pages' GitBook blocks back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--clean` also deletes each file the last publish wrote, as that record
+  lists it, that this one does not, such as a renamed or deleted doc's old
+  page, and each folder that leaves empty. A file publish did not write is
+  never touched, one changed since is kept unless `--force`, and no symlink
+  is followed. With `--dry-run` it lists them; with no record it deletes
+  nothing and says so.
+- `--incremental` renders again only the pages whose doc changed since the
+  last publish, or whose linked doc's title or headings did, and keeps the rest
+  as written; a changed option, `portable-doc.json` or portable-doc version
+  renders every page. The nav, sitemap, search index and tag pages are always
+  written again, and it says how many pages it rendered and skipped. The site
+  is the one a full publish writes, byte for byte.
 - `--watch` keeps the site current while `mkdocs serve` or a site server runs:
   after the first publish it watches the folder as [`watch`](#watch) does
   (saves within 150 ms count as one) and publishes each saved doc again. Only
@@ -2151,6 +2294,46 @@ $ npx portable-doc toc --check --since origin/main
 docs/guide.json: toc out of date at /blocks/1; run portable-doc toc --write
 ```
 
+## Cards
+
+```console
+$ npx portable-doc cards docs
+docs/index.json: 2 cards, written
+$ npx portable-doc cards docs --check
+docs/index.json: 2 cards, up to date
+```
+
+A landing page of cards for a folder, kept in step with it. Each doc in the
+folder and each subfolder gets one card in a `cards` block of the landing
+doc (`index.json` in the folder, or `-o`): the doc's title, its
+`meta.summary` or else its first 25 words as `excerpt` gives them, its
+`meta.image` when set, and a relative link to it. A subfolder's card takes
+the title of its `index.json`, else the folder's name. Docs with
+`meta.draft` true are left out. A missing landing doc is made, titled with
+the folder's name. The block carries `meta.generated`, so a refresh replaces
+only it: the rest of the doc, written by hand, is kept. `--depth N` lists
+docs N folders down; `--sort title` orders the cards by title, else they
+follow `meta.order`, then the path. `--check` writes nothing and exits 1
+when the block is missing or out of date, for CI.
+
+## FAQ
+
+```console
+$ npx portable-doc faq --from faq.csv -o faq.json
+faq.json: 2 questions, written
+```
+
+A support team's FAQ spreadsheet as a docs page. `--from` names a CSV inside
+the folder, read as `import` reads one (RFC 4180 quoting, its first row the
+column names, at most 5,000 rows). Each row becomes a level-2 heading, the
+question, with its answer under it read as Markdown, so links, lists and code
+in a cell come through. The doc has `meta.kind` `faq`. The columns are
+`question` and `answer`, in any case, or the ones `--question-col` and
+`--answer-col` name. With `--group-col` the questions go under a level-2
+heading per group, at level 3; rows with no group go under Other. A question
+asked twice is merged into the first, its answer added, with a note on
+stderr; a row with no answer is named on stderr and left out.
+
 ## Tree
 
 ```console
@@ -2367,6 +2550,29 @@ doc rebuilds the index, as `watch` sees saves. It answers only a Host header of
 `127.0.0.1` or `localhost` (403 otherwise, so a page that points its own name at this
 machine gets nothing), sends no CORS headers, refuses a `q` over 500 characters or an
 `n` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.
+
+## Which
+
+```console
+$ npx portable-doc which "harbour notes" docs
+docs/notes.json  Harbour notes
+$ npx portable-doc which berths docs
+docs/guide.json#berths  Harbour guide
+```
+
+The doc a few words name, for scripts and people who know a doc by its title,
+not its path. Each doc under the folders (the current folder when none is
+given) is ranked by how well the words match its title, its `meta.aliases`
+and its headings, folded as `search` folds them: case and accents fold and
+common words such as `the` are left out. A word matches a word that is the
+same, that it starts, or that is one letter off. A title match weighs 3, an
+alias 2 and a heading 1, times the share of the words it holds, and at least
+half the words must match. It prints the best doc's path, or with a heading
+match its `path#anchor`, and its title. `--all` lists the best 10 with
+their scores, `--json` prints `[{ path, anchor, title, score }]`. No
+body text is matched, so a folder of 10,000 docs answers in well under a
+second. Exit 0 when a doc matches, 1 when none does, 2 for an
+unreadable file, bad JSON or a file that is not a doc.
 
 ## Related
 
@@ -2789,6 +2995,26 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
 
+## Meta
+
+```console
+$ npx portable-doc meta guide.json --suggest-summary
+The fuel dock opens at six; see the harbour notes. Install the CLI with npm, then run check on your docs.
+```
+
+`meta.summary` feeds excerpts, feeds and search, but most docs have none.
+`meta --suggest-summary` drafts one from the doc's own sentences for a writer
+to accept or edit. The prose is cut into sentences as `long-sentence` cuts it,
+headings, code, tables and callouts left out; each sentence scores the sum of
+its words' weights, a word's count in the doc against how many of the docs
+given hold it, as `related` weighs words. The best `--sentences N` (default 2)
+are printed in the doc's order, at most 600 characters, cut after a whole word;
+a tie goes to the earlier sentence. No model and no network, so two runs print
+the same lines. A folder prints one `file: summary` line per doc.
+
+`--write` sets `meta.summary` where it is missing or blank, if the doc still
+validates, and keeps a summary written by hand unless `--force` is given too.
+
 ## Versions
 
 ```console
@@ -3033,6 +3259,14 @@ replaces its data from a spreadsheet's CSV, as `get --format csv` writes it
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
 inside the doc's folder; a value that is not a number exits 1, naming its line and column.
 
+`--to-chart`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as `render --table-tools` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. `--from-chart` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.
+
 ## Apply
 
 ```console
@@ -3104,6 +3338,16 @@ closest field name. With `--example`, the smallest block of that type
 as JSON, its required fields filled with plain values, that `validate` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.
+
+`--usage [folder]` turns to the docs: in one pass over every doc under the
+folder (the current one by default), nested blocks included, it counts each
+block type, each inline mark and each field in use (such as `table.spans` or
+`image.darkSrc`), most used first, with the number of docs using each, so a
+team knows what its docs depend on before it changes a writer, a theme or the
+spec. An alias such as `h2` is counted under its current type, with a note.
+`--where table.spans` lists the file and block path of each use of a type,
+field or mark, and exits 1 when no doc uses it; `--unused` lists the spec's
+block types no doc uses. `--json` gives `{ blocks, marks, fields }`.
 
 ## Schema
 
@@ -3533,6 +3777,19 @@ a line per moved file before the rewritten addresses; `--json` adds
 `files: [{ from, to }]`. A new path inside the folder is refused, and so is
 a file already at a new path, unless `--force`.
 
+Docs ordered by name prefixes (`01-intro.json`, `02-setup.json`) need
+every later file renamed, and its links fixed, when one is inserted.
+`rename <folder> --number` renames each doc right in the folder (not
+`index.json`), and each subfolder whose name starts with a number, to
+`01-`, `02-` and on in reading order, keeping the rest of each name:
+first in the order the folder's `index.json` links them, then by their old
+number, then the unnumbered docs by title. `--width 3` gives `001-`. The
+moves are ordered so none lands on a name still in use (two docs swapping
+names go by a spare name), use `git mv` where git tracks the file, and
+rewrite every address and file-name `[[wikilink]]` to a renamed doc as a
+move does. A name it would take that another file holds is refused.
+`--dry-run` prints the renames and rewrites and writes nothing.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
@@ -3911,6 +4168,18 @@ the file's, each naming both sizes. `images --fix` mends the ratio. It runs
 when a doc sets a local image's width, or when `--only` or `--rule` names
 it; `--skip image-size` leaves it out.
 
+A `master-ref` block says a doc is derived from a master doc: `master` its
+relative address inside the doc's folder, `version` the master's version it
+was made from. `master` reads each master and reports `master-missing` when
+it is not there, `master-outside` for an address that leaves the folder
+(`../`, `/`, a URL; never read), and `master-outdated` when the master's
+`meta.version` is newer ("derived from v2.0.0 of ./policy.json, master is now
+v4.1.0"): compared as semver when both parse, else any difference counts. It
+runs when a doc holds a master-ref, or when `--only` or `--rule` names it;
+`--skip master` leaves it out. `render` writes each one as a line "Based on
+Policy template v2.0.0" (the master's title) linking it,
+and `links` and `graph` count it as a link.
+
 ```json
 { "vars": { "product": "Acme", "version": "2.3" } }
 ```
@@ -4167,6 +4436,26 @@ and `--cache` hold as with `--json`, so the problems are the same set;
 --check --format ndjson` print the same lines (`links` adds `checked` and
 `skipped` to the summary).
 
+## Approvals
+
+```json
+{ "approvals": { "required": ["policies/**", "runbooks/**"], "approvers": ["Ana", "Ben"] } }
+```
+
+Policies, runbooks and regulated docs need a record that a named person
+approved this exact text. `portable-doc approve policy.json --by Ana` sets
+the doc's `meta.approval` to `{ by, date, hash }` (`--note` adds a note,
+`--date` sets the day), the hash a sha256 of the doc's content with
+`meta.approval` left out and its keys sorted: re-indenting keeps the
+approval, a changed word makes it stale. With `approvals.approvers` set,
+another name is refused. `approve --status docs` lists each doc as
+approved, stale or unapproved (`--json`: `[{ file, state, by, date }]`),
+and `check`'s approval check names each doc an `approvals.required` glob
+takes that is unapproved or stale, with who approved it and when
+(`--skip approval` leaves it out). This is a record, not a signature:
+nothing is signed or sent anywhere, and whoever can edit a doc can edit its
+record, so pair it with your forge's reviews.
+
 ## Report
 
 ```console
@@ -4238,6 +4527,52 @@ each doc that changed, largest change first. In JSON the data gains
 version is read leniently, its unknown fields left; any other file is a
 usage error, exit 2. It cannot go with `--new-since`.
 
+## Inventory
+
+```console
+$ npx portable-doc inventory content/ --columns path,title,words,links_in,problems
+path,title,words,links_in,problems
+content/guide.json,Harbour guide,42,0,0
+content/notes.json,Harbour notes,30,1,0
+content/tides.json,Tides,6,1,0
+$ npx portable-doc inventory content/ -o inventory.csv
+```
+
+A docs audit or a content plan lives in a spreadsheet, and `inventory`
+writes it: one row per doc with its path, title, words, reading minutes,
+sections and images (as `stats` counts them), links out (as `links` lists
+them) and in (from the other docs, as `graph` finds them), owner
+(`meta.owner`), tags, kind, when it last changed and who changed it (from
+`git log`; outside git the file's time), how many problems `check` lists
+and `meta.summary` or its first 20 words. The counts come from the same
+functions those commands use, so the sheet agrees with them. The CSV is
+RFC 4180 with a byte order mark so Excel reads it as UTF-8, and a cell
+starting with `=`, `+`, `-` or `@` gets a leading `'` so a spreadsheet
+does not run it as a formula. `--columns path,title,words` picks and orders
+the columns; `--format json` (or `-o` a `.json` file) writes the same rows
+as a JSON list, tags as a list. Exit 0 written, 2 for a usage error or a doc
+that cannot be read (the others are still written).
+
+## Badge
+
+```console
+$ npx portable-doc badge docs --metric problems --metric a11y -o badges
+badges/problems.svg  problems | 0
+badges/a11y.svg  accessibility | 100
+```
+
+Small flat SVG badges of a docs folder's health for a README, made in CI with no
+badge service: nothing is fetched or posted. `--metric` takes `docs`, `words`,
+`problems` (check's validate, lint and links, as `report` counts them),
+`links` (dead links) and `a11y` (the docs' average `accessibility` score);
+give it again for several badges, written to the folder `-o` names. Problems
+are green at 0, amber up to 10 and red past; dead links green at 0, amber up to
+2; accessibility green from 90, amber from 70; `--ok` and `--warn` move those
+limits. `--label` changes the left text. Text is measured with a fixed table
+for the badge's font, so the same folder gives the same bytes, and each badge
+has a title and `aria-label` for screen readers. Exit 0 written, 2 for a usage
+error or a doc that cannot be read.
+
 ## Watch
 
 ```console
@@ -4293,6 +4628,39 @@ is the page's file when it was written; `time` is when, in ISO form.
 {"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
 ```
 
+## Lock
+
+```console
+$ npx portable-doc lock guide.json#install --section --reason "approved by counsel" --date 2026-12-01
+guide.json: locked install, 2 blocks (approved by counsel, 2026-12-01)
+$ npx portable-doc lock --list guide.json
+guide.json /blocks/2 "Install": approved by counsel (2026-12-01)
+guide.json /blocks/3 "Install the CLI with npm, then run check…": approved by counsel (2026-12-01)
+```
+
+Legal and policy text, once approved, should not change in passing. `lock`
+sets `locked: true` on the block named after the doc by its `#anchor`, its
+id or its block path (`guide.json#/blocks/4`), and with `--section` on the
+heading and every block of its section, cut as `section` cuts it.
+`--reason` keeps why in the doc's `meta.locks`, by block id (by block path
+for a block with no id), as `{ reason, date }` (`--date`, else today), where
+`check --locked-changed` and the editor's hover read it. The doc is written
+back as `format` writes it. A name the doc has not exits 2 and names the
+closest. `lock --list docs` prints each locked block with its doc, path,
+first words and reason. `portable-doc unlock guide.json#install --section`
+clears the locks and their reasons.
+
+## Unlock
+
+```console
+$ npx portable-doc unlock guide.json#install --section
+guide.json: unlocked install, 2 blocks
+```
+
+Clears what `lock` set: `locked: true` on the named block, or with
+`--section` on the heading and every block of its section, and each reason
+`meta.locks` kept for them. The doc is written back as `format` writes it.
+
 ## Lsp
 
 ```lua
@@ -4337,7 +4705,10 @@ separator (—, –, : or |) a table with a column per part, marks and links kep
 the first item its head when it reads as labels or when asked (Convert to table
 with head); Convert to list makes a table of two to four columns a list of its
 rows, the first cell in bold and the rest joined by " — ". Both keep the block
-id and must validate; a list with nested items gets neither. Promote section
+id and must validate; a list with nested items gets neither. Make a chart
+makes a table of numbers a chart block, as `table --to-chart` does, and Show
+as table turns a chart back; one that cannot convert, such as a column holding
+"n/a", gets the action disabled with the reason. Promote section
 and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
@@ -4415,9 +4786,12 @@ under the workspace folder, each relative link to it (its `#anchor` kept, the pa
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
 than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
-(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
-under it whose text holds the query, case and accents folded as `search` folds
-them (`cafe` finds Café), with its file and line, at most 200. The folder is
+(Go to Symbol in Workspace) find headings, doc titles, block ids (with their
+type) and tags (`#api`, each once with its count of docs, at its first use)
+across the folder that match the query, case and accents folded as `search`
+folds them (`cafe` finds Café): the name itself first, then its start, a word
+start, anywhere in it, then its letters in order, and headings and titles before
+ids and tags on a tie, each with its file and line, at most 200. The folder is
 read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time

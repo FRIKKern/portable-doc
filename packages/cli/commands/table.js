@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc table`: sort, transpose, add or remove a column of, or drop the empty rows from one
 // table block, by its id or block path. Cells move whole, so their marks, links and align go with them;
-// the column edits are MCP apply_ops' own table actions (ops/table.js). --from-csv replaces a chart's data (chart-csv.js).
+// the column edits are MCP apply_ops' own table actions (ops/table.js). --from-csv replaces a chart's data (chart-csv.js);
+// --to-chart and --from-chart swap a table of numbers and a chart block (table-chart.js), as the lsp's
+// Make a chart and Show as table do.
 
 import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
@@ -11,6 +13,7 @@ import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, par
 import path from 'node:path';
 import { chartFromCsv } from '../chart-csv.js';
 import { Refused, editTableWith } from '../table-core.js';
+import { chartToTable, tableToChart } from '../table-chart.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
 import { replaceBlock } from './set.js';
@@ -30,6 +33,7 @@ Finds the table as get finds a block (its id, or a block path such as /blocks/3)
   drop-empty-rows          the body rows whose cells hold no words
 In place of an action, --from-csv <file> replaces a chart block's data from CSV as get --format csv
 writes it: the first column the x labels, each other column a series named by its head cell.
+--to-chart makes the table a chart block and --from-chart a chart back into a table.
 A column is its head cell's text (any case when only one matches) or its number from 1. Cells move
 whole, so marks, links and each cell's align move with them, and a cols entry (a num column, say)
 follows its column. A table with merged cells (spans) is refused. The changed doc must validate,
@@ -41,16 +45,23 @@ else its errors are listed and nothing is written. Without -o or --write it prin
   --from-csv <file>     a chart's series and x labels from this CSV file, inside the doc's folder, at
                         most 10,000 rows; kind, caption and the other axes stay; a value that is not a
                         number is refused, naming its line and column
+  --to-chart            in place of an action: make the table a chart block. It needs a head row,
+                        labels (or dates) in the first column and numbers in the rest, read as
+                        render --table-tools sorts them (1,234, 12%, $5); each number column is a
+                        series named by its head cell, the labels axes.xLabels; dates, month names
+                        or numbers in order make a line chart, anything else bars. A cell that is
+                        not a number refuses it
+  --from-chart          in place of an action: make the chart back into a table, a column per series
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
 Exit: 0 changed, 1 no such table or chart, a column the table has not (naming its columns), a table these
-edits cannot change, a CSV value that is not a number, or a changed doc that would not validate, 2 usage error, unreadable file, bad
+edits or --to-chart cannot change, a CSV value that is not a number, or a changed doc that would not validate, 2 usage error, unreadable file, bad
 JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, a CSV file outside
 the doc's folder or unreadable, or a file that cannot be written.`;
 
 export { Refused };
 
-export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--from-csv': 'fromCsv=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
+export const flags = { '--to-chart': 'toChart', '--from-chart': 'fromChart', '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--from-csv': 'fromCsv=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
 
 // Each action and how many words it takes after it.
 const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0 };
@@ -68,6 +79,7 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const [file, key, action, ...words] = files;
   if (opts.fromCsv !== undefined) return fromCsv(file, key, files, opts, io);
+  if (opts.toChart || opts.fromChart) return swapChart(file, key, files, opts, io);
   if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column or drop-empty-rows');
   if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
   if (!Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column or drop-empty-rows`);
@@ -140,8 +152,25 @@ async function fromCsv(file, key, files, opts, io) {
   return save(input, found, chart, `read ${chart.series.length} series from ${shown(opts.fromCsv)}`, output, io);
 }
 
+// table <file> <id> --to-chart / --from-chart: a table of numbers as a chart block, or a chart back as a table.
+async function swapChart(file, key, files, opts, io) {
+  if (opts.toChart && opts.fromChart) throw new UsageError('give --to-chart or --from-chart, not both');
+  if (files.length !== 2) throw new UsageError(files.length < 2 ? 'give a file and a table or chart id or block path' : '--to-chart and --from-chart take no action');
+  if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
+  if (opts.desc || opts.numeric || opts.after !== undefined) throw new UsageError('--desc, --numeric and --after go with a table action, not a chart');
+  const output = outputOf(file, opts);
+  const want = opts.toChart ? 'table' : 'chart';
+  const at = await openBlock(file, key, want, io);
+  if (at.status !== undefined) return at.status;
+  const { input, found } = at;
+  const made = opts.toChart ? tableToChart(found.block) : chartToTable(found.block);
+  if (made.reason) return io.stderr(`${input.name}: ${want} ${shown(found.path)}: ${shown(made.reason)}\n`), 1;
+  return save(input, found, made.block, opts.toChart ? `made a ${made.block.kind === 'line' ? 'line' : 'bar'} chart` : 'made a table', output, io);
+}
+
 // The doc with `found`'s block replaced by `block`, written to `output` (stdout when null) if it still validates.
 function save(input, found, block, did, output, io) {
+  const type = found.block.type;
   replaceBlock(found.block, block);
   const result = validate(input.doc);
   if (!result.ok) {
@@ -154,7 +183,7 @@ function save(input, found, block, did, output, io) {
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stdout(`${shown(output)}: ${found.block.type} ${shown(found.path)} ${did}\n`);
+  io.stdout(`${shown(output)}: ${type} ${shown(found.path)} ${did}\n`);
   return 0;
 }
 
@@ -184,4 +213,12 @@ doc must validate, else nothing is written (exit 1). Without \`-o\` or
 replaces its data from a spreadsheet's CSV, as \`get --format csv\` writes it
 (\`table report.json sales --from-csv sales.csv --write\`): the first column the x labels, each other
 column a series named by its head cell; its kind, caption and other axes stay. The file must be
-inside the doc's folder; a value that is not a number exits 1, naming its line and column.`;
+inside the doc's folder; a value that is not a number exits 1, naming its line and column.
+
+\`--to-chart\`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as \`render --table-tools\` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. \`--from-chart\` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.`;

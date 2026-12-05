@@ -4,8 +4,10 @@
 //   tags       a heading each, in the tags list's order, then the tags only an operation names; untagged operations
 //              last, under Other operations (with no tag anywhere, the operations are the headings)
 //   operation  a heading under its first tag (its summary, else METHOD /path; its id the operationId) with its
-//              description, a code line METHOD /path, a Parameters table, the request body's media type and its
-//              schema's properties as a table, a Responses table, and each example as a json code block
+//              description, an api-endpoint block (its method, the path as written, and its params: the path
+//              item's, each overridden by the operation's of the same name and in, with name, in, required, type
+//              and description as plain text), the request body's media type and its schema's properties as a
+//              table, a Responses table, and each example as a json code block
 // A $ref is followed only inside the file (#/...), at most MAX_REFS in a chain; a cycle or a longer chain is
 // shown by the name it stopped at. Any other $ref stays as text with a notice: nothing is read or fetched.
 // All the work, $refs and examples included, is drawn from the import's work meter (import-work.js); where it
@@ -193,17 +195,22 @@ export function fromOpenApi(text, limits, { title } = {}) {
     ids.add(id);
     blocks.push(heading);
     markdown(op.description);
-    blocks.push({ type: 'code', value: line });
-    const rows = [];
+    // Params by name and in: an operation's replaces the path item's of the same name and in, in its place.
+    const params = new Map();
     for (const list of [shared, Array.isArray(op.parameters) ? op.parameters : []]) {
       for (const given of list) {
         if (!meter.spend(5 * CELL_WORK)) break;
         const { value: p, name } = deref(given);
-        if (isObject(p)) rows.push([cell(p.name), cell(p.in), cell(p.required === true ? 'yes' : 'no'), cell(typeOf(p.schema)), cell(p.description)]);
-        else if (name) rows.push([cell(name), [], [], [], []]);
+        if (!isObject(p)) {
+          if (name) params.set(`ref ${params.size}`, { name: words(name) });
+          continue;
+        }
+        const param = { name: words(p.name), in: words(p.in), required: p.required === true, type: words(typeOf(p.schema)), description: words(p.description) };
+        for (const key of ['in', 'type', 'description']) if (param[key] === '') delete param[key];
+        params.set(JSON.stringify([param.name, param.in ?? '']), param);
       }
     }
-    table(['Name', 'In', 'Required', 'Type', 'Description'], rows);
+    blocks.push({ type: 'api-endpoint', method: method.toUpperCase(), path, ...(params.size ? { params: [...params.values()] } : {}) });
     if (op.requestBody !== undefined) requestBody(op.requestBody);
     const responses = [];
     const after = [];

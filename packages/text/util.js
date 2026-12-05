@@ -12,7 +12,7 @@ export const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const asList = (v) => (Array.isArray(v) ? v : []);
 
 /** A string as is, a finite number as every one of its digits (React's str), anything else as ''.
- * A writer that rounds a figure on purpose (stat, chart, heatmap) calls fmtNum itself. */
+ * A writer that rounds a figure on purpose (stat, chart) calls fmtNum itself; a heatmap, heatNum. */
 export function str(v) {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' && Number.isFinite(v)) return numberText(v);
@@ -223,6 +223,8 @@ const width = (s) => {
   for (const { segment } of graphemes.segment(s)) n += cells(segment);
   return n;
 };
+/** A string's width in terminal cells: a wide (CJK, Hangul, kana) character or an emoji counts two. */
+export const cellWidth = width;
 
 /** The width a list's items indent their bodies by: its widest marker and a space. */
 export const listIndent = (count, { ordered = false, start = 1 } = {}) =>

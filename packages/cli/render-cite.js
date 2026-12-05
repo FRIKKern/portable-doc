@@ -41,7 +41,7 @@ function referencesFile(opts, file, io) {
 }
 
 /**
- * `doc` with its citations as --cite asks: { doc, bibliography } (with --latex-bib the doc as it is and
+ * `doc` with its citations as --cite asks: { doc, entries } (with --latex-bib the doc as it is and
  * toLatex's bibliography option instead), each unknown key named on stderr; or { failure } to print.
  */
 export async function citeFor(doc, opts, file, io, inputName) {
@@ -52,6 +52,7 @@ export async function citeFor(doc, opts, file, io, inputName) {
   const cited = citeDoc(doc, loaded.doc, { style: opts.cite });
   for (const { key, path: at } of cited.missing) io.stderr(`${inputName}: ${at}: [@${shown(key)}] names no entry of ${name}; kept as written\n`);
   if (cited.more) io.stderr(`${inputName}: ${cited.more} more unknown citation keys; kept as written\n`);
-  if (!opts.latexBib) return { doc: cited.doc };
+  // `entries`: how many blocks at the end of the doc are the References section's entries.
+  if (!opts.latexBib) return { doc: cited.doc, entries: cited.keys.size };
   return { doc, bibliography: { name: path.basename(target).replace(/\.[^.]*$/, ''), keys: cited.keys } };
 }

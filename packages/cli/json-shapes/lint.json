@@ -1,5 +1,5 @@
 {
-  "description": "lint <folder> --json: each doc's problems (with --summary, this list is its problems field, beside summary: { rules, top, totals })", "type": "array",
+  "description": "lint <folder> --json: each doc's problems (with --summary or --max-warnings, this list is its problems field, beside summary: { rules, top, totals } or maxWarnings, warnings and exceeded)", "type": "array",
   "items": {
     "type": "object", "additionalProperties": false, "required": ["file"],
     "properties": {

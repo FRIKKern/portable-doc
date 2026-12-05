@@ -16,14 +16,17 @@ import { CONFIG_FLAGS, CONFIG_HELP, configOf, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
-import { localImageBytes } from '../lint-image-file.js';
+import { titleOf } from '../lint-heading-title.js';
+import { localCaptionsText, localImageBytes } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import path from 'node:path';
-import { fixTarget, idMoves, linkedByFile, loadFixed } from '../lint-fix.js';
+import { blocksByFile, fixTarget, idMoves, linkedByFile, loadFixed, targetDocOf } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
+import { exceededLine, maxWarningsOf, warningsAgainst } from '../max-warnings.js';
+import { styleGuideRun } from '../lint-style-guide.js';
 import { configTarget, maxOf, suggestFlags, suggestion, suggestionText, writeSuggestion } from '../lint-suggest-config.js';
 
 export { RULES };
@@ -35,6 +38,7 @@ export const usage = `Usage: portable-doc lint [file...] [--json | --format comp
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
        portable-doc lint --suggest-config [file...] [--max <n>] [--write]
+       portable-doc lint --style-guide [-o file] [--check]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -85,6 +89,74 @@ and quotes other than the team's are typography (code, maths and addresses left 
 With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
 the next heading of its level or higher is section-empty, the topmost of empty subsections only
 (a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
+With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
+10 to 2000) is code-long, named with its count and language; one in an expandable or with
+meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
+With lint.calloutOveruse true, a section (heading to next heading) of more than
+lint.maxCalloutsPerSection callouts (default 2) and a doc whose callouts hold more than
+lint.maxCalloutShare of its words (default 0.2) are callout-overuse; --fix leaves it: keep the
+warning and danger callouts and turn info or note callouts into plain paragraphs.
+With lint.chartCaption true (the strict profile sets it), a chart, bar-chart or diagram with no
+caption (its own or its figure's), a chart of two series or more with an unlabelled series, and a line
+or bars chart with no axis labels are chart-caption; --fix leaves it, as the words need a person.
+With lint.listSequence true, a bullet list of three or more items that reads as steps in order
+(two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
+step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
+With lint.footnoteOveruse true, a section citing more than lint.maxNotesPerHundredWords footnotes per 100
+words (default 1; under 100 words counts as 100) and a note of more than lint.maxNoteWords words
+(default 80) or longer than the block citing it are footnote-overuse; --fix leaves it: move the
+content into the text or an expandable.
+With lint.headingRepeatsTitle true (the strict profile sets it), a first block that is a heading
+only repeating the doc's title (case and punctuation aside) is heading-repeats-title; --fix removes
+it, but keeps one a link in its folder reaches or with another heading at its level, saying why.
+With lint.futureTense true, "will" before a verb in English text ("the command will print", "you will
+see") is future-tense; quotes and a sentence about a real future event (a date, a version, "next
+release", "in the future", "later") are left alone. --fix writes the present after you, we, they or
+a singular subject ("the command prints", "you see") and leaves the rest, such as "it will be created".
+With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz., vs. and via in
+English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
+lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
+at a sentence end), versus and compare, and leaves et al., viz. and via to you.
+With lint.listLeadIn true, a list, checklist or table straight after its heading, or straight after
+another list or table, is list-lead-in (steps, contents, callouts and meta.kind reference or glossary
+docs aside); --fix leaves it: write a sentence before it, such as "You need the following:".
+With lint.imageFormat true, an image whose address ends in .bmp, .tif, .tiff, .heic or .heif (or a
+data: image of that type), or a GIF over lint.maxGifKB kilobytes (default 1024; a local file in the
+doc's folder, never fetched), is image-format; --fix leaves it: save a screenshot as PNG, a photo as
+WebP or JPEG, and make a large GIF a short video or a smaller image.
+An api-endpoint block whose path has a {placeholder} no path param documents, a param marked in
+path the path does not hold, a param with no description or type, or a method other than GET,
+POST, PUT, PATCH, DELETE, HEAD or OPTIONS in capitals is api-endpoint-params; --fix makes get GET and
+adds a path param stub (type string, its description to write) for each placeholder no param names.
+With lint.videoCaptions true (the strict profile sets it), a video with no captions track, and a
+local .vtt or .srt captions file in the doc's folder that is missing, empty or does not parse, are
+video-captions; meta.silent true exempts a video with no speech; --fix leaves it.
+A link to no address, "#", "#!" or javascript:void(0), or with only zero-width characters for
+words, is link-empty (a link around an image with alt text has words); --fix unwraps one with a
+placeholder address, its words kept as plain text, and leaves one with no words to keep.
+With lint.contractions use, avoid or consistent, a contraction (don't) or written-out form (do not)
+other than the team's, or under consistent the doc's less used one, is contractions; quotes, code and
+headings are left alone, and --fix writes the other form, but not an it's or I'd that may mean has or had.
+With lint.altRedundant true (the strict profile sets it), alt text opening on "Image of", "Picture of",
+"Screenshot of" or the like, or only "image", is alt-redundant, as screen readers already say "image";
+lint.altRedundantAdd and lint.altRedundantRemove change the phrases; captions are left alone.
+With lint.linkTargetMismatch true, a #name link whose words name another heading than the one it
+reaches ("see Installation" linking #configuration) is link-target-mismatch; see, the, section,
+chapter and quotes aside. A ./doc.json#name link is read against that doc when it is linted too.
+A zero-width character (U+200B to U+200D, U+2060, U+FEFF), a soft hyphen or a bidi control in text
+or an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are
+hidden-characters, each by code point and character; a bidi control in right-to-left words or a
+meta.lang right-to-left doc, and a joiner in an emoji or another script, are left alone. --fix takes
+the invisible ones out of text and leaves lookalikes, ids and code to you.
+With lint.headingForm imperative, gerund or consistent, a heading opening in another form than its
+siblings (the headings of its level under one parent; with consistent, the form most of them use) is
+heading-form, as "Configuring" among "Install the CLI" and "Run a check"; one opening with neither,
+such as "Overview", is left alone, and so are docs not in English and meta.kind reference or glossary.
+--fix leaves it: reword the heading.
+Each word or phrase of lint.bannedWords ([{ "word": "Project Falcon", "reason": "unreleased" }]) in
+text, headings, alt text, captions, link words, a link's address path, meta.title or meta.description
+is banned-words, an error with its reason, case aside; code only with inCode true, and a doc an
+allowIn glob (internal/**) takes is left alone. --fix leaves it.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -100,12 +172,19 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
-             callout-empty, list-single-item, table-wide, image-heavy,
+             callout-empty, list-single-item, table-wide, image-heavy, image-format,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             alt-long, terms
+             code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
+             footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations,
+             api-endpoint-params, video-captions, link-empty, contractions, alt-redundant,
+             link-target-mismatch, hidden-characters, banned-words, heading-form, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
+  --max-warnings <n>  let warnings (problems of a rule lint.severity does not set to error) pass up to n, a
+             whole number from 0, exiting 0, and exit 1 with "N warnings, more than the allowed M" past it;
+             an error fails as before; portable-doc.json's lint.maxWarnings sets it for every run; with --json,
+             print { problems, maxWarnings, warnings, exceeded } (--format ndjson: on its summary line)
   --summary  after the problems, print a table of each rule with its severity, problems and the docs it is
              in, most problems first, then the 10 docs with the most problems, then the totals, in 80
              columns; with --json, print { problems, summary }, summary as { rules: [{ rule, severity,
@@ -115,6 +194,8 @@ A note is read as import reads it, so block paths in the output are its imported
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              make a list of one item a paragraph (its marks and id kept),
+             make a bullet list read as steps (lint.listSequence) numbered, a leading "First, " off,
+             write don't or do not as lint.contractions asks, capitals and apostrophe kept,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,
@@ -123,16 +204,19 @@ A note is read as import reads it, so block paths in the output are its imported
              set spacing, dashes and lint.quotes' quotes (in meta.lang's way),
              read a paragraph of Markdown typed as text as Markdown when every word stays
              (its id on the first block), give an image with no alt its caption or its figure's
-             (a "Figure 3:" label off), give a code block of two lines or more with no language
+             (a "Figure 3:" label off), take a leading "Image of" off alt (lint.altRedundant),
+             give a code block of two lines or more with no language
              the one its code clearly reads as (json, yaml, bash, html, css, sql, python or
              javascript; never in a terminal), give a "click here" link to a heading or doc
              in the folder that heading's words or the doc's title (an external one is left),
-             naming each one left and why,
+             naming each one left and why, unwrap a link to no address, "#", "#!" or
+             javascript:void(0), keeping its words as plain text, take zero-width characters,
+             soft hyphens and bidi controls out of text (hidden-characters),
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
              after it and their markers; off by default, as a note may be wanted
-  -o, --output <file>   with --fix, write the fixed doc to this file; never the input
+  -o, --output <file>   with --fix, write the fixed doc to this file; never the input; with --style-guide, write the guide there
   --write    with --fix, rewrite each file that had a fix; files only, not stdin; with --suggest-config,
              merge the proposed lint.severity into portable-doc.json, the rules it already sets kept
   --dry-run  with --fix, write nothing and lint nothing: print what each fix would change as
@@ -151,6 +235,12 @@ ${CONFIG_HELP}
              fix now), one with more off (a # line with its count), then a table of rules and counts;
              a rule needing a lint setting the config lacks (lint.terms, lint.tags, ...) is left out. Exit 0,
              2 for a doc that cannot be read (then --write writes nothing)
+  --style-guide   print the team's writing rules as a doc (meta.generated true), built from portable-doc.json:
+             a section per category (headings, links, images, wording, structure, accessibility) with each
+             rule on, its meaning, fix, severity, options as set, lint.terms as a table and a failing and a
+             passing example, then the rules off and why
+  --check    with --style-guide and -o, write nothing: exit 1 when the file is missing or not the guide
+             portable-doc.json makes now (the config changed since), 0 when it is current
   --max <n>  with --suggest-config, the most problems a rule may have to be proposed a warning, a whole
              number from 0 to 1000 (default 5)
 Then the fixed doc is linted, so the exit says what is left.
@@ -158,7 +248,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--summary': 'summary', '--summary-only': 'summaryOnly', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--suggest-config': 'suggestConfig', '--max': 'max=' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--max-warnings': 'maxWarnings=', '--summary': 'summary', '--summary-only': 'summaryOnly', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', ...CONFIG_FLAGS, '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', '--suggest-config': 'suggestConfig', '--max': 'max=', '--style-guide': 'styleGuide', '--check': 'check' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains, `options.allowHosts` as lint.allowHosts, `options.dateFormat` as lint.dateFormat. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -195,13 +285,15 @@ const line = (file) => (p) => `${file}: ${p.severity ? `${p.severity} ` : ''}${p
 export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
-  const { files, io } = withStdinFilename(parsed.files, opts, given, { rules: '--rules', explain: '--explain' });
+  const { files, io } = withStdinFilename(parsed.files, opts, given, { rules: '--rules', explain: '--explain', styleGuide: '--style-guide' });
   if (opts.rules || opts.explain !== undefined) {
     const asked = opts.rules ? '--rules' : '--explain';
     if (opts.rules && opts.explain !== undefined) throw new UsageError('give --rules or --explain, not both');
     if (files.length || Object.keys(opts).some((k) => !['rules', 'explain', 'json'].includes(k))) throw new UsageError(`${asked} takes no file and no flag but --json`);
     return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
+  if (opts.styleGuide) return styleGuideRun(opts, files, configOf(opts, configFrom(io)), io);
+  if (opts.check) throw new UsageError('--check says whether the guide -o names is current, so it goes with --style-guide');
   const suggest = opts.suggestConfig === true;
   if (suggest) suggestFlags(opts);
   else if (opts.max !== undefined) throw new UsageError('--max says how many problems --suggest-config allows a warning, so it goes with --suggest-config');
@@ -216,6 +308,8 @@ export async function run(args, given) {
   if (summed && (compact || opts.dryRun)) throw new UsageError(`${summed} cannot go with ${compact ? '--format' : '--dry-run, which lints nothing'}`);
   const config = configOf(opts, configFrom(io));
   const o = withLint(opts, config);
+  // --max-warnings (or lint.maxWarnings): warnings pass up to a count; not under --suggest-config, which lints for advice.
+  const maxWarnings = suggest ? undefined : maxWarningsOf(opts.maxWarnings, config);
   // --suggest-config runs every rule: the config's ignore, only and off ones too.
   const ignore = suggest ? new Set() : offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
   const max = maxWords(o.maxWords);
@@ -233,6 +327,11 @@ export async function run(args, given) {
   // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
   const linkedBy = one ? null : await linkedByFile(inputs, io);
   const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
+  // A folder or more than one doc with link-target-mismatch on: a ./doc.json#name link is read against that doc when it is among them.
+  const byFile = !one && o.linkTargetMismatch === true && !ignore.has('link-target-mismatch') ? await blocksByFile(inputs, io) : null;
+  // heading-repeats-title's fix keeps a heading any doc in the folder links to, so one doc fixed with it on reads its folder's links.
+  const titleBy = target && one && inputs[0] !== '-' && o.headingRepeatsTitle === true && !ignore.has('heading-repeats-title') ? await linkedByFile([...new Set([inputs[0], ...docsAndNotes(path.dirname(inputs[0]), config)].map((f) => path.resolve(f)))], io) : null;
+  const titleLinked = (file) => titleBy?.get(path.resolve(file)) ?? linkedAnchors(file);
   // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
   const placed = new Map(inputs.filter((f) => f !== '-' && !isNote(f) && (!target || target.write)).map((f) => [shown(f), f]));
   // --format ndjson writes each doc's problems as soon as it is linted.
@@ -243,7 +342,7 @@ export async function run(args, given) {
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, o, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags, o.dateFormat, { ...o, titleLinked: titleLinked(file) }, { style: o.idStyle, moves }) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -256,7 +355,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? io.stdinFilename : file, ...limitsOf(o), targetDoc: targetDocOf(byFile, file), imageBytes: localImageBytes(file === '-' ? io.stdinFilename : file), captionsText: localCaptionsText(file === '-' ? io.stdinFilename : file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
     stream?.problems(docs.at(-1).problems.map((p) => ({ file: input.name, check: 'lint', ...p })));
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
@@ -281,8 +380,12 @@ export async function run(args, given) {
     }
     return failed ? 2 : 0;
   }
-  const found = docs.some((d) => d.problems?.length);
-  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0);
+  const reported = docs.flatMap((d) => d.problems ?? []);
+  const over = maxWarnings === undefined ? null : warningsAgainst(reported, maxWarnings, (p) => p.severity !== 'error');
+  // With a maximum, only errors fail by themselves; warnings fail past the count.
+  const found = over ? over.exceeded || reported.some((p) => p.severity === 'error') : reported.length > 0;
+  if (over?.exceeded) io.stderr(exceededLine(over));
+  if (stream) return stream.summary(inputs.length, failed ? 2 : found ? 1 : 0, over ? { maxWarnings, exceeded: over.exceeded } : {});
   if (compact) {
     const rows = docs.flatMap((d) => (d.error ? [failureRow(d.file, d.error)] : d.problems.map((p) => ({ file: d.file, check: 'lint', ...p }))));
     say(compactLines(rows, placed));
@@ -290,11 +393,11 @@ export async function run(args, given) {
     // One doc: its problems; one that failed: its error row under --json, so stdout is always JSON, else stderr said it.
     const listed = one && !failed ? docs[0].problems : docs;
     const text = docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join('');
-    if (!summed) say(opts.json ? jsonText(listed) : text);
+    if (!summed) say(opts.json ? jsonText(over ? { problems: listed, ...over } : listed) : text);
     else {
       // --summary counts the problems as reported: lint.severity's severities, off rules and --ignore left out.
       const s = problemSummary(docs.flatMap((d) => (d.problems ?? []).map((p) => ({ file: d.file, ...p }))), docs.length);
-      if (opts.json) say(jsonText(opts.summaryOnly ? { summary: s } : { problems: listed, summary: s }));
+      if (opts.json) say(jsonText({ ...(opts.summaryOnly ? {} : { problems: listed }), summary: s, ...(over ?? {}) }));
       else say((opts.summaryOnly || !text ? '' : `${text}\n`) + summaryText(s));
     }
   }

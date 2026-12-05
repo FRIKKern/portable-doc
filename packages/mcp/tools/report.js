@@ -81,18 +81,18 @@ function reaches(name, href, byName, cache) {
   return fragment(href) === '' || anchorsFor(at, byName, cache).has(fragment(href));
 }
 
-/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. */
-function deadLinks(name, doc, byName, cache) {
+/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. The inventory tool counts them too. */
+export function deadLinks(name, doc, byName, cache) {
   const all = links(blocksOf(doc));
   const names = all.some((l) => l.href.startsWith('#')) ? anchorsFor(name, byName, cache) : new Set();
   return all.filter((l) => (l.href.startsWith('#') ? !ownFound(names, l.href) : isRelative(l.href) && !reaches(name, l.href, byName, cache))).map((l) => ({ path: l.path, href: l.href }));
 }
 
-export function handler(args, size) {
-  const { docs, save, compare } = args;
-  if (save !== undefined && typeof save !== 'boolean') throw bad('save must be true or false');
-  const old = compare === undefined ? null : readSaved(compare);
-  if (compare !== undefined && !old) throw bad('compare must be a saved report: an object of kind "portable-doc report", as save gives it or report --save writes it');
+/**
+ * The report of `docs` ([{ name, doc }], checked here): { summary, docs, dead_links, orphans }, each row with its
+ * name, title, words, minutes, problems and links in and out. The badge tool counts from it too.
+ */
+export function reportOf(docs, size) {
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_REPORT_DOCS) throw bad(`docs must be an array of 1 to ${MAX_REPORT_DOCS} { name, doc } entries`);
   const byName = new Map();
   docs.forEach((entry, i) => {
@@ -122,7 +122,16 @@ export function handler(args, size) {
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   const orphans = orphansOf([...byName.keys()], list);
-  const out = { summary: { docs: rows.length, problems, orphans: orphans.length, dead_links: dead.length }, docs: rows, dead_links: dead, orphans };
+  return { summary: { docs: rows.length, problems, orphans: orphans.length, dead_links: dead.length }, docs: rows, dead_links: dead, orphans };
+}
+
+export function handler(args, size) {
+  const { docs, save, compare } = args;
+  if (save !== undefined && typeof save !== 'boolean') throw bad('save must be true or false');
+  const old = compare === undefined ? null : readSaved(compare);
+  if (compare !== undefined && !old) throw bad('compare must be a saved report: an object of kind "portable-doc report", as save gives it or report --save writes it');
+  const out = reportOf(docs, size);
+  const { docs: rows, summary: { problems }, orphans } = out;
   if (save || old) {
     // The data report --json gives for these docs, each name its file: what --save keeps and --compare reads.
     const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.name, path: p.path, message: p.message })));

@@ -116,7 +116,7 @@ test("readConfig's output is unchanged: the same config readConfigSources gives,
   const site = path.join(dir, 'site');
   const { config, sources } = readConfigSources(site);
   assert.deepEqual(readConfig(site), config);
-  assert.deepEqual(config.lint, { severity: { 'long-paragraph': 'error', 'image-alt': 'warning', 'heading-jump': 'error', 'link-words': 'error', 'table-head': 'error', 'long-sentence': 'warning', 'heading-case': 'warning' }, headingCase: 'title', sectionEmpty: true });
+  assert.deepEqual(config.lint, { severity: { 'long-paragraph': 'error', 'image-alt': 'warning', 'heading-jump': 'error', 'link-words': 'error', 'table-head': 'error', 'long-sentence': 'warning', 'heading-case': 'warning' }, headingCase: 'title', sectionEmpty: true, chartCaption: true, headingRepeatsTitle: true, videoCaptions: true, altRedundant: true });
   assert.equal(sources.get('lint.severity.long-paragraph'), path.join(site, 'portable-doc.json'));
   assert.equal(sources.get('lint.headingCase'), path.join(dir, 'shared/docs.json'));
   assert.equal(sources.get('budget.sectionWords'), 'profile:strict');
