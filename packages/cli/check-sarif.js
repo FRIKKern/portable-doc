@@ -369,6 +369,10 @@ export const LINT_EXAMPLES = {
     fails: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Installation'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
     fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a harbour tour', href: 'javascript:book()' }],
+    fixed: [{ type: 'action', label: 'Book a harbour tour', href: 'https://example.com/harbour-tour' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
