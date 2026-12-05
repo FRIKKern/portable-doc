@@ -67,6 +67,12 @@ export function colourOf(metric, n, grade = GRADES[metric]) {
   return at(grade.ok) ? 'green' : at(grade.warn) ? 'amber' : 'red';
 }
 
+/** `metric`'s badge for report's `data`: { label, value, svg }, `label` in place of its name, `grade` of its limits. */
+export function badgeOf(metric, data, label = LABELS[metric], grade = GRADES[metric]) {
+  const { n, value } = measure(metric, data);
+  return { label, value, svg: badgeSvg(label, value, colourOf(metric, n, grade)) };
+}
+
 export const order = 8.84;
 export const synopsis = '<folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]';
 export const summary = "write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README";
@@ -108,7 +114,7 @@ function checked(metrics) {
 }
 
 /** The limits for each graded metric in `metrics`, with --ok and --warn in place of the defaults. */
-function gradesOf(metrics, opts) {
+export function gradesOf(metrics, opts) {
   if ((opts.ok !== undefined || opts.warn !== undefined) && !metrics.some((m) => GRADES[m])) throw new UsageError('--ok and --warn grade problems, links and a11y; docs and words are counts');
   const max = metrics.includes('a11y') ? 100 : Infinity;
   const ok = number('--ok', opts.ok, { min: 0, max });
@@ -147,11 +153,7 @@ export async function run(args, io) {
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
   const data = reportData(docs, unread, lintOptionsOf({}, config), config);
-  const svgs = metrics.map((m) => {
-    const { n, value } = measure(m, data);
-    const label = opts.label ?? LABELS[m];
-    return { file: metrics.length > 1 ? path.join(output, `${m}.svg`) : output, label, value, svg: badgeSvg(label, value, colourOf(m, n, grades[m])) };
-  });
+  const svgs = metrics.map((m) => ({ file: metrics.length > 1 ? path.join(output, `${m}.svg`) : output, ...badgeOf(m, data, opts.label ?? LABELS[m], grades[m]) }));
   if (output === null) io.stdout(svgs[0].svg);
   else {
     try {

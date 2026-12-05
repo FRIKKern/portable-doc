@@ -24,6 +24,8 @@ const BUDGET_MS = {
   report: 4000,
   // check's checks, then stats, sections, tags and a summary, on the 2 MiB doc.
   inventory: 4000,
+  // report's work on the 2 MiB doc, then one badge from its counts.
+  badge: 4000,
   // validate, then two writers; the text part wraps every line at 72 cells, counted per character.
   'render email': 4000,
   // Writes each of about 100,000 blocks and reads it back on its own (text/round-trip.js), then the
@@ -149,6 +151,8 @@ const CASES = [
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
   // The 2 MiB doc alone, as report: one row a doc, but each doc linted.
   ['inventory', 'inventory', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // As report: the 2 MiB doc alone, and a reply of one small SVG.
+  ['badge', 'badge', { docs: [{ name: 'doc.json', doc: DOC }], metric: 'problems' }],
   // Lints each doc, as the lint tool does: twenty docs keep it inside the default budget.
   ['accessibility', 'accessibility', { docs: DOCS.slice(0, 20) }],
   // The 2 MiB doc as the one doc and as the references doc (twice, as diff sends it; the 50 docs
