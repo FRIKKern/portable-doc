@@ -88,6 +88,7 @@ published before `@portable-doc/cli`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`translations [folder] [--source <lang>] [--json] [--check]`](#translations) | check a docs folder kept in several languages for missing, incomplete and stale translations |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`meta <file or folder...> --suggest-summary [--sentences <n>] [--write] [--force]`](#meta) | draft each doc's meta.summary from its own most representative sentences, or fill the empty ones |
 | [`versions [folder] [--json] [--check]`](#versions) | check docs kept per product version: links that cross versions and pages the newest version lacks |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
 | [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
@@ -2964,6 +2965,26 @@ path. A doc with `meta.draft` true is left out unless `--drafts`, and
 `--by-tag` adds `tags`, each tag (sorted) with its docs' paths. Nothing comes
 from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
 each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
+
+## Meta
+
+```console
+$ npx portable-doc meta guide.json --suggest-summary
+The fuel dock opens at six; see the harbour notes. Install the CLI with npm, then run check on your docs.
+```
+
+`meta.summary` feeds excerpts, feeds and search, but most docs have none.
+`meta --suggest-summary` drafts one from the doc's own sentences for a writer
+to accept or edit. The prose is cut into sentences as `long-sentence` cuts it,
+headings, code, tables and callouts left out; each sentence scores the sum of
+its words' weights, a word's count in the doc against how many of the docs
+given hold it, as `related` weighs words. The best `--sentences N` (default 2)
+are printed in the doc's order, at most 600 characters, cut after a whole word;
+a tie goes to the earlier sentence. No model and no network, so two runs print
+the same lines. A folder prints one `file: summary` line per doc.
+
+`--write` sets `meta.summary` where it is missing or blank, if the doc still
+validates, and keeps a summary written by hand unless `--force` is given too.
 
 ## Versions
 
