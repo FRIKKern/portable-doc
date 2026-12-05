@@ -99,6 +99,7 @@ export const EXAMPLES = {
   related: { docs: DOCS, top: 2 },
   duplicates: { docs: DOCS, min_words: 5 },
   report: { docs: DOCS },
+  inventory: { docs: DOCS },
   search: { docs: DOCS, query: 'pier' },
   section: { doc: TIDES, id: 'berths' },
   set_doc: { doc: MOORINGS, set: { 'meta.lang': 'en' } },
