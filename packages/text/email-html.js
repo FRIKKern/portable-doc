@@ -5,6 +5,7 @@
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
+import { taskDone, taskGroups, taskWords } from './blocks-apps.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
@@ -203,6 +204,18 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// A task board or list as its stored snapshot (nothing is queried): the list's title, then each group's
+// bold name over a checklist, ☑ for a done task and ☐ for the rest, as plain text writes it.
+function taskList(b) {
+  const groups = taskGroups(b);
+  const title = b.type === 'task-board' ? '' : nonblank(b.title);
+  const head = title ? tag('p', S.p, `<strong>${escapeHtml(title)}</strong>`) : '';
+  if (!groups.length) return head + tag('p', S.p, 'No tasks yet.');
+  const item = (r, g) => tag('li', S.li, `${taskDone(r) ? '&#9745;' : '&#9744;'} ${escapeHtml(taskWords(r, g))}`);
+  const group = (g) => (g.name ? tag('p', S.p, `<strong>${escapeHtml(g.name)}</strong>${escapeHtml(g.tally)}`) : '') + tag('ul', `${S.list};list-style:none`, g.rows.map((r) => item(r, g)).join(''));
+  return head + groups.map(group).join('');
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -223,6 +236,7 @@ function block(b, depth) {
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
     case 'action': return action(b);
+    case 'task-board': case 'task-list': case 'tasks': return taskList(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

@@ -2,7 +2,7 @@
   "counts": {
     "gaps": 111,
     "textAndBlocks": 89,
-    "probed": 56,
+    "probed": 59,
     "oldNames": 2
   },
   "gaps": {
@@ -153,6 +153,7 @@
     "stats.items[].unit",
     "task-board.snapshot[].blocked_by",
     "task-board.snapshot[].depth",
+    "task-board.snapshot[].due",
     "task-board.snapshot[].worker",
     "task-detail.task.blocked_by",
     "task-detail.task.blocks",
@@ -167,12 +168,14 @@
     "task-list.snapshot[].criteria",
     "task-list.snapshot[].depth",
     "task-list.snapshot[].draft",
+    "task-list.snapshot[].due",
     "task-list.snapshot[].phase",
     "task-list.snapshot[].priority",
     "task-list.snapshot[].worker",
     "tasks.snapshot[].blocked_by",
     "tasks.snapshot[].criteria",
     "tasks.snapshot[].depth",
+    "tasks.snapshot[].due",
     "tasks.snapshot[].phase",
     "tasks.snapshot[].worker"
   ],

@@ -227,43 +227,57 @@ const criteria = (c) => {
 };
 const draft = (r) => (r.draft === true ? 'DRAFT ' : '');
 
-function taskLine(r, ctx, { status = true } = {}) {
-  const meta = [status ? statusText(r.status) : '', priority(r.priority), criteria(r.criteria), nonblank(r.blocked_by) && `! ${nonblank(r.blocked_by)}`, nonblank(r.worker)].filter(Boolean);
+/** A snapshot row's words: its title, then its status, priority, criteria, blocker, owner and due date. */
+export function taskWords(r, { status = true } = {}) {
+  const meta = [status ? statusText(r.status) : '', priority(r.priority), criteria(r.criteria), nonblank(r.blocked_by) && `! ${nonblank(r.blocked_by)}`, nonblank(r.worker), nonblank(r.due) && `due ${nonblank(r.due)}`].filter(Boolean);
   const depth = typeof r.depth === 'number' && r.depth > 0 && r.depth < 6 ? '↳ ' : '';
-  return one(ctx, `${depth}${draft(r)}${str(r.title)}${meta.length ? ` (${meta.join(' · ')})` : ''}`);
+  return `${depth}${draft(r)}${str(r.title)}${meta.length ? ` (${meta.join(' · ')})` : ''}`;
 }
+
+const taskLine = (r, ctx, opts) => one(ctx, taskWords(r, opts));
 
 const BOARD_ROLES = [...STATUS_ROLES.map(([role]) => role).filter((r) => r !== 'cancel'), 'cancel'];
 
-function taskBoard(b, ctx) {
-  const rows = asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
-  if (!rows.length) return 'No tasks yet.';
+/** A snapshot's rows, each a map, as the renderer reads them (react blocks/taskboard.ts). Only the stored snapshot: nothing is queried. */
+const snapshotRows = (b) => asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
+
+/**
+ * A task-board or task-list snapshot as its groups, { name, tally, rows, status }: a board by status
+ * in its column order (a status with no column in Open, as the renderer homes it), a list by phase
+ * (a row with none in a group with no name). [] for an empty snapshot.
+ */
+export function taskGroups(b) {
+  const rows = snapshotRows(b);
+  const count = (rs, role) => rs.filter((r) => roleOf(r.status) === role).length;
   const by = new Map();
-  for (const r of rows) {
-    const role = BOARD_ROLES.includes(roleOf(r.status)) ? roleOf(r.status) : 'open';
-    by.set(role, [...(by.get(role) ?? []), r]);
+  if (str(b.type) === 'task-board') {
+    for (const r of rows) {
+      const role = BOARD_ROLES.includes(roleOf(r.status)) ? roleOf(r.status) : 'open';
+      by.set(role, [...(by.get(role) ?? []), r]);
+    }
+    return BOARD_ROLES.filter((role) => by.has(role)).map((role) => ({ name: capitalize(roleLabel(role)), tally: ` (${by.get(role).length})`, rows: by.get(role), status: false }));
   }
-  return parasOf(
-    BOARD_ROLES.filter((role) => by.has(role)).map((role) =>
-      paras(`${ctx.bold(capitalize(roleLabel(role)))} (${by.get(role).length})`, ctx.list(by.get(role).map((r) => ({ head: taskLine(r, ctx, { status: false }) })))),
-    ),
-  );
+  for (const r of rows) by.set(nonblank(r.phase), [...(by.get(nonblank(r.phase)) ?? []), r]);
+  return [...by].map(([name, rs]) => ({ name, tally: ` · ${count(rs, 'done')}/${rs.length}`, rows: rs, status: true }));
+}
+
+/** A row is checked when its status is done (done or closed). */
+export const taskDone = (r) => roleOf(r.status) === 'done';
+
+/** Each group as its bold name and a checklist of its rows; 'No tasks yet.' when there are none, as the renderer says. */
+function taskChecklists(b, ctx) {
+  const groups = taskGroups(b);
+  if (!groups.length) return 'No tasks yet.';
+  const items = (g) => ctx.list(g.rows.map((r) => ({ head: taskLine(r, ctx, g), checked: taskDone(r) })), { task: true });
+  return parasOf(groups.map((g) => paras(g.name && `${ctx.bold(one(ctx, g.name))}${g.tally}`, items(g))));
 }
 
 function tasks(b, ctx) {
-  const rows = asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
+  const rows = snapshotRows(b);
   if (!rows.length) return 'No tasks yet.';
-  const count = (rs, role) => rs.filter((r) => roleOf(r.status) === role).length;
-  const momentum = `${count(rows, 'progress')} in flight · ${count(rows, 'ready')} ready · ${count(rows, 'done')} done · ${Math.round((count(rows, 'done') / rows.length) * 100)}%`;
-  const phases = new Map();
-  for (const r of rows) {
-    const key = nonblank(r.phase);
-    phases.set(key, [...(phases.get(key) ?? []), r]);
-  }
-  const groups = [...phases].map(([name, rs]) =>
-    paras(name && `${ctx.bold(one(ctx, name))} · ${count(rs, 'done')}/${rs.length}`, ctx.list(rs.map((r) => ({ head: taskLine(r, ctx) })))),
-  );
-  return parasOf([titled(ctx, nonblank(b.title)), momentum, ...groups]);
+  const count = (role) => rows.filter((r) => roleOf(r.status) === role).length;
+  const momentum = `${count('progress')} in flight · ${count('ready')} ready · ${count('done')} done · ${Math.round((count('done') / rows.length) * 100)}%`;
+  return parasOf([titled(ctx, nonblank(b.title)), momentum, taskChecklists({ snapshot: rows }, ctx)]);
 }
 
 function taskDetail(b, ctx) {
@@ -374,7 +388,7 @@ export const appHandlers = {
   questionnaire: form,
   ...fieldHandlers,
   equation,
-  'task-board': taskBoard,
+  'task-board': taskChecklists,
   tasks,
   'task-list': tasks,
   'task-detail': taskDetail,
