@@ -81,8 +81,8 @@ function reaches(name, href, byName, cache) {
   return fragment(href) === '' || anchorsFor(at, byName, cache).has(fragment(href));
 }
 
-/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. */
-function deadLinks(name, doc, byName, cache) {
+/** The dead links of the doc `name`: [{ path, href }] in block order, as check's links check finds them on disk. The inventory tool counts them too. */
+export function deadLinks(name, doc, byName, cache) {
   const all = links(blocksOf(doc));
   const names = all.some((l) => l.href.startsWith('#')) ? anchorsFor(name, byName, cache) : new Set();
   return all.filter((l) => (l.href.startsWith('#') ? !ownFound(names, l.href) : isRelative(l.href) && !reaches(name, l.href, byName, cache))).map((l) => ({ path: l.path, href: l.href }));

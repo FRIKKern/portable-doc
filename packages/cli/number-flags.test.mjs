@@ -28,6 +28,7 @@ const ROWS = [
   ['badge', '--ok', [file, '--metric', 'problems'], { min: 0 }],
   ['badge', '--warn', [file, '--metric', 'problems'], { min: 0 }],
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
+  ['cards', '--depth', [dir, '--check'], { max: 10 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
   ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
   ['excerpt', '--words', [file], { max: 500 }],
