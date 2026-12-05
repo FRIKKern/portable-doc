@@ -180,6 +180,12 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // An action (a button) as a link of its label, as Slack and Discord write links; its label alone when its address is not http, https or mailto.
+    case 'action': {
+      const label = plain(str(b.label));
+      const url = emailHref(str(b.href));
+      return url === null || label === '' ? f.esc(label) : f.link(f.url(url), f.esc(label));
+    }
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }

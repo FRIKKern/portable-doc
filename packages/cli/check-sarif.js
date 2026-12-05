@@ -352,6 +352,10 @@ export const LINT_EXAMPLES = {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
   },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a harbour tour', href: 'javascript:book()' }],
+    fixed: [{ type: 'action', label: 'Book a harbour tour', href: 'https://example.com/harbour-tour' }],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],

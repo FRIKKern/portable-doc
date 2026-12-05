@@ -133,6 +133,7 @@
               "link-empty",
               "contractions",
               "alt-redundant",
+              "action-label",
               "alt-long",
               "terms"
             ]
@@ -689,6 +690,7 @@
           "link-empty",
           "contractions",
           "alt-redundant",
+          "action-label",
           "alt-long",
           "terms"
         ]
