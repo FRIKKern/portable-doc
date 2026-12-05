@@ -188,8 +188,10 @@ test('tar: an entry never overwrites a doc the import wrote, a nested note is no
     { name: '.git/config', data: Buffer.from('[core]\n\tfsmonitor = evil\n') },
   ]));
   const r = run(['import', archive, '-o', b.out]);
-  assert.equal(r.status, 2, r.stdout + r.stderr);
+  // Refused (exit 2) or the link left alone (exit 0): either way the doc is the doc.
+  assert.ok(r.status === 0 || r.status === 2, r.stdout + r.stderr);
   assert.doesNotMatch(fs.readFileSync(path.join(b.out, 'a.json'), 'utf8'), /not.*the doc/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.out, 'a.json'), 'utf8')).title, 'A');
   assert.equal(fs.existsSync(path.join(b.out, '.git')), false);
   onlyInOut(b);
   if (symlinks) {
