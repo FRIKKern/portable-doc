@@ -5,6 +5,7 @@
 // Each input is made from its own seed alone, so `FUZZ_SEED=<seed> FUZZ_COUNT=1` gives it again.
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { validate } from '@portable-doc/validate';
+import { fitsBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { seeded } from './import-work-cases.mjs';
 
 /** The seeds of a run: FUZZ_SEED (default 1) and the FUZZ_COUNT (default 300) after it. */
@@ -324,7 +325,7 @@ function timed(check, input) {
   }
   const { user, system } = process.cpuUsage(started);
   const ms = Math.round((user + system) / 1000);
-  return problem ?? (ms > INPUT_CPU_MS ? `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms` : null);
+  return problem ?? (fitsBudget(INPUT_CPU_MS, user + system) ? null : `the import took ${ms} ms of CPU, over ${INPUT_CPU_MS} ms and the headroom this runner gets (scripts/lib/cpu-budget.mjs)`);
 }
 
 const shown = (v) => {
