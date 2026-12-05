@@ -21,23 +21,23 @@ export const PALETTES = {
   light: {
     bg: '#ffffff', 'bg-deep': '#eef2f0', ink: '#15211d', 'ink-soft': '#4f5d58', accent: '#1e5347', rule: '#c9d3cf', 'code-bg': '#eef2f0', 'code-ink': '#15211d',
     'info-bg': '#e9eff7', 'info-fg': '#2d5e8f', 'success-bg': '#e7f2ec', 'success-fg': '#1e6b52', 'warning-bg': '#f7f0df', 'warning-fg': '#8a6420',
-    'danger-bg': '#f7e9e6', 'danger-fg': '#a63a2e', 'neutral-bg': '#edf0ee', 'neutral-fg': '#4a544f',
+    'danger-bg': '#f7e9e6', 'danger-fg': '#a63a2e', 'neutral-bg': '#edf0ee', 'neutral-fg': '#4a544f', mark: '#fbf1c7',
   },
   dark: {
     bg: '#0e1614', 'bg-deep': '#18231f', ink: '#e7ede9', 'ink-soft': '#9aaaa3', accent: '#45b394', rule: '#34423d', 'code-bg': '#18231f', 'code-ink': '#e7ede9',
     'info-bg': '#172032', 'info-fg': '#9db8ff', 'success-bg': '#12241c', 'success-fg': '#5fcf9c', 'warning-bg': '#2a2210', 'warning-fg': '#e3b661',
-    'danger-bg': '#2a1614', 'danger-fg': '#f08a80', 'neutral-bg': '#23211e', 'neutral-fg': '#c9c2b6',
+    'danger-bg': '#2a1614', 'danger-fg': '#f08a80', 'neutral-bg': '#23211e', 'neutral-fg': '#c9c2b6', mark: '#2f2a14',
   },
   print: {
     bg: '#ffffff', 'bg-deep': '#f2f2f2', ink: '#000000', 'ink-soft': '#3d3d3d', accent: '#1a1a80', rule: '#999999', 'code-bg': '#f2f2f2', 'code-ink': '#000000',
     'info-bg': '#ffffff', 'info-fg': '#000000', 'success-bg': '#ffffff', 'success-fg': '#000000', 'warning-bg': '#ffffff', 'warning-fg': '#000000',
-    'danger-bg': '#ffffff', 'danger-fg': '#000000', 'neutral-bg': '#ffffff', 'neutral-fg': '#000000',
+    'danger-bg': '#ffffff', 'danger-fg': '#000000', 'neutral-bg': '#ffffff', 'neutral-fg': '#000000', mark: '#ffffff',
   },
 };
 
 /** Each [text, background] pair the sheet puts together; each must keep a contrast of 4.5:1 or more. */
 export const TEXT_PAIRS = [
-  ['ink', 'bg'], ['ink-soft', 'bg'], ['accent', 'bg'], ['ink', 'bg-deep'], ['accent', 'bg-deep'], ['code-ink', 'code-bg'],
+  ['ink', 'bg'], ['ink-soft', 'bg'], ['accent', 'bg'], ['ink', 'bg-deep'], ['accent', 'bg-deep'], ['code-ink', 'code-bg'], ['ink', 'mark'], ['accent', 'mark'],
   ...TONES.flatMap((t) => [[`${t}-fg`, `${t}-bg`], ['ink', `${t}-bg`]]),
 ];
 

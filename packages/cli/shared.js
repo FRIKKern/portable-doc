@@ -310,6 +310,18 @@ export const PAGE_PRINT_STYLE = `@media print {
   p { orphans: 3; widows: 3; }
 }`;
 
+// A link to #setup lands on its heading or block: the target, and the block after a targeted heading, get a left
+// border (inline-start, so right on rtl pages) while the anchor is current and a background that fades out over 2 s
+// from the theme's --pd-mark (contrast-checked with --pd-ink in page-theme.js). Readers who ask for reduced motion
+// get the border only. Headings and targets stop below a sticky header. Screen only, CSS only: print is unchanged.
+const TARGETED = '.bp-paper-surface :target, .bp-paper-surface :is(h1, h2, h3, h4, h5, h6):target + *';
+export const TARGET_STYLE = `@media screen {
+  .bp-paper-surface :is(h1, h2, h3, h4, h5, h6), .bp-paper-surface :target { scroll-margin-top: 4rem; }
+  ${TARGETED} { border-inline-start: 3px solid var(--pd-accent, currentColor); padding-inline-start: .5rem; animation: pd-target-fade 2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { ${TARGETED} { animation: none; } }
+}
+@keyframes pd-target-fade { from { background-color: var(--pd-mark, color-mix(in srgb, CanvasText 12%, Canvas)); } to { background-color: transparent; } }`;
+
 // The page footer's look (page-footer.js): quiet under the text, kept whole in print with its link's address shown.
 const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; padding-top: 1rem; border-top: 1px solid color-mix(in srgb, CanvasText 20%, transparent); font-size: 0.875rem; }
 @media print { .pd-page-footer { break-inside: avoid; } .pd-page-footer a[href]::after { content: " (" attr(href) ")"; } }`;
@@ -320,6 +332,7 @@ const footerStyle = `.pd-page-footer { max-width: 48rem; margin: 2rem auto 0; pa
  * `print` ({ style, cover }, from print-page.js) adds a print stylesheet and a cover before the body.
  * `top` goes before <main>, `end` after it; `script`, one more inline script after `end`, the policy allows by its hash.
  * `theme` (page-theme.js's themeCss) and then `team` (a --css file's text) are stylesheets after all the others.
+ * Every page carries TARGET_STYLE, which marks where a #link landed.
  * `footer` (page-footer.js's html) goes after <main>, with its stylesheet.
  * `printButton` puts render-print-button.js's "Print or save as PDF" bar first in <body>, with its stylesheet.
  */
@@ -338,6 +351,9 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 ${PAGE_PRINT_STYLE}
+</style>
+<style>
+${TARGET_STYLE}
 </style>
 ${footer ? `<style>\n${footerStyle}\n</style>\n` : ''}${printButton ? `<style>\n${PRINT_BUTTON_STYLE}\n</style>\n` : ''}${print ? `<style>\n${print.style}\n</style>\n` : ''}${theme ? `<style>\n${theme}\n</style>\n` : ''}${team ? `<style>\n${team}\n</style>\n` : ''}<script>${themeScript}</script>
 </head>
