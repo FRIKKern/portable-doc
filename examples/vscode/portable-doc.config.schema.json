@@ -124,6 +124,7 @@
               "chart-caption",
               "list-sequence",
               "footnote-overuse",
+              "heading-repeats-title",
               "alt-long",
               "terms"
             ]
@@ -279,6 +280,10 @@
           "minimum": 10,
           "maximum": 1000,
           "description": "The most words a footnote may hold before footnote-overuse warns (default 80)."
+        },
+        "headingRepeatsTitle": {
+          "type": "boolean",
+          "description": "true to have heading-repeats-title warn on a doc whose first block is a heading that only repeats its title, so pages show the same words twice; lint --fix removes it. The strict profile sets it. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -605,6 +610,7 @@
           "chart-caption",
           "list-sequence",
           "footnote-overuse",
+          "heading-repeats-title",
           "alt-long",
           "terms"
         ]
