@@ -91,6 +91,7 @@ const CASES = [
   ...read('redact'),
   ...read('accessibility'),
   ...read('inventory'),
+  ...read('badge', ['--metric', 'docs']),
   ['accessibility', 'below --min', ['--min', '100', jump], /below --min/],
   ['tasks', 'open item', ['--check', open], /item is open/],
   ...read('cite'),

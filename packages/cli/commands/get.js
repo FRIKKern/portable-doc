@@ -21,8 +21,8 @@ Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links a
 them, or else the block whose id is the argument, or else the heading whose page anchor it is
 (#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin. Several keys print each
 block in key order: JSON as a list, --path a line each, other formats apart by a blank line.
-  --format <f>   json (the default), markdown, text, html (as render --format html writes it), csv (a table
-                 or sheet), or the block alone as a doc of its own, as render writes it:
+  --format <f>   json (the default), markdown, text, html (as render --format html writes it), csv (a table,
+                 sheet or chart), or the block alone as a doc of its own, as render writes it:
 ${wrapList(OTHERS, 17)}
   --path         print only the block's path, such as /blocks/3/body/0, for a script to pass on
 Exit: 0 printed, 1 a key names no block (the rest still print; names the nearest path, id or anchor),
@@ -57,7 +57,7 @@ export async function run(args, io) {
   if (opts.path && opts.format !== undefined) throw new UsageError('--path prints a path, so it takes no --format');
   const format = opts.format ?? 'json';
   if (renderOnly(format)) throw new UsageError(renderOnly(format));
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, csv for a table, or ${orList(OTHERS)}, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, csv for a table or chart, or ${orList(OTHERS)}, not "${shown(format)}"`);
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(file, io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
@@ -71,8 +71,8 @@ export async function run(args, io) {
     io.stderr(`${input.name}: ${what} ${shown(key)}${hit.near === undefined ? '' : `\nDid you mean ${shown(hit.near)}?`}\n`);
   }
   if (found.length === 0) return 1;
-  const flat = format === 'csv' && found.find((f) => !isTabular(f.block));
-  if (flat) throw new UsageError(`--format csv prints a table or sheet, and ${flat.path} is ${flat.block?.type ?? 'not a block'}`);
+  const flat = format === 'csv' && found.find((f) => !isTabular(f.block) && f.block?.type !== 'chart');
+  if (flat) throw new UsageError(`--format csv prints a table or sheet, or a chart's data, and ${flat.path} is ${flat.block?.type ?? 'not a block'}`);
   const out = await getText(found, { format, asPath: opts.path, several: keys.length > 1 });
   if (out.missing) return io.stderr(`portable-doc get: ${out.missing}\n`), 2;
   io.stdout(out.text);
@@ -107,7 +107,9 @@ JSON as a list, \`--path\` a line each, other formats apart by a blank line; a k
 is named on stderr with its nearest, the rest still print, and the exit is 1.
 \`--format csv\` prints a table or sheet block as CSV (\`get report.json sales --format csv > sales.csv\`):
 its head, then each row, CRLF line ends, a text cell starting with \`=\`, \`+\`, \`-\` or \`@\` given a
-leading \`'\` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+leading \`'\` so a spreadsheet shows it, not runs it. A chart prints its data: a head row of \`label\`
+and each series' name, then a row per point, its x label first (\`table --from-csv\` reads it back);
+any other block is a usage error, exit 2.
 Every other text format \`render --format\` writes (\`latex\`, \`asciidoc\`, \`rst\`, \`slack\` and the rest of
 its table) prints the block alone as a doc of its own, as \`render\` writes that doc
 (\`get guide.json '#install' --format latex\`); \`docx\` and \`slides\` make a file of a whole doc, so
