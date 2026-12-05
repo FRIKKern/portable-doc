@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "hidden-characters",
               "alt-long",
               "terms"
             ]
@@ -557,6 +558,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "hidden-characters",
           "alt-long",
           "terms"
         ]
