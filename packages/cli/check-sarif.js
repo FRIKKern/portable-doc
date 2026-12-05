@@ -79,6 +79,7 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantAdd', type: 'list of phrases', default: 'none', meaning: 'More phrases named at the start of alt text, for docs in other languages or the team\'s own.', example: ['diagram of'] },
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
+  'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, caption or paragraph beside it saying what it is, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -351,6 +352,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { altRedundant: true } },
     fails: [{ type: 'image', src: 'harbour.jpg', alt: 'Image of fishing boats moored in the harbour' }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour' }],
+  },
+  'equation-description': {
+    options: { equationDescription: true },
+    config: { lint: { equationDescription: true } },
+    fails: [para('The basin fills twice a day.'), { type: 'equation', tex: 'V = A h', display: true }, para('Boats wait for high water.')],
+    fixed: [para('The water the basin holds is given by:'), { type: 'equation', tex: 'V = A h', display: true }, para('where A is its area and h the height of the tide.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

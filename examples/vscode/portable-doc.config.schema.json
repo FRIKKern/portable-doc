@@ -133,6 +133,7 @@
               "link-empty",
               "contractions",
               "alt-redundant",
+              "equation-description",
               "alt-long",
               "terms"
             ]
@@ -300,6 +301,10 @@
         "futureTense": {
           "type": "boolean",
           "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
+        },
+        "equationDescription": {
+          "type": "boolean",
+          "description": "true to have equation-description warn on a display equation with no alt or caption and no paragraph beside it saying what it is, so text and screen-reader readers get symbols with no meaning; inline math is left alone. Off when unset."
         },
         "latinAbbreviations": {
           "type": "boolean",
@@ -689,6 +694,7 @@
           "link-empty",
           "contractions",
           "alt-redundant",
+          "equation-description",
           "alt-long",
           "terms"
         ]
