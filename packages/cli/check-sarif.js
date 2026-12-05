@@ -67,6 +67,7 @@ export const LINT_OPTIONS = {
   ],
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a doc whose first block is a heading that only repeats its title is named.', example: true }],
   'future-tense': [{ key: 'futureTense', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether "will" before a verb in English text, such as "the command will print", is named.', example: true }],
+  'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, caption or paragraph beside it saying what it is, is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -304,6 +305,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { futureTense: true } },
     fails: [para('The command will print the tide tables.')],
     fixed: [para('The command prints the tide tables.')],
+  },
+  'equation-description': {
+    options: { equationDescription: true },
+    config: { lint: { equationDescription: true } },
+    fails: [para('The basin fills twice a day.'), { type: 'equation', tex: 'V = A h', display: true }, para('Boats wait for high water.')],
+    fixed: [para('The water the basin holds is given by:'), { type: 'equation', tex: 'V = A h', display: true }, para('where A is its area and h the height of the tide.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],

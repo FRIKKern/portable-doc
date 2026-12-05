@@ -44,6 +44,7 @@ test('lint --rules lists every rule in RULES, in order, with --fix on just the r
   assert.match(lines[RULES.indexOf('callout-overuse')], /^callout-overuse\s{3,}With portable-doc\.json lint\.calloutOveruse true, a section holds more than .*\(off until portable-doc\.json sets lint\.calloutOveruse\)$/);
   assert.match(lines[RULES.indexOf('future-tense')], /^future-tense\s+--fix\s+With portable-doc\.json lint\.futureTense true, "will" before a verb .*\(off until portable-doc\.json sets lint\.futureTense\)$/);
   assert.match(lines[RULES.indexOf('chart-caption')], /^chart-caption\s{3,}A chart, bar-chart or diagram has no caption .*\(off until portable-doc\.json sets lint\.chartCaption\)$/);
+  assert.match(lines[RULES.indexOf('equation-description')], /^equation-description\s{3,}With portable-doc\.json lint\.equationDescription true, a display equation .*\(off until portable-doc\.json sets lint\.equationDescription\)$/);
   assert.match(lines[RULES.indexOf('list-sequence')], /^list-sequence\s+--fix\s+With portable-doc\.json lint\.listSequence true, a bullet list .*\(off until portable-doc\.json sets lint\.listSequence\)$/);
   assert.match(lines[RULES.indexOf('footnote-overuse')], /^footnote-overuse\s{3,}With portable-doc\.json lint\.footnoteOveruse true, a section .*\(off until portable-doc\.json sets lint\.footnoteOveruse\)$/);
   assert.match(lines[RULES.indexOf('heading-repeats-title')], /^heading-repeats-title\s+--fix\s+With portable-doc\.json lint\.headingRepeatsTitle true .*\(off until portable-doc\.json sets lint\.headingRepeatsTitle\)$/);
