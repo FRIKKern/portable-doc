@@ -114,6 +114,9 @@ With lint.latinAbbreviations true, e.g., eg., i.e., ie., etc., et al., cf., viz.
 English words are latin-abbreviations (code, quotes, footnotes, addresses, citations and
 lint.latinKeep's list left alone); --fix writes for example, that is, and so on (one full stop
 at a sentence end), versus and compare, and leaves et al., viz. and via to you.
+With lint.listLeadIn true, a list, checklist or table straight after its heading, or straight after
+another list or table, is list-lead-in (steps, contents, callouts and meta.kind reference or glossary
+docs aside); --fix leaves it: write a sentence before it, such as "You need the following:".
 With lint.imageFormat true, a BMP, TIFF, HEIC or HEIF image (by its address's ending, or a
 data: image's type), which many browsers and mail apps cannot show, is image-format, named with
 PNG for a screenshot or WebP or JPEG for a photo, and so is a GIF over lint.maxGifKB kilobytes
@@ -136,7 +139,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, callout-overuse, chart-caption, list-sequence,
+             code-long, callout-overuse, chart-caption, list-sequence, list-lead-in,
              footnote-overuse, heading-repeats-title, future-tense, latin-abbreviations, image-format,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these

@@ -37,6 +37,7 @@ export const RULE_OPTIONS = {
   'heading-repeats-title': [{ key: 'headingRepeatsTitle', kind: 'switch', choices: ['true', 'false'] }],
   'future-tense': [{ key: 'futureTense', kind: 'switch', choices: ['true', 'false'] }],
   'latin-abbreviations': [{ key: 'latinAbbreviations', kind: 'switch', choices: ['true', 'false'] }, { key: 'latinKeep', kind: 'list' }],
+  'list-lead-in': [{ key: 'listLeadIn', kind: 'switch', choices: ['true', 'false'] }],
   'image-format': [{ key: 'imageFormat', kind: 'switch', choices: ['true', 'false'] }, { key: 'maxGifKB', kind: 'number' }],
 };
 

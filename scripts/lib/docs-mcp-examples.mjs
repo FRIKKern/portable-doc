@@ -101,6 +101,7 @@ export const EXAMPLES = {
   report: { docs: DOCS },
   inventory: { docs: DOCS },
   search: { docs: DOCS, query: 'pier' },
+  which: { docs: DOCS, words: 'moorings' },
   section: { doc: TIDES, id: 'berths' },
   set_doc: { doc: MOORINGS, set: { 'meta.lang': 'en' } },
   split: { doc: TIDES },

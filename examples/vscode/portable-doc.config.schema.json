@@ -123,6 +123,7 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "list-lead-in",
               "footnote-overuse",
               "heading-repeats-title",
               "future-tense",
@@ -267,6 +268,10 @@
         "listSequence": {
           "type": "boolean",
           "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
+        },
+        "listLeadIn": {
+          "type": "boolean",
+          "description": "true to have list-lead-in warn on a list, checklist or table straight after its heading, or straight after another list or table, with no sentence to say what it is. Off when unset."
         },
         "footnoteOveruse": {
           "type": "boolean",
@@ -648,6 +653,7 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "list-lead-in",
           "footnote-overuse",
           "heading-repeats-title",
           "future-tense",
