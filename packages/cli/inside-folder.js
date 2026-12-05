@@ -185,3 +185,49 @@ export function moveInside(fromRoot, from, toRoot, to) {
 export function writeFileGiven(p, data) {
   fs.writeFileSync(p, data);
 }
+
+// A name Windows keeps for a device, with or without an extension.
+const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(?:\..*)?$/i;
+
+/**
+ * A file name an archive or an export gives (a zip or tar entry, a path built from one) as a relative path with /
+ * between, else null: no root or drive (/x, \x, C:x), no empty, . or .. step, no step that starts with a dot (.git,
+ * .github: nothing an archive names is hidden; { hidden: true } lets a note's own .name through), no \, no NUL or
+ * other control character; on Windows also no : (a data stream), no step ending in a dot or a space, no device name.
+ * Nothing it gives can leave the folder it is written under, or plant a dot file in it.
+ */
+export function entryName(name, { hidden = false, windows = process.platform === 'win32' } = {}) {
+  if (typeof name !== 'string' || name === '' || /[\u0000-\u001f\u007f\\]/.test(name) || /^(?:\/|[a-z]:)/i.test(name)) return null;
+  if (windows && name.includes(':')) return null;
+  const steps = name.split('/');
+  const bad = (s) => s === '' || s === '.' || s === '..' || (!hidden && s.startsWith('.')) || (windows && (/[. ]$/.test(s) || DEVICE.test(s)));
+  return steps.some(bad) ? null : steps.join('/');
+}
+
+/** The key two names share when one disk may hold them as one file: Unicode-compatible, case-folded both ways. */
+const fileKey = (rel) => rel.normalize('NFKC').toUpperCase().toLowerCase();
+
+/**
+ * write(name, data, owner) for an import that writes the files an archive names into `folder`: each name checked with
+ * entryName and written with writeInside (never through a symlink out of `folder`). A name written by one owner (a
+ * note, an entry; one owner by default) is refused (EDUPLICATE) to any other owner when the bytes differ, and so is a
+ * name one disk would hold as the same file (case, ſ and s, NFC and NFD), so one entry never overwrites another; the
+ * same owner may write its name again (watch). { hidden: true } as entryName takes it. Throws EOUTSIDE for a name that is not safe. A refusal stops the
+ * import: files written before it stay, none is overwritten.
+ */
+export function entryWriter(folder) {
+  const written = new Map();
+  return (name, data, owner = '', { hidden = false } = {}) => {
+    const rel = entryName(name, { hidden });
+    if (rel === null) throw refused('EOUTSIDE', 'an unsafe name in the archive (the files before it were written)', String(name));
+    const key = fileKey(rel);
+    const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+    const had = written.get(key);
+    if (had && had.owner !== owner) {
+      if (had.bytes.equals(bytes)) return;
+      throw refused('EDUPLICATE', 'two files in the archive share this name (the files before it were written)', rel);
+    }
+    writeInside(folder, rel, bytes);
+    written.set(key, { owner, bytes });
+  };
+}
