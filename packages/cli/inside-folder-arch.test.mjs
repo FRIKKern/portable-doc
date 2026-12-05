@@ -93,6 +93,7 @@ const LEGACY = new Set([
   'commands/words.js',
   'completion-dynamic.js',
   'config-jsonc.js',
+  'config-validate.js', // landed on main beside this change; reads only its config chain, inside the repo by real path
   'config.js',
   'confluence-html-import.js',
   'convert-watch.js',
