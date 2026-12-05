@@ -15,7 +15,8 @@ import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
-import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, flavoredMarkdownOf, knownFlavor, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
+import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, flavoredMarkdownOf, knownFlavor, markdownWithAnchors, writerRowsOf } from './outputs.js';
+import { DOWNLOAD_TABS } from './actions.js';
 import { treeOf } from './tree.js';
 import { withoutMarks } from './scroll-sync.js';
 import { emailTextOf } from './wrap.js';
@@ -24,9 +25,7 @@ import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 // The text tabs come from the formats table (packages/cli/text-formats.js), so a writer added there is a tab here.
 const WRITERS = writerRowsOf();
 const TABS = [
-  ['render', 'Render'],
-  ['html', 'HTML'],
-  ...textTabsOf(),
+  ...DOWNLOAD_TABS,
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
   ['lint', 'Lint'],
@@ -171,7 +170,7 @@ export function Blocks({ view, onJump }) {
  * Blocks lists every block, Lint each problem lint finds, Check validate's, lint's and the doc's own links' problems (counted in its
  * title, with how many are new since `base`) and Readability each section's score; a click hands its path to `onJump`;
  * Lint's and Check's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }; `lintOptions` are lint's, from the Settings.
- * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
+ * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S; given a tab id it opens that tab and saves it. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
@@ -239,7 +238,14 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
     onDownload?.();
   };
-  if (downloadRef) downloadRef.current = download;
+  // Download as another tab's format (the command palette): open that tab, then save it once it shows.
+  const [saveAs, setSaveAs] = useState(null);
+  useEffect(() => {
+    if (saveAs === null || saveAs !== tab) return;
+    setSaveAs(null);
+    download();
+  }, [saveAs, tab]);
+  if (downloadRef) downloadRef.current = (as) => (as && as !== tab ? (setTab(as), setSaveAs(as)) : download());
   // The open tab and its setter, for a share link's view.
   if (tabRef) tabRef.current = { tab, setTab };
   if (compareRef) {
