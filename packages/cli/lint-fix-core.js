@@ -12,7 +12,8 @@
 // [n] marker uses is removed and the notes after it move up, their markers renumbered with them. An image
 // with no alt gets its caption's words, or its figure's, a "Figure 3:" label off (image-alt). A link that says
 // only "click here" gets the words of the heading or doc it opens (link-vague); an external one is left. A code block
-// with no language gets the one its code clearly reads as; one too short or unclear is left, with why.
+// with no language gets the one its code clearly reads as; one too short or unclear is left, with why. A link to no
+// address, "#", "#!" or javascript:void(0) is unwrapped, its words kept as plain text (link-empty).
 
 import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { fillAlts } from './alt-caption.js';
@@ -26,6 +27,7 @@ import { fixCases } from './lint-case.js';
 import { fixHeadingPunctuation } from './lint-code-heading.js';
 import { fixCodeLanguages } from './code-lang-guess.js';
 import { links } from './link-list.js';
+import { fixEmptyLinks } from './lint-link-empty.js';
 import { fixVagueLinks } from './lint-link-vague.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { fixRepeats } from './lint-repeat.js';
@@ -155,6 +157,8 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   const alts = skip.has('image-alt') ? [] : fillAlts(blocks).filled.map((f) => ({ rule: 'image-alt', path: f.path, message: `no alt -> ${f.alt}` }));
   // Before empty paragraphs go, so each path is the doc's as given; only the words in a link and a "see" before it change.
   const vague = skip.has('link-vague') ? { fixes: [], left: [] } : fixVagueLinks(blocks, linkedTitle);
+  // Before empty paragraphs go too; a link it unwraps keeps its words, so no paragraph empties.
+  const unwrapped = skip.has('link-empty') ? [] : fixEmptyLinks(blocks);
   // Before empty paragraphs go too; it only sets a language, so it moves no block.
   const code = skip.has('code-language') ? { fixes: [], left: [] } : fixCodeLanguages(blocks);
   // Before empty paragraphs go, so each path is the doc's as given.
@@ -208,6 +212,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   for (const fix of pinned) fixes.push(fix);
   for (const fix of alts) fixes.push(fix);
   for (const fix of vague.fixes) fixes.push(fix);
+  for (const fix of unwrapped) fixes.push(fix);
   for (const fix of code.fixes) fixes.push(fix);
   return { blocks, fixes, left: [...vague.left, ...code.left] };
 }
