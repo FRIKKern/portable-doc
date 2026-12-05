@@ -19,6 +19,7 @@ import { MAX_DOC_BYTES } from './commands/rename.js';
 import { eachBlock } from './block-walk.js';
 import { model } from './lsp-navigate.js';
 import { offsetAt, parseText } from './lsp-text.js';
+import { markdownCode, markdownText as md } from './markdown-text.js';
 import { distance, isRenderable } from './shared.js';
 import { wikiMatches, wikiPages } from './wikilinks.js';
 
@@ -31,7 +32,6 @@ export function forgetWikiPages() {
   folders.clear();
 }
 const DISK = { size: (file) => fs.statSync(file).size, read: (file) => fs.readFileSync(file, 'utf8') };
-const md = (s) => s.replace(/[\\`*_{}[\]()#+!|<>]/g, '\\$&');
 
 /** The text of the doc a link's relative path names from `file`: the open one, else from disk when small enough; else undefined. */
 function otherText(link, file, open, io) {
@@ -95,7 +95,7 @@ function anchorHover(there, anchor, wiki, where, say) {
       const d = distance(anchor, n);
       if (d < best) [near, best] = [n, d];
     }
-    return say(`no such heading: \`#${anchor}\`${where}${near === undefined ? '; it has no headings or block ids' : `; the closest is \`#${near}\``}`);
+    return say(`no such heading: ${markdownCode(`#${anchor}`)}${where}${near === undefined ? '; it has no headings or block ids' : `; the closest is ${markdownCode(`#${near}`)}`}`);
   }
   const head = heads.find((h) => h.path === hit);
   let block;
@@ -103,7 +103,7 @@ function anchorHover(there, anchor, wiki, where, say) {
     if (p === hit) block = b;
   });
   const words = head ? (/^\/blocks\/\d+$/.test(hit) ? excerpt(there.blocks, hit) : '') : excerpt([block]);
-  const title = head ? `**${md(head.text)}** (heading, level ${head.level})${where}` : `the \`${block?.type ?? 'untyped'}\` block \`#${anchor}\`${where}`;
+  const title = head ? `**${md(head.text)}** (heading, level ${head.level})${where}` : `the ${markdownCode(typeof block?.type === 'string' ? block.type : 'untyped')} block ${markdownCode(`#${anchor}`)}${where}`;
   return say(words ? `${title}\n\n${md(words)}` : title);
 }
 
@@ -124,10 +124,10 @@ function wikiHover(target, file, open, io, say) {
       .filter(([d]) => d <= 2)
       .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]))
       .slice(0, 3)
-      .map(([, n]) => `\`[[${n}]]\``);
-    return say(`no such note: \`[[${page}]]\`${near.length === 0 ? '; no note in this folder has a name close to it' : `; the closest ${near.length === 1 ? 'is' : 'are'} ${near.join(', ')}`}`);
+      .map(([, n]) => markdownCode(`[[${n}]]`));
+    return say(`no such note: ${markdownCode(`[[${page}]]`)}${near.length === 0 ? '; no note in this folder has a name close to it' : `; the closest ${near.length === 1 ? 'is' : 'are'} ${near.join(', ')}`}`);
   }
-  if (found.length > 1) return say(`ambiguous: \`[[${page}]]\` names ${found.length} notes: ${found.map((p) => `${rel(p)} (${md(p.names[0])})`).join(', ')}`);
+  if (found.length > 1) return say(`ambiguous: ${markdownCode(`[[${page}]]`)} names ${found.length} notes: ${found.map((p) => `${rel(p)} (${md(p.names[0])})`).join(', ')}`);
   const there = model(textOf(found[0].file, open, io) ?? '');
   if (!there) return null;
   if (heading !== '') return anchorHover(there, heading, true, ` in ${rel(found[0])}`, say);

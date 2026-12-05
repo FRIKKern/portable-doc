@@ -8,6 +8,7 @@ import path from 'node:path';
 import { PROFILES, mergeUnder, withSources } from './config-extends.js';
 import { parseJsonc } from './config-jsonc.js';
 import { parseConfig as parseWith } from './config-parse.js';
+import { readInside, realPath } from './inside-folder.js';
 import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { limitsOf } from './lint-table-image.js';
 import { UsageError } from './shared.js';
@@ -112,7 +113,7 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   const name = file ? shown(path.relative(process.cwd(), file) || file) : '--config-profile';
   let data = {};
   try {
-    if (file) data = parseJsonc(fs.readFileSync(file, 'utf8'));
+    if (file) data = parseJsonc(readInside(path.dirname(file), file, { encoding: 'utf8' }));
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
@@ -277,7 +278,7 @@ function sharedConfig(root, dir) {
     const name = nameOf(real);
     let data;
     try {
-      data = parseJsonc(fs.readFileSync(real, 'utf8'));
+      data = parseJsonc(readInside(path.dirname(real), real, { encoding: 'utf8' }));
     } catch (error) {
       throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
     }
@@ -294,14 +295,41 @@ function sharedConfig(root, dir) {
   return load;
 }
 
+/** The most bytes a lint.terms file may hold. */
+export const MAX_TERMS_BYTES = 4 * 1024 * 1024;
+
+// Why a lint.terms or lint.dictionaries file was not read, in words; never the file's own text.
+const UNREAD = { EOUTSIDE: 'it is not under the repo', ENOTFILE: 'it is not a plain file', ETOOBIG: 'it is too big', ENOENT: 'it is not there' };
+
+/**
+ * The words of the lint.terms file `terms`, a path from the folder of the config `file`: only a plain file under
+ * the repo by real path (no absolute path or ../ out of it, no symlink out, no FIFO or device), under MAX_TERMS_BYTES.
+ * Throws an Error whose message says why in words; a file that is not JSON is named so without echoing it.
+ */
+function termsFrom(file) {
+  const dir = realPath(path.dirname(file)) ?? path.dirname(file);
+  return (terms) => {
+    let text;
+    try {
+      text = readInside(repoRoot(dir), path.resolve(dir, terms), { encoding: 'utf8', max: MAX_TERMS_BYTES });
+    } catch (error) {
+      throw new Error(UNREAD[error.code] ?? `${error.code ?? 'error'}`);
+    }
+    try {
+      return JSON.parse(text.replace(/^\uFEFF/, ''));
+    } catch {
+      throw new Error('it is not valid JSON');
+    }
+  };
+}
+
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
  * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, translations }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
-  const readTerms = file ? (terms) => JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8')) : null;
-  return parseWith(data, name, readTerms);
+  return parseWith(data, name, file ? termsFrom(file) : null);
 }
 
 /**
@@ -362,7 +390,14 @@ export function dictionaryOf(config) {
   if (loaded.key === key) return { dictionary: loaded.dictionary, dictionaryKey: key };
   const bytes = files.reduce((sum, f) => sum + (f?.size ?? 0), 0);
   if (bytes > MAX_DICTIONARY_BYTES) throw new UsageError(`${name}: lint.dictionaries hold ${bytes} bytes, more than the ${MAX_DICTIONARY_BYTES} (50 MB) lint reads`);
-  const lists = config.lint.dictionaries.map((d, i) => (typeof d === 'string' ? dictionaryWords(fs.readFileSync(files[i].real, 'utf8')) : d));
+  const lists = config.lint.dictionaries.map((d, i) => {
+    if (typeof d !== 'string') return d;
+    try {
+      return dictionaryWords(readInside(root, files[i].real, { encoding: 'utf8', max: MAX_DICTIONARY_BYTES }));
+    } catch (error) {
+      throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} cannot be read (${UNREAD[error.code] ?? error.code ?? error.message})`);
+    }
+  });
   loaded = { key, dictionary: spellingSet(lists, config.lint.words) };
   return { dictionary: loaded.dictionary, dictionaryKey: key };
 }

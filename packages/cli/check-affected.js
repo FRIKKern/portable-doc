@@ -27,7 +27,7 @@ function docAt(file) {
  * git diff --name-status from `commit` to the working tree, renames followed: [{ status, file, from }],
  * status A, C, M, R or D, each path absolute, `from` a rename's or copy's old path; null when git fails.
  */
-function changes(commit, pathspecs, top) {
+export function changes(commit, pathspecs, top) {
   const listed = git(['diff', '--name-status', '-M', '-z', commit, '--', ...pathspecs]);
   if (listed.status !== 0) return null;
   const parts = listed.stdout.toString('utf8').split('\0');

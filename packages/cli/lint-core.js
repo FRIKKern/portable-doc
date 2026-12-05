@@ -20,6 +20,7 @@ import { titleHeadingProblems } from './lint-heading-title.js';
 import { videoCaptionsProblems } from './lint-video-captions.js';
 import { contractionProblems } from './lint-contractions.js';
 import { altRedundantProblems } from './lint-alt-redundant.js';
+import { bannedWordProblems } from './lint-banned-words.js';
 import { dateProblems } from './lint-dates.js';
 import { futureTenseProblems } from './lint-future-tense.js';
 import { domainProblems } from './lint-domains.js';
@@ -33,6 +34,7 @@ import { linkEmptyProblems } from './lint-link-empty.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { listLeadInProblems } from './lint-list-leadin.js';
 import { linkMismatchProblems } from './lint-link-mismatch.js';
+import { headingFormProblems } from './lint-heading-form.js';
 import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
 import { proseSentences } from './readability.js';
@@ -45,7 +47,13 @@ import { termProblems } from './lint-terms.js';
 import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'banned-words', 'heading-form', 'alt-long', 'terms'];
+
+/**
+ * The rules whose problems on a block depend on that block alone (and the options and the doc's meta), so a run over
+ * part of a doc's top-level blocks finds the same problems there: check --cache keeps them per section (check-cache.js).
+ */
+export const SECTION_RULES = new Set(['image-alt', 'link-words', 'empty-paragraph', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'heading-empty', 'insecure-link', 'code-language', 'heading-punctuation', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'link-empty', 'alt-long', 'terms']);
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -191,13 +199,22 @@ export function footnoteProblems(blocks, paths, show = String) {
  * javascript:void(0), or with only zero-width characters for words, is link-empty. `altRedundant` true to name each image whose alt opens on "Image of"
  * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true); `linkTargetMismatch` true to name each internal link
  * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
- * when that doc is linted with this one (link-target-mismatch, off unless true). A zero-width character, soft hyphen or bidi control in text or
+ * when that doc is linted with this one (link-target-mismatch, off unless true); `headingForm` imperative, gerund or consistent
+ * to name each sibling heading opening in another form (heading-form, off unless set). A zero-width character, soft hyphen or bidi control in text or
  * an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are hidden-characters (a bidi control in right-to-left words
- * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `mark(rule)`, when
+ * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `bannedWords` the words the team must not
+ * publish, [{ word, reason?, allowIn?, inCode? }], each use named as an error, none in a doc an allowIn glob takes (banned-words,
+ * off when unset). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, bannedWords, headingForm, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, given, mark = () => {} } = {}) {
   const out = [];
+  // A rule whose problems `given` (a Map) holds was checked already (check --cache's sections): its list stands in for its run.
+  const own = (rule) => {
+    const found = given?.get(rule);
+    if (found) for (const p of found) out.push(p);
+    return !found;
+  };
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
   const heads = headings(blocks);
@@ -210,12 +227,13 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   }
   mark('heading-jump');
   const byPath = new Map();
+  const altOwn = own('image-alt');
   eachBlock(blocks, (b, path) => {
     byPath.set(path, b);
-    if (b.type === 'image' && blank(b.alt)) out.push({ rule: 'image-alt', path, message: 'the image has no alt text; say what it shows in alt' });
+    if (altOwn && b.type === 'image' && blank(b.alt)) out.push({ rule: 'image-alt', path, message: 'the image has no alt text; say what it shows in alt' });
   });
   mark('image-alt');
-  for (const l of linked) {
+  if (own('link-words')) for (const l of linked) {
     if (l.text !== '') continue;
     // A block's own address (an image's src, a video's poster) is not a link a reader clicks.
     const b = byPath.get(l.path);
@@ -223,7 +241,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     out.push({ rule: 'link-words', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} has no words; give it text that says where it goes` });
   }
   mark('link-words');
-  for (const [path, b] of byPath) {
+  if (own('empty-paragraph')) for (const [path, b] of byPath) {
     if (isEmptyParagraph(b)) out.push({ rule: 'empty-paragraph', path, message: 'the paragraph has no words; write some or remove it' });
   }
   mark('empty-paragraph');
@@ -240,21 +258,21 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     out.push({ rule: 'linked-heading-id', path: h.path, message: `the heading has no id and ${reach} its anchor #${show(h.anchor)}, so editing its words breaks them; give it the id ${show(h.anchor)}` });
   }
   mark('linked-heading-id');
-  for (const l of linked) {
+  if (own('bare-url')) for (const l of linked) {
     if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${show(l.href)} shows the address as its words; give it words that say where it goes` });
   }
   mark('bare-url');
-  for (const [path, b] of byPath) {
+  if (own('long-paragraph')) for (const [path, b] of byPath) {
     if (b.type !== 'paragraph') continue;
     const words = wordCount(toPlainText([b]));
     if (words > maxWords) out.push({ rule: 'long-paragraph', path, message: `the paragraph has ${words} words, more than ${maxWords}; split it` });
   }
   mark('long-paragraph');
-  for (const [path, b] of byPath) {
+  if (own('alt-filename')) for (const [path, b] of byPath) {
     if (b.type === 'image' && !blank(b.alt) && isFileName(b.alt)) out.push({ rule: 'alt-filename', path, message: `the alt text ${show(b.alt.trim())} is a file name; say what the image shows` });
   }
   mark('alt-filename');
-  for (const l of linked) {
+  if (own('link-vague')) for (const l of linked) {
     if (!isVague(l.text)) continue;
     // An image's or a video's own address is not a link a reader clicks.
     const b = byPath.get(l.path);
@@ -262,17 +280,17 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
   mark('link-vague');
-  for (const [path, b] of byPath) {
+  if (own('table-head')) for (const [path, b] of byPath) {
     if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > 1 && !hasHeadRow(b)) out.push({ rule: 'table-head', path, message: `the table has ${b.rows.length} rows and no head row, so screen readers name no columns; give it a head` });
   }
   mark('table-head');
-  for (const s of proseSentences(blocks)) {
+  if (own('long-sentence')) for (const s of proseSentences(blocks)) {
     const n = s.words.length;
     const start = s.words.slice(0, 6).join(' ');
     if (n > maxSentenceWords) out.push({ rule: 'long-sentence', path: s.path, message: `the sentence "${show(start)}…" has ${n} words, more than ${maxSentenceWords}; split it` });
   }
   mark('long-sentence');
-  for (const p of repeatProblems(blocks, show)) out.push(p);
+  if (own('repeated-word')) for (const p of repeatProblems(blocks, show)) out.push(p);
   mark('repeated-word');
   // Links read alike but going to different places: a screen reader says the words, not the address.
   // Links with no words or vague words are link-words' and link-vague's; a block's own address is no link.
@@ -289,13 +307,13 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     }
   }
   mark('link-ambiguous');
-  for (const h of heads) {
+  if (own('heading-empty')) for (const h of heads) {
     if (h.text === '') out.push({ rule: 'heading-empty', path: h.path, message: `the h${h.level} heading has no words; write some or remove it` });
   }
   mark('heading-empty');
   for (const p of caseProblems(blocks, headingCase, terms, show)) out.push(p);
   mark('heading-case');
-  for (const p of insecureProblems(blocks, show)) out.push(p);
+  if (own('insecure-link')) for (const p of insecureProblems(blocks, show)) out.push(p);
   mark('insecure-link');
   for (const p of spellingProblems(blocks, dictionary, show)) out.push(p);
   mark('spelling');
@@ -306,24 +324,24 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('tag-unknown');
   for (const p of domainProblems(blocks, domains, show)) out.push(p);
   mark('link-domain');
-  for (const p of codeLanguageProblems(blocks, plainLanguages, show)) out.push(p);
+  if (own('code-language')) for (const p of codeLanguageProblems(blocks, plainLanguages, show)) out.push(p);
   mark('code-language');
-  for (const p of headingPunctuationProblems(blocks, headingAbbreviations, show)) out.push(p);
+  if (own('heading-punctuation')) for (const p of headingPunctuationProblems(blocks, headingAbbreviations, show)) out.push(p);
   mark('heading-punctuation');
   for (const p of altRepeatedProblems(byPath, show)) out.push(p);
   mark('alt-repeated');
   for (const p of linkSelfProblems(heads, linked, byPath, fileName, show)) out.push(p);
   mark('link-self');
-  for (const h of heads) {
+  if (own('heading-long')) for (const h of heads) {
     const words = wordCount(h.text);
     if (words > headingMaxWords) out.push({ rule: 'heading-long', path: h.path, message: `the h${h.level} heading has ${words} words, more than ${headingMaxWords}, so its contents entry, outline line and anchor run long; shorten it` });
   }
   mark('heading-long');
-  for (const p of localProblems(blocks, allowHosts, show)) out.push(p);
+  if (own('link-local')) for (const p of localProblems(blocks, allowHosts, show)) out.push(p);
   mark('link-local');
-  for (const p of calloutEmptyProblems(blocks, show)) out.push(p);
+  if (own('callout-empty')) for (const p of calloutEmptyProblems(blocks, show)) out.push(p);
   mark('callout-empty');
-  for (const p of singleItemProblems(blocks)) out.push(p);
+  if (own('list-single-item')) for (const p of singleItemProblems(blocks)) out.push(p);
   mark('list-single-item');
   for (const p of tableWideProblems(byPath, maxColumns, maxCellWords)) out.push(p);
   mark('table-wide');
@@ -365,7 +383,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('api-endpoint-params');
   for (const p of videoCaptionsProblems(byPath, videoCaptions, captionsText, show)) out.push(p);
   mark('video-captions');
-  for (const p of linkEmptyProblems(blocks, show)) out.push(p);
+  if (own('link-empty')) for (const p of linkEmptyProblems(blocks, show)) out.push(p);
   mark('link-empty');
   for (const p of contractionProblems(blocks, contractions, show)) out.push(p);
   mark('contractions');
@@ -376,12 +394,16 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('link-target-mismatch');
   for (const p of hiddenCharProblems(blocks, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
   mark('hidden-characters');
-  for (const [path, b] of byPath) {
+  for (const p of headingFormProblems(byPath, headingForm, meta, show)) out.push(p);
+  mark('heading-form');
+  for (const p of bannedWordProblems(blocks, linked, { bannedWords, meta, fileName }, show)) out.push(p);
+  mark('banned-words');
+  if (own('alt-long')) for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
   }
   mark('alt-long');
-  for (const p of termProblems(blocks, terms, show)) out.push(p);
+  if (own('terms')) for (const p of termProblems(blocks, terms, show)) out.push(p);
   mark('terms');
   return out;
 }

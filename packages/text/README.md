@@ -251,6 +251,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   left out. A stat written as text shows as written; a number is read as metres
   or seconds (`10.2 km`, `52 min`, `120 m climb`), its separators those of the
   doc's `meta.lang`. The map is dropped: the polyline is never written.
+- **Eyebrows and badges.** An eyebrow is a label line above the heading it
+  introduces: italic in Markdown and chat, plain in text, small uppercase in
+  email. A pre-gate badge is `[label: tone]`, then its title. Its tone is read
+  as the renderer reads it (`warning`, else `neutral`) and is always written as
+  a word, so colour never carries it alone. Its `anchor` is a placement
+  (`byline` tucks it under the byline), not an address, so it is not linked.
 - **Unknown block types** never throw. A block of an unknown type, as a doc
   from a newer app carries, shows the words of its `title`, `text`, `content`,
   `items` and `children`, in that order, as one paragraph, and nothing when
@@ -357,8 +363,10 @@ expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; a heatmap as a table
 of its labels and values, with marginals its totals; a task board or task
 list's stored snapshot as a bold label per status over its tasks, ☑ when done,
-else ☐; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+else ☐; agent chat blocks as a transcript (a plan or question a card with its
+status label, Approved or Pending, todos a checklist, an approval one line of
+tool, summary and outcome, a tool diff its rows in a `<pre>`); another block
+reads as a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
@@ -1794,6 +1802,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `textile` | Textile page | `.textile` | `formats/textile.js` | yes |
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `man` | roff man page | `.man`, `.1`, `.2`, `.3`, `.4`, `.5`, `.6`, `.7`, `.8` | `formats/man.js` | yes |
+| `moinmoin` | MoinMoin wiki page | `.moin` | `formats/moinmoin.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |

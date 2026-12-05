@@ -77,16 +77,15 @@ function archiveSource(root, entries, outFolder) {
         return { name: shown(note), failure: { kind: 'read', message: readWords(error) } };
       }
     },
-    saved(note, doc) {
+    // `write` is the import's own entryWriter (runFolder's), so an entry never overwrites a doc or another entry.
+    saved(note, doc, write) {
       for (const { href } of addresses(doc.blocks)) {
         const file = fileOf(href);
         const at = file && path.resolve(path.dirname(note), file);
         if (!at || !byPath.has(at) || notes.has(at) || copied.has(at)) continue;
         copied.add(at);
         try {
-          const out = path.join(outFolder, path.relative(root, at));
-          fs.mkdirSync(path.dirname(out), { recursive: true });
-          fs.writeFileSync(out, byPath.get(at));
+          write(path.relative(root, at).split(path.sep).join('/'), byPath.get(at), `entry:${at}`);
         } catch (error) {
           return { kind: 'write', message: `cannot write: ${writeWords(error)}` };
         }

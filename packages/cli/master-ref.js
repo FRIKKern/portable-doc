@@ -3,10 +3,10 @@
 // folder) and the master's version it was made from. check's master check reads each master, and render
 // writes each block as a "Based on <master title> v<version>" line linking the master.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { eachBlock } from './block-walk.js';
+import { insideFolder, readInside } from './inside-folder.js';
 import { isRelative, target } from './link-list.js';
 import { titleOf } from './outline-folder.js';
 import { shown } from './words.js';
@@ -29,22 +29,22 @@ export function masterRefs(doc) {
 export const hasMasterRef = (doc) => masterRefs(doc).length > 0;
 
 /**
- * Where the master `href` of a doc at `file` is: { file } inside the doc's folder, { outside: true } for an
- * address that leaves it (../, /, a web address), { none: true } for none or a doc on stdin, which has no folder.
+ * Where the master `href` of a doc at `file` is: { file, dir } inside the doc's folder `dir`, { outside: true } for
+ * an address that leaves it (../, /, a web address, or a symlink whose real path is out of the folder), { none: true }
+ * for none or a doc on stdin, which has no folder.
  */
 export function masterFile(file, href) {
   if (href === '' || file === '-') return { none: true };
   if (!isRelative(href) || target(href) === '') return { outside: true };
   const dir = path.dirname(path.resolve(file));
   const at = path.resolve(dir, target(href));
-  const rel = path.relative(dir, at);
-  return rel === '' || rel.startsWith('..') || path.isAbsolute(rel) ? { outside: true } : { file: at };
+  return insideFolder(dir, at) === null ? { outside: true } : { file: at, dir };
 }
 
-/** The master doc at `file`, parsed, else null (not there, unreadable, not JSON). */
-function readMaster(file) {
+/** The master doc at `where` (masterFile's { file, dir }), parsed, else null (not there, not a plain file inside the folder, too big, not JSON). */
+function readMaster(where) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    return JSON.parse(readInside(where.dir, where.file, { encoding: 'utf8' }));
   } catch {
     return null;
   }
@@ -87,7 +87,7 @@ export function masterProblems(file, doc) {
       out.push({ rule: 'master-outside', path: ref.path, message: `master ${shown(ref.master)} is not a doc inside this doc's folder; it is not read` });
       continue;
     }
-    const master = readMaster(where.file);
+    const master = readMaster(where);
     if (master === null) {
       out.push({ rule: 'master-missing', path: ref.path, message: `master ${shown(ref.master)} is not there` });
       continue;
@@ -103,7 +103,7 @@ export function masterProblems(file, doc) {
 
 const basedOn = (ref, file) => {
   const where = masterFile(file, ref.master);
-  const master = where.file ? readMaster(where.file) : null;
+  const master = where.file ? readMaster(where) : null;
   const title = (master !== null ? titleOf(master, where.file) : '') || ref.master || 'master';
   const name = where.file ? { type: 'link', href: ref.master, children: [{ type: 'text', value: title }] } : { type: 'text', value: title };
   const tail = ref.version ? [{ type: 'text', value: ` v${bare(ref.version)}` }] : [];

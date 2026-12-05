@@ -1,7 +1,7 @@
 {
-  "description": "config [folder] --json: the portable-doc.json read (null with none) and every setting in effect, with the file, shared file, profile or default that set it",
+  "description": "config [folder] --json: the portable-doc.json read (null with none) and every setting in effect, with the file, shared file, profile or default that set it; with --validate, valid and every problem of the file and its extends chain in place of settings",
   "type": "object", "additionalProperties": false,
-  "required": ["file", "settings"],
+  "required": ["file"],
   "properties": {
     "file": {"type": ["string", "null"]},
     "settings": {
@@ -13,6 +13,22 @@
           "key": {"type": "string"},
           "value": {"description": "the setting's value: a string, number, boolean, list, object or null"},
           "source": {"type": "string"}
+        }
+      }
+    },
+    "valid": {"type": "boolean"},
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["file", "line", "column", "key", "message", "near"],
+        "properties": {
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "column": {"type": "integer"},
+          "key": {"type": ["string", "null"], "description": "the dotted key at fault, such as lint.maxWords; null for the whole file"},
+          "message": {"type": "string"},
+          "near": {"type": ["string", "null"], "description": "the closest allowed name to an unknown one"}
         }
       }
     }

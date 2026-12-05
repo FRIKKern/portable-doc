@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto';
 import { toMarkdown } from '@portable-doc/text';
+import { mdxAttr, mdxCode, mdxText } from './mdx-text.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
@@ -35,17 +36,47 @@ export function starlightSidebar(nav) {
 
 // Each tone (and the aliases the text package reads) as Starlight's aside type; any other is a note.
 const ASIDES = { success: 'tip', tip: 'tip', warning: 'caution', warn: 'caution', danger: 'danger', loss: 'danger', caution: 'danger', error: 'danger' };
-// A JSX attribute's value: in double quotes, or as a string expression when it holds what they cannot.
-const attr = (s) => (/^[^"{}<>&\\\n]*$/.test(s) ? `"${s}"` : `{${JSON.stringify(s)}}`);
+const attr = mdxAttr;
 const COMPONENTS = new Set(['callout', 'tabs', 'code-tabs', 'cards', 'steps']);
 const isCode = (m) => m === 'code' || (isMap(m) && m.type === 'code');
-// Blocks whose `content` string is words (on others, such as code or maths, it is source).
-const PROSE = new Set(['paragraph', 'heading', 'quote', 'blockquote', 'callout', 'list-item']);
+// Text with a code mark is written as an inline <code> element (mdxCode), not a code span. Every other string of the doc,
+// and every key, is escaped; in a fence the writer made it is put back as it was. (An allow list of which strings are
+// words missed table cells, alt text and stats.)
+const isCodeText = (node) => node.type === 'text' && typeof node.value === 'string' && asList(node.marks).some(isCode);
+// A line break as \n: MDX ends a line at a lone \r too, so one would end a fence the page reads as still open.
+const lf = (s) => s.replace(/\r\n?/g, '\n');
+
+/** Whether publish --to starlight copies the file at `rel` beside the pages: not one Astro would build as a page or run as code. */
+export const starlightAsset = (rel) => !/\.(md|mdx|mdoc|markdown|astro|html?|[cm]?[jt]sx?|json5?|ya?ml|toml|vue|svelte)$/i.test(rel);
+
+/**
+ * The page's Markdown with each escaped character's token (`key` and a to d for { } < >) written back: as it was in the
+ * body of a fence, where MDX reads none of it as code, else as mdxText writes it. A fence is a line of 3 or more
+ * backticks and no other (a fence the writer made: a doc's own backticks are escaped, and a code span holds more than
+ * its backticks) up to a line of as many backticks or more; a token anywhere else is escaped, a fence missed included.
+ */
+function unkeyed(markdown, key) {
+  const token = new RegExp(`${key}([abcd])`, 'g');
+  let fence = 0;
+  return markdown
+    .split('\n')
+    .map((line) => {
+      const inBody = fence > 0 && !new RegExp(`^[ >]*\`{${fence},}\\s*$`).test(line);
+      if (fence > 0 && !inBody) fence = 0;
+      else if (fence === 0) fence = /^[ >]*(`{3,})[^`]*$/.exec(line)?.[1].length ?? 0;
+      return line.replace(token, (m, c) => {
+        const ch = '{}<>'['abcd'.indexOf(c)];
+        return inBody ? ch : mdxText(ch);
+      });
+    })
+    .join('\n');
+}
 
 /**
  * A doc's page: YAML front matter (title, meta.description, sidebar.order, meta.draft), the components' import
  * once, then its blocks as the Markdown writer writes them, each callout, tabs, code tabs, cards and steps block
- * (at any depth) as Starlight's. Every { } < > of the doc's words is written \{ \} \< \>, so none of it runs as JSX.
+ * (at any depth) as Starlight's. Every { } < > of the doc is written \{ \} \< \> (mdxText), so none of it runs as JSX or an
+ * expression; only inside a fence (code, a diagram, an equation) are they as written, and code-marked text is a <code> element.
  */
 export function starlightMdx(doc, title, order) {
   const meta = isMap(doc.meta) ? doc.meta : {};
@@ -53,28 +84,28 @@ export function starlightMdx(doc, title, order) {
   const key = `M${crypto.randomBytes(8).toString('hex')}`;
   const esc = (s) => s.replace(/[{}<>]/g, (c) => `${key}${'abcd'['{}<>'.indexOf(c)]}`);
   const parts = [];
+  const codes = [];
   const used = new Set();
   const placed = (text) => ({ type: 'paragraph', content: [{ type: 'text', value: `${key}x${parts.push(text) - 1}y` }] });
 
-  // The doc's words escaped and each component swapped for a placeholder paragraph.
-  const walk = (node, parent) => {
-    if (Array.isArray(node)) return node.map((n) => (typeof n === 'string' && (parent === 'content' || parent === 'items') ? esc(n) : walk(n, parent)));
+  // Every string and key of the doc escaped but code (isSource), and each component swapped for a placeholder paragraph.
+  const walk = (node) => {
+    if (typeof node === 'string') return esc(lf(node));
+    if (Array.isArray(node)) return node.map(walk);
     if (!isMap(node)) return node;
     if (COMPONENTS.has(node.type)) return placed(component(node));
-    const out = {};
-    for (const [k, v] of Object.entries(node)) {
-      const words = (k === 'value' && node.type === 'text' && !asList(node.marks).some(isCode)) || (k === 'content' && PROSE.has(node.type));
-      out[k] = typeof v === 'string' ? (words ? esc(v) : v) : walk(v, k);
-    }
-    return out;
+    // Code-marked text as a token the writer keeps as it is, its other marks (a link, bold) still on it.
+    if (isCodeText(node)) return walk({ ...node, value: `${key}k${codes.push(node.value) - 1}y`, marks: asList(node.marks).filter((m) => !isCode(m)) });
+    return Object.fromEntries(Object.entries(node).map(([k, v]) => [esc(lf(k)), walk(v)]));
   };
-  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was.
+  // Blocks as Markdown, each placeholder line replaced by its component, indented as the line was. A table cell's line
+  // break is the writer's <br> (every < of the doc is a token here), written <br /> since MDX wants each tag closed.
   const write = (blocks) =>
-    toMarkdown({ blocks }).trimEnd().replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
+    toMarkdown({ blocks }).trimEnd().replace(/<br>/g, '<br />').replace(new RegExp(`^(.*?)${key}x(\\d+)y$`, 'gm'), (m, lead, n) => {
       const rest = lead.replace(/[^\s>]/g, ' ');
       return parts[Number(n)].split('\n').map((line, i) => (i === 0 ? lead + line : line === '' ? rest.trimEnd() : rest + line)).join('\n');
     });
-  const md = (blocks) => write(walk(asList(blocks), 'blocks'));
+  const md = (blocks) => write(walk(asList(blocks)));
   const words = (s) => md([{ type: 'paragraph', content: [{ type: 'text', value: s }] }]);
 
   function component(b) {
@@ -89,7 +120,7 @@ export function starlightMdx(doc, title, order) {
     if (b.type === 'tabs' || b.type === 'code-tabs') {
       used.add('Tabs').add('TabItem');
       const items = asList(b.tabs).filter(isMap).map((t) => {
-        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : write([{ type: 'code', value: str(t.value ?? t.code), lang: str(t.language ?? t.lang) }]);
+        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : write([{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }]);
         return `<TabItem label=${attr(oneLine(t.label))}>\n${body === '' ? '' : `\n${body}\n\n`}</TabItem>`;
       });
       return `<Tabs>\n${items.join('\n')}\n</Tabs>`;
@@ -103,13 +134,13 @@ export function starlightMdx(doc, title, order) {
       return `<CardGrid>\n${items.join('\n')}\n</CardGrid>`;
     }
     // steps: Starlight's <Steps> around the numbered list the Markdown writer makes of them.
-    const list = write([{ ...b, steps: asList(b.steps).map((s) => (isMap(s) ? walk({ ...s, title: esc(str(s.title)) }, 'steps') : s)) }]);
+    const list = write([Object.fromEntries(Object.entries(b).map(([k, v]) => [esc(k), walk(v)]))]);
     if (list === '') return '';
     used.add('Steps');
     return `<Steps>\n\n${list}\n\n</Steps>`;
   }
 
-  const body = md(Array.isArray(doc) ? doc : doc.blocks).replace(new RegExp(`${key}([abcd])`, 'g'), (m, c) => `\\${'{}<>'['abcd'.indexOf(c)]}`);
+  const body = unkeyed(md(Array.isArray(doc) ? doc : doc.blocks), key).replace(new RegExp(`${key}k(\\d+)y`, 'g'), (m, n) => mdxCode(codes[Number(n)]));
   const front = [`title: ${JSON.stringify(title)}`];
   if (str(meta.description).trim() !== '') front.push(`description: ${JSON.stringify(oneLine(meta.description))}`);
   front.push(`sidebar:\n  order: ${order}`);
