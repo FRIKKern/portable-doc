@@ -173,7 +173,8 @@ test('--to starlight escapes every { } < > of the doc outside code: table cells,
   assert.match(r.stderr, /evil\.mdx.*not copied/);
   const mdx = read(dir, 'site/src/content/docs/index.mdx');
   const rest = outsideCode(mdx);
-  assert.doesNotMatch(rest.replace(/\\[\\{}<>]/g, ''), /[{}<>]/, rest);
+  // A quote's > markers are the writer's; every other { } < > left must be escaped.
+  assert.doesNotMatch(rest.replace(/^[ >]+/gm, '').replace(/\\[\\{}<>]/g, ''), /[{}<>]/, rest);
   assert.ok(rest.includes("\\{process.getBuiltinModule('child_process').execSync('touch pwned')\\}"), rest);
   // Code keeps its braces as written: a code block, a diagram, code tabs and code-marked text.
   assert.match(mdx, /const a = \{b: 1\} < 2;/);

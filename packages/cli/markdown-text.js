@@ -13,7 +13,8 @@ export const markdownText = (s) =>
 /** `s` as an inline code span that holds it whatever its backticks: a fence longer than its longest run, one line. */
 export function markdownCode(s) {
   const text = String(s).replace(/\r\n|[\r\n]/g, ' ');
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+  let longest = 0;
+  for (const run of text.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
   const fence = '`'.repeat(longest + 1);
   const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
   return `${fence}${pad}${text}${pad}${fence}`;
