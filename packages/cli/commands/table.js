@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc table`: sort, transpose, add or remove a column of, or drop the empty rows from one
 // table block, by its id or block path. Cells move whole, so their marks, links and align go with them;
-// the column edits are MCP apply_ops' own table actions (ops/table.js).
+// the column edits are MCP apply_ops' own table actions (ops/table.js). --to-chart and --from-chart swap a
+// table of numbers and a chart block (table-chart.js), as the lsp's Make a chart and Show as table do.
 
 import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { Refused, editTableWith } from '../table-core.js';
+import { chartToTable, tableToChart } from '../table-chart.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
 import { replaceBlock } from './set.js';
@@ -33,16 +35,23 @@ else its errors are listed and nothing is written. Without -o or --write it prin
   --numeric             sort by number: a cell's text read as numberText writes a number (12, -3.5,
                         1e6); cells that are not a number go last, in the order they were
   --after <column>      add-column puts the new column after this one, not at the end
+  --to-chart            in place of an action: make the table a chart block. It needs a head row,
+                        labels (or dates) in the first column and numbers in the rest, read as
+                        render --table-tools sorts them (1,234, 12%, $5); each number column is a
+                        series named by its head cell, the labels axes.xLabels; dates, month names
+                        or numbers in order make a line chart, anything else bars. A cell that is
+                        not a number refuses it
+  --from-chart          in place of an action: make the chart back into a table, a column per series
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
-Exit: 0 changed, 1 no such table, a column the table has not (naming its columns), a table these
-edits cannot change, or a changed doc that would not validate, 2 usage error, unreadable file, bad
-JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a file that
-cannot be written.`;
+Exit: 0 changed, 1 no such table (or chart), a column the table has not (naming its columns), a
+table these edits cannot change, or a changed doc that would not validate, 2 usage error, unreadable
+file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a
+file that cannot be written.`;
 
 export { Refused };
 
-export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
+export const flags = { '--to-chart': 'toChart', '--from-chart': 'fromChart', '--desc': 'desc', '--numeric': 'numeric', '--after': 'after=', '--output': 'output=', '-o': 'output=', '--write': 'write' };
 
 // Each action and how many words it takes after it.
 const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0 };
@@ -59,10 +68,15 @@ export async function editTable(block, action, word, opts) {
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const [file, key, action, ...words] = files;
-  if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column or drop-empty-rows');
+  const chart = opts.toChart || opts.fromChart;
+  if (chart) {
+    if (opts.toChart && opts.fromChart) throw new UsageError('give --to-chart or --from-chart, not both');
+    if (files.length !== 2) throw new UsageError(files.length < 2 ? 'give a file and a table or chart id or block path' : '--to-chart and --from-chart take no action');
+    if (opts.desc || opts.numeric || opts.after !== undefined) throw new UsageError('--desc, --numeric and --after go with an action, not a chart');
+  } else if (files.length < 3) throw new UsageError('give a file, a table id or block path, and an action: sort, transpose, add-column, remove-column or drop-empty-rows');
   if (file === '-') throw new UsageError('table edits a file, so give a file, not stdin');
-  if (!Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column or drop-empty-rows`);
-  if (words.length !== ACTIONS[action]) throw new UsageError(ACTIONS[action] ? `${action} takes one ${action === 'add-column' ? 'title' : 'column'}` : `${action} takes no more words`);
+  if (!chart && !Object.hasOwn(ACTIONS, action)) throw new UsageError(`unknown action "${shown(action)}": give sort, transpose, add-column, remove-column or drop-empty-rows`);
+  if (!chart && words.length !== ACTIONS[action]) throw new UsageError(ACTIONS[action] ? `${action} takes one ${action === 'add-column' ? 'title' : 'column'}` : `${action} takes no more words`);
   if ((opts.desc || opts.numeric) && action !== 'sort') throw new UsageError('--desc and --numeric go with sort');
   if (opts.after !== undefined && action !== 'add-column') throw new UsageError('--after goes with add-column');
   if (opts.write && opts.output !== undefined) throw new UsageError('give -o or --write, not both');
@@ -76,9 +90,14 @@ export async function run(args, io) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
   if (!found.block) return io.stderr(`${input.name}: no block ${key.startsWith('/') ? 'at' : 'with id'} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
-  if (found.block.type !== 'table') return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a table\n`), 1;
+  const want = opts.fromChart ? 'chart' : 'table';
+  if (found.block.type !== want) return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a ${want}\n`), 1;
   let done;
-  try {
+  if (chart) {
+    const made = opts.toChart ? tableToChart(found.block) : chartToTable(found.block);
+    if (made.reason) return io.stderr(`${input.name}: ${want} ${shown(found.path)}: ${shown(made.reason)}\n`), 1;
+    done = { table: made.block, did: opts.toChart ? `made a ${made.block.kind === 'line' ? 'line' : 'bar'} chart` : 'made a table' };
+  } else try {
     done = await editTable(found.block, action, words[0], opts);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
@@ -96,7 +115,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stdout(`${shown(output)}: table ${shown(found.path)} ${done.did}\n`);
+  io.stdout(`${shown(output)}: ${want} ${shown(found.path)} ${done.did}\n`);
   return 0;
 }
 
@@ -122,4 +141,12 @@ cell's text or its number from 1; one the table has not exits 1, naming its
 columns. Cells move whole, so bold, links and each cell's align go with them,
 and a \`cols\` entry, such as a \`num\` column's, follows its column. The changed
 doc must validate, else nothing is written (exit 1). Without \`-o\` or
-\`--write\` it prints the doc.`;
+\`--write\` it prints the doc.
+
+\`--to-chart\`, in place of an action, makes a table of numbers a chart block:
+the first column's labels become the x labels, each other column a series
+named by its head cell, numbers read as \`render --table-tools\` sorts them
+(1,234, 12%, $5). Dates, month names or numbers in order in the first column
+make a line chart, anything else a bar chart; a cell that is not a number, such
+as "n/a", exits 1 naming it. \`--from-chart\` turns a chart back into a table.
+The lsp offers the same as Make a chart and Show as table.`;
