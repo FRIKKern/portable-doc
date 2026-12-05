@@ -152,6 +152,8 @@ const CASES = [
   ['format', 'format', { doc: DOC, indent: 8 }],
   ['anchors', 'anchors', { doc: DOC, before: REVERSED }],
   ['assets', 'assets', { doc: DOC, name: 'guide/setup.json' }],
+  // The 2 MiB doc, pretty and deflated, as base64, with one of the images it names: a few MiB at most.
+  ['bundle', 'bundle', { doc: DOC, files: [{ path: 'img/0.png', data: 'iVBORw0KGgo=' }] }],
   // The 2 MiB doc alone: the reply holds at most MAX_GROUPS groups however many docs are read.
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.

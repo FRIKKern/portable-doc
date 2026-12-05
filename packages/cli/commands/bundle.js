@@ -58,7 +58,19 @@ function fileAt(root, realRoot, name) {
 export function bundleEntries(file, text, doc, { withLinked = false } = {}) {
   const root = path.dirname(path.resolve(file));
   const realRoot = fs.realpathSync(root);
-  const own = path.basename(file);
+  const variants = (name) => {
+    const { density, widths } = variantFiles(path.join(root, name));
+    return [...density, ...widths].map((v) => v.name);
+  };
+  return packEntries(path.basename(file), text, doc, { read: (name) => fileAt(root, realRoot, name), variants, withLinked });
+}
+
+/**
+ * The entries of the bundle of the doc named `own` (its `text`, `doc` parsed), as bundleEntries gives them, with
+ * the files from `read(name)`: { data } or { why } it is left out, `name` relative to the doc's folder; and
+ * `variants(name)`, the names of an image's variants beside it. The MCP bundle tool reads the files it is sent.
+ */
+export function packEntries(own, text, doc, { read, variants, withLinked = false }) {
   const entries = new Map([['doc.json', Buffer.from(text, 'utf8')]]);
   const notices = [];
   const docs = [[own, doc]];
@@ -86,7 +98,7 @@ export function bundleEntries(file, text, doc, { withLinked = false } = {}) {
         out("its name is the bundle's own");
         continue;
       }
-      const got = fileAt(root, realRoot, name);
+      const got = read(name);
       if (got.why) {
         out(got.why);
         continue;
@@ -105,19 +117,23 @@ export function bundleEntries(file, text, doc, { withLinked = false } = {}) {
       total += got.data.length;
       entries.set(name, got.data);
       if (IMAGE_ENDINGS.includes(path.posix.extname(name).toLowerCase())) {
-        const { density, widths } = variantFiles(path.join(root, name));
-        for (const v of [...density, ...widths]) hrefs.push(path.posix.relative(path.posix.dirname(at), path.posix.join(path.posix.dirname(name), v.name)).split('/').map(encodeURIComponent).join('/'));
+        for (const v of variants(name)) hrefs.push(path.posix.relative(path.posix.dirname(at), path.posix.join(path.posix.dirname(name), v)).split('/').map(encodeURIComponent).join('/'));
       }
     }
   }
   return { entries, notices };
 }
 
+/** The manifest.json of `entries` (a Map of name to bytes), `doc` the doc's own name: each entry, sorted, with its size and sha256. */
+export function bundleManifest(entries, doc) {
+  const names = [...entries.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { bundle: 1, doc, entries: names.map((name) => ({ name, bytes: entries.get(name).length, sha256: sha256(entries.get(name)) })) };
+}
+
 /** The zip of `entries` (a Map of name to bytes) with its manifest.json, `doc` the doc's own name: the same entries give the same bytes. */
 export function bundleZip(entries, doc) {
-  const names = [...entries.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  const manifest = { bundle: 1, doc, entries: names.map((name) => ({ name, bytes: entries.get(name).length, sha256: sha256(entries.get(name)) })) };
-  const all = [...names.map((name) => ({ name, data: entries.get(name) })), { name: 'manifest.json', data: `${JSON.stringify(manifest, null, 2)}\n` }];
+  const manifest = bundleManifest(entries, doc);
+  const all = [...manifest.entries.map(({ name }) => ({ name, data: entries.get(name) })), { name: 'manifest.json', data: `${JSON.stringify(manifest, null, 2)}\n` }];
   return zip(all.sort((a, b) => (a.name < b.name ? -1 : 1)));
 }
 
