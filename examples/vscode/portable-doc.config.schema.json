@@ -124,6 +124,7 @@
               "callout-overuse",
               "chart-caption",
               "list-sequence",
+              "footnote-overuse",
               "alt-long",
               "terms"
             ]
@@ -267,6 +268,22 @@
         "linkTargetMismatch": {
           "type": "boolean",
           "description": "true to have link-target-mismatch warn on a #name or doc.json#name link whose words are another heading of the doc it reaches than the one it points at, a sign of a moved or renamed section. Off when unset."
+        },
+        "footnoteOveruse": {
+          "type": "boolean",
+          "description": "true to have footnote-overuse warn on a section with more than lint.maxNotesPerHundredWords footnotes per 100 words of its text and on a note of more than lint.maxNoteWords words or longer than the block citing it, content most readers skip. Off when unset."
+        },
+        "maxNotesPerHundredWords": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 20,
+          "description": "The most footnotes a section may cite per 100 words of its text before footnote-overuse warns (default 1); a section under 100 words counts as 100."
+        },
+        "maxNoteWords": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "The most words a footnote may hold before footnote-overuse warns (default 80)."
         }
       },
       "additionalProperties": false,
@@ -593,6 +610,7 @@
           "callout-overuse",
           "chart-caption",
           "list-sequence",
+          "footnote-overuse",
           "alt-long",
           "terms"
         ]

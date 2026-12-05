@@ -61,6 +61,11 @@ export const LINT_OPTIONS = {
   'chart-caption': [{ key: 'chartCaption', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a chart or diagram with no caption, a chart whose series are not all named, or a chart with no axis labels is named.', example: true }],
   'list-sequence': [{ key: 'listSequence', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a bullet list whose items read as steps in order is named, and lint --fix makes it a numbered list.', example: true }],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a #name link whose words are another heading of the doc it reaches is named.', example: true }],
+  'footnote-overuse': [
+    { key: 'footnoteOveruse', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a section with more than lint.maxNotesPerHundredWords footnotes per 100 words and a note of more than lint.maxNoteWords words or longer than the block citing it are named.', example: true },
+    { key: 'maxNotesPerHundredWords', type: 'number from 0.1 to 20', default: '1', meaning: 'The most footnotes a section, from a heading to the next heading, may cite per 100 words of its text; a section under 100 words counts as 100.', example: 2 },
+    { key: 'maxNoteWords', type: 'whole number from 10 to 1000', default: '80', meaning: 'The most words a footnote may hold.', example: 120 },
+  ],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -284,6 +289,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { listSequence: true } },
     fails: [{ type: 'list', items: [[text('First, check the tide table.')], [text('Then, untie the boat.')], [text('Finally, leave the harbour.')]] }],
     fixed: [{ type: 'list', ordered: true, items: [[text('Check the tide table.')], [text('Untie the boat.')], [text('Leave the harbour.')]] }],
+  },
+  'footnote-overuse': {
+    options: { footnoteOveruse: true },
+    config: { lint: { footnoteOveruse: true } },
+    fails: [para('The harbour closes at dusk.[1]'), { type: 'footnote', notes: [{ text: 'In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.' }] }],
+    fixed: [para('The harbour closes at dusk. In winter the harbour office shuts the gate an hour before dusk, and boats still out moor at the outer pier until morning.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
