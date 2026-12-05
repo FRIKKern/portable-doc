@@ -122,6 +122,7 @@
               "code-long",
               "callout-overuse",
               "chart-caption",
+              "future-tense",
               "alt-long",
               "terms"
             ]
@@ -257,6 +258,10 @@
         "chartCaption": {
           "type": "boolean",
           "description": "true to have chart-caption warn on a chart, bar-chart or diagram with no caption, a chart of two series or more with an unnamed series, or a line or bars chart with no axis labels; the strict profile sets it. Off when unset."
+        },
+        "futureTense": {
+          "type": "boolean",
+          "description": "true to have future-tense warn on \"will\" before a verb in English text, such as \"the command will print\", where the present reads clearer; lint --fix writes the present in the simple cases. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -581,6 +586,7 @@
           "code-long",
           "callout-overuse",
           "chart-caption",
+          "future-tense",
           "alt-long",
           "terms"
         ]
