@@ -82,6 +82,9 @@ is emphasis-overuse (italic, headings, table cells and callout titles left alone
 With lint.quotes (any, curly or straight), two spaces between words, a space before , . ; : ! ?
 (a narrow one before ; : ! ? when meta.lang is fr), -- or --- between words (lint.dash en or em)
 and quotes other than the team's are typography (code, maths and addresses left alone).
+With lint.sectionEmpty true (the strict profile sets it), a heading with nothing under it before
+the next heading of its level or higher is section-empty, the topmost of empty subsections only
+(a meta.kind index doc left alone); --fix leaves it, so write the section or remove the heading.
 With lint.chartCaption true (the strict profile sets it), a chart, bar chart or diagram with no
 caption, a chart of more than one series with an unnamed series and a line or bar chart with no
 axis labels are chart-caption; --fix leaves them, as the words need a person.
@@ -101,7 +104,7 @@ A note is read as import reads it, so block paths in the output are its imported
              footnote-missing, tag-unknown, link-domain, code-language,
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
-             date-format, literal-markdown, typography, emphasis-overuse, id-style, chart-caption,
+             date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty, chart-caption,
              alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)

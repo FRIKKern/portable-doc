@@ -49,6 +49,7 @@ export const LINT_OPTIONS = {
     { key: 'quotes', type: '"any", "curly" or "straight"', default: 'unset: the rule is off', meaning: 'The quotes the team writes: curly in the doc\'s meta.lang (\u201c \u201d for en, \u00ab \u00bb for nb and fr, \u201e \u201c for de), straight, or any to run the spacing and dash checks only.', example: 'curly' },
     { key: 'dash', type: '"en" or "em"', default: 'en', meaning: 'The dash written for -- or --- between words.', example: 'en' },
   ],
+  'section-empty': [{ key: 'sectionEmpty', type: 'true or false', default: 'unset: the rule is off; the strict profile sets true', meaning: 'Whether a heading with nothing under it before the next heading of its level or higher is named.', example: true }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -223,6 +224,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { quotes: 'curly' } },
     fails: [para('Check the "tide tables" before you sail.')],
     fixed: [para('Check the \u201ctide tables\u201d before you sail.')],
+  },
+  'section-empty': {
+    options: { sectionEmpty: true },
+    config: { lint: { sectionEmpty: true } },
+    fails: [heading(2, 'Tides'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
+    fixed: [heading(2, 'Tides'), para('The tide tables list high and low water for each day.'), heading(2, 'Spring tides'), para('Spring tides come with the new and the full moon.')],
   },
   'chart-caption': {
     options: { chartCaption: true },

@@ -28,6 +28,7 @@ export const RULE_OPTIONS = {
   'emphasis-overuse': [{ key: 'maxShare', kind: 'number' }],
   'id-style': [{ key: 'idStyle', kind: 'text' }],
   typography: [{ key: 'quotes', kind: 'choice', choices: QUOTES }, { key: 'dash', kind: 'choice', choices: Object.keys(DASHES) }],
+  'section-empty': [{ key: 'sectionEmpty', kind: 'switch', choices: ['true', 'false'] }],
   'chart-caption': [{ key: 'chartCaption', kind: 'switch', choices: ['true', 'false'] }],
 };
 

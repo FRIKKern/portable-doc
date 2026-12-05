@@ -118,6 +118,7 @@
               "typography",
               "emphasis-overuse",
               "id-style",
+              "section-empty",
               "chart-caption",
               "alt-long",
               "terms"
@@ -220,6 +221,10 @@
           "minLength": 1,
           "maxLength": 200,
           "description": "The form id-style holds block ids to: kebab (setup-steps), snake (setup_steps) or a regular expression starting ^ and ending $, with no repeated group that repeats; lint --fix renames ids to kebab or snake and moves the links to them."
+        },
+        "sectionEmpty": {
+          "type": "boolean",
+          "description": "true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as \"## Troubleshooting\" then \"## FAQ\"; the strict profile sets it. Off when unset."
         },
         "chartCaption": {
           "type": "boolean",
@@ -544,6 +549,7 @@
           "typography",
           "emphasis-overuse",
           "id-style",
+          "section-empty",
           "chart-caption",
           "alt-long",
           "terms"
