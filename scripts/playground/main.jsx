@@ -20,6 +20,7 @@ import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { canRegrade, headingsOf, moveSection, regradeHeading } from './outline.js';
 import { outlineSizes, summaryLine } from './outline-sizes.js';
 import { contentsOf } from './contents.js';
+import { CONTENTS_DEPTH, CONTENTS_DEPTHS, contentsButton, contentsState, insertContents, refreshContents } from './toc-button.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
@@ -460,6 +461,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  // The Contents button's depth for a new toc block (1 to 4).
+  const [tocDepth, setTocDepth] = useState(CONTENTS_DEPTH);
   // Scroll sync: the JSON and the Render preview keep the same top-level block at their tops, and a click
   // in the preview or a caret move in the editor picks that block in both. The toolbar turns it off, kept per viewer.
   const [syncOn, setSyncOn] = useState(() => readSync(pageStorage()));
@@ -1257,6 +1260,18 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
     setExampleId('');
     setStatus(`Added a ${example.label} block.`);
   };
+  // The Contents button: a toc block added at the caret, or a stale one refreshed, as toc --write builds it,
+  // put in through the browser's own edit so Undo takes it back in one step.
+  const contents = useMemo(() => contentsState(settled), [settled]);
+  const contentsNow = contentsButton(contents);
+  const doContents = () => {
+    const area = editor.current;
+    if (!area || editingMarkdown) return;
+    const done = contents === 'stale' ? refreshContents(area.value) : insertContents(area.value, area.selectionStart, tocDepth);
+    if (done.error) return setStatus(`Cannot change the contents: ${done.error}.`);
+    replaceRange(area, done.start, done.end, done.replacement);
+    setStatus(done.status);
+  };
   // Use current names: each field stored under an old name moved to its current one, through the typed way.
   const useCurrentNames = () => {
     const named = currentNamesIn(text);
@@ -1301,7 +1316,16 @@ function App({ examples, initial, startSettings, startFlavor, startCite, startSl
             <option value="dark">Dark</option>
           </select>
         </label>
+        <span className="pg-pick">
+          <button type="button" data-state="contents" title={contentsNow.title} disabled={contentsNow.disabled || editingMarkdown} onClick={doContents}>{contentsNow.label}</button>
+          {contents === 'none' ? (
+            <select value={tocDepth} title="How many heading levels a new contents block lists" aria-label="Contents depth" onChange={(event) => setTocDepth(Number(event.target.value))}>
+              {CONTENTS_DEPTHS.map((depth) => <option key={depth} value={depth}>{depth === 1 ? '1 level' : `${depth} levels`}</option>)}
+            </select>
+          ) : null}
+        </span>
         <span className="pg-status" role="status">{status}</span>
+        {contentsNow.note ? <span className="pg-hint" data-state="contents-stale">{contentsNow.note}</span> : null}
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
             Replaced your doc. <button type="button" className="pg-show" title="Put back the doc this one replaced" onClick={undoReplace}>Undo</button>
