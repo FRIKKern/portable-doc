@@ -183,6 +183,20 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // An action (a button) as a link of its label, as Slack and Discord write links; its label alone when its address is not http, https or mailto.
+    case 'action': {
+      const label = plain(str(b.label));
+      const url = emailHref(str(b.href));
+      return url === null || label === '' ? f.esc(label) : f.link(f.url(url), f.esc(label));
+    }
+    // Columns one after the other, each block written as it is alone, so a card's action stays a link.
+    case 'columns': return asList(b.columns).flatMap((col) => asList(col)).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '').join('\n\n');
+    // A card as plain text writes it, but each action in it a link, as it is written alone.
+    case 'card': {
+      const slots = isMap(b.slots) ? b.slots : {};
+      const acts = asList(slots.action).map((c) => nestedText(block(f, c, depth + 1)));
+      return [asText(f, { ...b, slots: { ...slots, action: [] } }), ...acts].filter((k) => k !== '').join('\n\n');
+    }
     case 'heatmap': {
       // Its numbers as an aligned grid in a fence, a wide character two columns (heatmapTable, tableOut).
       const t = heatmapTable(b);

@@ -32,6 +32,10 @@ const S = {
   tasks: `margin:0 0 24px;padding-left:0;list-style:none;font-family:${FONT};color:${INK};line-height:1.7`,
   quote: `margin:22px 0;padding:2px 0 2px 16px;border-left:3px solid ${ACCENT};color:${INK};font-size:19px;font-style:italic`,
   link: `color:${ACCENT};text-decoration:underline`,
+  // An action's button: a link a mail app shows as one, filled for a primary action, outlined for any other.
+  button: `display:inline-block;padding:10px 20px;border:1px solid ${ACCENT};border-radius:4px;font-family:${FONT};font-size:16px;font-weight:600;line-height:1.2;text-decoration:none`,
+  primary: `background:${ACCENT};color:#ffffff`,
+  secondary: `background:#ffffff;color:${ACCENT}`,
   code: `background:${TINT};padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:0.88em`,
   pre: `margin:0 0 16px;padding:12px 16px;background:${TINT};border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:14px;line-height:1.5;white-space:pre-wrap;color:${INK}`,
   hr: `border:none;border-top:1px solid ${RULE};margin:30px 0 26px`,
@@ -186,12 +190,14 @@ function image(b) {
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
 
-// An action: a link of its label, as the page's button is; its label alone when the address is not http, https or mailto.
+// An action: a link of its label styled as the page's button, filled when its priority is primary, else
+// outlined; its label alone when the address is not http, https or mailto, never a button with nowhere to go.
 function action(b) {
   const label = escapeHtml(str(b.label).trim());
   if (label === '') return '';
   const href = emailHref(str(b.href));
-  return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${S.link}">${label}</a>`);
+  const style = `${S.button};${b.priority === 'primary' ? S.primary : S.secondary}`;
+  return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${style}">${label}</a>`);
 }
 
 // Paper links as the page's list of them: its title as a heading, its description, then each paper's

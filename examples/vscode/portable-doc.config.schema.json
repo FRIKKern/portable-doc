@@ -136,6 +136,7 @@
               "alt-redundant",
               "link-target-mismatch",
               "hidden-characters",
+              "action-label",
               "alt-long",
               "terms"
             ]
@@ -732,6 +733,7 @@
           "alt-redundant",
           "link-target-mismatch",
           "hidden-characters",
+          "action-label",
           "alt-long",
           "terms"
         ]
