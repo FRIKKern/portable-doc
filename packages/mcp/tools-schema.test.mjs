@@ -56,6 +56,7 @@ const ERROR_CODE = TOOLS.find((t) => t.name === 'explain').schema.inputSchema.pr
 const SAMPLES = {
   apply_ops: { base: { doc: DOC, ops: [] }, with: { view: { diff: true } } },
   assets: { args: { name: ['guide/setup.json'] } },
+  bundle: { args: { name: ['guide/setup.json'], files: [[], [{ path: 'img/chart.png', data: PNG }]] } },
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   blame: { base: { versions: [{ label: 'before', doc: { blocks: DOC.blocks.slice(0, 3) } }, { label: 'after', doc: DOC }] }, args: { section: ['start'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
