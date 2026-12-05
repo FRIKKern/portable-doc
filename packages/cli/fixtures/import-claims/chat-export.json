@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Pick a cache",
+    "create_time": 1700000000.5,
+    "mapping": {
+      "root": { "id": "root", "message": null, "parent": null, "children": ["q"] },
+      "q": { "id": "q", "message": { "author": { "role": "user" }, "content": { "content_type": "text", "parts": ["Which cache should we use?"] } }, "parent": "root", "children": [] }
+    },
+    "current_node": "q"
+  }
+]
