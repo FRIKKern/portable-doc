@@ -122,6 +122,8 @@ which returns each linking place (doc, line, link words). At most 5,000 docs, ea
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
+On a code block followed by another in its list, Compare with next code block inserts after the
+second the diff block diff --as-block gives for the two.
 An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
 overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
 due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
@@ -322,7 +324,9 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
 the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+are counted, and a doc over 32 MiB gets none. On a code block followed by
+another in its list, Compare with next code block inserts after the second the
+\`diff\` block \`diff --as-block\` gives for the two. On a list of two or more items the actions
 Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
 \`find\` folds it, numbers by value; each item moves with its nested lists, marks and
 \`checked\` state, and an ordered list keeps its \`start\`. An unchecked item whose \`due:\` date, read

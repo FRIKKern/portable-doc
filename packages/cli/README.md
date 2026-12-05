@@ -1386,6 +1386,32 @@ How blocks are matched, so that a move never shows as a remove plus an add:
    others are moved. Nested blocks (`blocks`, `children`, `items`) are
    compared by position inside their block, as field changes.
 
+### Before and after as a diff block
+
+```console
+$ npx portable-doc diff --as-block old.yaml new.yaml --into guide.json --after intro
+guide.json: diff block: +1 −1, after intro
+```
+
+`--as-block` turns two versions of a config or a command into a
+`diff` block, so an upgrade guide shows the change as a rendered
+diff instead of two code blocks to compare by eye. Each side is a file inside
+the folder the command runs in, or a code block named `doc.json#block-id`.
+The two texts are diffed line by line, as `--text` diffs them, into unified
+lines (`---`, `+++`, `@@` hunks with three lines of context); the
+block's `lang` is `--language`, else the first side's code block
+language or file extension (`.yml` is `yaml`). The block prints as JSON
+on stdout and its tally, `+N −M` as the renderer shows it, on stderr.
+With `--into doc.json --after <block-id>` it is inserted after that block
+(an id or a block path) and the doc is written as `format` writes it, only
+when it still validates (else exit 1). Two sides that are the same give an
+empty diff and say so. It exits 0, or 2 for a side that is not a file inside
+the folder, not a code block, cannot be read, or is longer than 20,000 lines.
+It cannot go with the other outputs, `--rev` or `--git` (exit 2). In the
+editor, `portable-doc lsp` offers the same as the action Compare with next
+code block on a code block followed by another, inserting the diff block after
+the second.
+
 ### In git
 
 Two ways, one per path. A textconv driver lets git's own line diff run on the
@@ -4376,7 +4402,9 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+are counted, and a doc over 32 MiB gets none. On a code block followed by
+another in its list, Compare with next code block inserts after the second the
+`diff` block `diff --as-block` gives for the two. On a list of two or more items the actions
 Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
 `find` folds it, numbers by value; each item moves with its nested lists, marks and
 `checked` state, and an ordered list keeps its `start`. An unchecked item whose `due:` date, read
