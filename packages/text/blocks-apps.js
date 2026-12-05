@@ -12,6 +12,7 @@ import { texText } from './tex-text.js';
 import { obsidianEquation, obsidianOf } from './obsidian-flavor.js';
 import { mystEquation, mystOf } from './myst-flavor.js';
 import { notionOf } from './notion-flavor.js';
+import { gitlabOf } from './gitlab-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
@@ -21,59 +22,103 @@ const present = (b, k, dflt) => (b[k] == null ? dflt : str(b[k]));
 
 /* ── chat ── */
 
-function chatToolDiff(b, ctx) {
+// The readers below are shared: plain text and Markdown write through the handlers, toEmailHtml
+// (email-html.js) through the same readers, so a transcript reads alike in each.
+
+/** A chat block's status as Markdown and email label it: Approved, Rejected, Pending, Allowed, Denied, ... */
+export const chatStatusLabel = (s) => capitalize(str(s).trim() || 'pending');
+
+/** A chat-tool-diff's rows and head ({ verb, file, added, removed, rows }), or null with no rows. */
+export function chatDiffOf(b) {
   const input = isMap(b.input) ? b.input : {};
   const lines = diffLines(input);
-  if (!lines.length) return '';
-  const added = lines.filter((l) => l.op === '+').length;
-  const removed = lines.filter((l) => l.op === '-').length;
+  if (!lines.length) return null;
   // The verb follows the branch diffLines took: rows from edits or old/new strings are an Edit, else a Write.
   const edited = (Array.isArray(input.edits) && input.edits.length > 0) || (typeof input.old_string === 'string' && typeof input.new_string === 'string');
-  const verb = edited ? 'Edit' : 'Write';
-  const file = str(input.file_path);
-  const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
-  const head = `${verb} ${name}(+${added} −${removed})`;
-  const rows = lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)).join('\n');
-  return paras(head, ctx.md ? fence(rows, 'diff') : rows);
+  return {
+    verb: edited ? 'Edit' : 'Write',
+    file: str(input.file_path),
+    added: lines.filter((l) => l.op === '+').length,
+    removed: lines.filter((l) => l.op === '-').length,
+    rows: lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)),
+  };
 }
 
-function chatTodo(b, ctx) {
-  const todos = asList(b.todos);
-  const done = todos.filter((t) => isMap(t) && t.status === 'completed').length;
-  const head = `${ctx.bold('Update todos')}${todos.length ? ` · ${done}/${todos.length} done` : ''}`;
-  if (!todos.length) return paras(head, 'no items');
-  const items = todos.map((t) => {
+/** A chat-todo's items ({ content, status, active }) and how many are done. */
+export function chatTodosOf(b) {
+  const items = asList(b.todos).map((t) => {
     const m = isMap(t) ? t : {};
     const status = str(m.status) || 'pending';
     // The renderer's "→ active_form" line under an in-progress item (react blocks/chat.ts).
     const active = status === 'in_progress' && typeof m.active_form === 'string' ? nonblank(m.active_form) : '';
-    return { head: one(ctx, str(m.content) + (status === 'in_progress' ? ' (in progress)' : '')), checked: status === 'completed', body: active && `→ ${one(ctx, active)}` };
+    return { content: str(m.content), status, active };
   });
-  return paras(head, ctx.list(items, { task: true }));
+  return { items, done: items.filter((t) => t.status === 'completed').length };
 }
 
+/** A chat-question's questions ({ question, options }), leaving out one with nothing to show. */
+export const chatQuestionsOf = (b) =>
+  asList(b.questions)
+    .map((q) => (isMap(q) ? { question: str(q.question), options: asList(q.options).map(str).filter(Boolean) } : { question: '', options: [] }))
+    .filter((q) => q.question.trim() || q.options.length);
+
+export const chatThinkingLabel = (b) => (Number.isInteger(b.tokens) ? `thought for ~${b.tokens} tokens` : 'thought');
+
+function chatToolDiff(b, ctx) {
+  const d = chatDiffOf(b);
+  if (!d) return '';
+  const name = d.file.trim() ? `${ctx.md ? ctx.code(d.file) : d.file} ` : '';
+  const rows = d.rows.join('\n');
+  return paras(`${d.verb} ${name}(+${d.added} −${d.removed})`, ctx.md ? fence(rows, 'diff') : rows);
+}
+
+function chatTodo(b, ctx) {
+  const { items, done } = chatTodosOf(b);
+  const head = `${ctx.bold('Update todos')}${items.length ? ` · ${done}/${items.length} done` : ''}`;
+  if (!items.length) return paras(head, 'no items');
+  const list = items.map((t) => ({
+    head: one(ctx, t.content + (t.status === 'in_progress' ? ' (in progress)' : '')),
+    checked: t.status === 'completed',
+    body: t.active && `→ ${one(ctx, t.active)}`,
+  }));
+  return paras(head, ctx.list(list, { task: true }));
+}
+
+// Markdown: a collapsed <details> where the flavour shows HTML (gitlab), a quoted line otherwise.
 function chatThinking(b, ctx) {
-  const label = Number.isInteger(b.tokens) ? `thought for ~${b.tokens} tokens` : 'thought';
-  return ctx.md ? `*${label}*` : label;
+  const label = chatThinkingLabel(b);
+  if (!ctx.md) return label;
+  return gitlabOf(ctx) ? paras('<details><summary>Thinking</summary>', label, '</details>') : `> *${label}*`;
 }
 
+// Markdown writes an approval as one line: the tool, the summary and the outcome.
 function chatApproval(b, ctx) {
   const tool = present(b, 'tool_name', 'tool');
   const status = present(b, 'approval_status', 'pending');
-  return paras(chatHead(ctx, status === 'pending' ? `Allow ${tool}?` : tool, status), ctx.text(nonblank(b.summary)));
+  const title = status === 'pending' ? `Allow ${tool}?` : tool;
+  if (ctx.md) return ctx.start([ctx.bold(one(ctx, title)), one(ctx, nonblank(b.summary)), chatStatusLabel(status)].filter(Boolean).join(' — '));
+  return paras(chatHead(ctx, title, status), ctx.text(nonblank(b.summary)));
 }
 
 function chatQuestion(b, ctx) {
-  const questions = asList(b.questions).map((q) => {
-    const m = isMap(q) ? q : {};
-    const options = asList(m.options).map(str).filter(Boolean);
-    return { head: one(ctx, str(m.question) + (options.length ? ` (${options.join(' / ')})` : '')) };
-  }).filter((q) => q.head);
-  return paras(chatHead(ctx, 'Question', present(b, 'approval_status', 'pending')), questions.length ? ctx.list(questions) : 'no question');
+  const status = present(b, 'approval_status', 'pending');
+  const qs = chatQuestionsOf(b);
+  const head = ctx.md ? `${ctx.bold('Question')} — ${chatStatusLabel(status)}` : chatHead(ctx, 'Question', status);
+  if (!qs.length) return paras(head, 'no question');
+  // Markdown lists a question's options under it; plain text keeps them on its line.
+  const items = qs.map((q) =>
+    ctx.md
+      ? { head: one(ctx, q.question), body: q.options.length ? ctx.list(q.options.map((o) => ({ head: one(ctx, o) }))) : '' }
+      : { head: one(ctx, q.question + (q.options.length ? ` (${q.options.join(' / ')})` : '')) });
+  return paras(head, ctx.list(items));
 }
 
-const chatPlan = (b, ctx) =>
-  paras(chatHead(ctx, present(b, 'title', 'Proposed plan'), present(b, 'approval_status', 'pending')), ctx.text(nonblank(b.preview)));
+function chatPlan(b, ctx) {
+  const title = present(b, 'title', 'Proposed plan');
+  const status = present(b, 'approval_status', 'pending');
+  const head = ctx.md ? `${ctx.bold(one(ctx, title))} — ${chatStatusLabel(status)}` : chatHead(ctx, title, status);
+  return paras(head, ctx.text(nonblank(b.preview)));
+}
 
 /* ── forms: one numbered question each, its choices as boxes ── */
 

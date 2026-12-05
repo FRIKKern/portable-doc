@@ -7,6 +7,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
+import { chatDiffOf, chatQuestionsOf, chatStatusLabel, chatThinkingLabel, chatTodosOf } from './blocks-apps.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 
@@ -203,6 +204,42 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+/* ── chat: the readers plain text and Markdown write through (blocks-apps.js) ── */
+
+const esc1 = (s) => escapeHtml(str(s).replace(/\s+/g, ' ').trim());
+const chatStatus = (b) => esc1(chatStatusLabel(b.approval_status));
+const chatHead = (title, rest) => tag('p', S.p, `<strong>${title}</strong>${rest ? ` — ${rest}` : ''}`);
+const DIFF_INK = { '+': TONES.success, '-': TONES.danger };
+
+const CHAT = {
+  'chat-plan': (b) => chatHead(esc1(nonblank(b.title) || 'Proposed plan'), chatStatus(b)) + (nonblank(b.preview) ? tag('p', S.p, escapeHtml(str(b.preview).trim())) : ''),
+  'chat-todo': (b) => {
+    const { items, done } = chatTodosOf(b);
+    if (!items.length) return chatHead('Update todos', 'no items');
+    const li = (t) => tag('li', S.li, `${t.status === 'completed' ? '&#9745;' : '&#9744;'} ${esc1(t.content)}${t.status === 'in_progress' ? ' (in progress)' : ''}${t.active ? `<br>→ ${esc1(t.active)}` : ''}`);
+    return chatHead('Update todos', `${done}/${items.length} done`) + tag('ul', `${S.list};list-style:none`, items.map(li).join(''));
+  },
+  // One line: the tool, the summary and the outcome, as Markdown writes it.
+  'chat-approval': (b) => {
+    const tool = esc1(b.tool_name ?? 'tool');
+    const pending = str(b.approval_status ?? 'pending') === 'pending';
+    return chatHead(pending ? `Allow ${tool}?` : tool, [esc1(b.summary), chatStatus(b)].filter(Boolean).join(' — '));
+  },
+  'chat-question': (b) => {
+    const qs = chatQuestionsOf(b);
+    const opts = (o) => (o.length ? tag('ul', S.list, o.map((x) => tag('li', S.li, esc1(x))).join('')) : '');
+    return chatHead('Question', chatStatus(b)) + (qs.length ? tag('ul', S.list, qs.map((q) => tag('li', S.li, esc1(q.question) + opts(q.options))).join('')) : tag('p', S.p, 'no question'));
+  },
+  'chat-thinking': (b) => tag('details', S.details, tag('summary', S.summary, 'Thinking') + tag('div', S.detailsBody, escapeHtml(chatThinkingLabel(b)))),
+  'chat-tool-diff': (b) => {
+    const d = chatDiffOf(b);
+    if (!d) return '';
+    const file = d.file.trim() ? ` ${tag('code', S.code, escapeHtml(d.file))}` : '';
+    const rows = d.rows.map((r) => (DIFF_INK[r[0]] ? `<span style="color:${DIFF_INK[r[0]]}">${escapeHtml(r)}</span>` : escapeHtml(r)));
+    return tag('p', S.p, `${d.verb}${file} (+${d.added} −${d.removed})`) + tag('pre', S.pre, `<code>${rows.join('\n')}</code>`);
+  },
+};
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -210,6 +247,7 @@ function block(b, depth) {
   const type = str(b.type);
   if (type === 'heading') return heading(b, b.level);
   if (Object.hasOwn(HEADINGS, type)) return heading(b, HEADINGS[type]);
+  if (Object.hasOwn(CHAT, type)) return CHAT[type](b);
   if (LIST_TYPES.includes(type)) return list(b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
     case 'quote': case 'blockquote': case 'pullquote': return quote(b);
