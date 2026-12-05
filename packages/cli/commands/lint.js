@@ -88,6 +88,9 @@ the next heading of its level or higher is section-empty, the topmost of empty s
 With lint.codeLong true, a code or terminal block of more than lint.maxLines lines (default 60,
 10 to 2000) is code-long, named with its count and language; one in an expandable or with
 meta.full true is left alone, and --fix leaves it: show an excerpt and link to the full file.
+With lint.listSequence true, a bullet list of three or more items that reads as steps in order
+(two open on First, Then, Next or Finally, or in a meta.kind tutorial or how-to every item on a
+step verb) is list-sequence, a checklist left alone; --fix makes it a numbered list.
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -105,7 +108,7 @@ A note is read as import reads it, so block paths in the output are its imported
              heading-punctuation, alt-repeated, link-self, heading-long, link-local,
              callout-empty, list-single-item, table-wide, image-heavy,
              date-format, literal-markdown, typography, emphasis-overuse, id-style, section-empty,
-             code-long, alt-long, terms
+             code-long, list-sequence, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -118,6 +121,7 @@ A note is read as import reads it, so block paths in the output are its imported
              paragraphs, put in the team's terms, take out a word twice in a row,
              recase headings to lint.headingCase, take a heading's trailing . : ; or , off,
              make a list of one item a paragraph (its marks and id kept),
+             make a bullet list read as steps (lint.listSequence) numbered, a leading "First, " off,
              give a linked heading its anchor as its id and
              rename a tag outside lint.tags when one allowed tag is within two edits,
              write a date that reads one way only in lint.dateFormat's form,

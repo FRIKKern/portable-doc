@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "list-sequence",
               "alt-long",
               "terms"
             ]
@@ -235,6 +236,10 @@
           "minimum": 10,
           "maximum": 2000,
           "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "listSequence": {
+          "type": "boolean",
+          "description": "true to have list-sequence warn on a bullet list whose items read as steps in order (First, Then, Finally, or in a tutorial or how-to every item a step verb); lint --fix makes it a numbered list. Off when unset."
         }
       },
       "additionalProperties": false,
@@ -557,6 +562,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "list-sequence",
           "alt-long",
           "terms"
         ]
