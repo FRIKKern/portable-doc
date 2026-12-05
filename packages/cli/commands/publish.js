@@ -36,15 +36,15 @@ import { fillVars } from '../vars.js';
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>';
 export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline";
-export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to obsidian -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to notion -o <folder> [--force] [--dry-run] [--watch [--prune]]
-       portable-doc publish <folder> --to starlight -o <folder> [--force] [--dry-run] [--watch [--prune]]
+export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to obsidian -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to notion -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to starlight -o <folder> [--force] [--clean] [--dry-run] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -81,7 +81,11 @@ starlight: src/content/docs/<name>.mdx).
   --version <version>       antora: the component version (default ~, a versionless component)
   -o, --output <folder>     the site folder to write (notion: or a .zip file)
   --force                   overwrite a file publish did not write, or one changed since it wrote it
-  --dry-run                 list each file it would write; write nothing
+  --clean                   also delete each file an earlier publish wrote (as its record names it) that this one does
+                            not, and each folder that leaves empty, so a renamed or deleted doc's page goes; a file
+                            not in the record, changed since (unless --force) or reached through a symlink is kept;
+                            with no record yet, nothing is deleted (not with --watch or a .zip)
+  --dry-run                 list each file it would write, and with --clean each it would delete; write nothing
   --watch                   then watch the folder as watch does (saves within 150 ms count once) and publish each
                             saved doc again: its page, and the nav file only when the outline's order or titles
                             change; a file is written, and named, only when its bytes differ. Runs until Ctrl-C.
@@ -118,7 +122,7 @@ doc as its folder's). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -240,7 +244,7 @@ function readRecord(out, key = 'files') {
  */
 function pageKey(site, d, byFile, heads) {
   // Sorted, so flags in another order are the same options; how and where it is run is not what a page holds.
-  const opts = Object.entries(site.opts).filter(([name]) => !['output', 'force', 'dryRun', 'incremental'].includes(name)).sort(([x], [y]) => (x < y ? -1 : 1));
+  const opts = Object.entries(site.opts).filter(([name]) => !['output', 'force', 'dryRun', 'incremental', 'clean'].includes(name)).sort(([x], [y]) => (x < y ? -1 : 1));
   const links = [];
   for (const a of addresses(blocksOf(d.doc))) {
     if (!isRelative(a.href) || !/\.json$/i.test(target(a.href))) continue;
@@ -513,6 +517,7 @@ function withSitemap(site, docs, files) {
 function writeSite(site, { planned, yml }, io, manifest = null) {
   const { out, output, opts } = site;
   const record = readRecord(out);
+  const stale = opts.clean ? staleFiles(site, record, planned, yml, io) : [];
   const blocked = [];
   const had = new Map();
   for (const [rel, entry] of planned) {
@@ -531,7 +536,7 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
   for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
   if (opts.dryRun) {
     const names = [...planned.keys(), ...(yml === null ? [] : [site.ymlName])].filter((rel) => !blocked.includes(rel));
-    io.stdout(names.map((rel) => `would write ${shown(path.join(output, rel))}\n`).join(''));
+    io.stdout(names.map((rel) => `would write ${shown(path.join(output, rel))}\n`).join('') + stale.map((rel) => `would delete ${shown(path.join(output, rel))}\n`).join(''));
     return { code: blocked.length ? 1 : 0, wrote: [] };
   }
   if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), { code: 1, wrote: [] };
@@ -556,7 +561,23 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     }
     written[rel] = sha(entry.bytes);
   }
-  // A page gone (--prune) leaves the record too.
+  for (const rel of stale) {
+    try {
+      fs.unlinkSync(path.join(out, rel));
+    } catch (error) {
+      return io.stderr(`${shown(path.join(output, rel))}: cannot delete: ${writeWords(error)}\n`), { code: 2, wrote };
+    }
+    io.stderr(`${shown(path.join(output, rel))}: deleted, publish wrote it and no longer does\n`);
+    // Each folder it leaves empty goes too, up to the site folder.
+    for (let dir = path.dirname(rel); dir !== '.'; dir = path.dirname(dir)) {
+      try {
+        fs.rmdirSync(path.join(out, dir));
+      } catch {
+        break; // not empty
+      }
+    }
+  }
+  // A page gone (--prune, --clean) leaves the record too.
   for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !fs.existsSync(path.join(out, rel))) delete written[rel];
   try {
     put(RECORD, Buffer.from(`${JSON.stringify(manifest === null ? { files: written } : { files: written, pages: manifest }, null, 2)}\n`));
@@ -564,6 +585,38 @@ function writeSite(site, { planned, yml }, io, manifest = null) {
     return io.stderr(`${shown(path.join(output, RECORD))}: cannot write: ${writeWords(error)}\n`), { code: 2, wrote };
   }
   return { code: 0, wrote };
+}
+
+/**
+ * --clean: each file the record names that this publish does not write, still as publish wrote it, a plain file
+ * inside the site folder reached through no symlink. A file changed since is named and kept (--force deletes it).
+ */
+function staleFiles(site, record, planned, yml, io) {
+  const { out, output, opts } = site;
+  if (!fs.existsSync(path.join(out, RECORD))) return io.stderr(`${shown(output)}: no record of an earlier publish there, so --clean deletes nothing\n`), [];
+  const stale = [];
+  for (const [rel, hash] of Object.entries(record).sort(([x], [y]) => (x < y ? -1 : 1))) {
+    if (planned.has(rel) || (yml !== null && rel === site.ymlName)) continue;
+    const norm = path.normalize(rel);
+    if (!inside(norm) || norm === RECORD) continue; // a record naming a path outside the site folder: never followed
+    // Every step from the site folder down is a real folder, and the file itself a plain file, not a symlink.
+    const parts = norm.split(path.sep);
+    const plain = parts.every((_, i) => {
+      try {
+        const st = fs.lstatSync(path.join(out, ...parts.slice(0, i + 1)));
+        return i === parts.length - 1 ? st.isFile() : st.isDirectory();
+      } catch {
+        return false; // gone already
+      }
+    });
+    if (!plain) continue;
+    if (!opts.force && sha(fs.readFileSync(path.join(out, norm))) !== hash) {
+      io.stderr(`${shown(path.join(output, norm))}: changed since publish wrote it; not deleted (--force deletes it)\n`);
+      continue;
+    }
+    stale.push(norm);
+  }
+  return stale;
 }
 
 /**
@@ -642,6 +695,7 @@ export async function run(args, io, hooks = {}) {
   if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
   const zipped = opts.to === 'notion' && /\.zip$/i.test(opts.output);
   if (zipped && opts.watch) throw new UsageError('--watch writes a folder; publish --to notion -o <folder> --watch');
+  if (opts.clean && (opts.watch || zipped)) throw new UsageError("--clean goes with a one-time publish to a folder: not --watch (its --prune removes a deleted doc's page), nor a .zip");
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
@@ -818,6 +872,13 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder, and writes a file only
   when its bytes differ. \`--dry-run\` lists the files it would write.
+- \`--clean\` also deletes each file an earlier publish wrote, as that record
+  names it, that this one does not, and each folder that leaves empty, so a
+  renamed or deleted doc's page leaves the site. A file not in the record (a
+  team's own), one changed since (unless \`--force\`) or one reached through a
+  symlink is kept, and nothing outside the site folder is touched. With no
+  record yet it deletes nothing and says so; \`--dry-run\` lists what it would
+  delete.
 - \`--incremental\` renders again only the pages whose doc changed since the
   last publish, or whose linked doc's title or headings did, and keeps the rest
   as written; a changed option, \`portable-doc.json\` or portable-doc version

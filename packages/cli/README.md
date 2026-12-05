@@ -1236,6 +1236,13 @@ $ npx portable-doc publish content --to starlight -o site
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
   when its bytes differ. `--dry-run` lists the files it would write.
+- `--clean` also deletes each file an earlier publish wrote, as that record
+  names it, that this one does not, and each folder that leaves empty, so a
+  renamed or deleted doc's page leaves the site. A file not in the record (a
+  team's own), one changed since (unless `--force`) or one reached through a
+  symlink is kept, and nothing outside the site folder is touched. With no
+  record yet it deletes nothing and says so; `--dry-run` lists what it would
+  delete.
 - `--incremental` renders again only the pages whose doc changed since the
   last publish, or whose linked doc's title or headings did, and keeps the rest
   as written; a changed option, `portable-doc.json` or portable-doc version
