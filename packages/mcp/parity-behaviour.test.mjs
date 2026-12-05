@@ -167,6 +167,8 @@ const PAIRS = {
     tool_: (r) => ({ summary: (({ dead_links, ...rest }) => ({ ...rest, deadLinks: dead_links }))(r.summary), docs: r.docs.map(({ links_in, links_out, ...rest }) => ({ ...rest, in: links_in, out: links_out })), dead: r.dead_links.map((d) => [d.name, d.path]), orphans: r.orphans }) },
   search: { cli: ['fuel dock', site, '--json'], tool: { docs, query: 'fuel dock' }, shape: ['name', 'wrapped', 'extra: the CLI adds the blocks each section holds'],
     cli_: (r) => r.map(({ file, blocks, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.results },
+  which: { cli: ['fuel', site, '--all', '--json'], tool: { docs, words: 'fuel', limit: 10 }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map(({ path: p, ...rest }) => ({ name: base(p), ...rest })), tool_: (r) => r.matches },
   section: { cli: [GUIDE, '#fuel', '--format', 'json'], tool: { doc: guide, id: '#fuel' }, shape: ['extra: the tool adds where the section is, its words and headings'], tool_: (r) => r.blocks },
   set: { cli: ['--doc', GUIDE, 'title=Moorings'], tool: { doc: guide, set: { title: 'Moorings' } }, shape: ['wrapped'], tool_: (r) => r.doc },
   split: { cli: [GUIDE, '-o', path.join(tmp, 'parts'), '--dry-run', '--json'], tool: { doc: guide }, shape: ['name', 'extra: the CLI adds words and whether a part exists, the tool gives the parts'],

@@ -82,6 +82,15 @@ function matchOf(doc, wanted) {
   return top.score > 0 ? { ...top, title: title || heads[0]?.text || '' } : null;
 }
 
+/** The row of `doc`, known as `name`, for the query words `wanted`: { path, anchor, title, score }, or null when nothing matches. The MCP which tool ranks with it too. */
+export function whichRow(doc, wanted, name, file = name) {
+  const hit = matchOf(doc, wanted);
+  return hit && { path: name, anchor: hit.anchor, title: hit.title || path.basename(file).replace(/\.(?:json|md|markdown)$/i, ''), score: Math.round(hit.score * 100) / 100 };
+}
+
+/** Best first: the higher score, then the path. */
+export const byRank = (a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
 export async function run(args, io) {
   const { files: all, opts } = parseArgs(flags, args);
   const [words, ...given] = all;
@@ -100,10 +109,10 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const hit = matchOf(input.doc, wanted);
-    if (hit) rows.push({ path: input.name, anchor: hit.anchor, title: hit.title || path.basename(file).replace(/\.(?:json|md|markdown)$/i, ''), score: Math.round(hit.score * 100) / 100 });
+    const row = whichRow(input.doc, wanted, input.name, file);
+    if (row) rows.push(row);
   }
-  rows.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  rows.sort(byRank);
   const shownRows = rows.slice(0, opts.all ? 10 : 1);
   const where = (r) => shown(r.anchor === null ? r.path : `${r.path}#${r.anchor}`);
   if (opts.json) io.stdout(jsonText(shownRows));

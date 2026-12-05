@@ -97,6 +97,7 @@ export const EXAMPLES = {
   render: { doc: MOORINGS, format: 'markdown' },
   replace: { doc: MOORINGS, old: 'north', new: 'south' },
   related: { docs: DOCS, top: 2 },
+  which: { docs: DOCS, words: 'berths' },
   duplicates: { docs: DOCS, min_words: 5 },
   report: { docs: DOCS },
   inventory: { docs: DOCS },
