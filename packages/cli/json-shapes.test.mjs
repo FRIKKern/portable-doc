@@ -47,6 +47,12 @@ function samples({ git = false } = {}) {
 const RUNS = {
   accessibility: { args: (d) => ['accessibility', d, '--json'] },
   anchors: { args: (d) => ['anchors', d, '--json'] },
+  // b.json approved, then changed: a stale row with who approved it and when.
+  approve: { args: (d) => {
+    const b = path.join(d, 'b.json');
+    fs.writeFileSync(b, JSON.stringify({ ...JSON.parse(fs.readFileSync(b, 'utf8')), meta: { approval: { by: 'Ana', date: '2026-12-05', hash: '0'.repeat(64) } } }));
+    return ['approve', '--status', d, '--json'];
+  } },
   append: { args: (d) => ['append', `${d}/a.json`, '--under', 'Harbour notes', '--json'], stdin: '- Check the moorings\n' },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
@@ -79,6 +85,7 @@ const RUNS = {
   replace: { args: (d) => ['replace', 'Harbour', 'Haven', d, '--json'] },
   report: { args: (d) => ['report', d, '--json', '--no-config'] },
   search: { args: (d) => ['search', 'tides', d, '--json'] },
+  which: { args: (d) => ['which', 'tides', d, '--json'] },
   split: { args: (d) => ['split', `${d}/a.json`, '-o', `${d}/parts`, '--level', '1', '--dry-run', '--json'] },
   stats: { args: (d) => ['stats', d, '--json'] },
   tags: { args: (d) => ['tags', d, '--json'] },

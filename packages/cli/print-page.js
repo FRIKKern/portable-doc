@@ -2,8 +2,8 @@
 // `portable-doc render --format html --standalone --print`: the page prints (or saves as PDF) as a
 // document, not one long web page. A cover from the doc's title, meta.author and meta.date, a page
 // break before each heading of the break level or higher, no break inside a table, code block or
-// figure, page numbers in the page margin, and each web link's address after its words. All of it
-// sits under @media print, and the cover is hidden on screen, so the screen page is as without --print.
+// figure, a running header (the title and the current h2) and "page n of m" in the page margins,
+// and each web link's address after its words. All of it sits under @media print, and the cover is hidden on screen, so the screen page is as without --print.
 // It is inline CSS like the page's other styles, which the page's policy (style-src) already allows.
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,17 +31,59 @@ export function printCover(doc, title) {
   ].join('\n');
 }
 
-/** The print stylesheet: a page break before each heading of level 1 to `breakAt` (2 unless given). */
-export function printStyle(breakAt = 2) {
+// A --print-header or --print-footer template: short words with {title}, {section}, {page}, {pages} and {date}.
+const PLACES = ['title', 'section', 'page', 'pages', 'date'];
+const MAX_TEMPLATE = 200;
+
+/** The usage error a --print-header or --print-footer template makes, or null. */
+export function printTemplateError(flag, template) {
+  if (template === undefined) return null;
+  if (template.length > MAX_TEMPLATE) return `${flag} takes at most ${MAX_TEMPLATE} characters`;
+  const unknown = [...template.matchAll(/\{([^{}]*)\}/g)].find((m) => !PLACES.includes(m[1]));
+  return unknown ? `${flag} knows {title}, {section}, {page}, {pages} and {date}, not {${unknown[1]}}` : null;
+}
+
+// Words as a CSS string; quotes, backslashes, line ends and angle brackets as escapes, so no </style> is written.
+const cssString = (s) => `"${String(s).replace(/[\\"<>\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+// A template as a CSS content value: words as strings, {section} the h2 last met, {page} and {pages} counters.
+const contentOf = (template, values) => {
+  const parts = template.split(/(\{(?:title|section|page|pages|date)\})/).filter(Boolean).map((part) => {
+    if (part === '{section}') return 'string(section)';
+    if (part === '{page}') return 'counter(page)';
+    if (part === '{pages}') return 'counter(pages)';
+    if (part === '{title}' || part === '{date}') return cssString(values[part.slice(1, -1)]);
+    return cssString(part);
+  });
+  return parts.length ? parts.join(' ') : 'none';
+};
+
+/** The running header and footer: the title left and section right on top, "page n of m" below, unless templates say else. */
+function pageBoxes({ title = '', date = '', header, footer } = {}) {
+  const values = { title, date };
+  const box = (name, template) => `  @${name} { content: ${contentOf(template, values)}; font-size: 9pt; color: #555; }`;
+  const top = header === undefined ? [box('top-left', '{title}'), box('top-right', '{section}')] : [box('top-center', header)];
+  return [...top, box('bottom-center', footer ?? 'page {page} of {pages}')].join('\n');
+}
+
+/**
+ * The print stylesheet: a page break before each heading of level 1 to `breakAt` (2 unless given), and
+ * page margins with a running header and footer from `page` ({ title, date, header, footer }). Browsers
+ * without CSS paged media print the page without them; the cover page has neither.
+ */
+export function printStyle(breakAt = 2, page = {}) {
   const heads = Array.from({ length: breakAt }, (_, i) => `main h${i + 1}`).join(', ');
   return `@media screen {
   .pd-cover { display: none; }
 }
 @page {
-  margin: 2cm 2cm 2.5cm;
-  @bottom-center { content: counter(page) " / " counter(pages); font-size: 9pt; }
+  margin: 2.5cm 2cm;
+${pageBoxes(page)}
 }
 @page :first {
+  @top-left { content: none; }
+  @top-center { content: none; }
+  @top-right { content: none; }
   @bottom-center { content: none; }
 }
 @media print {
@@ -52,6 +94,7 @@ export function printStyle(breakAt = 2) {
   .pd-cover-author, .pd-cover-date { font-size: 1.2em; margin: 0.25em 0; }
   ${heads} { break-before: page; page-break-before: always; }
   h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
+  main h2 { string-set: section content(text); }
   table, pre, figure { break-inside: avoid; page-break-inside: avoid; }
   a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }
 }`;

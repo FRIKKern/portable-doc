@@ -1,0 +1,10 @@
+{
+  "description": "approve --status <folder> --json: each doc as approved, stale or unapproved, with who approved it and when", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["file", "state"],
+    "properties": {
+      "file": {"type": "string"}, "state": {"type": "string", "enum": ["approved", "stale", "unapproved"]}, "by": {"type": "string"}, "date": {"type": "string"}
+    }
+  }
+}

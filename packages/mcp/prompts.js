@@ -119,6 +119,18 @@ const CHECK_STEPS = (rounds) => [
   `Stop after ${rounds} rounds, or sooner when every doc passes or a round fixed nothing (the same problems came back). Report each problem left with its doc, path, rule and message, and why it remains.`,
 ];
 
+// The release path for a set of docs: check and fix, accessibility, drafts and overdue reviews named (never published), a summary.
+// No tool here writes a changelog entry, so the model writes the summary; it stops when clean or stuck and lists what remains.
+const PREPARE_STEPS = [
+  'Send the docs as { name, doc } entries, each name a relative .json path such as guide/setup.json.',
+  'Call `check` with doc: each doc and fix: true, and keep the doc it gives. Fix each problem left with one `apply_ops` call per doc with doc: the doc and ops: the smallest ops that fix it (ops name blocks by id). Never rewrite a block no problem names. Call `check` again; stop the rounds when every doc passes or a round fixed nothing.',
+  'Call `accessibility` with docs: the docs. For each doc under 100, fix its top items with `apply_ops` and diff: true; leave alt text you are unsure of for a person.',
+  'Call `excerpt` with docs: the docs and drafts: true; an item whose draft is true is a draft. Read each doc\'s meta for a review date that has passed. List the drafts and the docs overdue for review, and do not publish them.',
+  'Call `report` with docs: the docs and say what is left (its problems, dead links and orphans).',
+  'Write a short changelog entry for this release: the docs added or changed and what was fixed, in words a reader uses.',
+  'Stop when clean or stuck. Finish with a list of what remains: each problem with its doc, path and rule, each draft and overdue doc, and why it remains.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -215,6 +227,15 @@ export const PROMPTS = [
       { name: 'max_rounds', description: 'The most rounds of check and fix (default 3)', required: false },
     ],
     text: ({ docs, max_rounds: rounds }) => `Fix these PortableDocs so check passes on each:\n\n${docs}\n\nWork in rounds. Use the portable-doc tools in this order:\n${steps(CHECK_STEPS(/^\s*[1-9]\d?\s*$/.test(rounds ?? '') ? Number(rounds) : 3))}`,
+  },
+  {
+    name: 'prepare_release',
+    description: 'Get docs ready to publish as a version: check and apply_ops fixes, accessibility top items, drafts and overdue reviews named and held back, report, a changelog entry, then a list of what remains.',
+    arguments: [
+      { name: 'docs', description: 'The names of the docs to publish, such as guide/setup.json, guide/usage.json', required: true },
+      { name: 'version', description: 'The version being released, such as v2.4', required: true },
+    ],
+    text: ({ docs, version }) => `Get these PortableDocs ready to publish as ${version.trim().replace(/`/g, "'")}:\n\n${docs}\n\nUse the portable-doc tools in this order:\n${steps(PREPARE_STEPS)}`,
   },
 ];
 
