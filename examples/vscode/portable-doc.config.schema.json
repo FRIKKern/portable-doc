@@ -120,6 +120,7 @@
               "id-style",
               "section-empty",
               "code-long",
+              "callout-overuse",
               "alt-long",
               "terms"
             ]
@@ -235,6 +236,22 @@
           "minimum": 10,
           "maximum": 2000,
           "description": "The most lines a code or terminal block may hold before code-long warns (default 60)."
+        },
+        "calloutOveruse": {
+          "type": "boolean",
+          "description": "true to have callout-overuse warn on a section with more than lint.maxCalloutsPerSection callouts and on a doc whose callouts hold more than lint.maxCalloutShare of its words, so readers learn to skip them. Off when unset."
+        },
+        "maxCalloutsPerSection": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "The most callouts a section may hold before callout-overuse warns (default 2)."
+        },
+        "maxCalloutShare": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.9,
+          "description": "The most of a doc's words its callouts may hold before callout-overuse warns (default 0.2)."
         }
       },
       "additionalProperties": false,
@@ -557,6 +574,7 @@
           "id-style",
           "section-empty",
           "code-long",
+          "callout-overuse",
           "alt-long",
           "terms"
         ]

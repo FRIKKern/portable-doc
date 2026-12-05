@@ -5,6 +5,7 @@
 import { BUDGET_KEYS } from './budget.js';
 import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, REDACT_KEYS, SEVERITIES, TRANSLATION_KEYS, TRANSLATION_LAYOUTS, VERSIONS_KEYS } from './config.js';
 import { KIND_KEYS, SECTION_KEYS } from './kinds.js';
+import { CALLOUT_SHARE_RANGE } from './lint-callout-overuse.js';
 import { HEADING_CASES } from './lint-case.js';
 import { HEADING_WORDS_RANGE, RULES } from './lint-core.js';
 import { DATE_FORMATS } from './lint-dates.js';
@@ -85,6 +86,9 @@ export function configSchema() {
           sectionEmpty: { type: 'boolean', description: 'true to have section-empty warn on a heading with nothing under it before the next heading of its level or higher, such as "## Troubleshooting" then "## FAQ"; the strict profile sets it. Off when unset.' },
           codeLong: { type: 'boolean', description: 'true to have code-long warn on a code or terminal block of more than lint.maxLines lines, a whole file pasted in that readers scroll past; one in an expandable or with meta.full true is left alone. Off when unset.' },
           maxLines: range(10, 2000, 'The most lines a code or terminal block may hold before code-long warns (default 60).'),
+          calloutOveruse: { type: 'boolean', description: 'true to have callout-overuse warn on a section with more than lint.maxCalloutsPerSection callouts and on a doc whose callouts hold more than lint.maxCalloutShare of its words, so readers learn to skip them. Off when unset.' },
+          maxCalloutsPerSection: range(1, 50, 'The most callouts a section may hold before callout-overuse warns (default 2).'),
+          maxCalloutShare: { type: 'number', minimum: CALLOUT_SHARE_RANGE[0], maximum: CALLOUT_SHARE_RANGE[1], description: 'The most of a doc\'s words its callouts may hold before callout-overuse warns (default 0.2).' },
           dateFormat: { enum: Object.keys(DATE_FORMATS), description: 'The form date-format holds dates in a doc\'s words to: iso 2026-12-04, long 4 December 2026, us-long December 4, 2026, dmy 04/12/2026, dmy-dot 04.12.2026 or mdy 12/04/2026; off when unset.' },
           quotes: { enum: QUOTES, description: 'The quotes typography holds a doc to: curly (\u201c \u201d, \u00ab \u00bb or \u201e \u201c by meta.lang), straight, or any (its spacing and dash checks only); the rule is off when unset.' },
           dash: { enum: Object.keys(DASHES), description: 'The dash typography writes for -- or --- between words: en (\u2013, the default) or em (\u2014).' },
