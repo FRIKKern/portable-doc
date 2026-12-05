@@ -8,7 +8,11 @@ import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
+import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
+import { docLang, routeCaption, routeStats } from './route-stats.js';
 import { texText } from './tex-text.js';
+import { groupedTaskWords, taskChecked, taskGroups, taskMomentum } from './blocks-apps.js';
+import { HEAT_TURNED, heatmapTable } from './blocks-data.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -25,6 +29,7 @@ const S = {
   p: `margin:0 0 16px;font-family:${FONT};font-size:17px;line-height:1.55;color:${INK}`,
   list: `margin:0 0 24px;padding-left:24px;font-family:${FONT};color:${INK};line-height:1.7`,
   li: 'margin:4pt 0 0',
+  tasks: `margin:0 0 24px;padding-left:0;list-style:none;font-family:${FONT};color:${INK};line-height:1.7`,
   quote: `margin:22px 0;padding:2px 0 2px 16px;border-left:3px solid ${ACCENT};color:${INK};font-size:19px;font-style:italic`,
   link: `color:${ACCENT};text-decoration:underline`,
   code: `background:${TINT};padding:1px 5px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:0.88em`,
@@ -189,6 +194,20 @@ function action(b) {
   return tag('p', S.p, href === null ? label : `<a href="${escapeHtml(href)}" style="${S.link}">${label}</a>`);
 }
 
+// Paper links as the page's list of them: its title as a heading, its description, then each paper's
+// title, a link when its address is http, https or mailto, with its description and why it matters.
+function paperLinks(b) {
+  const items = paperLinkRefs(b).map(({ href, title, description, reason }) => {
+    const to = emailHref(href);
+    const head = to === null ? escapeHtml(title) : `<a href="${escapeHtml(to)}" style="${S.link}">${escapeHtml(title)}</a>`;
+    const rest = [description, reason && `Why it matters: ${reason}`].filter(Boolean).map(escapeHtml).join(' ');
+    return tag('li', S.li, `<span>${head}${rest ? ` — ${rest}` : ''}</span>`);
+  });
+  if (!items.length) return '';
+  const intro = nonblank(b.description) ? tag('p', S.p, escapeHtml(nonblank(b.description))) : '';
+  return tag('h2', S.h2, escapeHtml(paperLinksTitle(b))) + intro + tag('ul', S.list, items.join(''));
+}
+
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
 const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
@@ -201,6 +220,45 @@ function table(b) {
   const thead = head.length ? `<thead><tr>${head.map((c) => cell('th', S.th, c, ' align="left"')).join('')}</tr></thead>` : '';
   const tbody = `<tbody>${rows.map((r) => `<tr>${rowCells(r).map((c) => cell('td', S.td, c)).join('')}</tr>`).join('')}</tbody>`;
   return tag('table', S.table, thead + tbody, ' role="presentation"');
+}
+
+/**
+ * A heatmap as its numbers, never its colours: a table with the column labels over the values, each
+ * row's label first, and with marginals each row's total and a Σ row of column totals (heatmapTable).
+ */
+function heatmap(b) {
+  const t = heatmapTable(b);
+  if (!t) return '';
+  const label = (i) => i === 0 && t.gutter;
+  const th = (s, i) => tag('th', S.th, escapeHtml(s), label(i) ? ' align="left"' : ' align="right"');
+  const td = (s, i) => (label(i) ? tag('th', `${S.td};font-weight:600`, escapeHtml(s), ' align="left" scope="row"') : tag('td', S.td, escapeHtml(s), ' align="right"'));
+  const rows = t.body.map((r) => `<tr>${r.map(td).join('')}</tr>`).join('');
+  const note = t.turned ? tag('p', S.p, escapeHtml(HEAT_TURNED)) : '';
+  return note + tag('table', S.table, `<thead><tr>${t.head.map(th).join('')}</tr></thead><tbody>${rows}</tbody>`);
+}
+
+/**
+ * A task board or list's stored snapshot (never a query): the list's title and counts, then each
+ * status as a bold label and count over its tasks, each ticked (☑) when done, else a box (☐).
+ */
+function taskBlock(b) {
+  const list = b.type !== 'task-board';
+  const groups = taskGroups(b.snapshot);
+  const title = list ? nonblank(b.title) : '';
+  const head = title === '' ? '' : tag('p', S.p, `<strong>${escapeHtml(title)}</strong>`);
+  if (!groups.length) return head + tag('p', S.p, 'No tasks yet.');
+  const counts = list ? tag('p', S.p, escapeHtml(taskMomentum(groups.flatMap((g) => g.rows)))) : '';
+  const items = (rows) => rows.map((r) => tag('li', S.li, `${taskChecked(r) ? '☑' : '☐'} ${escapeHtml(groupedTaskWords(r, { phase: list }))}`)).join('');
+  return head + counts + groups.map(({ label, rows }) => tag('p', S.p, `<strong>${escapeHtml(label)}</strong> (${rows.length})`) + tag('ul', S.tasks, items(rows))).join('');
+}
+
+// A route as plain text has it (route-stats.js): its caption, then its stats as a two-column table.
+// The map is dropped: a mail app draws no track, and the polyline is never written nor made a link.
+let lang = 'en';
+function route(b) {
+  const caption = routeCaption(b);
+  const rows = routeStats(b, lang).map(([k, v]) => `<tr>${tag('td', S.td, escapeHtml(k))}${tag('td', S.td, escapeHtml(v))}</tr>`);
+  return (caption ? tag('p', S.p, escapeHtml(caption)) : '') + (rows.length ? tag('table', S.table, `<tbody>${rows.join('')}</tbody>`, ' role="presentation"') : '');
 }
 
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
@@ -222,7 +280,11 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    case 'heatmap': return heatmap(b);
     case 'action': return action(b);
+    case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
+    case 'paper-links': return paperLinks(b);
+    case 'route': return route(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
@@ -233,5 +295,7 @@ const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join(''
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  // The doc's meta.lang, for the separators of a route's numbers, at any depth.
+  lang = docLang(doc);
   return `<div style="${S.column}">${blocks(list, 0)}</div>`;
 }

@@ -15,7 +15,7 @@ import { loadTools } from './tools.js';
 //   - a tool whose name has an underscore, such as apply_ops, is always in backticks.
 
 const DOC = '{"blocks":[]}';
-const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: DOC }, review_doc: { doc: DOC }, translate_doc: { doc: DOC, language: 'Norwegian' }, summarize_doc: { doc: DOC }, edit_section: { doc: DOC, section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: DOC }, reorganise_docs: { goal: 'One folder per topic', docs: 'notes/a.json, notes/b.json' }, release_notes: { audience: 'people who use the API', since: 'v2.3' }, fix_check: { docs: 'a.json' } };
+const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: DOC }, review_doc: { doc: DOC }, translate_doc: { doc: DOC, language: 'Norwegian' }, summarize_doc: { doc: DOC }, edit_section: { doc: DOC, section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: DOC }, reorganise_docs: { goal: 'One folder per topic', docs: 'notes/a.json, notes/b.json' }, release_notes: { audience: 'people who use the API', since: 'v2.3' }, fix_check: { docs: 'a.json' }, prepare_release: { docs: 'a.json', version: 'v2.4' } };
 const STEP = /^\d+\. /;
 const ARG = /(?<![\w.#/:-])([a-z][a-z0-9_]*): (?:"[^"]*"|[^\s,;]+)/g;
 const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g;
@@ -80,7 +80,7 @@ test('every prompt names only tools in tools/ and arguments in their inputSchema
 test('no skip-pass: every prompt names a tool, and the arguments the prompts name are read', () => {
   for (const { name } of PROMPTS) assert.ok(mentions(textOf(name)).some((m) => m.tool && !m.arg), `${name} names a tool`);
   const read = new Set(PROMPTS.flatMap(({ name }) => mentions(textOf(name)).filter((m) => m.arg).map((m) => `${name} ${m.tool} ${m.arg}`)));
-  for (const pair of ['write_doc render format', 'fix_doc find text', 'fix_doc apply_ops diff', 'review_doc stats readability', 'translate_doc strings action', 'translate_doc strings file', 'translate_doc section id', 'summarize_doc section id', 'edit_section section id', 'make_accessible lint fix', 'make_accessible get key', 'reorganise_docs move_section section', 'reorganise_docs split level', 'reorganise_docs links check', 'release_notes diff ignore_ids', 'release_notes outline anchors', 'fix_check check doc', 'fix_check explain errors', 'fix_check apply_ops ops']) {
+  for (const pair of ['write_doc render format', 'fix_doc find text', 'fix_doc apply_ops diff', 'review_doc stats readability', 'translate_doc strings action', 'translate_doc strings file', 'translate_doc section id', 'summarize_doc section id', 'edit_section section id', 'make_accessible lint fix', 'make_accessible get key', 'reorganise_docs move_section section', 'reorganise_docs split level', 'reorganise_docs links check', 'release_notes diff ignore_ids', 'release_notes outline anchors', 'fix_check check doc', 'fix_check explain errors', 'fix_check apply_ops ops', 'prepare_release check fix', 'prepare_release accessibility docs', 'prepare_release excerpt drafts', 'prepare_release report docs']) {
     assert.ok(read.has(pair), `reads ${pair}; read: ${[...read].join(', ')}`);
   }
 });

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
+import { affectedDocs, affectedLines } from '../check-affected.js';
 import { changedDocs, mergeBase, stagedDocs } from '../changed-docs.js';
 import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
@@ -22,6 +23,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
+import { titleOf } from '../lint-heading-title.js';
 import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
 import { ndjsonWriter } from '../ndjson.js';
@@ -38,11 +40,13 @@ import { UsageError, configFrom, jsonText, parseArgs, parseDoc, read, sameFile, 
 import { shown } from '../words.js';
 import { RULES } from '../lint-core.js';
 import { imageSizeProblems, sizedImages } from '../image-size-check.js';
-import { localImageBytes, localImageSize } from '../lint-image-file.js';
+import { hasMasterRef, masterProblems } from '../master-ref.js';
+import { localCaptionsText, localImageBytes, localImageSize } from '../lint-image-file.js';
 import { limitsOf } from '../lint-table-image.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { isRelative, missingLinks } from './links.js';
 import { isStub } from '../links-create-missing.js';
+import { approvalProblems, approvalsOf } from '../approval.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -52,6 +56,7 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
+             [--affected <ref> [--verbose]]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
@@ -62,6 +67,8 @@ And image-size when a doc sets the width of a local image: each image or figure 
 the doc's folder, has a ratio over 2% off the declared one or is under half its declared width.
 And vars when portable-doc.json sets vars: each {{name}} it does not define, naming the closest,
 and a link address a var would make unsafe; a var no checked doc uses is a note on stderr.
+And approval when portable-doc.json sets approvals.required: each doc a glob there takes that has
+no approval, or whose content changed since it was approved (approve records one).
 And a stubs note when a doc is a stub links --create-missing wrote (meta.stub true): a last line
 naming them, never a problem, so stubs do not hide.
 A folder stands for every .json file under it. stdin only with --stdin-filename.
@@ -100,7 +107,7 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit, --gitlab or --format markdown, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, stubs
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget, structure, image-size, vars, master, approval, stubs
   --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
   --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
            dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
@@ -126,6 +133,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            (as --baseline's) the doc did not have at the merge base, read as diff --rev reads it; a doc
            added since has only new ones. Links are judged on the folder now. A last line counts the old
            problems left. Cannot go with --since or a baseline
+  --affected <ref>  check only the docs added, changed or renamed since the merge base of <ref> and HEAD (renames
+           followed), and every doc that links to one of them or to a doc deleted or renamed away since, of those
+           the files or folders given (none: this folder) hold. Links are still judged against the whole folder.
+           Goes with --new-since and a baseline; cannot go with --staged or --since
+  --verbose  with --affected, print on stderr how many docs it checks and why each is in the set
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -151,13 +163,13 @@ ${CONFIG_HELP}
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
---staged, --since or --new-since outside a git checkout, or an unknown ref.`;
+--staged, --since, --new-since or --affected outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
-/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars) and stubs (a note, no problems). */
-export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'stubs'];
+/** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
+export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'master', 'approval', 'stubs'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -172,7 +184,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), captionsText: localCaptionsText(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc, o) => [
     ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
@@ -181,13 +193,15 @@ export const RUN = {
   structure: (file, doc, o) => (o.kinds ? structureProblems(doc, o.kinds.kinds, o.kinds.of(file)) : []),
   'image-size': (file, doc) => imageSizeProblems(blocksOf(doc), localImageSize(file)),
   vars: (file, doc, o) => (o.vars ? varsProblems(doc, o.vars) : []),
+  master: (file, doc) => masterProblems(file, doc),
+  approval: (file, doc, o) => (o?.approvals?.required(file) ? approvalProblems(doc) : []),
 };
 
 /** Whether `doc` declares the size of a local image, the only docs image-size has anything to measure in. */
 const declaresLocalSize = (doc) => sizedImages(blocksOf(doc)).some((r) => isRelative(r.src));
 
 /** The block ids of portable-doc.json's references doc, null when it names none; a doc it cannot read is a usage error. */
-function citeKeysOf(config) {
+export function citeKeysOf(config) {
   if (!config?.references) return null;
   let text;
   try {
@@ -310,7 +324,7 @@ export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
   // The reports place problems by reading each file, and --cache keys docs by file, so they cannot go with stdin.
-  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
   const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
@@ -345,7 +359,7 @@ export async function run(args, given) {
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
-  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, citeKeys: skip.has('links') ? null : citeKeysOf(c) });
+  const optionsOf = (c, lint = lintOptionsOf(opts, c)) => ({ ...lint, ignore: wanted && !opts.cache ? new Set([...lint.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lint.ignore, budget: c?.budget ? { budget: c.budget, dir: c.dir } : null, kinds: kindsOf(c), vars: c?.vars ?? null, approvals: approvalsOf(c), citeKeys: skip.has('links') ? null : citeKeysOf(c) });
   const options = optionsOf(config, lintOptions);
   // A doc in a folder whose own portable-doc.json layers over the run's is checked with that one, read once a folder;
   // --config, --no-config and stdin give every doc the run's, and so does a folder with no file at all.
@@ -372,15 +386,19 @@ export async function run(args, given) {
   // The baseline: --baseline's file, else portable-doc.json's baseline from its folder; --write-baseline sets its own.
   const baselineFile = newSince ? undefined : opts.writeBaseline ?? opts.baseline ?? (config?.baseline ? path.join(config.dir, config.baseline) : undefined);
   if (opts.pruneBaseline && baselineFile === undefined) throw new UsageError('--prune-baseline needs --baseline <file> or a baseline in portable-doc.json');
-  const since = opts.since ?? opts.newSince;
+  // --affected picks its own docs, so --new-since then only holds them against the ref.
+  const affected = opts.affected !== undefined;
+  if (affected && (opts.staged || opts.since !== undefined)) throw new UsageError(`--affected cannot go with ${opts.staged ? '--staged' : '--since'}: it picks the docs to check itself`);
+  if (opts.verbose && !affected) throw new UsageError('--verbose goes with --affected');
+  const since = opts.since ?? (affected ? undefined : opts.newSince);
   const changed = opts.staged || since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.cacheFile !== undefined && !opts.cache) throw new UsageError('--cache-file goes with --cache');
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
-  if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
-  // budget, structure and vars run only when portable-doc.json sets a budget, kinds and vars.
-  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars' };
+  if (!changed && named === undefined && ((!affected && !files.length) || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
+  // budget, structure, vars and approval run only when portable-doc.json sets a budget, kinds, vars and approvals.required.
+  const unset = { budget: !options.budget && 'budget', structure: !options.kinds && 'kinds', vars: !options.vars && 'vars', approval: !options.approvals && 'approvals' };
   const ran = CHECK_NAMES.filter((c) => !skip.has(c) && !unset[c]);
   // --rule runs only the checks that report a rule it names; each must run.
   const away = wanted && unreached(wanted, ran);
@@ -408,7 +426,18 @@ export async function run(args, given) {
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter((d) => !ownOf(d)?.excluded(d)) : [f])) : ['-'];
+  } else inputs = named === undefined ? (affected && !files.length ? ['.'] : files).flatMap((f) => (isFolder(f) ? jsonFiles(f, config).filter((d) => !ownOf(d)?.excluded(d)) : [f])) : ['-'];
+  if (affected) {
+    const got = affectedDocs(opts.affected, files, inputs);
+    base = newSince ? mergeBase(opts.newSince) : undefined;
+    const error = got.error ?? (newSince && base === undefined ? `--new-since ${shown(opts.newSince)}: no such commit in this checkout` : null);
+    if (error) {
+      io.stderr(`portable-doc check: ${error}\n`);
+      return 2;
+    }
+    inputs = got.docs.map((d) => d.file);
+    if (opts.verbose) io.stderr(affectedLines(opts.affected, got.docs));
+  }
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   // A baseline kept in a checked folder is not a doc.
   if (baselineFile !== undefined && inputs.some((f) => sameFile(f, baselineFile))) {
@@ -450,6 +479,9 @@ export async function run(args, given) {
   // image-size runs (and prints its count) only when a doc declares a local image's size, or --only or --rule names it.
   const asked = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('image-size'));
   if (!asked && !docs.some((d) => declaresLocalSize(d.doc))) checks = checks.filter((c) => c !== 'image-size');
+  // master runs (and prints its count) only when a doc holds a master-ref block, or --only or --rule names it.
+  const askedMaster = opts.onlyChecks !== undefined || (wanted && checksOf(wanted).has('master'));
+  if (!askedMaster && !docs.some((d) => hasMasterRef(d.doc))) checks = checks.filter((c) => c !== 'master');
   // stubs finds no problems: it is a last line naming the stub docs, printed only when there are some.
   const stubs = checks.includes('stubs') ? docs.filter((d) => isStub(d.doc)).map((d) => d.name) : [];
   checks = checks.filter((c) => c !== 'stubs');
@@ -464,8 +496,8 @@ export async function run(args, given) {
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
   const rowsOf = (d, check) => {
     const fresh = () => RUN[check](d.file, d.doc, d.options);
-    // image-size reads the image files, whose bytes the cache does not key on.
-    const work = () => (cache && check !== 'image-size' ? cache.problems(d, check, fresh) : fresh());
+    // image-size reads the image files, and master the master docs, whose bytes the cache does not key on.
+    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh) : fresh());
     return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
@@ -699,6 +731,18 @@ off the file's and \`image-upscaled\` when the declared width is over twice
 the file's, each naming both sizes. \`images --fix\` mends the ratio. It runs
 when a doc sets a local image's width, or when \`--only\` or \`--rule\` names
 it; \`--skip image-size\` leaves it out.
+
+A \`master-ref\` block says a doc is derived from a master doc: \`master\` its
+relative address inside the doc's folder, \`version\` the master's version it
+was made from. \`master\` reads each master and reports \`master-missing\` when
+it is not there, \`master-outside\` for an address that leaves the folder
+(\`../\`, \`/\`, a URL; never read), and \`master-outdated\` when the master's
+\`meta.version\` is newer ("derived from v2.0.0 of ./policy.json, master is now
+v4.1.0"): compared as semver when both parse, else any difference counts. It
+runs when a doc holds a master-ref, or when \`--only\` or \`--rule\` names it;
+\`--skip master\` leaves it out. \`render\` writes each one as a line "Based on
+Policy template v2.0.0" (the master's title) linking it,
+and \`links\` and \`graph\` count it as a link.
 
 \`\`\`json
 { "vars": { "product": "Acme", "version": "2.3" } }

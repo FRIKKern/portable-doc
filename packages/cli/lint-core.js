@@ -5,28 +5,47 @@
 import { footnoteBlock, footnoteMarkers, toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { altRepeatedProblems, linkSelfProblems } from './lint-alt-self.js';
+import { apiEndpointProblems } from './lint-api-endpoint.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
 import { calloutEmptyProblems, singleItemProblems } from './lint-callout-list.js';
 import { caseProblems, insecureProblems } from './lint-case.js';
+import { chartCaptionProblems } from './lint-chart-caption.js';
 import { codeLanguageProblems, headingPunctuationProblems } from './lint-code-heading.js';
+import { calloutOveruseProblems } from './lint-callout-overuse.js';
+import { codeLongProblems } from './lint-code-long.js';
+import { listSequenceProblems } from './lint-list-sequence.js';
+import { footnoteOveruseProblems } from './lint-footnote-overuse.js';
+import { titleHeadingProblems } from './lint-heading-title.js';
+import { videoCaptionsProblems } from './lint-video-captions.js';
+import { contractionProblems } from './lint-contractions.js';
+import { altRedundantProblems } from './lint-alt-redundant.js';
 import { dateProblems } from './lint-dates.js';
+import { futureTenseProblems } from './lint-future-tense.js';
 import { domainProblems } from './lint-domains.js';
 import { emphasisProblems } from './lint-emphasis.js';
+import { hiddenCharProblems } from './lint-hidden-chars.js';
 import { idStyleProblems } from './lint-id-style.js';
+import { imageFormatProblems } from './lint-image-format.js';
+import { latinProblems } from './lint-latin.js';
 import { links } from './link-list.js';
+import { linkEmptyProblems } from './lint-link-empty.js';
 import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
+import { listLeadInProblems } from './lint-list-leadin.js';
+import { linkMismatchProblems } from './lint-link-mismatch.js';
 import { literalMarkdownProblems } from './lint-literal-markdown.js';
 import { localProblems } from './lint-local.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
+import { sectionEmptyProblems } from './lint-section-empty.js';
 import { spellingProblems } from './lint-spelling.js';
 import { imageHeavyProblems, tableWideProblems } from './lint-table-image.js';
 import { tagProblems } from './lint-tags.js';
 import { termProblems } from './lint-terms.js';
+import { typographyProblems } from './lint-typography.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'date-format', 'literal-markdown', 'emphasis-overuse', 'id-style', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'tag-unknown', 'link-domain', 'code-language', 'heading-punctuation', 'alt-repeated', 'link-self', 'heading-long', 'link-local', 'callout-empty', 'list-single-item', 'table-wide', 'image-heavy', 'image-format', 'date-format', 'literal-markdown', 'typography', 'emphasis-overuse', 'id-style', 'section-empty', 'code-long', 'callout-overuse', 'chart-caption', 'list-sequence', 'list-lead-in', 'footnote-overuse', 'heading-repeats-title', 'future-tense', 'latin-abbreviations', 'api-endpoint-params', 'video-captions', 'link-empty', 'contractions', 'alt-redundant', 'link-target-mismatch', 'hidden-characters', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -148,13 +167,36 @@ export function footnoteProblems(blocks, paths, show = String) {
  * the most words a heading may hold (heading-long; the doc's title is no block, so never counted); `allowHosts` the hosts a link to a local, private or
  * file: address may still go to (link-local); `maxColumns` and `maxCellWords` a table's most columns and words in a cell
  * (table-wide); `maxKB` the most an image may weigh, `imageBytes(src)` its size in bytes or null when not weighed, a data:
- * image's decoded size when unset (image-heavy); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
+ * image's decoded size when unset (image-heavy); `imageFormat` true to name each BMP, TIFF, HEIC or HEIF image and each GIF over
+ * `maxGifKB` kilobytes, weighed by `imageBytes` or a data: image's decoded size (image-format, off unless true); `dateFormat` the form dates are written in (lint-dates.js DATE_FORMATS), each
  * date in another named, month names in `meta`.lang (date-format, off when unset); `maxShare` the most of a paragraph's
  * words that may be bold (emphasis-overuse, off when unset); `idStyle` the form block ids take, kebab, snake or an anchored
- * regular expression, each other id named (id-style, off when unset). `mark(rule)`, when
+ * regular expression, each other id named (id-style, off when unset); `quotes` and `dash` the team's quotes and
+ * dash (lint-typography.js QUOTES, DASHES), spacing, dashes and quotes set otherwise named (typography, off when quotes is unset); `sectionEmpty` true to name each heading with nothing under it
+ * before the next heading (section-empty, off unless true; a `meta`.kind index doc gives none); `codeLong` true to name each code or terminal block
+ * of more than `maxLines` lines, none in an expandable or with meta.full true (code-long, off unless true); `calloutOveruse` true to name each
+ * section of more than `maxCalloutsPerSection` callouts and a doc whose callouts hold more than `maxCalloutShare` of its words
+ * (callout-overuse, off unless true); `chartCaption` true to name each chart or diagram
+ * with no caption, unnamed series or axis labels (chart-caption, off unless true); `listSequence` true to name each bullet
+ * list that reads as steps in order (list-sequence, off unless true); `listLeadIn` true to name each list,
+ * checklist or table straight after a heading or another list or table (list-lead-in, off unless true); `footnoteOveruse` true to name each section with more than
+ * `maxNotesPerHundredWords` footnote markers per 100 words and each note of more than `maxNoteWords` words or longer than the block
+ * citing it (footnote-overuse, off unless true); `headingRepeatsTitle` true to name the first block when it is a heading that only repeats
+ * `title`, the doc's title (heading-repeats-title, off unless true); `futureTense` true to name each "will" before a verb
+ * in English text, the present reading clearer (future-tense, off unless true); `latinAbbreviations` true to name each e.g., i.e., etc., et al., cf., viz., vs. and via in
+ * English words but those in `latinKeep` (latin-abbreviations, off unless true); `contractions` use, avoid or consistent to name each
+ * contraction or written-out form other than that style asks (contractions, off when unset). Each api-endpoint block's path placeholders, params and method are
+ * checked (api-endpoint-params). `videoCaptions` true to name each video with no captions track, none with meta.silent
+ * true, and each local .vtt or .srt track `captionsText(src)` finds missing (null), empty or not parsing (video-captions, off unless true). A link to no address, "#", "#!" or
+ * javascript:void(0), or with only zero-width characters for words, is link-empty. `altRedundant` true to name each image whose alt opens on "Image of"
+ * or the like, `altRedundantAdd` and `altRedundantRemove` changing those phrases (alt-redundant, off unless true); `linkTargetMismatch` true to name each internal link
+ * whose words name another heading of its target doc than the one it goes to, `targetDoc(href)` a relative link's doc's blocks
+ * when that doc is linted with this one (link-target-mismatch, off unless true). A zero-width character, soft hyphen or bidi control in text or
+ * an id, a bidi control in code, and a Cyrillic or Greek lookalike in a Latin word are hidden-characters (a bidi control in right-to-left words
+ * or a `meta`.lang right-to-left doc, and a joiner in an emoji or another script, left alone). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, maxShare, idStyle, maxColumns, maxCellWords, maxKB, imageBytes, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, tags, meta, domains, plainLanguages, headingAbbreviations, fileName, headingMaxWords = HEADING_MAX_WORDS, allowHosts, dateFormat, quotes, dash, maxShare, idStyle, sectionEmpty, codeLong, maxLines, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, chartCaption, listSequence, listLeadIn, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, headingRepeatsTitle, title, futureTense, latinAbbreviations, latinKeep, videoCaptions, captionsText, contractions, altRedundant, altRedundantAdd, altRedundantRemove, linkTargetMismatch, targetDoc, maxColumns, maxCellWords, maxKB, imageBytes, imageFormat, maxGifKB, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -287,6 +329,8 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('table-wide');
   for (const p of imageHeavyProblems(byPath, maxKB, imageBytes, show)) out.push(p);
   mark('image-heavy');
+  for (const p of imageFormatProblems(byPath, imageFormat, maxGifKB, imageBytes, show)) out.push(p);
+  mark('image-format');
   for (const p of dateProblems(blocks, dateFormat, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
   mark('date-format');
   for (const p of literalMarkdownProblems(blocks, show)) out.push(p);
@@ -295,6 +339,43 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('emphasis-overuse');
   for (const p of idStyleProblems(blocks, idStyle, show)) out.push(p);
   mark('id-style');
+  for (const p of typographyProblems(blocks, { quotes, dash, lang: isMap(meta) ? meta.lang : undefined }, show)) out.push(p);
+  mark('typography');
+  for (const p of sectionEmptyProblems(byPath, sectionEmpty, meta, show)) out.push(p);
+  mark('section-empty');
+  for (const p of codeLongProblems(byPath, codeLong, maxLines, show)) out.push(p);
+  mark('code-long');
+  for (const p of calloutOveruseProblems(blocks, byPath, calloutOveruse, maxCalloutsPerSection, maxCalloutShare, show)) out.push(p);
+  mark('callout-overuse');
+  for (const p of chartCaptionProblems(byPath, chartCaption)) out.push(p);
+  mark('chart-caption');
+  for (const p of listSequenceProblems(blocks, listSequence, meta, show)) out.push(p);
+  mark('list-sequence');
+  for (const p of footnoteOveruseProblems(blocks, byPath, footnoteOveruse, maxNotesPerHundredWords, maxNoteWords, show)) out.push(p);
+  mark('footnote-overuse');
+  for (const p of titleHeadingProblems(blocks, headingRepeatsTitle, title, show)) out.push(p);
+  mark('heading-repeats-title');
+  for (const p of futureTenseProblems(blocks, { on: futureTense, lang: meta?.lang }, show)) out.push(p);
+  mark('future-tense');
+  for (const p of latinProblems(blocks, { latinAbbreviations, latinKeep, lang: isMap(meta) ? meta.lang : undefined }, show)) out.push(p);
+  mark('latin-abbreviations');
+  for (const p of listLeadInProblems(byPath, listLeadIn, meta)) out.push(p);
+  mark('list-lead-in');
+  for (const p of apiEndpointProblems(byPath, show)) out.push(p);
+  mark('api-endpoint-params');
+  for (const p of videoCaptionsProblems(byPath, videoCaptions, captionsText, show)) out.push(p);
+  mark('video-captions');
+  for (const p of linkEmptyProblems(blocks, show)) out.push(p);
+  mark('link-empty');
+  for (const p of contractionProblems(blocks, contractions, show)) out.push(p);
+  mark('contractions');
+  for (const p of altRedundantProblems(byPath, { altRedundant, altRedundantAdd, altRedundantRemove }, show)) out.push(p);
+  mark('alt-redundant');
+  // Vague words (here, read more) are link-vague's.
+  for (const p of linkMismatchProblems(blocks, linked, { on: linkTargetMismatch, targetDoc, skip: (l) => isVague(l.text) }, show)) out.push(p);
+  mark('link-target-mismatch');
+  for (const p of hiddenCharProblems(blocks, isMap(meta) ? meta.lang : undefined, show)) out.push(p);
+  mark('hidden-characters');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
