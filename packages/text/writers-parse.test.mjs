@@ -36,6 +36,7 @@ export const PARSE = {
   'render slides': none("a page of renderPortableDocument's HTML, a slide per section, built by commands/render.js; the HTML rows above parse that writer"),
   'render pptx': zip,
   'render mindmap': none('Mermaid mindmap text, which no parser in this repo reads: packages/text/mindmap-writer.test.mjs pins its quoting, so no doc text ends a node'),
+  'render kanban': none('an Obsidian Kanban board in Markdown, whose grammar takes any text: packages/text/kanban-writer.test.mjs pins its lanes, cards and escapes, so no doc text opens markup'),
 };
 
 /**
