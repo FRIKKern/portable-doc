@@ -46,6 +46,15 @@ test('a password holding / # ? or @, a query or ; pair password, a token used as
   assert.equal(hideUrlPassword('see https://example.com/?page=2 and https://h/x@y'), 'see https://example.com/?page=2 and https://h/x@y');
 });
 
+test('a password holding @, spaced and first ; pairs, libpq and Azure pairs and ?sig= are hidden; a port or a key name is not', () => {
+  assert.equal(hideUrlPassword(`postgres://app:p@${PASS}@db.example.com:5432/app`), 'postgres://app:(hidden)@db.example.com:5432/app');
+  assert.equal(hideUrlPassword(`Server=h; Password=${PASS};`), 'Server=h; Password=(hidden);');
+  assert.equal(hideUrlPassword(`host=h user=u password=${PASS} dbname=d`), 'host=h user=u password=(hidden) dbname=d');
+  assert.equal(hideUrlPassword(`Endpoint=sb://h/;SharedAccessKeyName=n;SharedAccessKey=${PASS}`), 'Endpoint=sb://h/;SharedAccessKeyName=n;SharedAccessKey=(hidden)');
+  assert.equal(hideUrlPassword(`AccountName=a;AccountKey=${PASS};x=1 https://h/x?sig=${PASS}&se=1`), 'AccountName=a;AccountKey=(hidden);x=1 https://h/x?sig=(hidden)&se=1');
+  assert.equal(hideUrlPassword('https://h:8443/u/@me ?access_token=(hidden)'), 'https://h:8443/u/@me ?access_token=(hidden)');
+});
+
 test('a long run of schemes and colons is read in linear time', () => {
   const MB = 1024 * 1024;
   for (const text of ['a://'.repeat(MB / 4), `x://${'u:'.repeat(MB / 2)}`, `${'a'.repeat(MB)}://${'b@'.repeat(MB / 2)}`, 'a://u:p/x,'.repeat(MB / 10), '?password='.repeat(MB / 10), ';a=b'.repeat(MB / 4)]) underBudget(1000, () => hideUrlPassword(text));

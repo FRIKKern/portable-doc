@@ -10,10 +10,11 @@ const SCHEME = /[A-Za-z0-9+.-]/;
 // Where a URL's word ends: white space, a quote or a character a written URL does not hold.
 const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
-const SHOWN_HIDDEN = /^(?:\(hidden\)|\[redacted [a-z]+\])$/;
-// A query or ;-separated pair whose name holds a secret word, and its value.
-const PAIR = /([?&;])([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
-const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api_?key|^key$|^auth$|credential/i;
+const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
+// A pair whose name holds a secret word, and its value: after ? & or ; (spaces allowed after it) or at a word's start
+// (libpq "host=h password=x", ADO "Password=x;Server=h", Azure AccountKey=, a ?sig=). Its name is bounded.
+const PAIR = /(^|[?&;\s])(\s*)([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
+const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 
 /** The secret spans of the URLs in `text`: [{ start, end }], in order, not overlapping; one shown hidden already is left out. */
 export function urlPasswords(text) {
@@ -28,6 +29,7 @@ export function urlPasswords(text) {
     let atBeforeSlash = -1;
     let lastAt = -1;
     let colonBeforeSlash = -1;
+    let lastAtBeforeSlash = -1;
     let j = at + 3;
     for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/'); j++) {
       const c = text[j];
@@ -35,11 +37,15 @@ export function urlPasswords(text) {
       else if (c === '@') {
         lastAt = j;
         if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+        if (firstSlash === -1) lastAtBeforeSlash = j;
       } else if (c === ':' && firstSlash === -1 && colonBeforeSlash === -1) colonBeforeSlash = j;
     }
     // The user part ends at the first @ before the host's first / (https://TOKEN@host/mod@v1 keeps its path); with
     // none there, at the last @ when a : comes before that / (a password holding / # ? or @).
-    const userEnd = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 ? lastAt : -1;
+    // With user:password (a : first), the last @ before the host's / ends it, so a password holding @ is hidden whole.
+    // A : before the first / that is only a port (h:8443/u/@me) is no password.
+    const portOnly = colonBeforeSlash !== -1 && atBeforeSlash === -1 && firstSlash !== -1 && /^\d+$/.test(text.slice(colonBeforeSlash + 1, firstSlash));
+    const userEnd = colonBeforeSlash !== -1 && lastAtBeforeSlash !== -1 && colonBeforeSlash < lastAtBeforeSlash ? lastAtBeforeSlash : atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 && !portOnly ? lastAt : -1;
     if (s !== at && userEnd > at + 3) {
       const colon = text.indexOf(':', at + 3);
       // The password after user:, or the whole user part when it has no : and reads as a token (a digit and 8 or more
@@ -56,9 +62,10 @@ export function urlPasswords(text) {
   PAIR.lastIndex = 0;
   const pairs = [];
   for (let m; (m = PAIR.exec(text)); ) {
-    if (!m[3] || !SECRET_PAIR.test(m[2]) || SHOWN_HIDDEN.test(m[3])) continue;
-    const start = m.index + 1 + m[2].length + 1;
-    pairs.push({ start, end: start + m[3].length });
+    // A name that names the secret (SharedAccessKeyName, PasswordFile) is not one.
+    if (!m[4] || !SECRET_PAIR.test(m[3]) || /(?:name|file|path)$/i.test(m[3]) || SHOWN_HIDDEN.test(m[4])) continue;
+    const start = m.index + m[1].length + m[2].length + m[3].length + 1;
+    pairs.push({ start, end: start + m[4].length });
   }
   if (!pairs.length) return spans;
   // Merge the two ordered lists, dropping a pair inside a user-part span.
