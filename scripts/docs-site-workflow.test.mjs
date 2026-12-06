@@ -46,7 +46,7 @@ test('runs on pull requests and pushes to main, filtered to what the site is bui
 test('grants nothing at the top and contents: read to its one job, and reads no secret or token', () => {
   assert.match(code, /^permissions: \{\}$/m);
   const jobs = code.slice(code.indexOf('\njobs:\n'));
-  assert.deepEqual([...jobs.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]), ['build']);
+  assert.deepEqual([...jobs.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]), ['docs-site']);
   assert.match(jobs, /^ {4}permissions:\n {6}contents: read\n {4}\S/m);
   assert.equal(code.match(/permissions:/g).length, 2);
   assert.doesNotMatch(code, /:\s*write\b|write-all|secrets\.|github\.token|GITHUB_TOKEN|GH_TOKEN|id-token/);

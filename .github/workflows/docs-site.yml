@@ -37,7 +37,7 @@ concurrency:
   group: docs-site-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  build:
+  docs-site:
     runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
