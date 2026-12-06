@@ -97,6 +97,16 @@ test('a go.mod imports to a callout, facts, direct and indirect requires, replac
   assert.equal(formatOf('go.mod', 'go 1.22\n').read('go 1.22\n', { name: 'svc/go.mod' }).doc.title, 'go.mod');
 });
 
+test('a replace address keeps its user and password hidden', () => {
+  const { doc } = fromGoMod('module example.com/app\n\nreplace example.com/private => https://deploy:abc123@git.example.com/private v1.0.0\n');
+  assert.ok(validate(doc).ok);
+  const row = doc.blocks.find((b) => b.type === 'table' && b.head.length === 5).rows[0];
+  assert.deepEqual(row[2], [{ type: 'code', value: `https://${HIDDEN}@git.example.com/private` }]);
+  assert.deepEqual(row[3], [{ type: 'text', value: 'v1.0.0' }]);
+  const all = JSON.stringify(doc);
+  for (const secret of ['abc123', 'deploy:']) assert.equal(all.includes(secret), false, secret);
+});
+
 test('{ } < > in paths, versions and comments stay text', () => {
   const text = '// Deprecated: <script>alert(1)</script> {{ x }}\nmodule "ex.com/<b>{x}"\nrequire ex.com/a v1<i> // {{ note }} <i>\n';
   const { doc } = fromGoMod(text);

@@ -18,8 +18,9 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
-// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else.
-const TOKEN = /\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|=(?!>))+/g;
+// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else;
+// a :// inside a run stays in it, so an address like https://user:pass@host is one word and its user hidden.
+const TOKEN = /\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|(?<=:)\/\/|\/(?!\/)|=(?!>))+/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
