@@ -52,27 +52,52 @@ function attrsOf(inside) {
   return out.length ? out : null;
 }
 
-/** Percent-decode valid %XX escapes up to a small cap without throwing; null when still changing. */
-function decodePath(src) {
-  let cur = src;
-  for (let i = 0; i < 8; i++) {
-    const next = cur.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    if (next === cur) return cur;
-    cur = next;
-  }
-  return null;
-}
+/** Percent-decode one layer of %XX escapes matching path resolution without throwing. */
+const decodeOnce = (src) => src.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
 /** A path inside the manuscript's folder: no scheme, not rooted, no `..` step (plain or percent-encoded). */
 const inFolder = (src) => {
-  if (safeImageUrl(src) === null) return false;
+  if (typeof src !== 'string' || /[<>]/.test(src) || safeImageUrl(src) === null) return false;
   const cut = src.search(/[?#]/);
   const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
-  const decoded = decodePath(raw);
-  if (decoded === null) return false;
-  const path = decoded.replace(/^\.\//, '');
-  return barePath(raw) && barePath(path) && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/?#]/).includes('..');
+  const path = decodeOnce(raw).replace(/^\.\//, '');
+  return barePath(raw) && barePath(path) && !/[<>]/.test(path) && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/?#]/).includes('..');
 };
+
+const IMAGE_DROP_FIX = 'an image is read only from a path in the manuscript folder; its words are kept';
+const imageWords = (b) => (typeof b.alt === 'string' && b.alt.trim()) || (typeof b.src === 'string' ? b.src : '');
+
+// Markdown fallback readers can also emit image blocks (e.g. HTML <img>, callout bodies, tabs, ref/angled/indented links).
+function sanitizeBlock(node, path, notices) {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) {
+    let out = null;
+    for (let j = 0; j < node.length; j++) {
+      const next = sanitizeBlock(node[j], `${path}/${j}`, notices);
+      if (next !== node[j] && !out) out = node.slice(0, j);
+      if (out) out.push(next);
+    }
+    return out ?? node;
+  }
+  if (node.type === 'image') {
+    if (inFolder(node.src)) return node;
+    notices.push({ code: MARKUA_IMAGE_DROPPED, path, fix: IMAGE_DROP_FIX });
+    return { type: 'paragraph', content: [{ type: 'text', value: imageWords(node) }] };
+  }
+  if (node.type === 'figure' && node.child?.type === 'image') {
+    if (inFolder(node.child.src)) return node;
+    notices.push({ code: MARKUA_IMAGE_DROPPED, path, fix: IMAGE_DROP_FIX });
+    return { type: 'paragraph', content: [{ type: 'text', value: imageWords(node.child) || (typeof node.caption === 'string' ? node.caption : '') }] };
+  }
+  let out = null;
+  for (const [k, v] of Object.entries(node)) {
+    if (!v || typeof v !== 'object') continue;
+    const next = sanitizeBlock(v, `${path}/${k}`, notices);
+    if (next !== v && !out) out = { ...node };
+    if (out) out[k] = next;
+  }
+  return out ?? node;
+}
 
 // Index entries {i: "x"} out of a line, scanned once: an entry ends at the first } after it.
 function dropIndex(line, found) {
@@ -167,7 +192,8 @@ export function fromMarkua(text, limits) {
     attrs = null;
     const image = IMAGE.exec(line);
     if (image) {
-      const [, alt, address] = image;
+      const [, alt, rawAddr] = image;
+      const address = rawAddr.startsWith('<') && rawAddr.endsWith('>') ? rawAddr.slice(1, -1) : rawAddr;
       if (inFolder(address)) mark({ block: { type: 'image', src: safeImageUrl(address), ...(alt.trim() ? { alt: alt.trim() } : {}) }, line: at }, at);
       else mark({ words: alt.trim() || address, line: at }, at);
       continue;
@@ -232,8 +258,8 @@ export function fromMarkua(text, limits) {
       pending = m;
       continue;
     }
-    let block = m?.block ? { ...m.block } : m ? { type: 'paragraph', content: [{ type: 'text', value: m.words }] } : x;
-    if (m?.words !== undefined) notices.push({ code: MARKUA_IMAGE_DROPPED, path: `/blocks/${blocks.length}`, line: m.line, fix: 'an image is read only from a path in the manuscript folder; its words are kept' });
+    let block = m?.block ? { ...m.block } : m ? { type: 'paragraph', content: [{ type: 'text', value: m.words }] } : sanitizeBlock(x, `/blocks/${blocks.length}`, notices);
+    if (m?.words !== undefined) notices.push({ code: MARKUA_IMAGE_DROPPED, path: `/blocks/${blocks.length}`, line: m.line, fix: IMAGE_DROP_FIX });
     if (pending) block = apply(pending, block);
     pending = null;
     if (!m && x?.type === 'paragraph' && Array.isArray(x.content)) {

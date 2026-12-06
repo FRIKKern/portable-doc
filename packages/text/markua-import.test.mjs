@@ -106,7 +106,6 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
     ['![Upper](resources/%2E%2E/secret.png)', 'Upper'],
     ['![MixedA](resources/%2e./secret.png)', 'MixedA'],
     ['![MixedB](resources/.%2e/secret.png)', 'MixedB'],
-    ['![Double](%252e%252e/secret.png)', 'Double'],
     ['![Slash](%2e%2e%2fsecret.png)', 'Slash'],
     ['![Backslash](%2e%2e%5csecret.png)', 'Backslash'],
     ['![Root](%2fetc/passwd)', 'Root'],
@@ -120,8 +119,19 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
   assert.ok(!strings(doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src' || k === 'href'));
   assert.equal(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, dropped.length);
 
-  // Legitimate percent-encoded and literal-% paths inside the folder stay images without throwing.
-  const kept = fromMarkua('![Spaced](resources/my%20map.png)\n\n![Percent](resources/100%25.png)\n\n![RawPercent](resources/100%.png)\n\n![Dots](resources/a..b.png)\n');
+  // Legitimate percent-encoded and literal-%/literal-%XX filenames inside the folder stay images without throwing.
+  const kept = fromMarkua(
+    [
+      '![Spaced](resources/my%20map.png)',
+      '![Percent](resources/100%25.png)',
+      '![RawPercent](resources/100%.png)',
+      '![Dots](resources/a..b.png)',
+      '![LitColon](file%253a.png)',
+      '![LitSlash](%252fchart.png)',
+      '![LitHex](resources/100%252e.png)',
+      '![LitDots](%252e%252e/chart.png)',
+    ].join('\n\n'),
+  );
   assert.deepEqual(validate(kept.doc), { ok: true });
   assert.deepEqual(kept.notices, []);
   assert.deepEqual(kept.doc.blocks, [
@@ -129,7 +139,47 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
     { type: 'image', src: 'resources/100%25.png', alt: 'Percent' },
     { type: 'image', src: 'resources/100%.png', alt: 'RawPercent' },
     { type: 'image', src: 'resources/a..b.png', alt: 'Dots' },
+    { type: 'image', src: 'file%253a.png', alt: 'LitColon' },
+    { type: 'image', src: '%252fchart.png', alt: 'LitSlash' },
+    { type: 'image', src: 'resources/100%252e.png', alt: 'LitHex' },
+    { type: 'image', src: '%252e%252e/chart.png', alt: 'LitDots' },
   ]);
+});
+
+test('Markdown fallback image blocks apply the same Markua folder policy everywhere', () => {
+  const md = [
+    '  ![Indent](../secret.png)',
+    "![Title](../secret.png 't')",
+    '![Angle](<../secret.png>)',
+    '<img src="../secret.png" alt="Html">',
+    '<p><img src="../secret.png" alt="HtmlP"></p>',
+    'A> Lead\nA>\nA> ![Blurb](../secret.png)',
+    '![Ref][r]\n\n[r]: ../secret.png',
+    "![Http](https://example.com/x.png 't')",
+  ].join('\n\n');
+  const { doc, notices } = fromMarkua(md);
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.ok(!strings(doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src'));
+  const hasImageBlock = (v) => (Array.isArray(v) ? v.some(hasImageBlock) : v && typeof v === 'object' ? v.type === 'image' || Object.values(v).some(hasImageBlock) : false);
+  assert.equal(hasImageBlock(doc.blocks), false);
+  const allWords = words(doc);
+  for (const label of ['Indent', 'Title', 'Angle', 'Html', 'HtmlP', 'Blurb', 'Ref', 'Http']) {
+    assert.ok(allWords.includes(label), label);
+  }
+  assert.equal(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, 8);
+
+  // Encoded Markdown-fallback variants also emit zero image blocks.
+  const enc = fromMarkua('  ![IndentEnc](%2e%2e/secret.png)\n\n<p><img src="%2e%2e/secret.png" alt="HtmlEnc"></p>\n');
+  assert.deepEqual(validate(enc.doc), { ok: true });
+  assert.equal(hasImageBlock(enc.doc.blocks), false);
+  assert.ok(!strings(enc.doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src'));
+
+  // Legitimate in-folder images parsed via Markdown fallback (e.g. inside a blurb body) remain images.
+  const validBlurb = fromMarkua('A> Lead\nA>\nA> ![Ok](./resources/a.png)\n');
+  assert.deepEqual(validate(validBlurb.doc), { ok: true });
+  assert.deepEqual(validBlurb.notices, []);
+  assert.equal(validBlurb.doc.blocks[0].type, 'callout');
+  assert.deepEqual(validBlurb.doc.blocks[0].slots.body, [{ type: 'image', src: './resources/a.png', alt: 'Ok' }]);
 });
 
 test('{ } < > in the text stay text, in paragraphs and blurbs alike', () => {
