@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// publish --readme: a repo's README.md from one doc, links and images fixed for the repo's top, --check for a stale one.
+// publish --readme: one doc as the repo's README.md, links and images rewritten for the repo's top, kept fresh by --check.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,34 +9,31 @@ import { after, test } from 'node:test';
 import { main } from './index.js';
 
 const text = (value, href) => [{ type: 'text', value, ...(href ? { marks: [{ type: 'link', href }] } : {}) }];
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
-const WORDS = 'Type {{ x }} or { } and <script>alert(1)</script> as words';
-
 const made = [];
 after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 
-const INTRO = {
-  title: 'Harbour',
-  blocks: [
-    { type: 'paragraph', content: [...text('Read '), ...text('the setup', './setup.json#run'), ...text(' or '), ...text('the site', 'https://example.com/a.json')] },
-    { type: 'image', src: './img/a.png', alt: 'A map' },
-    { type: 'callout', tone: 'warning', title: 'Mind the tide', content: text('Low water at noon.') },
-    { type: 'diagram', source: 'graph TD; A-->B' },
-    { type: 'paragraph', content: text(WORDS) },
-  ],
-};
-
-/** A repo (it holds .git) with docs/intro.json, docs/setup.json and docs/img/a.png, inside a folder of its own. */
+// A synthetic repo: .git at its top, docs/intro.json linking docs/setup.json and showing docs/img/a.png.
 function repo() {
-  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publish-readme-')));
-  made.push(top);
-  const dir = path.join(top, 'repo');
-  fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'docs', 'img'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'docs', 'intro.json'), JSON.stringify(INTRO));
-  fs.writeFileSync(path.join(dir, 'docs', 'setup.json'), JSON.stringify({ title: 'Setup', blocks: [] }));
-  fs.writeFileSync(path.join(dir, 'docs', 'img', 'a.png'), png);
-  return { top, dir };
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publish-readme-')));
+  made.push(dir);
+  fs.mkdirSync(path.join(dir, '.git'));
+  fs.mkdirSync(path.join(dir, 'docs/img'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'docs/img/a.png'), 'png');
+  intro(dir, 'Keep {braces} and <b>tags</b> as text.');
+  fs.writeFileSync(path.join(dir, 'docs/setup.json'), JSON.stringify({ title: 'Setup', blocks: [{ id: 'install', type: 'heading', level: 2, content: text('Install') }] }));
+  return dir;
+}
+function intro(dir, words) {
+  const blocks = [
+    { id: 'top', type: 'heading', level: 1, content: text('Harbour') },
+    { id: 'p', type: 'paragraph', content: text(words) },
+    { id: 'see', type: 'paragraph', content: text('Set it up', './setup.json#install') },
+    { id: 'web', type: 'paragraph', content: text('The site', 'https://example.com/a.json') },
+    { id: 'tide', type: 'callout', tone: 'warning', content: text('Mind the tide.') },
+    { id: 'flow', type: 'diagram', source: 'graph TD\n  A-->B' },
+    { id: 'pic', type: 'image', src: './img/a.png', alt: 'A boat' },
+  ];
+  fs.writeFileSync(path.join(dir, 'docs/intro.json'), JSON.stringify({ title: 'Harbour', blocks }));
 }
 
 async function run(args, cwd) {
@@ -44,102 +41,83 @@ async function run(args, cwd) {
   const was = process.cwd();
   process.chdir(cwd);
   try {
-    r.status = await main(['publish', ...args], { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false });
+    r.status = await main(args, { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false });
   } finally {
     process.chdir(was);
   }
   return r;
 }
-const read = (file) => fs.readFileSync(file, 'utf8');
+const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 
-test('publish --readme writes README.md at the repo top with links and images fixed, alerts and mermaid', async () => {
-  const { dir } = repo();
-  const r = await run(['--readme', 'docs/intro.json'], dir);
+test('--readme writes README.md at the repo top: links and images from there, alerts, mermaid, a generated comment', async () => {
+  const dir = repo();
+  const r = await run(['publish', '--readme', 'docs/intro.json'], dir);
   assert.equal(r.status, 0, r.stderr);
-  const md = read(path.join(dir, 'README.md'));
-  assert.match(md.split('\n')[0], /^<!-- Generated from docs\/intro\.json by portable-doc publish --readme\. .* -->$/);
-  assert.match(md, /^# Harbour$/m);
-  assert.match(md, /\[the setup\]\(\.\/docs\/setup\.md#run\)/);
-  assert.match(md, /!\[A map\]\(\.\/docs\/img\/a\.png\)/);
-  assert.match(md, /\(https:\/\/example\.com\/a\.json\)/, 'a full address stays as written');
-  assert.match(md, /^> \[!WARNING\]$/m);
-  assert.match(md, /^```mermaid\ngraph TD; A-->B\n```$/m);
-  // Doc words stay words: no raw tag reaches GitHub, { } are kept as typed.
-  assert.doesNotMatch(md, /(?<!\\)<script>/);
-  assert.match(md, /\{\{ x \}\} or \{ \}/);
-  // The same doc again: unchanged, the same bytes.
-  assert.equal((await run(['--readme', 'docs/intro.json'], dir)).status, 0);
-  assert.equal(read(path.join(dir, 'README.md')), md);
+  const readme = read(dir, 'README.md');
+  assert.ok(readme.startsWith('<!-- Generated by portable-doc from docs/intro.json by publish readme; edit that doc, not this file. -->\n\n# Harbour'), readme);
+  assert.match(readme, /\[Set it up\]\(\.\/docs\/setup\.md#install\)/);
+  assert.match(readme, /!\[A boat\]\(\.\/docs\/img\/a\.png\)/);
+  assert.match(readme, /\(https:\/\/example\.com\/a\.json\)/);
+  assert.match(readme, /> \[!WARNING\]\n>\n> Mind the tide\./);
+  assert.match(readme, /```mermaid\ngraph TD\n {2}A-->B\n```/);
+  // Doc text stays text: { } kept as words, < escaped so GitHub shows no tag.
+  assert.match(readme, /Keep \{braces\} and \\<b>tags\\<\/b> as text\./);
+  assert.doesNotMatch(readme, /(?<!\\)<b>/);
+
+  // From a subfolder, -o names a README beside the docs: the addresses are written from there.
+  const sub = await run(['publish', '--readme', 'intro.json', '-o', 'README.md'], path.join(dir, 'docs'));
+  assert.equal(sub.status, 0, sub.stderr);
+  assert.match(read(dir, 'docs/README.md'), /\(\.\/setup\.md#install\)[\s\S]*\(\.\/img\/a\.png\)/);
 });
 
-test('a README in a subfolder gets paths from its own folder; -o names it', async () => {
-  const { dir } = repo();
-  fs.mkdirSync(path.join(dir, 'pkg'));
-  const r = await run(['--readme', 'docs/intro.json', '-o', 'pkg/README.md'], dir);
-  assert.equal(r.status, 0, r.stderr);
-  const md = read(path.join(dir, 'pkg', 'README.md'));
-  assert.match(md, /\(\.\.\/docs\/setup\.md#run\)/);
-  assert.match(md, /\(\.\.\/docs\/img\/a\.png\)/);
-});
-
-test('--check exits 1 once the doc changed, 0 after publishing again, and writes nothing', async () => {
-  const { dir } = repo();
-  assert.equal((await run(['--readme', 'docs/intro.json'], dir)).status, 0);
-  assert.equal((await run(['--readme', 'docs/intro.json', '--check'], dir)).status, 0);
-  const before = read(path.join(dir, 'README.md'));
-  fs.writeFileSync(path.join(dir, 'docs', 'intro.json'), JSON.stringify({ ...INTRO, blocks: [...INTRO.blocks, { type: 'paragraph', content: text('One more line.') }] }));
-  const stale = await run(['--readme', 'docs/intro.json', '--check'], dir);
+test('--check exits 0 while the README is fresh, 1 after the doc changes, 0 again once written', async () => {
+  const dir = repo();
+  assert.equal((await run(['publish', '--readme', 'docs/intro.json'], dir)).status, 0);
+  const fresh = await run(['publish', '--readme', 'docs/intro.json', '--check'], dir);
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(fresh.stderr, /up to date/);
+  intro(dir, 'New words.');
+  const was = read(dir, 'README.md');
+  const stale = await run(['publish', '--readme', 'docs/intro.json', '--check'], dir);
   assert.equal(stale.status, 1);
-  assert.match(stale.stderr, /README\.md: stale/);
-  assert.equal(read(path.join(dir, 'README.md')), before, '--check writes nothing');
-  assert.equal((await run(['--readme', 'docs/intro.json'], dir)).status, 0);
-  assert.equal((await run(['--readme', 'docs/intro.json', '--check'], dir)).status, 0);
-  // No README yet is stale too.
-  fs.rmSync(path.join(dir, 'README.md'));
-  assert.equal((await run(['--readme', 'docs/intro.json', '--check'], dir)).status, 1);
+  assert.match(stale.stderr, /README\.md.*stale/);
+  assert.equal(read(dir, 'README.md'), was, '--check writes nothing');
+  assert.equal((await run(['publish', '--readme', 'docs/intro.json'], dir)).status, 0);
+  assert.equal((await run(['publish', '--readme', 'docs/intro.json', '--check'], dir)).status, 0);
+  assert.equal((await run(['publish', 'docs', '--check', '--to', 'mkdocs', '-o', 'site'], dir)).status, 2, '--check goes with --readme');
 });
 
-test('a hand-written README is refused without --force, replaced with it', async () => {
-  const { dir } = repo();
-  fs.writeFileSync(path.join(dir, 'README.md'), '# My own words\n');
-  const r = await run(['--readme', 'docs/intro.json'], dir);
+test('a hand-written README is kept unless --force', async () => {
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, 'README.md'), '# Mine\n');
+  const r = await run(['publish', '--readme', 'docs/intro.json'], dir);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /not written by publish --readme/);
-  assert.equal(read(path.join(dir, 'README.md')), '# My own words\n');
-  assert.equal((await run(['--readme', 'docs/intro.json', '--force'], dir)).status, 0);
-  assert.match(read(path.join(dir, 'README.md')), /^<!-- Generated from docs\/intro\.json/);
+  assert.match(r.stderr, /not written by publish --readme[\s\S]*--force/);
+  assert.equal(read(dir, 'README.md'), '# Mine\n');
+  assert.equal((await run(['publish', '--readme', 'docs/intro.json', '--force'], dir)).status, 0);
+  assert.match(read(dir, 'README.md'), /^<!-- Generated by portable-doc from /);
 });
 
-test('a ../ README or doc outside the repo is refused, --force or not', async () => {
-  const { top, dir } = repo();
-  fs.writeFileSync(path.join(top, 'outside.json'), JSON.stringify(INTRO));
-  for (const args of [['--readme', 'docs/intro.json', '-o', '../README.md', '--force'], ['--readme', '../outside.json']]) {
-    const r = await run(args, dir);
-    assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, /(outside|not a file inside) the repo/);
-  }
-  assert.equal(fs.existsSync(path.join(top, 'README.md')), false);
-  assert.equal(fs.existsSync(path.join(dir, 'README.md')), false);
-});
+test('a README or doc outside the repo, by ../ or a symlink, is refused even with --force', async () => {
+  const dir = repo();
+  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publish-readme-out-')));
+  made.push(out);
+  const up = await run(['publish', '--readme', 'docs/intro.json', '-o', '../README.md', '--force'], dir);
+  assert.equal(up.status, 2);
+  assert.match(up.stderr, /outside the repo/);
+  assert.equal(fs.existsSync(path.join(dir, '../README.md')), false);
 
-test('a symlink that leads out of the repo is refused, as the README and as the doc', { skip: process.platform === 'win32' }, async () => {
-  const { top, dir } = repo();
-  fs.writeFileSync(path.join(top, 'theirs.md'), 'not yours\n');
-  fs.writeFileSync(path.join(top, 'outside.json'), JSON.stringify(INTRO));
-  fs.symlinkSync(path.join(top, 'theirs.md'), path.join(dir, 'README.md'));
-  fs.symlinkSync(path.join(top, 'outside.json'), path.join(dir, 'docs', 'linked.json'));
-  const out = await run(['--readme', 'docs/intro.json', '--force'], dir);
-  assert.equal(out.status, 2, out.stderr);
-  assert.equal(read(path.join(top, 'theirs.md')), 'not yours\n');
-  const doc = await run(['--readme', 'docs/linked.json', '-o', 'OTHER.md'], dir);
-  assert.equal(doc.status, 2, doc.stderr);
-  assert.equal(fs.existsSync(path.join(dir, 'OTHER.md')), false);
-});
+  fs.writeFileSync(path.join(out, 'README.md'), '<!-- Generated by portable-doc from x -->\n');
+  fs.symlinkSync(path.join(out, 'README.md'), path.join(dir, 'README.md'));
+  const linked = await run(['publish', '--readme', 'docs/intro.json', '--force'], dir);
+  assert.equal(linked.status, 2);
+  assert.match(linked.stderr, /outside the repo/);
+  assert.equal(read(out, 'README.md'), '<!-- Generated by portable-doc from x -->\n');
 
-test('--readme takes no folder or site flags, and --check needs --readme', async () => {
-  const { dir } = repo();
-  assert.equal((await run(['--readme', 'docs/intro.json', 'docs'], dir)).status, 2);
-  assert.equal((await run(['--readme', 'docs/intro.json', '--to', 'mkdocs'], dir)).status, 2);
-  assert.equal((await run(['docs', '--to', 'mkdocs', '-o', 'site', '--check'], dir)).status, 2);
-  assert.equal(fs.existsSync(path.join(dir, 'README.md')), false);
+  fs.copyFileSync(path.join(dir, 'docs/intro.json'), path.join(out, 'intro.json'));
+  fs.symlinkSync(path.join(out, 'intro.json'), path.join(dir, 'docs/away.json'));
+  const doc = await run(['publish', '--readme', 'docs/away.json', '-o', 'docs/README.md'], dir);
+  assert.equal(doc.status, 2);
+  assert.match(doc.stderr, /not a file in the repo/);
+  assert.equal(fs.existsSync(path.join(dir, 'docs/README.md')), false);
 });

@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 143 changes · LSP link hovers, completion and renames read other docs only inside the workspace folder ([#2756](https://github.com/FRIKKern/portable-doc/pull/2756))
-- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
+- **Today** · 18 changes · import reads a Terraform module's .tf file (HCL) as a module reference doc: requirements, variables and outputs as tables A to Z (no output value shown), resources and data sources as type.name, module calls with their source; locals and provider blocks left out with one notice each ([#2827](https://github.com/FRIKKern/portable-doc/pull/2827))
+- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
+- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed

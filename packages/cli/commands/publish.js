@@ -103,13 +103,6 @@ in <Page-Name>/, as the wiki nests pages; mdbook: src/<name>.md, a folder's inde
                             each {{# of the words escaped, each local image under src/, src/SUMMARY.md: the top index
                             doc as the introduction, then a link per page in outline order nested by folder, and
                             book.toml with the top index doc's title, meta.author and meta.lang. mdbook is not run
-  --readme <doc>            write the repo's README.md (or -o <file>) from one doc, no folder and no --to: GitHub
-                            Markdown (callouts as alerts, diagrams as \`\`\`mermaid), the doc's title as its # heading, each
-                            relative link or image made to resolve from the README's folder (a link to a .json doc names
-                            its .md page), and a comment at its top naming the doc. The doc and the README must be inside
-                            the repo (the folder up from here holding .git, else this one) by real path; a README this
-                            did not write (no such comment) is replaced only with --force
-  --check                   with --readme: write nothing; exit 1 when the README differs from what would be written
   --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
   --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased);
@@ -147,6 +140,13 @@ in <Page-Name>/, as the wiki nests pages; mdbook: src/<name>.md, a folder's inde
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
                             also write the newest version's pages under its latest name (default latest/), and open
                             each older version's page with a callout linking to the same page in the newest version
+  --readme <doc>            write one doc as the repo's README (-o, default README.md at the top of the repo: the nearest
+                            folder up holding .git, else this one) in GitHub-flavoured Markdown: callouts as alerts,
+                            diagrams as mermaid fences, each relative link and image address rewritten to resolve from
+                            the README's folder (a link to a .json doc names the .md beside it), and a comment on top
+                            naming the doc. A README without that comment is kept unless --force; a doc or README
+                            outside the repo, by real path (../, a symlink), is refused
+  --check                   with --readme: write nothing; exit 1 when the README is not what --readme would write
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
@@ -158,8 +158,9 @@ without its #anchor, as Notion's import links pages; starlight: its route, /fold
 doc as its folder's; gitbook: the relative path of its page, ./page.md#anchor; vitepress: its clean
 route, /folder/page#anchor, an index doc as its folder's; azure-devops-wiki: its wiki path, /Parent/Child-Page#anchor;
 mdbook: the relative path of its chapter, ./page.md#anchor). At most 10,000 docs; nothing outside the folder is read.
-Exit: 0 written (or listed, or stopped watching, or with --check up to date), 1 a doc is invalid or a file publish did
-not write is in the way, or with --check the README is stale, 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
+Exit: 0 written (or listed, or stopped watching, or --check found the README up to date), 1 a doc is invalid, a file
+publish did not write is in the way or --check found the README stale,
+2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
 export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean', '--readme': 'readme=', '--check': 'check' };
 export const MAX_DOCS = 10000;
@@ -1064,14 +1065,5 @@ $ npx portable-doc publish content --to mdbook -o book
   newest version's pages under the latest folder (default \`latest/\`), and
   opens each older version's page with a warning callout linking to the same
   page in the newest version, when that has one.
-- \`--readme <doc>\` writes the repo's \`README.md\` (or \`-o <file>\`) from one
-  doc in GitHub Markdown: callouts as alerts, diagrams as mermaid fences, the
-  title as its \`#\` heading. Each relative link and image is made to resolve
-  from the README's folder (\`./setup.json\` in \`docs/intro.json\` becomes
-  \`./docs/setup.md\`, \`./img/a.png\` becomes \`./docs/img/a.png\`), and a
-  comment at its top names the doc. \`--check\` writes nothing and exits 1 when
-  the README is stale, for CI. A README with no such comment is replaced only
-  with \`--force\`; a doc or README outside the repo (by real path, so no
-  \`../\` or symlink out) is refused.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.`;

@@ -1114,6 +1114,13 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
+  With `site.feedback` in `portable-doc.json`, an `email` such as
+  `"docs@example.com"` or an `issueUrl` (http, https or mailto, `{title}`,
+  `{path}`, `{url}` as above and `{answer}`, each URL-encoded),
+  the page ends, before the footer, with "Was this page helpful?" and Yes and
+  No links that open the reader's own mail client or forge, prefilled; the
+  page sends nothing and runs no script, and print hides it. Its words follow
+  `meta.lang` (en, nb, de, fr, es); `meta.feedback: false` leaves it off a doc.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -1452,15 +1459,6 @@ $ npx portable-doc publish content --to mdbook -o book
   newest version's pages under the latest folder (default `latest/`), and
   opens each older version's page with a warning callout linking to the same
   page in the newest version, when that has one.
-- `--readme <doc>` writes the repo's `README.md` (or `-o <file>`) from one
-  doc in GitHub Markdown: callouts as alerts, diagrams as mermaid fences, the
-  title as its `#` heading. Each relative link and image is made to resolve
-  from the README's folder (`./setup.json` in `docs/intro.json` becomes
-  `./docs/setup.md`, `./img/a.png` becomes `./docs/img/a.png`), and a
-  comment at its top names the doc. `--check` writes nothing and exits 1 when
-  the README is stale, for CI. A README with no such comment is replaced only
-  with `--force`; a doc or README outside the repo (by real path, so no
-  `../` or symlink out) is refused.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 

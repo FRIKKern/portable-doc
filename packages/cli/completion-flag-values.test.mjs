@@ -31,7 +31,9 @@ test('bash, run with portable-doc diff --color, offers auto, always and never; r
   const script = completionScript('bash', await loadCommands());
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', '']), ['auto', 'always', 'never']);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', 'al']), ['always']);
-  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text', 'textile', 'tei']);
+  // Every format starting te, in formats.js's order; a writer file added since may be among them.
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), formatNames().filter((name) => name.startsWith('te')));
+  for (const f of ['text', 'textile', 'tei']) assert.ok(formatNames().includes(f), f);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'completion', '']), ['bash', 'zsh', 'fish', 'powershell']);
 });
 
