@@ -58,6 +58,16 @@ test('a v2.1 collection with two folders, params, a raw JSON body, a form body, 
   ]);
 });
 
+test('a secret in an unlabelled raw body, a text-labelled saved response or a variable URL is hidden too', () => {
+  const item = [{ name: 'Log in', request: { method: 'POST', url: { raw: '{{base}}/login' }, body: { mode: 'raw', raw: '{"user": "ada", "password": "raw-s3cret"}' } }, response: [{ name: 'OK', code: 200, _postman_previewlanguage: 'text', body: '{"password": "resp-s3cret"}' }] }];
+  const out = fromPostman(collection(item, { variable: [{ key: 'db', value: 'postgres://app:var-s3cret@db.example.com/app' }] }));
+  const json = JSON.stringify(out.doc);
+  for (const secret of ['raw-s3cret', 'resp-s3cret', 'var-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /\\"password\\": \\"\(hidden\)\\"/);
+  assert.match(json, /postgres:\/\/\(hidden\)@db\.example\.com\/app/);
+  assert.match(json, /\\"user\\": \\"ada\\"/);
+});
+
 test('{ } < > in the text stay text, and a long saved response is cut at 4 KB', () => {
   const { doc, notices } = fromPostman(collection([{ name: '<b>{x}</b>', request: { url: 'https://a.example/<i>{y}</i>', header: [{ key: 'X-Note', value: '<script>{z}</script>' }], body: { mode: 'raw', raw: '<p>{{ name }}</p>', options: { raw: { language: 'html' } } } }, response: [{ code: 500, body: 'e'.repeat(5000) }] }], {}, ''));
   assert.deepEqual(notices, []);

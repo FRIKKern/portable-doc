@@ -90,8 +90,9 @@ export function fromPostman(text, limits, { title } = {}) {
     for (const x of read.notices) notices.push(typeof x.path === 'string' ? { ...x, path: x.path.replace(/^\/blocks\/(\d+)/, (_, i) => `/blocks/${Number(i) + at}`) } : x);
     for (const b of read.blocks) blocks.push(b);
   }
-  // Key/value rows, each secret value hidden and a disabled one marked; charged before any row is made.
-  function pairs(label, given, valueOf = (p) => words(scalar(p.value))) {
+  // Key/value rows, each secret value hidden (and a URL's user and password in any value) and a disabled one
+  // marked; charged before any row is made.
+  function pairs(label, given, valueOf = (p) => hideUrl(words(scalar(p.value)))) {
     const rows = given.filter(isObject);
     if (!rows.length || !meter.spend((rows.length + 1) * 2 * CELL_WORK)) return;
     const made = rows.map((p) => {
@@ -151,7 +152,8 @@ export function fromPostman(text, limits, { title } = {}) {
     if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : words(scalar(p.value))));
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(lang === 'json' ? hideJson(body.raw) : body.raw, langOf(lang)));
+      // A secret JSON key is hidden whatever the body is labelled: an unlabelled or text body may hold JSON too.
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideJson(body.raw), langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -166,7 +168,7 @@ export function fromPostman(text, limits, { title } = {}) {
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
       const shown = full.length > EXAMPLE_CUT ? `${full.slice(0, EXAMPLE_CUT)}\n...` : full;
-      blocks.push(code(lang === 'json' ? hideJson(shown) : shown, lang));
+      blocks.push(code(hideJson(shown), lang));
       if (full.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
