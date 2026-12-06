@@ -97,6 +97,8 @@ test('hideSecrets hides an _authToken= or _auth= after a colon, a quoted or esca
   assert.equal(hideSecrets('env "A_SECRET=a\\"b c" run'), 'env "A_SECRET=(hidden)" run');
   assert.equal(hideSecrets('A_SECRET="a\\"b c" run'), 'A_SECRET=(hidden) run');
   assert.equal(hideSecrets('TOKEN=$(echo sec ret) NPM_TOKEN=${X:-abc def} go'), 'TOKEN=(hidden) NPM_TOKEN=(hidden) go');
+  assert.equal(hideSecrets('PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----" run'), 'PRIVATE_KEY=(hidden) run');
+  assert.equal(hideSecrets('env "PRIVATE_KEY=-----BEGIN\nabc" run'), 'env "PRIVATE_KEY=(hidden)" run');
   assert.equal(hideSecrets('cross-env API_KEY=abc,run TOKEN=abc>out'), 'cross-env API_KEY=(hidden),run TOKEN=(hidden)>out');
   // Words, not code: a description about Bearer or Authorization keeps its words.
   assert.equal(hideSecrets('Supports Bearer authentication; Authorization: required for admin'), 'Supports Bearer authentication; Authorization: required for admin');

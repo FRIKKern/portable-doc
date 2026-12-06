@@ -37,12 +37,12 @@ const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', m
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])/i;
 // A flag whose whole last word is a secret (--password, --api-key, --token), not one that only holds it (--sort-keys).
 const SECRET_FLAG = /(?:^|-)(?:api-?key|key|token|secret|client-secret|password|passwd|pass)$/i;
-// A value: double or single quoted (escapes kept inside), a $( ) or ${ } expansion, else up to a space, quote or
+// A value: double or single quoted (escapes and line breaks kept inside, a PEM key too), a $( ) or ${ } expansion, else up to a space, quote or
 // shell separator. Every alternative is linear.
-const VALUE = String.raw`"(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|\$\{[^{}\n]{0,4096}\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
+const VALUE = String.raw`"(?:[^"\\]|\\.){0,4096}"|'(?:[^'\\]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|\$\{[^{}\n]{0,4096}\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
 // "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and escapes and all.
 // A pair never starts at an escaped quote, and its value is bounded, so a run of \" is scanned once.
-const QUOTED_PAIR = /(?<!\\)(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\\n]){0,4096})\1/g;
+const QUOTED_PAIR = /(?<!\\)(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\]){0,4096})\1/g;
 // NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts); one already
 // (hidden) is left.
 const NAME_VALUE = new RegExp(String.raw`(^|[\s"'` + '`' + String.raw`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))(${VALUE})`, 'g');
