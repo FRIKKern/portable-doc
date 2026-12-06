@@ -98,17 +98,36 @@ Environment=PREFS=session=xyz DATA=${jwt} "JAR=a=1; b=2" LOGIN_SID=q1 LOG=info O
   assert.match(counted[0].fix, /^4 values that look secret/);
 });
 
-test('prefixed secret flags, a joined -p, -u user:password, a Cookie header and an Exec line in [Socket] are hidden; mkdir -p and ssh -p stay', () => {
-  const text = "[Service]\nExecStart=/usr/bin/app --api-token tok-s3cret --db-password=db-s3cret --client-secret 'cs s3cret' --pass ps-s3cret --no-password run\nExecStartPre=/usr/bin/mysql -pmy-s3cret -h db\nExecStartPost=/usr/bin/curl -u deploy:cu-s3cret -H 'Cookie: sid=ck-s3cret' https://example.com\nExecReload=/bin/mkdir -p /var/run/app && ssh -p 2222 host\n\n[Socket]\nListenStream=8080\nExecStartPre=/usr/bin/prep --access-token so-s3cret\n";
+test('every secret shape an Exec line can carry is hidden, whole values only, and plain flags stay', () => {
+  const text = [
+    '[Service]',
+    "ExecStart=/usr/bin/app --api-token t1-s3c --db-password=t2-s3c --client-secret 't3 s3c' --pass t4-s3c --no-password run --api_key t5-s3c --secret-key t6-s3c --aws-secret-access-key t7-s3c --access-key t8-s3c --passphrase t9-s3c",
+    'ExecStartPre=/usr/bin/app --password -t10-s3c "--password" "t11-s3c" --token "ab\\"t12-s3c rest" --password-file /etc/pw --pass-through x --bypass /y',
+    "ExecStartPost=/usr/bin/curl -udeploy:t13-s3c -u 'deploy:t14-s3c' -b 'sid=t15-s3c' --cookie sid=t16-s3c -H \"Authorization: Bearer t17-s3c\" -H 'Authorization: Basic t18-s3c' -H cookie:t19-s3c keep https://h",
+    "ExecReload=/usr/bin/env DB_PASS=t20-s3c AUTH=t21-s3c MYSQL_PWD=t22-s3c /bin/sh -c '/usr/bin/app --token t23-s3c'",
+    "ExecStop=/usr/bin/mysql -pt24-s3c -p'my t25-s3c' -h db",
+    'ExecStopPost=/bin/mkdir -pv /run/app && cp -pr a b && ssh -p2222 h && ssh -p 2222 h && docker run -p8080:80 -u 1000:1000 img',
+    'SetCredential=db-password:t26-s3c',
+    '',
+    '[Mount]',
+    'Options=rw,password=t27-s3c,uid=0',
+    '',
+    '[Socket]',
+    'ExecStartPre=/usr/bin/prep --access-token t28-s3c',
+  ].join('\n');
   const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
-  for (const secret of ['tok-s3cret', 'db-s3cret', 'cs s3cret', 'ps-s3cret', 'my-s3cret', 'cu-s3cret', 'ck-s3cret', 'so-s3cret']) assert.ok(!json.includes(secret), secret);
-  assert.match(json, /--no-password run/);
-  assert.match(json, /mkdir -p \/var\/run\/app && ssh -p 2222 host/);
+  for (let i = 1; i <= 28; i++) assert.ok(!json.includes(`t${i}-s3c`), `t${i}-s3c`);
+  for (const kept of ['--no-password run', '--password-file /etc/pw', '--pass-through x', '--bypass /y', 'keep https://h', 'mkdir -pv /run/app && cp -pr a b && ssh -p2222 h && ssh -p 2222 h && docker run -p8080:80 -u 1000:1000 img', 'rw,password=(hidden),uid=0', 'db-password:(hidden)', 'Authorization: Bearer (hidden)'])
+    assert.ok(json.includes(kept), kept);
 });
 
-test('one long word on an Exec line (64 KB ending in token, or tokentoken...) reads in linear time', () => {
-  for (const word of [`${'a'.repeat(65_536)}token=x`, 'token'.repeat(13_108), `--${'x-'.repeat(32_768)}token`, ` -p${'q'.repeat(65_536)}`, `${'a-'.repeat(32_768)}://`]) {
-    underBudget(50, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${word}\n`, undefined, { name: 'app.service' }));
+test('a 1 MB Exec line or Environment value of any hostile shape reads in linear time, under 100 ms', () => {
+  const MB = 1 << 20;
+  const shapes = ['eyJ-', 'eyJa.', '.eyJ', 'token', '--x-', 'a-', '=', '"', "'", '\\', 'key=', ' -u ', '--token ', 'a=1;', 'a.a.', '//', 'u:p@', '-p', 'Authorization: '];
+  for (const unit of shapes) {
+    const word = unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+    underBudget(100, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${word}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
+    underBudget(100, () => fromSystemd(`[Service]\nEnvironment=X=${word}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
   }
 });
 

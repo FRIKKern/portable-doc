@@ -1,0 +1,13 @@
+[Unit]
+Description=Every secret shape an Exec line can carry
+
+[Service]
+ExecStart=/usr/bin/app --api_key @@api-key@@ --secret-key @@client-secret@@ --aws-secret-access-key @@aws-key@@ --access-key @@npm-token@@ --passphrase @@password@@
+ExecStartPre=/usr/bin/app --password -@@flag-password@@ "--password" "@@quoted-secret@@" --token "ab\"@@raw-body-password@@ rest"
+ExecStartPost=/usr/bin/curl -udeploy:@@tap-password@@ -u 'deploy:@@plain-password@@' -b 'sid=@@cookie@@' --cookie sid=@@session-id@@ -H "Authorization: Bearer @@jwt@@" -H 'Authorization: Basic @@basic-auth@@' https://example.com
+ExecReload=/usr/bin/env DB_PASS=@@dsn-password@@ AUTH=@@response-password@@ MYSQL_PWD=@@variable-url-password@@ /bin/sh -c '/usr/bin/app --token @@query-token@@'
+ExecStop=/usr/bin/mysql -p@@github-token@@ -h db
+SetCredential=db-password:@@client-secret@@
+
+[Mount]
+Options=rw,password=@@raw-body-password@@,uid=0
