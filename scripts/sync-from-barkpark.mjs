@@ -16,6 +16,8 @@ if (positionals.length !== 1) {
   process.exit(2);
 }
 
+// Barkpark's license, recorded in SOURCE.json for THIRD-PARTY.md (scripts/third-party.test.mjs holds the two equal).
+const LICENSE = 'Apache-2.0';
 const barkpark = positionals[0];
 const source = path.join(barkpark, BARKPARK_PACK);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -34,7 +36,7 @@ for (const dir of PACK_DIRS) {
 }
 const editor = copyEditor(barkpark, root);
 const files = hashes(root);
-fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, files, editor }, null, 2)}\n`);
+fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor }, null, 2)}\n`);
 
 const after = stampId(root);
 const d = diff(before.files, all());
