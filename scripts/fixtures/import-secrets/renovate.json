@@ -1,0 +1,16 @@
+{
+  // Synthetic: every credential here is planted.
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "npmToken": "@@npm-token@@",
+  "labels": ["deps"],
+  "packageRules": [
+    { "matchPackageNames": ["acme-sdk"], "registryUrls": ["https://ci:@@dsn-password@@@registry.example.com"], "groupName": "sdk" },
+  ],
+  "hostRules": [
+    { "matchHost": "https://deploy:@@tap-password@@@npm.example.com/", "hostType": "npm", "token": "@@github-token@@" },
+    { "matchHost": "github.com", "username": "bot", "password": "@@password@@" },
+    { "matchHost": "api.example.com", "apiKey": "@@api-key@@", "authType": "Bearer" },
+    { "hostType": "docker", "encrypted": { "password": "@@jwt@@" } },
+  ],
+}
