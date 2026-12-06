@@ -36,6 +36,7 @@ import { robotsTxt, sitemapFiles, sitemapPages } from '../sitemap.js';
 import { addSearchLinks, searchFiles } from '../publish-search.js';
 import { newestPages } from './versions.js';
 import { fillVars } from '../vars.js';
+import { publishReadme } from '../publish-readme.js';
 import { MAX_ASSET_BYTES, existsInside, fileIdInside, insideFolder, isFileInside, readInside, realPath, removeInside, rmdirInside, writeInside } from '../inside-folder.js';
 
 export const order = 3.25;
@@ -54,6 +55,7 @@ export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folde
        portable-doc publish <folder> --to vitepress -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to azure-devops-wiki -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
        portable-doc publish <folder> --to mdbook -o <folder> [--force] [--dry-run] [--clean] [--watch [--prune]]
+       portable-doc publish --readme <doc> [-o <file>] [--check] [--force]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -138,6 +140,13 @@ in <Page-Name>/, as the wiki nests pages; mdbook: src/<name>.md, a folder's inde
   --latest                  mkdocs, docusaurus, hugo or docsify, with versions in portable-doc.json (see versions):
                             also write the newest version's pages under its latest name (default latest/), and open
                             each older version's page with a callout linking to the same page in the newest version
+  --readme <doc>            write one doc as the repo's README (-o, default README.md at the top of the repo: the nearest
+                            folder up holding .git, else this one) in GitHub-flavoured Markdown: callouts as alerts,
+                            diagrams as mermaid fences, each relative link and image address rewritten to resolve from
+                            the README's folder (a link to a .json doc names the .md beside it), and a comment on top
+                            naming the doc. A README without that comment is kept unless --force; a doc or README
+                            outside the repo, by real path (../, a symlink), is refused
+  --check                   with --readme: write nothing; exit 1 when the README is not what --readme would write
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
@@ -149,10 +158,11 @@ without its #anchor, as Notion's import links pages; starlight: its route, /fold
 doc as its folder's; gitbook: the relative path of its page, ./page.md#anchor; vitepress: its clean
 route, /folder/page#anchor, an index doc as its folder's; azure-devops-wiki: its wiki path, /Parent/Child-Page#anchor;
 mdbook: the relative path of its chapter, ./page.md#anchor). At most 10,000 docs; nothing outside the folder is read.
-Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
+Exit: 0 written (or listed, or stopped watching, or --check found the README up to date), 1 a doc is invalid, a file
+publish did not write is in the way or --check found the README stale,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune', '--sitemap': 'sitemap', '--base-url': 'baseUrl=', '--ext': 'ext=', '--latest': 'latest', '--tag-pages': 'tagPages', '--search': 'search', '--incremental': 'incremental', '--clean': 'clean', '--readme': 'readme=', '--check': 'check' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo', 'docsify', 'obsidian', 'notion', 'starlight', 'gitbook', 'vitepress', 'azure-devops-wiki', 'mdbook'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -394,7 +404,7 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if ((site.starlight || site.vitepress || site.mdbook) && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file ${site.starlight ? 'Astro' : site.mdbook ? 'mdBook' : 'VitePress'} would build as a page or run; not copied\n`);
+    } else if ((site.starlight || site.vitepress || site.mdbook) && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not an image file (${site.starlight ? 'Astro' : site.mdbook ? 'mdBook' : 'VitePress'} could build it as a page or run it); not copied\n`);
     else if (site.docsify || site.starlight || site.mdbook) {
       // Beside its page, at its path in the folder; Docsify, Astro and mdBook read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : site.mdbook ? 'src/' : ''}${posix(rel)}`, { from: real }]);
@@ -777,6 +787,8 @@ function withTagPages(docs, folder, given, io, tagged) {
 /** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
 export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.readme !== undefined) return publishReadme(files, opts, io);
+  if (opts.check) throw new UsageError('--check goes with --readme');
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
   if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress, azure-devops-wiki or mdbook${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
