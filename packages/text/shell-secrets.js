@@ -13,14 +13,14 @@ const ADDRESS_LAST = new Set(['dsn', 'url', 'uri', 'connection', 'conn', 'endpoi
 const SECRET_PART = ['password', 'passwd', 'passphrase', 'secret', 'apikey', 'credential'];
 // A flag that names where a secret is, or switches one off, not the secret itself.
 const NOT_A_VALUE = new Set(['file', 'path', 'dir', 'stdin', 'env', 'name', 'id', 'length', 'type', 'prompt', 'helper', 'command', 'cmd']);
-const PASS_THROUGH = new Set(['pass-through', 'passthrough', 'bypass']);
+const PASS_THROUGH = new Set(['pass-through', 'passthrough', 'bypass', 'cache-key', 'sort-key', 'partition-key', 'primary-key', 'routing-key', 'hash-key', 'range-key']);
 // An environment name whose value is a secret.
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|(?:^|_)AUTH(?:$|_)|COOKIE|SESSION|CREDENTIAL|PRIVATE|(?:^|_)SID(?:$|_)/i;
 // A header whose value is a secret.
 const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|passw|auth/i;
 // Commands whose -p is a flag of its own, never a password (mkdir -p, cp -p, ssh -p 2222, docker -p 8080:80), unless a
 // mysql-family command comes later in the same command (docker exec db mysql -pX).
-const P_FLAG = new Set(['mkdir', 'cp', 'mv', 'install', 'ln', 'rsync', 'scp', 'ssh', 'sftp', 'docker', 'podman', 'nerdctl', 'kubectl', 'git', 'tar', 'nc', 'ncat', 'socat', 'nmap', 'ping', 'ps', 'pgrep', 'pkill', 'kill', 'python', 'python3', 'node', 'npm', 'pip', 'pip3', 'uvicorn', 'gunicorn', 'patch', 'diff', 'xargs', 'touch', 'chmod', 'chown', 'mount', 'perl', 'ruby', 'java', 'sed', 'grep', 'nice', 'renice', 'taskset', 'systemd-run', 'journalctl', 'ss', 'netstat', 'lsof', 'top', 'htop', 'watch', 'du', 'df', 'ls', 'find', 'unzip']);
+const P_FLAG = new Set(['nginx', 'mkdir', 'cp', 'mv', 'install', 'ln', 'rsync', 'scp', 'ssh', 'sftp', 'docker', 'podman', 'nerdctl', 'kubectl', 'git', 'tar', 'nc', 'ncat', 'socat', 'nmap', 'ping', 'ps', 'pgrep', 'pkill', 'kill', 'python', 'python3', 'node', 'npm', 'pip', 'pip3', 'uvicorn', 'gunicorn', 'patch', 'diff', 'xargs', 'touch', 'chmod', 'chown', 'mount', 'perl', 'ruby', 'java', 'sed', 'grep', 'nice', 'renice', 'taskset', 'systemd-run', 'journalctl', 'ss', 'netstat', 'lsof', 'top', 'htop', 'watch', 'du', 'df', 'ls', 'find', 'unzip']);
 const MYSQL = new Set(['mysql', 'mysqldump', 'mysqladmin', 'mysqlimport', 'mysqlshow', 'mariadb', 'mariadb-dump', 'mariadb-admin', 'sshpass']);
 // A -p value that is a flag cluster (-pv, -pr) or a port (-p2222, -p 8080:80, -p 53/udp), never a password.
 const P_SAFE_VALUE = /^(?:[A-Za-z]{1,3}|\d+(?::\d+){0,2}(?:\/\w+)?)$/;
@@ -42,7 +42,7 @@ const WRAPPERS = /^(?:env|exec|sudo|nohup|doas|nice|timeout|flock|chroot|setsid|
 /** Whether `name` (a flag with its dashes taken off) carries a secret value. */
 export function secretFlag(name) {
   const n = name.toLowerCase();
-  if (n.startsWith('no-') || PASS_THROUGH.has(n)) return false;
+  if (n.startsWith('no-') || PASS_THROUGH.has(n) || n.endsWith('less')) return false;
   const parts = n.split(/[-_]/);
   const last = parts.at(-1);
   if (NOT_A_VALUE.has(last)) return false;
@@ -205,7 +205,10 @@ export function hideShellSecrets(line, depth = 0) {
       else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentials(value)));
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
-      else if (secretFlag(name) && (eq !== -1 || (value !== undefined && !value.startsWith('--')))) take(HIDDEN);
+      // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
+      else if (secretFlag(name) && (eq !== -1 || (value !== undefined && !value.startsWith('--'))) && !(last === 'key' && value !== undefined && /^\.{0,2}\//.test(value))) take(HIDDEN);
+      // A value holding pairs (--from-literal=password=X, --set db.password=X, --config=a,token=X).
+      else if (value !== undefined && value.includes('=')) take(hidePairs(value));
       continue;
     }
     if (v[0] === '-' && /^-[A-Za-z]/.test(v)) {
@@ -257,6 +260,8 @@ export function hideShellSecrets(line, depth = 0) {
       else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(command)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
       else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
+      // -o username=u,password=X / -opassword=X: a flag's value holding pairs.
+      else if (joined.includes('=') || (!joined && nextValue !== undefined && nextValue.includes('='))) take(hidePairs(joined || nextValue));
       continue;
     }
     if (eqAt > 0 && /^[A-Za-z_][\w.-]*=/.test(v) && secretName(v.slice(0, eqAt))) {
@@ -269,17 +274,18 @@ export function hideShellSecrets(line, depth = 0) {
       set(k + 1, HIDDEN), k++;
     } else if (/:_(?:authtoken|auth|password)=/i.test(v)) {
       set(k, `${v.slice(0, v.indexOf('=', v.search(/:_(?:authtoken|auth|password)=/i)))}=${HIDDEN}`);
-    } else if (eqAt > 0 && (v.includes(' ') || v.includes(';')) && hidePairs(v) !== v) {
-      // A connection string as one word ("host=h user=u password=X", "Server=h;Password=X").
-      set(k, hidePairs(v));
+    } else if (secretName(v) && /^(?:set|config|get-secret)$/.test(words[k - 1]?.value ?? '') && nextValue !== undefined) {
+      // aws configure set aws_secret_access_key X, git config KEY X: a secret-named setting and its value.
+      set(k + 1, HIDDEN), k++;
     } else if (v.length === 14 && /^authorization:$/i.test(v) && next) {
       // An unquoted header: the scheme word stays, the credential after it goes.
       const scheme = /^(?:bearer|basic|token|digest)$/i.test(next.value) ? 1 : 0;
       if (words[k + 1 + scheme]) set(k + 1 + scheme, HIDDEN), (k += 1 + scheme);
     } else if (v.length > 8 && v.includes('eyJ') && holdsJwt(v)) set(k, HIDDEN);
-    else if (v.includes('//')) {
-      const url = urlCredentials(v);
-      if (url !== v) set(k, url);
+    else if (v.includes('=') || v.includes('//')) {
+      // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
+      const shown = urlCredentials(v.includes('=') ? hidePairs(v) : v);
+      if (shown !== v) set(k, shown);
     }
   }
   if (!replace.size) return { text: line, hidden: 0 };
@@ -303,8 +309,17 @@ function userAtHost(value) {
   return atSign > 0 && colon > 0 && colon < atSign && !value.slice(0, atSign).includes('/') ? `${value.slice(0, colon)}:${HIDDEN}${value.slice(atSign)}` : value;
 }
 
-/** The NAME=value pairs in `s` (split at spaces, ; and ,) with each secret one's value hidden. */
-const hidePairs = (s) => s.replace(/[^;\s,]+/g, (part) => namedPair(part));
+/**
+ * The NAME=value pairs in `s` (split at spaces, ; , & and ?) with each secret one's value hidden; a pair's name is what
+ * comes between its last = and the = before it (--from-literal=password=X, db.password=X, -opassword=X).
+ */
+const hidePairs = (s) =>
+  s.replace(/[^;\s,&?]+/g, (part) => {
+    const last = part.lastIndexOf('=');
+    if (last <= 0 || last === part.length - 1) return part;
+    const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last).replace(/^-+/, '');
+    return name && secretName(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
+  });
 
 /** A user:password value with its password hidden; a numeric uid:gid (docker -u 1000:1000) or a bare user stays. */
 function userPassword(value) {

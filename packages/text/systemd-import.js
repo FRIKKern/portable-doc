@@ -147,7 +147,10 @@ export function fromSystemd(source, limits, { name } = {}) {
     }
     const text = parts.map((p, i) => (i ? p.trim() : p.trimEnd())).join(' ').trim();
     const head = /^\[([^\]]+)\]$/.exec(text);
-    const kv = /^([A-Za-z0-9_.@-]+)[ \t]*=[ \t]*(.*)$/.exec(text);
+    // Key=Value by one indexOf, not a regex that backtracks over a long run of spaces.
+    const eqAt = text.indexOf('=');
+    const kvKey = eqAt > 0 ? text.slice(0, eqAt).trimEnd() : '';
+    const kv = kvKey && /^[A-Za-z0-9_.@-]+$/.test(kvKey) ? [text, kvKey, text.slice(eqAt + 1).trimStart()] : null;
     if (!text) note = [];
     else if (text[0] === '#' || text[0] === ';') {
       const c = words(text.replace(/^[#;]+/, ''));

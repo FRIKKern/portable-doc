@@ -134,6 +134,18 @@ test('single-dash flags with =, login and env flags, npm, git, redis, openssl, s
   assert.match(json, /-p (\(hidden\)) -u me/);
 });
 
+test('a secret pair inside a longer word, a flag value or a query, and aws or git config settings are hidden; a long Key= line parses in linear time', () => {
+  const lines = [
+    '/bin/mount -o username=u,password=R1x //h/s /mnt', '/usr/bin/sshfs -o allow_other,password=R2x h:/ /m', '/usr/bin/curl "https://h/v1?api_key=R3x&x=1" "https://h/?token=R4x"',
+    '/usr/bin/kubectl create secret generic s --from-literal=password=R5x', '/usr/bin/helm upgrade x --set=db.password=R6x --set db.token=R7x', '/usr/bin/app --config=a,token=R8x -opassword=R9x',
+    '/usr/bin/aws configure set aws_secret_access_key R10x', '/usr/bin/git config user.password R11x',
+  ];
+  const json = JSON.stringify(fromSystemd(`[Service]\n${lines.map((l) => `ExecStart=${l}`).join('\n')}\n`, undefined, { name: 'app.service' }).doc);
+  for (let i = 1; i <= 11; i++) assert.ok(!json.includes(`R${i}x`), `R${i}x`);
+  assert.match(json, /username=u,password=\(hidden\)/);
+  underBudget(100, () => fromSystemd(`[Service]\nExecStart=${' '.repeat(1 << 20)}\rx\n`, { budget: 64 << 20 }, { name: 'app.service' }));
+});
+
 test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
   const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
