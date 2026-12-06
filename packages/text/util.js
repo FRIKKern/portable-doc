@@ -107,6 +107,9 @@ function hexOf(code) {
  * encoded (non-ASCII whitespace as its UTF-8 bytes, so U+3000 is
  * `%E3%80%80`, not `%3000`); `&` and `\` backslash-escaped, so a parser
  * decodes no entity (`/&#47;host` must stay a path, not become `//host`). */
+/** A link's title as Markdown writes it after the address: ` "title"`, its \\ " ( ) and & escaped and its lines one; none when empty. */
+export const mdTitle = (title) => (title ? ` "${title.replace(/\s*\n\s*/g, ' ').replace(/[\\"()&]/g, '\\$&')}"` : '');
+
 export const mdUrl = (url) =>
   url
     .replace(/[\s()<>\x00-\x1f\x7f]/g, (c) => (c > '\x7f' ? encodeURIComponent(c) : '%' + hexOf(c.charCodeAt(0))))
