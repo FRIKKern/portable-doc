@@ -16,6 +16,7 @@
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
 /** The work of one method, tag, schema or server over its words. */
@@ -185,7 +186,7 @@ export function fromOpenRpc(text, limits, { title } = {}) {
     for (const e of list(m.errors)) {
       if (!meter.spend(2 * CELL_WORK)) break;
       const { value, name: ref } = deref(e);
-      errors.push(isObject(value) ? [cell(typeof value.code === 'number' ? String(value.code) : str(value.code)), cell(value.message)] : [cell(ref), []]);
+      errors.push(isObject(value) ? [cell(typeof value.code === 'number' ? numberText(value.code) : str(value.code)), cell(value.message)] : [cell(ref), []]);
     }
     table(['Code', 'Message'], errors);
     for (const [i, given] of list(m.examples).entries()) {
@@ -196,7 +197,7 @@ export function fromOpenRpc(text, limits, { title } = {}) {
       for (const p of list(x.params)) {
         if (!meter.spend(REF_WORK)) return;
         const { value: e } = deref(p);
-        if (isObject(e) && Object.hasOwn(e, 'value')) pairing.params[str(e.name) || String(Object.keys(pairing.params).length)] = e.value;
+        if (isObject(e) && Object.hasOwn(e, 'value')) pairing.params[str(e.name) || numberText(Object.keys(pairing.params).length)] = e.value;
       }
       const { value: r } = deref(x.result);
       if (isObject(r) && Object.hasOwn(r, 'value')) pairing.result = r.value;
