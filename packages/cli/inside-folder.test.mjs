@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { existsInside, insideFolder, isFileInside, mkdirInside, moveInside, readInside, removeInside, writeInside } from './inside-folder.js';
+import { existsInside, insideFolder, isFileInside, mkdirInside, moveInside, readInside, removeInside, statInside, writeInside } from './inside-folder.js';
 
 const made = [];
 after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -121,4 +121,18 @@ test('removeInside takes a symlink itself away, never what it points to; moveIns
   assert.equal(existsInside(docs, 'in.txt'), false);
   assert.equal(isFileInside(path.join(root, 'next'), 'x/in.txt'), true);
   assert.equal(existsInside(docs, '../outside.txt'), false);
+});
+
+test('writeInside { exclusive } makes only a new file; statInside stats only inside', () => {
+  const { docs } = tree();
+  writeInside(docs, 'new.txt', 'one', { exclusive: true });
+  assert.equal(fs.readFileSync(path.join(docs, 'new.txt'), 'utf8'), 'one');
+  assert.equal(code(() => writeInside(docs, 'new.txt', 'two', { exclusive: true })), 'EEXIST');
+  assert.equal(fs.readFileSync(path.join(docs, 'new.txt'), 'utf8'), 'one');
+  assert.equal(code(() => writeInside(docs, 'sub/back.txt', 'x', { exclusive: true })), 'EEXIST');
+  assert.equal(code(() => writeInside(docs, 'out/victim.txt', 'x', { exclusive: true })), 'EOUTSIDE');
+  assert.equal(statInside(docs, 'in.txt').size, 2);
+  assert.equal(statInside(docs, 'away.txt'), null);
+  assert.equal(statInside(docs, '../outside.txt'), null);
+  assert.equal(statInside(docs, 'nothing.txt'), null);
 });
