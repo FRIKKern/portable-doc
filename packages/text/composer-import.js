@@ -10,7 +10,9 @@
 //                  the Scripts heading) and its scripts-descriptions words
 //   Repositories   a table of type and url, as text; Extra and Config, their keys by name only
 // Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (a script
-// so named, a NAME=value in a command, a URL query value), are shown as (hidden).
+// so named, a NAME=value in a command, quoted or not, a URL query value), the word after Authorization: Bearer
+// or Basic, an _auth= or _authToken= value and the value after a --password, --token or --secret flag, are
+// shown as (hidden).
 // Text only: composer is never run, no script runs, no repository or path is read or fetched. All the work
 // is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a
 // last paragraph and the budget notice.
@@ -33,10 +35,18 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
-/** `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD and such a NAME=value or --name=value word shown as (hidden). */
+/**
+ * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, such a
+ * NAME=value or --name=value word (quoted too), the word after Authorization: Bearer or Basic, an _auth= or
+ * _authToken= value and the value after a --password, --token or --secret flag shown as (hidden).
+ */
 export function hideSecrets(s) {
   return s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
+    .replace(/(Authorization:\s*(?:Bearer|Basic)\s+)[^\s"'\\]+/gi, `$1${HIDDEN}`)
+    .replace(/(_auth(?:Token)?=)[^\s"'\\]*/gi, `$1${HIDDEN}`)
+    .replace(/(^|\s)(--(?:password|token|secret)\s+)("[^"]*"|'[^']*'|[^\s"'-]\S*)/gi, `$1$2${HIDDEN}`)
+    .replace(/(["'])(-{0,2}[A-Za-z_][\w-]*)=[^"'\n]*\1/g, (all, q, name) => (SECRET.test(name) ? `${q}${name}=${HIDDEN}${q}` : all))
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
     .split(/(\s+)/)
     .map((word) => {

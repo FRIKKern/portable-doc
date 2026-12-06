@@ -106,6 +106,24 @@ test('a package.json with pre/post scripts, bin, a nested exports map, engines, 
   assert.deepEqual(importText('package.json', JSON.stringify(PKG)), { doc, notices });
 });
 
+test('a Bearer header, an npm _authToken setting, a quoted SECRET_KEY=value and a --password value in scripts are hidden', () => {
+  const scripts = {
+    ping: 'curl -H "Authorization: Bearer plantA1" https://example.com/api',
+    login: 'npm config set //registry.npmjs.org/:_authToken=plantB2',
+    serve: 'cross-env "SECRET_KEY=plantC3" node server.js',
+    db: 'mysql --password plantD4 -u app',
+  };
+  const { doc } = read({ name: 'hush', version: '1.0.0', scripts });
+  assert.deepEqual(doc.blocks.map(short).at(-1), [
+    'Script | Runs | Note',
+    '`ping` | `curl -H "Authorization: Bearer (hidden)" https://example.com/api` | ',
+    '`login` | `npm config set //registry.npmjs.org/:_authToken=(hidden)` | ',
+    '`serve` | `cross-env "SECRET_KEY=(hidden)" node server.js` | ',
+    '`db` | `mysql --password (hidden) -u app` | ',
+  ]);
+  for (const planted of ['plantA1', 'plantB2', 'plantC3', 'plantD4']) assert.ok(!JSON.stringify(doc).includes(planted), planted);
+});
+
 test('a bin string names the package without its scope; an exports string is the "." subpath; a conditions-only map is "."', () => {
   const { doc } = read({ name: '@acme/dim', version: '1.0.0', bin: './cli.js', exports: { import: './a.mjs', require: './a.cjs' } });
   assert.deepEqual(doc.blocks.map(short), [
