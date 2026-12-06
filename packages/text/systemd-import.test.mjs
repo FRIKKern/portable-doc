@@ -98,6 +98,20 @@ Environment=PREFS=session=xyz DATA=${jwt} "JAR=a=1; b=2" LOGIN_SID=q1 LOG=info O
   assert.match(counted[0].fix, /^4 values that look secret/);
 });
 
+test('prefixed secret flags, a joined -p, -u user:password, a Cookie header and an Exec line in [Socket] are hidden; mkdir -p and ssh -p stay', () => {
+  const text = "[Service]\nExecStart=/usr/bin/app --api-token tok-s3cret --db-password=db-s3cret --client-secret 'cs s3cret' --pass ps-s3cret --no-password run\nExecStartPre=/usr/bin/mysql -pmy-s3cret -h db\nExecStartPost=/usr/bin/curl -u deploy:cu-s3cret -H 'Cookie: sid=ck-s3cret' https://example.com\nExecReload=/bin/mkdir -p /var/run/app && ssh -p 2222 host\n\n[Socket]\nListenStream=8080\nExecStartPre=/usr/bin/prep --access-token so-s3cret\n";
+  const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
+  for (const secret of ['tok-s3cret', 'db-s3cret', 'cs s3cret', 'ps-s3cret', 'my-s3cret', 'cu-s3cret', 'ck-s3cret', 'so-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /--no-password run/);
+  assert.match(json, /mkdir -p \/var\/run\/app && ssh -p 2222 host/);
+});
+
+test('one long word on an Exec line (64 KB ending in token, or tokentoken...) reads in linear time', () => {
+  for (const word of [`${'a'.repeat(65_536)}token=x`, 'token'.repeat(13_108), `--${'x-'.repeat(32_768)}token`, ` -p${'q'.repeat(65_536)}`, `${'a-'.repeat(32_768)}://`]) {
+    underBudget(50, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${word}\n`, undefined, { name: 'app.service' }));
+  }
+});
+
 test('a .timer writes OnCalendar and the spans in words beside the raw value', () => {
   const { title, blocks } = read('[Unit]\nDescription=Nightly backup\n\n[Timer]\nOnCalendar=Mon..Fri 02:30\nOnCalendar=daily\nOnBootSec=5min\nPersistent=true\n', 'backup.timer');
   assert.equal(title, 'backup.timer: Nightly backup');
