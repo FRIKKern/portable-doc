@@ -13,6 +13,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { numberText, stringOf } from './number-text.js';
 import { safeUrl } from './util.js';
 
 const CUT = "The rest of this tsconfig was not read: the import's work budget ran out.";
@@ -178,7 +179,7 @@ export function fromTsconfig(text, limits, { title = 'tsconfig.json' } = {}) {
   const section = (value) => !meter.over && blocks.push({ type: 'heading', level: 2, content: t(value) });
   const entries = (v) => {
     const out = [];
-    if (Array.isArray(v)) for (let i = 0; i < v.length && meter.spend(CELL_WORK); i++) out.push([String(i), v[i]]);
+    if (Array.isArray(v)) for (let i = 0; i < v.length && meter.spend(CELL_WORK); i++) out.push([numberText(i), v[i]]);
     else if (isObject(v)) {
       for (const key in v) {
         if (!meter.spend(CELL_WORK)) break;
@@ -206,7 +207,7 @@ export function fromTsconfig(text, limits, { title = 'tsconfig.json' } = {}) {
     const stack = [['', v]];
     while (stack.length && meter.spend(CELL_WORK + stack.at(-1)[0].length)) {
       const [path, x] = stack.pop();
-      if (x === null || typeof x !== 'object') out.push(path ? `${path}: ${String(x)}` : String(x));
+      if (x === null || typeof x !== 'object') out.push(path ? `${path}: ${stringOf(x)}` : stringOf(x));
       else for (const [k, y] of entries(x).reverse()) stack.push([Array.isArray(x) && !path ? '' : path ? `${path}.${k}` : k, y]);
     }
     return out.join(Array.isArray(v) ? ', ' : '; ');
