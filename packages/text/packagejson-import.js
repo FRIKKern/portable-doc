@@ -69,7 +69,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v)) }] : []);
+  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
   const link = (v) => {
     const shown = hideSecrets(words(v));
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;
