@@ -179,7 +179,8 @@ jobs:
           [ "$(git ls-files -s -- SOURCE.json | cut -d' ' -f1)" = 100644 ] || fail "SOURCE.json is not a plain 100644 file"
           cmp -s SOURCE.json <(jq --indent 2 . SOURCE.json) || fail "SOURCE.json is not in the form the sync writes"
           jq -e --arg c "$BARKPARK" --slurpfile f "$RUNNER_TEMP/files.json" --slurpfile e "$RUNNER_TEMP/editor.json" \
-            '(keys == ["commit","editor","files","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
+            '(keys == ["commit","editor","files","license","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
+             and .license == "Apache-2.0"
              and .path == "api/priv/portable_doc" and .files == $f[0]
              and (.editor | keys == ["files","path"]) and .editor.path == "api/assets/paper-editor" and .editor.files == $e[0]' \
             SOURCE.json > /dev/null || fail "SOURCE.json does not match the files and Barkpark commit"
