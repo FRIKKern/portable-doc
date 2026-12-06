@@ -113,9 +113,9 @@ test('a config imports to its includes, upstreams and servers with their facts a
 });
 
 test('an X-Api-Key or X-Auth-Token header and the user and password of a proxy_pass or upstream address are hidden', () => {
-  const text = 'upstream db {\n  server http://u:up-s3cret@db.example.com:5432;\n}\nserver {\n  server_name example.com;\n  proxy_pass http://u:fact-s3cret@app.example.com;\n  location / {\n    proxy_pass http://u:loc-s3cret@app.example.com;\n    proxy_set_header X-Api-Key "key-s3cret";\n    proxy_set_header X-Auth-Token tok-s3cret;\n    proxy_set_header Host $host;\n  }\n}\n';
+  const text = 'upstream db {\n  server http://u:up-s3cret@db.example.com:5432;\n}\nserver {\n  server_name example.com;\n  proxy_pass http://u:fact-s3cret@app.example.com;\n  location / {\n    proxy_pass http://u:loc-s3cret@app.example.com;\n    proxy_set_header X-Api-Key "key-s3cret";\n    proxy_set_header X-Auth-Token tok-s3cret;\n    proxy_set_header Host $host;\n    return 302 https://u:ret-s3cret@example.org/x;\n  }\n}\n';
   const json = JSON.stringify(fromNginx(text).doc);
-  for (const secret of ['up-s3cret', 'fact-s3cret', 'loc-s3cret', 'key-s3cret', 'tok-s3cret']) assert.ok(!json.includes(secret), secret);
+  for (const secret of ['up-s3cret', 'fact-s3cret', 'loc-s3cret', 'key-s3cret', 'tok-s3cret', 'ret-s3cret']) assert.ok(!json.includes(secret), secret);
   assert.match(json, /http:\/\/\(hidden\)@app\.example\.com/);
   assert.match(json, /\$host/);
 });

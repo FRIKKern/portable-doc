@@ -185,8 +185,10 @@ export function fromNginx(text, limits, { title } = {}) {
         if (d.name === 'root' || d.name === 'alias') return [[...t(`${d.name === 'root' ? 'serves' : 'alias'} `), ...code(all)]];
         if (d.name === 'try_files') return [[...t('tries '), ...code(all)]];
         if (d.name === 'return') {
-          const href = d.args.length > 1 && /^https?:\/\/[^$]*$/i.test(d.args.at(-1)) ? safeUrl(d.args.at(-1)) : null;
-          return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(d.args.at(-1)) }] : code(all))]];
+          // A return address is a link only when it holds no user or password; else it is code, with them hidden.
+          const target = d.args.at(-1) ?? '';
+          const href = d.args.length > 1 && creds(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
+          return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
         if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];
         if (SECRET.test(d.name)) return [[...code(d.name), ...t(` ${HIDDEN}`)]];
