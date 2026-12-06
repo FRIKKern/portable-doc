@@ -22,7 +22,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { safeImageUrl, safeUrl } from './util.js';
+import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
@@ -40,8 +40,25 @@ const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '-': 'strikethrough' };
 const SIGNS = new Set(['*', '/', '_', '-', '`', '"', "'"]);
-// A path that leaves the text's folder: a .. step, or led by / or \.
-const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+/** Percent-decode one layer of %XX escapes matching path resolution without throwing. */
+const decodeOnce = (src) => src.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+/** Whether a URL's raw or single-decoded path holds a `..` step, control character, or angle bracket. */
+function hasDotDot(url) {
+  if (typeof url !== 'string' || url !== url.trim()) return true;
+  const cut = url.search(/[?#]/);
+  const raw = cut < 0 ? url : url.slice(0, cut);
+  const decoded = decodeOnce(raw);
+  return /[\x00-\x1f\x7f<>]/.test(url) || /[\x00-\x1f\x7f<>]/.test(decoded) || raw.split(/[\\/]/).includes('..') || decoded.split(/[\\/]/).includes('..');
+}
+/** A path inside the text's folder: no scheme, not rooted, no `..` step (plain or percent-encoded). */
+function inFolder(src) {
+  if (typeof src !== 'string' || src !== src.trim() || /[\x00-\x1f\x7f<>]/.test(src)) return false;
+  const cut = src.search(/[?#]/);
+  const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
+  const path = decodeOnce(raw).replace(/^\.\//, '');
+  const safeDecoded = path !== '' && !/[\x00-\x1f\x7f<>]/.test(path) && !/^[/\\.]/.test(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path);
+  return barePath(raw) && safeDecoded && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/]/).includes('..');
+}
 // The most lists built one in another; a deeper item is an item of the last one.
 const MOST_LISTS = 8;
 
@@ -120,14 +137,23 @@ export function fromTxt2tags(source, limits) {
   // A link's address: a scheme or #anchor through safeUrl, www. as https, a file beside the text; null for
   // one that is no address at all, false for one refused.
   function address(t) {
-    if (SCHEME.test(t) || t.startsWith('#')) return safeUrl(t) ?? false;
-    if (/^www\./i.test(t)) return safeUrl(`https://${t}`) ?? false;
+    if (t.startsWith('#')) return t !== t.trim() || /[\x00-\x1f\x7f<>]/.test(t) ? false : safeUrl(t) ?? false;
+    if (SCHEME.test(t)) {
+      if (/^https?:/i.test(t) && (!/^https?:\/\//i.test(t) || hasDotDot(t))) return false;
+      return t !== t.trim() || /[\x00-\x1f\x7f<>]/.test(t) ? false : safeUrl(t) ?? false;
+    }
+    if (/^www\./i.test(t)) {
+      const url = `https://${t}`;
+      return hasDotDot(url) ? false : safeUrl(url) ?? false;
+    }
     if (!/[./]/.test(t)) return null;
-    if (OUTSIDE.test(t)) return false;
+    if (!inFolder(t)) return false;
     return safeUrl(t.startsWith('./') ? t : `./${t}`) ?? false;
   }
   const image = (t) => {
-    const src = OUTSIDE.test(t) || (SCHEME.test(t) && !/^https?:/i.test(t)) ? null : safeImageUrl(t);
+    const src = /^https?:\/\//i.test(t)
+      ? hasDotDot(t) ? null : safeImageUrl(t)
+      : inFolder(t) ? safeImageUrl(t) : null;
     return src === null ? null : { type: 'file', block: { type: 'image', src } };
   };
 
@@ -196,7 +222,8 @@ export function fromTxt2tags(source, limits) {
         let url = m ? m[0] : '';
         while (url && '.,;:!?)'.includes(url.at(-1))) url = url.slice(0, -1);
         if (!url || url.length <= Math.max(url.indexOf('://') + 3, 4)) continue;
-        const href = safeUrl(/^www\./i.test(url) ? `https://${url}` : url);
+        const raw = /^www\./i.test(url) ? `https://${url}` : url;
+        const href = hasDotDot(raw) ? null : safeUrl(raw);
         if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
       }
     }
