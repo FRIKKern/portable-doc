@@ -112,6 +112,14 @@ test('a config imports to its includes, upstreams and servers with their facts a
   assert.equal(formatOf('site.nginx', CONFIG).read(CONFIG, { name: 'site.nginx' }).doc.title, 'site');
 });
 
+test('an X-Api-Key or X-Auth-Token header and the user and password of a proxy_pass or upstream address are hidden', () => {
+  const text = 'upstream db {\n  server http://u:up-s3cret@db.example.com:5432;\n}\nserver {\n  server_name example.com;\n  proxy_pass http://u:fact-s3cret@app.example.com;\n  location / {\n    proxy_pass http://u:loc-s3cret@app.example.com;\n    proxy_set_header X-Api-Key "key-s3cret";\n    proxy_set_header X-Auth-Token tok-s3cret;\n    proxy_set_header Host $host;\n  }\n}\n';
+  const json = JSON.stringify(fromNginx(text).doc);
+  for (const secret of ['up-s3cret', 'fact-s3cret', 'loc-s3cret', 'key-s3cret', 'tok-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /http:\/\/\(hidden\)@app\.example\.com/);
+  assert.match(json, /\$host/);
+});
+
 test('{ } < > in notes and quoted values stay text, an unsafe return address is no link, a server with no name is the default server', () => {
   const text = '# Use <script>alert(1)</script> {{ x }}\nserver {\n  listen 80;\n  server_name _;\n  location / {\n    return 302 "javascript:alert(1)";\n  }\n  location "/{a}<b>" { root "/srv/{x}<y>"; }\n}\nserver { listen 81\n';
   const { doc, notices } = fromNginx(text);
