@@ -176,9 +176,14 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
   --no-cite-popovers    with --cite and --standalone: markers only link to their entry, with no popover
                         showing the reference in place; the References section is there either way
-  -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
-  --force               render a doc that fails validation
-Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
+  -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file; with a
+                        folder of docs as the input, the folder to write into (made if missing, never
+                        inside the input): each .json doc under it as one file at the same relative
+                        path with the format's ending (.html, .md, .txt, ...), a "wrote" line for each
+  --force               render a doc that fails validation; in a folder an invalid doc is listed and
+                        skipped without it
+Exit: 0 rendered, 1 the doc (in a folder, any doc) is invalid (without --force), 2 usage error (a
+folder without -o naming a folder outside it too), unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
 references doc, an unreadable --template or a {{name}} in it the doc has no value for, an unreadable
 --css file or one holding </style>, a --search index over 2 MB, or an output that cannot be written,
@@ -189,7 +194,38 @@ export const flags = { '--format': 'format=', '--standalone': 'standalone', '--p
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length > 1) throw new UsageError('render takes one file');
+  if (files.length === 1 && files[0] !== '-' && isFolder(files[0])) return renderFolder(files[0], opts, io);
+  return renderFile(files, opts, io);
+}
+
+// A folder of docs: each .json doc under it rendered as one file renders, into -o's folder at the same relative
+// path with the format's ending, a line each on stdout; an invalid doc is listed and skipped (without --force).
+async function renderFolder(folder, opts, io) {
+  const out = opts.output;
+  if (out === undefined || out === '-') throw new UsageError(`render of a folder needs -o naming the folder to write into, as -o site/`);
+  if (fs.existsSync(out) && !isFolder(out)) throw new UsageError(`-o must name a folder when rendering a folder, not the file "${shown(out)}"`);
+  const inside = path.relative(path.resolve(folder), path.resolve(out));
+  if (!inside.startsWith('..') && !path.isAbsolute(inside)) throw new UsageError('-o must be a folder outside the folder rendered');
+  const ending = { markdown: 'md', text: 'txt' }[opts.format ?? 'markdown'] ?? formatRow(opts.format)?.ending ?? opts.format;
+  let worst = 0;
+  for (const file of jsonFiles(folder)) {
+    const target = path.join(out, path.relative(folder, file).replace(/\.json$/i, `.${ending}`));
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+    } catch (error) {
+      io.stderr(`${shown(path.dirname(target))}: cannot write: ${writeWords(error)}\n`);
+      worst = Math.max(worst, 2);
+      continue;
+    }
+    const code = await renderFile([file], { ...opts, output: target }, io);
+    if (code === 0 || code === 3) io.stdout(`wrote ${target}\n`);
+    worst = Math.max(worst, code);
+  }
+  return worst;
+}
+
+async function renderFile(files, opts, io) {
+  if (files.length > 1) throw new UsageError('render takes one file, or one folder with -o');
   const format = opts.format ?? 'markdown';
   const row = formatRow(format);
   if (row === undefined) throw new UsageError(`--format must be ${orList(formatNames())}, not "${shown(format)}"`);
@@ -513,6 +549,12 @@ export const readme = `## Render
 $ npx portable-doc render notes.json --format markdown -o notes.md
 $ cat notes.json | npx portable-doc render --format text
 \`\`\`
+
+A folder renders whole: \`render content/ -o site/ --format html --standalone\`
+writes one file per \`.json\` doc under \`content/\` to \`site/\`, at the same
+relative path with the format's ending (\`.html\`, \`.md\`, \`.txt\`, ...), and
+says \`wrote <file>\` for each. \`-o\` names a folder outside the input (made if
+missing); an invalid doc is listed and skipped, with exit 1, unless \`--force\`.
 
 - \`--format markdown\` (the default) and \`--format text\` use \`@portable-doc/text\`.
 - \`--format html\` prints the React renderer's markup inside

@@ -642,6 +642,12 @@ $ npx portable-doc render notes.json --format markdown -o notes.md
 $ cat notes.json | npx portable-doc render --format text
 ```
 
+A folder renders whole: `render content/ -o site/ --format html --standalone`
+writes one file per `.json` doc under `content/` to `site/`, at the same
+relative path with the format's ending (`.html`, `.md`, `.txt`, ...), and
+says `wrote <file>` for each. `-o` names a folder outside the input (made if
+missing); an invalid doc is listed and skipped, with exit 1, unless `--force`.
+
 - `--format markdown` (the default) and `--format text` use `@portable-doc/text`.
 - `--format html` prints the React renderer's markup inside
   `<div class="bp-paper-surface">`, with field and embed blocks on. Style it
