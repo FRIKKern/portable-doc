@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "API_TOKEN=@@npm-token@@ npm run build",
+  "redirects": [
+    { "source": "/docs", "destination": "https://deploy:@@dsn-password@@@docs.example.com/?api_key=@@query-token@@", "has": [{ "type": "cookie", "key": "session", "value": "@@session-id@@" }] },
+    { "source": "/admin", "destination": "/login", "has": [{ "type": "header", "key": "x-api-key", "value": "@@api-key@@" }] }
+  ],
+  "rewrites": [{ "source": "/proxy/(.*)", "destination": "https://user:@@password@@@backend.example.com/$1" }],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Set-Cookie", "value": "sid=@@cookie@@; HttpOnly" },
+        { "key": "Authorization", "value": "Bearer @@jwt@@" },
+        { "key": "X-Client-Secret", "value": "@@client-secret@@" },
+        { "key": "X-Note", "value": "token @@bare-jwt@@" }
+      ]
+    }
+  ],
+  "env": { "API_KEY": "@@github-token@@", "DATABASE_URL": "postgres://app:@@flag-password@@@db.example.com/app" },
+  "build": { "env": { "AWS_ACCESS_KEY_ID": "@@aws-key@@" } }
+}
