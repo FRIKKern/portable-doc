@@ -82,6 +82,26 @@ test('a request file imports to its variables, sections, endpoints, headers and 
   }
 });
 
+test('a secret query parameter, JSON body key or form field has its value hidden in the heading, endpoint and body', () => {
+  const text = 'GET https://api.example.com/x?api_key=abc&page=2\n\n###\nPOST https://api.example.com/login\nContent-Type: application/json\n\n{"user": "ada", "password": "p1", "pin_token": 42, "note": "keep \\" me"}\n\n###\nPOST https://api.example.com/form\nContent-Type: application/x-www-form-urlencoded\n\nuser=ada&client_secret=s3\n';
+  const { doc } = fromHttp(text);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.map(short), [
+    `# GET https://api.example.com/x?api_key=${HIDDEN}&page=2`,
+    `GET https://api.example.com/x?api_key=${HIDDEN}&page=2`,
+    '# POST https://api.example.com/login',
+    'POST https://api.example.com/login',
+    ['Header | Value', 'Content-Type | `application/json`'],
+    `\`\`\`json\n{"user": "ada", "password": "${HIDDEN}", "pin_token": "${HIDDEN}", "note": "keep \\" me"}`,
+    '# POST https://api.example.com/form',
+    'POST https://api.example.com/form',
+    ['Header | Value', 'Content-Type | `application/x-www-form-urlencoded`'],
+    `\`\`\`\nuser=ada&client_secret=${HIDDEN}`,
+  ]);
+  const json = JSON.stringify(doc);
+  for (const secret of ['abc', 'p1', '42', 's3']) assert.equal(json.includes(secret), false, secret);
+});
+
 test('{ } < > in titles, comments, headers and bodies stay text', () => {
   const text = '### <script>alert(1)</script> {x}\n# a <b>{{ y }}</b> note\nGET https://example.com/<a>\nX-Note: <i>{z}</i>\nContent-Type: text/html\n\n<p>{{ body }}</p>\n';
   const { doc } = fromHttp(text);
