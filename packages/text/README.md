@@ -1848,6 +1848,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `terraform` | Terraform module | `.tf` | `formats/terraform.js` | yes |
 | `dotenv` | dotenv example file | `.env` | `formats/dotenv.js` | yes |
 | `http` | HTTP request file | `.http`, `.rest` | `formats/http.js` | yes |
+| `brewfile` | Homebrew Brewfile | `.brewfile` | `formats/brewfile.js` | yes |
 | `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
 | `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
 | `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
@@ -1872,6 +1873,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `bundle` | portable-doc bundle (.pdoc.zip) | `.zip` | `../cli/import-formats/bundle.js` | no |
 | `avro` | Avro schema | `.avsc` | `formats/avro.js` | yes |
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
+| `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices

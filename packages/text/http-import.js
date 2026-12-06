@@ -8,8 +8,9 @@
 // < path lines name a body file, never read; > {% … %} and < {% … %} scripts and > path handlers are left out,
 // never run. Written, under the file name as the title: a Variables table first (a KEY, TOKEN, SECRET or PASSWORD
 // value hidden), then per request a heading, its description, an api-endpoint block, a headers table (Authorization,
-// Cookie and KEY/TOKEN/SECRET/PASSWORD-named values hidden) and the body as code in the language its Content-Type names. Every line and row is
-// drawn from the import's work meter (import-work.js); where it runs out, the rest is left out, said in a last
+// Cookie and KEY/TOKEN/SECRET/PASSWORD-named values hidden) and the body as code in the language its Content-Type names. A
+// secret-named query parameter (in the heading and endpoint), JSON body key or form body field has its value hidden too,
+// as the HAR import does. Every line and row is drawn from the import's work meter (import-work.js); where it runs out, the rest is left out, said in a last
 // paragraph and the budget notice.
 
 import { importMeta } from './import-meta.js';
@@ -24,10 +25,35 @@ export const HIDDEN = 'hidden';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie)$/i;
+// A JSON string (a key when a : follows; an unclosed one runs to the end, so no match ever fails and the scan
+// stays linear) or a number.
+const JSON_TOKEN = /"((?:[^"\\]|\\[\s\S]?)*)"?(\s*:)?|-?\d[\d.eE+-]*/g;
 const LANGS = [[/[/+]json\b/, 'json'], [/graphql/, 'graphql'], [/[/+]xml\b/, 'xml'], [/\/html\b/, 'html'], [/[/+]yaml\b/, 'yaml'], [/\/csv\b/, 'csv'], [/javascript/, 'javascript']];
 
 const t = (value) => [{ type: 'text', value }];
 const code = (value) => [{ type: 'code', value }];
+const decode = (s) => {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, ' '));
+  } catch {
+    return s;
+  }
+};
+// name=value pairs joined by & with each secret-named value hidden; a part with no = is kept as written.
+const hidePairs = (q) => q.split('&').map((part) => (part.includes('=') && SECRET_NAME.test(decode(part.slice(0, part.indexOf('='))))) ? `${part.slice(0, part.indexOf('='))}=${HIDDEN}` : part).join('&');
+// A request URL with each secret query parameter's value hidden.
+const hideUrl = (url) => (url.includes('?') ? `${url.slice(0, url.indexOf('?'))}?${hidePairs(url.slice(url.indexOf('?') + 1))}` : url);
+// JSON text with the values after each secret-named key hidden: strings and numbers up to the next key.
+function hideJson(text) {
+  let hide = false;
+  return text.replace(JSON_TOKEN, (m, key, colon) => {
+    if (colon) {
+      hide = SECRET_NAME.test(key);
+      return m;
+    }
+    return hide ? `"${HIDDEN}"` : m;
+  });
+}
 const comment = (line) => /^\s*(?:#|\/\/)/.test(line) && !/^\s*###/.test(line);
 
 /**
@@ -104,6 +130,7 @@ export function fromHttp(text, limits, { title } = {}) {
     blocks.push({ type: 'table', head: [t('Name'), t('Value')], rows: vars.map((v) => [code(v.name), SECRET_NAME.test(v.name) ? t(HIDDEN) : v.value ? code(v.value) : []]) });
   }
   for (const r of requests) {
+    r.url = hideUrl(r.url);
     blocks.push({ type: 'heading', level: 1, content: t(r.title || `${r.method} ${r.url}`) });
     if (r.notes.length) blocks.push({ type: 'paragraph', content: t(r.notes.join(' ')) });
     blocks.push({ type: 'api-endpoint', method: r.method, path: r.url });
@@ -115,7 +142,8 @@ export function fromHttp(text, limits, { title } = {}) {
     if (r.body.length) {
       const type = (r.headers.find((h) => /^content-type$/i.test(h.name))?.value ?? '').toLowerCase();
       const lang = LANGS.find(([re]) => re.test(type))?.[1];
-      blocks.push({ type: 'code', value: r.body.join('\n'), ...(lang ? { lang } : {}) });
+      const body = hideJson(r.body.join('\n'));
+      blocks.push({ type: 'code', value: /x-www-form-urlencoded/.test(type) ? body.split('\n').map(hidePairs).join('\n') : body, ...(lang ? { lang } : {}) });
     }
     for (const file of r.files) blocks.push({ type: 'paragraph', content: [...t('Body from the file '), ...code(file), ...t(' (not read).')] });
   }
