@@ -207,20 +207,41 @@ function cellWords(node, ctx, content, depth = 0) {
   }
 }
 
+// A table. A cell merged across columns (w:gridSpan) is padded with empty cells and one merged down rows
+// (w:vMerge restart, then continue in the cells below) keeps its empty continue cells; both are kept as the
+// table's spans, { row, col, rowspan, colspan } over body rows and grid columns, as the Word writer reads them.
 function table(tbl, ctx) {
-  const rows = kids(tbl, 'tr').map((tr) => ({
-    head: on(child(child(tr, 'trPr'), 'tblHeader')),
-    cells: kids(tr, 'tc').flatMap((tc) => {
+  const rows = kids(tbl, 'tr').map((tr) => {
+    const merges = []; // [col, colspan, vMerge: 'restart' | 'continue' | undefined]
+    const cells = [];
+    for (const tc of kids(tr, 'tc')) {
       const content = [];
       cellWords(tc, ctx, content);
-      const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
-      return [content, ...Array.from({ length: span - 1 }, () => [])];
-    }),
-  }));
+      const tcPr = child(tc, 'tcPr');
+      const span = Math.min(Number(attr(child(tcPr, 'gridSpan'), 'val')) || 1, 64);
+      const v = child(tcPr, 'vMerge');
+      merges.push([cells.length, span, v && (attr(v, 'val') === 'restart' ? 'restart' : 'continue')]);
+      cells.push(content);
+      for (let i = 1; i < span; i++) cells.push([]);
+    }
+    return { head: on(child(child(tr, 'trPr'), 'tblHeader')), cells, merges };
+  });
   const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
   if (!width) return null;
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
-  return rows[0].head ? { type: 'table', head: pad(rows[0]), rows: rows.slice(1).map(pad) } : { type: 'table', rows: rows.map(pad) };
+  const body = rows[0].head ? rows.slice(1) : rows;
+  const continues = body.map((r) => new Set(r.merges.filter((m) => m[2] === 'continue').map((m) => m[0])));
+  const spans = [];
+  body.forEach((r, row) => {
+    for (const [col, colspan, v] of r.merges) {
+      if (v === 'continue') continue; // part of the merge above, its own gridSpan that merge's
+      let rowspan = 1;
+      if (v === 'restart') while (row + rowspan < body.length && continues[row + rowspan].has(col)) rowspan++;
+      if (rowspan > 1 || colspan > 1) spans.push({ row, col, ...(rowspan > 1 ? { rowspan } : {}), ...(colspan > 1 ? { colspan } : {}) });
+    }
+  });
+  const block = rows[0].head ? { type: 'table', head: pad(rows[0]), rows: body.map(pad) } : { type: 'table', rows: body.map(pad) };
+  return spans.length ? { ...block, spans } : block;
 }
 
 // A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
