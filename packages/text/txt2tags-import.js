@@ -22,7 +22,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { barePath, safeImageUrl, safeUrl } from './util.js';
+import { safeImageUrl, safeUrl } from './util.js';
 
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
@@ -54,10 +54,12 @@ function hasDotDot(url) {
 function inFolder(src) {
   if (typeof src !== 'string' || src !== src.trim() || /[\x00-\x1f\x7f<>]/.test(src)) return false;
   const cut = src.search(/[?#]/);
-  const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
-  const path = decodeOnce(raw).replace(/^\.\//, '');
-  const safeDecoded = path !== '' && !/[\x00-\x1f\x7f<>]/.test(path) && !/^[/\\.]/.test(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path);
-  return barePath(raw) && safeDecoded && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/]/).includes('..');
+  const raw = cut < 0 ? src : src.slice(0, cut);
+  const decoded = decodeOnce(raw);
+  if (raw === '' || decoded === '' || /[\x00-\x1f\x7f<>]/.test(decoded)) return false;
+  if (/^[/\\]/.test(raw) || /^[/\\]/.test(decoded)) return false;
+  if (SCHEME.test(raw) || SCHEME.test(decoded)) return false;
+  return !raw.split(/[\\/]/).includes('..') && !decoded.split(/[\\/]/).includes('..');
 }
 // The most lists built one in another; a deeper item is an item of the last one.
 const MOST_LISTS = 8;

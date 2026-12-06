@@ -228,8 +228,11 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
     '[%23draft.png]',
     '[%3fdraft.png]',
     '[./local.png]',
+    '[./.assets/logo.png]',
+    '[././map.png]',
+    '[%2Eassets/logo.png]',
     '[https://example.com/map.png]',
-    '[spaced resources/my%20page.html] [pct resources/100%25.html] [rawpct resources/100%.html] [dots resources/a..b.html] [litdots %252e%252e/notes.html] [enchash edition%23..%23draft.html] [encq edition%3f..%3fdraft.html] [leadhash %23draft.html] [leadq %3fdraft.html] [rel ./notes.html#sec] [relq notes.html?v=1] [web https://example.com/a?next=../b] [anchor #set-up] [mail mailto:user@example.com]',
+    '[spaced resources/my%20page.html] [pct resources/100%25.html] [rawpct resources/100%.html] [dots resources/a..b.html] [litdots %252e%252e/notes.html] [enchash edition%23..%23draft.html] [encq edition%3f..%3fdraft.html] [leadhash %23draft.html] [leadq %3fdraft.html] [wellknown .well-known/security.txt] [dotasset ./.assets/logo.png] [multirel ././map.png] [encdot %2Eassets/logo.png] [rel ./notes.html#sec] [relq notes.html?v=1] [web https://example.com/a?next=../b] [anchor #set-up] [mail mailto:user@example.com]',
   ].join('\n\n');
   const { doc, notices } = fromTxt2tags(input);
   assert.equal(validate(doc).ok, true);
@@ -246,6 +249,9 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
     '%23draft.png',
     '%3fdraft.png',
     './local.png',
+    './.assets/logo.png',
+    '././map.png',
+    '%2Eassets/logo.png',
     'https://example.com/map.png',
   ]);
   const para = doc.blocks.at(-1);
@@ -261,6 +267,10 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
     ['encq', './edition%3f..%3fdraft.html'],
     ['leadhash', './%23draft.html'],
     ['leadq', './%3fdraft.html'],
+    ['wellknown', './.well-known/security.txt'],
+    ['dotasset', './.assets/logo.png'],
+    ['multirel', '././map.png'],
+    ['encdot', './%2Eassets/logo.png'],
     ['rel', './notes.html#sec'],
     ['relq', './notes.html?v=1'],
     ['web', 'https://example.com/a?next=../b'],
