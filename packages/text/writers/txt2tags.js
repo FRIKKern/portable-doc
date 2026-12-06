@@ -227,6 +227,11 @@ const HANDLERS = {
   figure,
   table: (b) => table(b),
   divider: () => '-'.repeat(20),
+  // An action is its [label address] link; a card its slots in reading order, a columns block each
+  // column whole before the next, so a link in them is written as it is alone.
+  action: (b) => starts(link(str(b.href), str(b.label))),
+  card: (b, c) => join(['media', 'title', 'body', 'action'].flatMap((k) => nested(asList(isMap(b.slots) ? b.slots[k] : []), c))),
+  columns: (b, c) => join(asList(b.columns).flatMap((col) => nested(asList(col), c))),
 };
 
 function block(b, c) {
