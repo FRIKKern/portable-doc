@@ -13,7 +13,8 @@ const WORD_END = /[\s"'`<>\\]/;
 const SHOWN_HIDDEN = /^(?:\(hidden\)|%28hidden%29|hidden|\[redacted [a-z]+\])$/i;
 // A pair whose name holds a secret word, and its value: after ? & or ; (spaces allowed after it) or at a word's start
 // (libpq "host=h password=x", ADO "Password=x;Server=h", Azure AccountKey=, a ?sig=). Its name is bounded.
-const PAIR = /(^|[?&;\s])(\s*)([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
+// One separator character before the name, never a run of them, so a long run of white space is not rescanned.
+const PAIR = /(^|[?&;\s])([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
 const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api[-_]?key|^key$|^auth$|credential|accountkey|accesskey|^sig$|signature/i;
 
 /** The secret spans of the URLs in `text`: [{ start, end }], in order, not overlapping; one shown hidden already is left out. */
@@ -63,9 +64,9 @@ export function urlPasswords(text) {
   const pairs = [];
   for (let m; (m = PAIR.exec(text)); ) {
     // A name that names the secret (SharedAccessKeyName, PasswordFile) is not one.
-    if (!m[4] || !SECRET_PAIR.test(m[3]) || /(?:name|file|path)$/i.test(m[3]) || SHOWN_HIDDEN.test(m[4])) continue;
-    const start = m.index + m[1].length + m[2].length + m[3].length + 1;
-    pairs.push({ start, end: start + m[4].length });
+    if (!m[3] || !SECRET_PAIR.test(m[2]) || /(?:name|file|path)$/i.test(m[2]) || SHOWN_HIDDEN.test(m[3])) continue;
+    const start = m.index + m[1].length + m[2].length + 1;
+    pairs.push({ start, end: start + m[3].length });
   }
   if (!pairs.length) return spans;
   // Merge the two ordered lists, dropping a pair inside a user-part span.
