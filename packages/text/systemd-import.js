@@ -5,8 +5,10 @@
 // name and Description as the title; per section a heading and a table of key, value and note: [Unit] with
 // Documentation as links; [Service] split into its facts, the Exec* lines as code, Environment as a table (an
 // EnvironmentFile named, never read) and the hardening keys as their own table; [Timer] with OnCalendar and the
-// On*Sec spans in words beside the raw value. Credentials in a URL, and values whose name holds KEY, TOKEN, SECRET
-// or PASSWORD, are "(hidden)", with one notice counting them. Every line is drawn from the import's work meter
+// On*Sec spans in words beside the raw value. Credentials in a URL, values whose name holds KEY, TOKEN, SECRET or
+// PASSWORD (in Environment also COOKIE, SESSION, SID or AUTH), the value after --token, --password, --secret,
+// --api-key, --auth or -p on an Exec line, and any JWT or cookie-shaped value (name=value; pairs) are "(hidden)",
+// with one notice counting them. Every line is drawn from the import's work meter
 // (import-work.js) before it is read, every table before it is written. Text only: nothing is started or read.
 
 import { importMeta } from './import-meta.js';
@@ -26,7 +28,15 @@ const HARDENING = /^(?:Protect|Private|Restrict)|^(?:NoNewPrivileges|CapabilityB
 const FACTS = ['Type', 'User', 'WorkingDirectory', 'Restart', 'RestartSec'];
 const SECRET_KEY = /(?:Key|Token|Secret|Password)(?![a-z])|KEY|TOKEN|SECRET|PASSWORD/;
 const SECRET_VAR = /KEY|TOKEN|SECRET|PASSWORD/i;
-const SECRET_ARG = /([\w.-]*(?:key|token|secret|password)[\w.-]*=)("[^"]*"|'[^']*'|\S+)/gi;
+const SECRET_ARG = /([\w.-]*(?:key|token|secret|password|cookie|session)[\w.-]*=)("[^"]*"|'[^']*'|\S+)/gi;
+/** A secret flag on an Exec line and its value, in the --flag=value or --flag value form; a next flag is no value. */
+const SECRET_FLAG = /(^|\s)(--(?:token|password|passwd|secret|api-key|apikey|auth)|-p)(=|\s+)(?!-)("[^"]*"|'[^']*'|\S+)/gi;
+/** A JWT: three base64url parts, the first a JSON header ({" is eyJ). */
+const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+const COOKIE_VAR = /COOKIE|SESSION|SID|AUTH/i;
+/** A cookie or session value: name=value pairs joined by ;, or one pair whose name is a cookie or session's. */
+const COOKIE_PAIRS = /^[\w.-]+=[^;\s]*(?:;\s*[\w.-]+=[^;\s]*)*;?$/;
+const cookieLike = (v) => COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.split('=')[0]));
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const SHORT = { minutely: 'every minute', hourly: 'every hour', daily: 'every day at 00:00', weekly: 'every Monday at 00:00', monthly: 'on the first of every month at 00:00', yearly: 'every 1 January at 00:00', annually: 'every 1 January at 00:00', quarterly: 'on the first of every third month at 00:00', semiannually: 'on 1 January and 1 July at 00:00' };
@@ -208,13 +218,17 @@ export function fromSystemd(source, limits, { name } = {}) {
       table(HEAD, rest.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => row(k)));
       if (exec.length) {
         blocks.push({ type: 'heading', level: 2, content: t('Runs') });
-        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${hide(k.value).replace(SECRET_ARG, (_, n) => (hidden++, `${n}(hidden)`))}`).join('\n') });
+        // Each value hidden once: one already (hidden) by an earlier rule is not counted again.
+        const once = (whole, before, value) => (value === '(hidden)' ? whole : (hidden++, `${before}(hidden)`));
+        const shown = (v) => hide(v).replace(JWT, () => (hidden++, '(hidden)')).replace(SECRET_FLAG, (m, s, f, eq, v) => once(m, s + f + eq, v)).replace(SECRET_ARG, (m, n, v) => once(m, n, v));
+        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shown(k.value)}`).join('\n') });
       }
       if (env.length || files.length) blocks.push({ type: 'heading', level: 2, content: t('Environment') });
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
         const [n, ...v] = p.split('=');
-        const secret = SECRET_VAR.test(n) && v.length && (hidden++, true);
-        return [code(n), secret ? t('(hidden)') : code(hide(v.join('='))), said(k.note)];
+        const value = v.join('=');
+        const secret = v.length && (SECRET_VAR.test(n) || COOKIE_VAR.test(n) || new RegExp(JWT.source).test(value) || cookieLike(value)) && (hidden++, true);
+        return [code(n), secret ? t('(hidden)') : code(hide(value)), said(k.note)];
       })));
       for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });
@@ -227,7 +241,7 @@ export function fromSystemd(source, limits, { name } = {}) {
     } else table(HEAD, keys.map(row));
   }
   const notices = [];
-  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name, or a password in an address) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
+  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name or the shape, or a password in an address) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
   if (skipped) notices.push({ code: SKIPPED, path: '', line: firstSkipped, fix: `${plural(skipped, 'line')} that ${skipped === 1 ? 'is' : 'are'} no [Section], Key=Value or comment inside a section ${skipped === 1 ? 'was' : 'were'} skipped` });
   if (readOver || cutAt !== null) {
     blocks.push({ type: 'paragraph', content: t(CUT) });

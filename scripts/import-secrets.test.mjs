@@ -31,13 +31,7 @@ const KNOWN_LEAKS = {
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'postman.postman_collection.json': {
-    'raw-body-password': 'a raw body with no language keeps its JSON password (task-9243dd2ec71568f1)',
-    'response-password': 'a saved response labelled text keeps its JSON password (task-9243dd2ec71568f1)',
-    'variable-url-password': "a variable's URL keeps its password (task-9243dd2ec71568f1)",
-  },
   'csproj.csproj': { 'dsn-password': 'a connection string keeps its Password=; found by this guard, no task yet' },
-  'gomod.mod': { password: 'a replace address keeps its user:password; found by this guard, no task yet' },
   'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
@@ -47,10 +41,6 @@ const KNOWN_LEAKS = {
   'nginx.nginx': {
     'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
     'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
-  },
-  'systemd.service': {
-    cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
-    'query-token': 'an Exec line keeps a --token argument; found by this guard, no task yet',
   },
 };
 
