@@ -1,0 +1,11 @@
+{"info": {"name": "Shop API", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+ "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "@@jwt@@"}]},
+ "variable": [{"key": "base", "value": "https://api.example.com"}, {"key": "db", "value": "postgres://app:@@variable-url-password@@@db.example.com:5432/app"}, {"key": "api_key", "value": "@@api-key@@"}],
+ "item": [{"name": "Log in", "request": {"method": "POST",
+   "url": {"raw": "{{base}}/login?access_token=@@query-token@@", "host": ["{{base}}"], "path": ["login"], "query": [{"key": "access_token", "value": "@@query-token@@"}]},
+   "header": [{"key": "Authorization", "value": "Basic @@basic-auth@@"}, {"key": "Cookie", "value": "sid=@@cookie@@"}, {"key": "X-Api-Key", "value": "@@aws-key@@"}],
+   "body": {"mode": "raw", "raw": "{\"user\": \"ada\", \"password\": \"@@raw-body-password@@\"}"}},
+  "response": [{"name": "OK", "code": 200, "status": "OK", "_postman_previewlanguage": "text", "header": [{"key": "Content-Type", "value": "text/plain"}], "body": "{\"password\": \"@@response-password@@\"}"}]},
+  {"name": "JSON login", "request": {"method": "POST", "url": {"raw": "{{base}}/login2"},
+   "header": [{"key": "Content-Type", "value": "application/json"}],
+   "body": {"mode": "raw", "raw": "{\"client_secret\": \"@@client-secret@@\"}", "options": {"raw": {"language": "json"}}}}}]}
