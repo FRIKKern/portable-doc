@@ -1,0 +1,4 @@
+# Proxy the API.
+/api/*  https://deploy:@@password@@@api.example.com/:splat  200
+/beta   /beta-app  200  Cookie=session=@@cookie@@
+/go     https://example.com/?api_key=@@api-key@@  302

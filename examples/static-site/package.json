@@ -1,0 +1,15 @@
+{
+  "name": "portable-doc-static-site-example",
+  "description": "Builds a folder of docs into linked HTML pages with an index.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/react": "0.0.0",
+    "@portable-doc/text": "0.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "scripts": {
+    "start": "node src/build.mjs"
+  }
+}

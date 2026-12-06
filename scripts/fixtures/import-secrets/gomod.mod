@@ -1,0 +1,6 @@
+module example.com/app
+
+go 1.22
+
+// Mirror: https://deploy:@@password@@@proxy.example.com/go
+require example.com/lib v1.2.3 // GOPROXY_TOKEN=@@github-token@@

@@ -1,0 +1,16 @@
+{
+  "title": "Options",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Options" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The build takes the folder to read and the folder to write." }] },
+    { "type": "heading", "id": "options", "level": 2, "text": "Folders" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Both are optional. Back to " },
+        { "type": "text", "value": "getting started", "marks": [{ "type": "link", "href": "./a.json" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}

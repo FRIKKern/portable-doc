@@ -77,6 +77,27 @@ WantedBy=multi-user.target
   assert.ok(validate(format.read(format.sample, { name: 'backup.service' }).doc).ok);
 });
 
+test('Exec secret flags, JWTs and cookie or session values are hidden whatever their names, and counted', () => {
+  const jwt = ['eyJ', 'hbGciOiJub25lIn0', '.', 'eyJ', 'zdWIiOiJ4In0', '.', 'c2ln'].join('');
+  const { blocks, notices } = read(`[Service]
+ExecStart=/bin/app --token abc --port 80
+ExecStartPost=/bin/app --password="a b" --api-key=k1 -p s3cret --auth ${jwt}
+ExecReload=/bin/app --secret --verbose -v 2 --passwd=x
+ExecStop=/bin/kill -HUP $MAINPID
+Environment=PREFS=session=xyz DATA=${jwt} "JAR=a=1; b=2" LOGIN_SID=q1 LOG=info OPTS=a=b
+`, 'x.service');
+  assert.deepEqual(blocks, [
+    '# Service',
+    '## Runs',
+    'code: ExecStart=/bin/app --token (hidden) --port 80\nExecStartPost=/bin/app --password=(hidden) --api-key=(hidden) -p (hidden) --auth (hidden)\nExecReload=/bin/app --secret --verbose -v 2 --passwd=(hidden)\nExecStop=/bin/kill -HUP $MAINPID',
+    '## Environment',
+    ['Name | Value | Note', '`PREFS` | (hidden) | ', '`DATA` | (hidden) | ', '`JAR` | (hidden) | ', '`LOGIN_SID` | (hidden) | ', '`LOG` | `info` | ', '`OPTS` | `a=b` | '],
+  ]);
+  assert.deepEqual(notices, [[HIDDEN, 1]]);
+  const { notices: counted } = fromSystemd(`[Service]\nExecStart=/bin/app --token abc --token=def ${jwt}\nEnvironment=DATA=${jwt}\n`);
+  assert.match(counted[0].fix, /^4 values that look secret/);
+});
+
 test('a .timer writes OnCalendar and the spans in words beside the raw value', () => {
   const { title, blocks } = read('[Unit]\nDescription=Nightly backup\n\n[Timer]\nOnCalendar=Mon..Fri 02:30\nOnCalendar=daily\nOnBootSec=5min\nPersistent=true\n', 'backup.timer');
   assert.equal(title, 'backup.timer: Nightly backup');
