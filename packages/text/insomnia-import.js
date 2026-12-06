@@ -90,7 +90,9 @@ export function fromInsomnia(text, limits, { title } = {}) {
     });
     blocks.push(para(`${label}:`), { type: 'table', head: [t('Name'), t('Value')], rows: made });
   }
-  const hideUrl = (url) => url.replace(/([?&])([^=&#]*)=([^&#]*)/g, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  // A user and password before the host, and each secret query parameter's value, hidden.
+  const hideUrl = (url) =>
+    url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
 
   // Every resource by its parent, charged one at a time; what is not shown is counted.
   const byParent = new Map();
