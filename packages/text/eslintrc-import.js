@@ -13,6 +13,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { stringOf } from './number-text.js';
 import { safeUrl } from './util.js';
 
 const ROOT_BYTES = 16_384;
@@ -107,7 +108,7 @@ export function fromEslintrc(text, limits, { name } = {}) {
   const brief = (v, depth = 0) => {
     if (!meter.spend(CELL_WORK)) return '…';
     if (typeof v === 'string') return meter.spend(v.length) ? JSON.stringify(v) : '…';
-    if (!v || typeof v !== 'object') return String(v);
+    if (!v || typeof v !== 'object') return stringOf(v);
     const list = Array.isArray(v);
     if (depth >= OPTION_LAYERS) return list ? '[…]' : '{…}';
     const out = [];
@@ -153,9 +154,9 @@ export function fromEslintrc(text, limits, { name } = {}) {
 
   const parserOptions = isObject(rc.parserOptions) ? rc.parserOptions : {};
   const facts = [
-    ['root', typeof rc.root === 'boolean' ? t(String(rc.root)) : []],
+    ['root', typeof rc.root === 'boolean' ? t(rc.root ? 'true' : 'false') : []],
     ['parser', code(rc.parser)],
-    ['ecmaVersion', ['number', 'string'].includes(typeof parserOptions.ecmaVersion) ? code(String(parserOptions.ecmaVersion)) : []],
+    ['ecmaVersion', ['number', 'string'].includes(typeof parserOptions.ecmaVersion) ? code(stringOf(parserOptions.ecmaVersion)) : []],
     ['sourceType', code(parserOptions.sourceType)],
   ].filter(([, value]) => value.length);
   table(['Field', 'Value'], facts, ([key, value]) => [t(key), value]);
