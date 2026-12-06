@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "redirects": [{ "source": "/old", "destination": "/new", "permanent": false }],
+  "crons": [{ "path": "/api/nightly", "schedule": "0 3 * * *" }]
+}
