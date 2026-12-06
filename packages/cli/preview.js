@@ -48,6 +48,8 @@ export function closeGraceMs(env = process.env) {
 }
 const DEFAULT_PORT = 4317;
 const DEBOUNCE_MS = 120;
+// How often preview looks at its doc files itself, in case the watch is late or drops an event.
+const POLL_MS = 1000;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -419,38 +421,81 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     for (const name of names) await sync(name);
     reload();
   };
+  const base = path.basename(file);
+  // What a refresh read, by name: each doc file's inode, size and times, null when it is gone.
+  // The watch can be late: on a busy Mac fseventsd held its events past two minutes, and
+  // inotify drops them when its queue overflows. So every POLL_MS preview also looks at the
+  // files itself and refreshes any whose stamp moved since the last refresh read it.
+  const stampOf = (at, stat) => {
+    try {
+      const s = stat(at, { bigint: true });
+      return s.isFile() ? `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const look = () => {
+    if (!many) return new Map([[base, stampOf(path.resolve(file), fs.statSync)]]);
+    const now = new Map();
+    let names = [];
+    try {
+      names = fs.readdirSync(folder);
+    } catch {
+      // The folder is gone: every doc in it is too.
+    }
+    for (const name of names) if (name.endsWith('.json')) now.set(name, stampOf(path.join(folder, name), fs.lstatSync));
+    for (const [name, stamp] of now) if (stamp === null) now.delete(name);
+    return now;
+  };
+  // Taken before the first load, so a save during it is refreshed again, not missed.
+  let seen = look();
   const single = many ? null : docOf(file);
   if (many) await rescan();
   else await single.refresh();
 
   let timer = null;
-  const base = path.basename(file);
   // Folder mode: the names changed since the last refresh; null means look at them all.
   let changed = new Set();
+  const refreshSoon = (name) => {
+    if (many) changed = changed && name !== null ? changed.add(name) : null;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const names = many ? changed : null;
+      changed = new Set();
+      // The names about to be read are seen as they are now; the others keep their last stamp,
+      // so a change the watch has not reported yet is still the poll's to find.
+      const now = look();
+      if (names) for (const name of names) now.has(name) ? seen.set(name, now.get(name)) : seen.delete(name);
+      else seen = now;
+      if (!many) return void single.refresh();
+      // A doc added or gone changes the others' dead links: count them all again.
+      const before = [...docs.keys()].join('/');
+      void (names ? Promise.all([...names].map(sync)) : rescan()).then(() => before !== [...docs.keys()].join('/') && count(docs.keys()));
+    }, DEBOUNCE_MS);
+  };
   let watcher;
   try {
     watcher = watch(folder, (_event, name) => {
       const known = name !== null && name !== undefined;
       if (!many && known && String(name) !== base) return;
-      if (many) changed = changed && known ? changed.add(String(name)) : null;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!many) return void single.refresh();
-        const names = changed;
-        changed = new Set();
-        // A doc added or gone changes the others' dead links: count them all again.
-        const before = [...docs.keys()].join('/');
-        void (names ? Promise.all([...names].map(sync)) : rescan()).then(() => before !== [...docs.keys()].join('/') && count(docs.keys()));
-      }, DEBOUNCE_MS);
+      refreshSoon(known ? String(name) : null);
     });
   } catch (error) {
     // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
     throw Object.assign(new Error(watchWords(error)), { watchFolder: folder, cause: error });
   }
+  const poll = setInterval(() => {
+    const now = look();
+    for (const name of new Set([...seen.keys(), ...now.keys()])) {
+      if (seen.get(name) !== now.get(name)) refreshSoon(name);
+    }
+  }, POLL_MS);
+  poll.unref();
   // A watch that fails (on Windows, deleting the watched folder) gets a notice on
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
+    clearInterval(poll);
     notice = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
     reload();
   });
@@ -517,6 +562,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     };
     listen(port ?? DEFAULT_PORT);
   }).catch((error) => {
+    clearInterval(poll);
     watcher.close();
     throw error;
   });
@@ -526,6 +572,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   const close = ({ graceMs = CLOSE_GRACE_MS } = {}) =>
     new Promise((resolve) => {
       clearTimeout(timer);
+      clearInterval(poll);
       watcher.close();
       server.close(() => resolve());
       const ended = [...clients].map((res) => new Promise((done) => {

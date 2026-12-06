@@ -484,3 +484,23 @@ test('a folder preview gives each doc its title, link counts and an orphan badge
     await session.close();
   }
 });
+
+// A watch that never reports: what a starved fseventsd looked like on a busy Mac, its events held past two minutes.
+const silentWatch = () => Object.assign(new EventEmitter(), { close() {} });
+
+test('a save the watch never reports still reaches the page: preview looks at the file itself and sends reload', async () => {
+  const file = docFile(heading('Unreported'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch: silentWatch });
+  try {
+    assert.match(await page(session.url), /<p>Unreported<\/p>/);
+    const { event } = await nextEvent(session.url, 'reload');
+    // Saved by renaming a new file over the old one, as the watched test above does.
+    fs.writeFileSync(`${file}.tmp`, heading('Found anyway'));
+    fs.renameSync(`${file}.tmp`, file);
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>Found anyway</p>'));
+  } finally {
+    await session.close();
+  }
+});

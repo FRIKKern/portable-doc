@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -89,4 +90,25 @@ test('the preview command takes a folder, not refusing it as an unreadable file'
   stop();
   assert.equal(await done, 0);
   assert.deepEqual(starts, [folder]);
+});
+
+test('a folder preview follows docs added, changed and deleted when the watch never reports them', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'unreported-'));
+  fs.writeFileSync(path.join(folder, 'one.json'), heading('One'));
+  // A watch that never reports: what a starved fseventsd looked like on a busy Mac, its events held past two minutes.
+  const watch = () => Object.assign(new EventEmitter(), { close() {} });
+  const session = await startPreview({ file: folder, port: 0, load, renderHtml, io, watch });
+  try {
+    assert.match(await page(new URL('/doc/one.json', session.url)), /<p>One<\/p>/);
+    fs.writeFileSync(path.join(folder, 'two.json'), heading('Two'));
+    await waitFor(async () => /<a href="\/doc\/two\.json">two\.json<\/a> <span>ok<\/span>/.test(await page(session.url)));
+    assert.match(await page(new URL('/doc/two.json', session.url)), /<p>Two<\/p>/);
+    fs.writeFileSync(path.join(folder, 'one.json'), heading('One, saved again'));
+    await waitFor(async () => (await page(new URL('/doc/one.json', session.url))).includes('<p>One, saved again</p>'));
+    fs.unlinkSync(path.join(folder, 'two.json'));
+    await waitFor(async () => !(await page(session.url)).includes('two.json'));
+    assert.equal(await raw(session.url, { target: '/doc/two.json' }), 404);
+  } finally {
+    await session.close();
+  }
 });
