@@ -41,16 +41,11 @@ const KNOWN_LEAKS = {
   },
   'dotenv.env.example': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'csproj.csproj': { 'dsn-password': 'a connection string keeps its Password=; found by this guard, no task yet' },
   'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
   'crontab.crontab': {
     'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
-  },
-  'nginx.nginx': {
-    'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
-    'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
   },
 };
 

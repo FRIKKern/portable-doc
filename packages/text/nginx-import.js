@@ -9,7 +9,8 @@
 //                  facts table (listen, names, root, index, ssl_protocols, certificate, key, …) and a
 //                  Locations table (match, path as code, what it does: proxy_pass, root or alias, return,
 //                  try_files, headers set; note)
-// Key files, password files, password or secret values and Authorization or Cookie header values are shown
+// Key files, password files, password or secret values, Authorization, Cookie and key, token, secret or auth header
+// values, and a URL's user and password (proxy_pass, upstream servers) are shown
 // as "(hidden)". Every character, token and cell is drawn from the import's work meter (import-work.js); where
 // it runs out the rest is left out, said in a last paragraph and the budget notice.
 
@@ -105,7 +106,11 @@ function parse(tokens, meter) {
   return { top, done, why: words.length ? 'a directive with no ;' : body !== top ? 'a block that is never closed' : '' };
 }
 
-const hiddenHeader = (args) => /^(authorization|cookie|proxy-authorization|set-cookie)$/i.test(args[0] ?? '');
+// A header whose value is a credential: Authorization and Cookie ones, and any whose name holds key, token,
+// secret, password or auth (X-Api-Key, X-Auth-Token).
+const hiddenHeader = (args) => /^(?:authorization|cookie|proxy-authorization|set-cookie)$|key|token|secret|passw|auth/i.test(args[0] ?? '');
+// A URL's user and password (proxy_pass http://user:password@host), from each //, bounded so the scan is linear.
+const creds = (s) => s.replace(/\/\/[^\s/@'"]{1,256}@/g, `//${HIDDEN}@`);
 
 /**
  * An nginx config's text as { doc, notices }, by the rules above; `title` the doc's title (the file name).
@@ -145,7 +150,7 @@ export function fromNginx(text, limits, { title } = {}) {
     heading('Upstreams');
     table(['Name', 'Servers', 'Balancing', 'Note'], upstreams.map((u) => () => {
       const method = u.kids.find((d) => BALANCING.includes(d.name));
-      return [t(u.args.join(' ')), joined(u.kids.filter((d) => d.name === 'server').map((d) => code(d.args.join(' ')))), method ? code([method.name, ...method.args].join(' ')) : t('round robin'), t(u.note)];
+      return [t(u.args.join(' ')), joined(u.kids.filter((d) => d.name === 'server').map((d) => code(creds(d.args.join(' '))))), method ? code([method.name, ...method.args].join(' ')) : t('round robin'), t(u.note)];
     }));
   }
   for (const s of servers) {
@@ -158,9 +163,9 @@ export function fromNginx(text, limits, { title } = {}) {
     const fact = (label, cells) => cells.length && facts.push(() => [t(label), joined(cells)]);
     fact('Listen', all('listen').map((d) => code(d.args.join(' '))));
     fact('Names', names.map(code));
-    for (const [name, label] of FACTS) fact(label, all(name).map((d) => code(d.args.join(' '))));
+    for (const [name, label] of FACTS) fact(label, all(name).map((d) => code(creds(d.args.join(' ')))));
     for (const d of s.kids) if (!d.kids && d.name !== 'ssl_certificate' && SECRET.test(d.name)) facts.push(() => [code(d.name), t(HIDDEN)]);
-    fact('Headers', s.kids.filter((d) => /^(add_header|proxy_set_header)$/.test(d.name)).map((d) => [...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(d.args.slice(1).join(' ')))]));
+    fact('Headers', s.kids.filter((d) => /^(add_header|proxy_set_header)$/.test(d.name)).map((d) => [...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]));
     if (facts.length) table(['Setting', 'Value'], facts);
     const locations = [];
     for (const stack = s.kids.filter((d) => d.name === 'location' && d.kids).reverse(); stack.length; ) {
@@ -175,15 +180,17 @@ export function fromNginx(text, limits, { title } = {}) {
       const named = l.args.length === 1 && l.args[0].startsWith('@');
       const match = l.args.length > 1 ? (MATCH[l.args[0]] ?? l.args[0]) : named ? 'named' : 'prefix';
       const does = l.kids.filter((d) => !d.kids).flatMap((d) => {
-        const all = d.args.join(' ');
+        const all = creds(d.args.join(' '));
         if (d.name === 'proxy_pass') return [[...t('proxy to '), ...code(all)]];
         if (d.name === 'root' || d.name === 'alias') return [[...t(`${d.name === 'root' ? 'serves' : 'alias'} `), ...code(all)]];
         if (d.name === 'try_files') return [[...t('tries '), ...code(all)]];
         if (d.name === 'return') {
-          const href = d.args.length > 1 && /^https?:\/\/[^$]*$/i.test(d.args.at(-1)) ? safeUrl(d.args.at(-1)) : null;
-          return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(d.args.at(-1)) }] : code(all))]];
+          // A return address is a link only when it holds no user or password; else it is code, with them hidden.
+          const target = d.args.at(-1) ?? '';
+          const href = d.args.length > 1 && creds(target) === target && /^https?:\/\/[^$]*$/i.test(target) ? safeUrl(target) : null;
+          return [[...t('returns '), ...(href ? [...code(d.args.slice(0, -1).join(' ')), ...t(' '), { type: 'link', href, children: t(target) }] : code(all))]];
         }
-        if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(d.args.slice(1).join(' ')))]];
+        if (d.name === 'proxy_set_header' || d.name === 'add_header') return [[...t('header '), ...code(d.args[0] ?? ''), ...t(' '), ...(hiddenHeader(d.args) ? t(HIDDEN) : code(creds(d.args.slice(1).join(' '))))]];
         if (SECRET.test(d.name)) return [[...code(d.name), ...t(` ${HIDDEN}`)]];
         return [];
       });
