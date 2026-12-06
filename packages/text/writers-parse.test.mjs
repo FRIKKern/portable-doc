@@ -39,6 +39,7 @@ export const PARSE = {
   'render mindmap': none('Mermaid mindmap text, which no parser in this repo reads: packages/text/mindmap-writer.test.mjs pins its quoting, so no doc text ends a node'),
   'render kanban': none('an Obsidian Kanban board in Markdown, whose grammar takes any text: packages/text/kanban-writer.test.mjs pins its lanes, cards and escapes, so no doc text opens markup'),
   'render anki': none("Anki's tab-separated import text with HTML fields, which no parser in this repo reads: packages/text/anki-writer.test.mjs pins its rows and escapes, so no doc text opens a cloze, a tag or a new row"),
+  'render canvas': json,
 };
 
 /**

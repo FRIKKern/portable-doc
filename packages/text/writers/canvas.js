@@ -121,7 +121,8 @@ function toCanvas(doc) {
   const chunks = [];
   const cardsOf = (list, fallback) =>
     runs(list, levelIn(list)).flatMap((run) => {
-      const text = toMarkdown(run).trimEnd();
+      // An empty code block says nothing on a card: left out, so it makes no card of its own.
+      const text = toMarkdown(run.filter((b) => !(str(b?.type) === 'code' && nonblank(b.value) === ''))).trimEnd();
       if (text === '') return [];
       const id = isHeading(run[0]) ? anchors.get(run[0]) : unique(fallback);
       const card = { id, type: 'text', text: clip(text), x: 0, y: 0, width: WIDTH, height: 0, run, images: [], links: [] };
