@@ -74,7 +74,7 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
   if (!isObject(cfg)) return fail('its root is not an object');
 
   const blocks = [];
-  const plain = (v) => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'number' ? String(v) : str(v));
+  const plain = (v) => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'number' ? numberText(v) : str(v));
   const words = (v) => {
     const s = plain(v);
     return s && meter.spend(s.length) ? hideSecrets(s.replace(/\s+/g, ' ').trim()) : '';

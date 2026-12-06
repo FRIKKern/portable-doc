@@ -9,9 +9,9 @@ export const format = {
   order: 497,
   id: 'firebase',
   name: 'Firebase firebase.json',
-  // A .json file only by its root; convert --from firebase names it outright.
-  ends: ['json'],
-  root: (text) => firebaseRoot(text),
+  // Its own ending first, which convert --from firebase names its input by; a .json file only by its root.
+  ends: ['firebase', 'json'],
+  root: (text, end) => end === 'firebase' || firebaseRoot(text),
   browser: true,
   read: (text, { name, limits } = {}) => fromFirebase(text, limits, { title: typeof name === 'string' && name ? name.replace(/^.*[/\\]/, '') : undefined }),
   help: `A Firebase firebase.json (a .json whose top keys are all firebase.json keys, with hosting, functions,
