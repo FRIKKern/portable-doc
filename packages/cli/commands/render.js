@@ -66,7 +66,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--no-leaves] [--sentences] [--limit n] [--numbering suffix|none] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -112,7 +112,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         template has no {{social}}
   --theme <t>           with --standalone or --template: the page's colours, fonts and spacing as CSS
                         properties: auto (the default) follows the reader's light or dark setting,
-                        light or dark forces one, print uses the print rules on screen too
+                        light or dark forces one, print uses the print rules on screen too, contrast is
+                        black and white at 7:1 with underlined links (auto turns to it when the
+                        reader asks for more contrast; both let forced system colours through)
   --css <file>          with --standalone or --template: a stylesheet inside the doc's folder or the
                         working folder, inlined after the built-in one, so it overrides any property
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
@@ -158,6 +160,13 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --bbcode-flavor <f>   with --format bbcode: phpbb (the default, for phpBB, vBulletin and most
                         forums) or steam, whose [h1] to [h3] headings and [table] it uses
   --fragments           with --format revealjs: each list item shows one at a time
+  --no-leaves           with --format mindmap: headings only, no list items under them
+  --sentences           with --format mindmap: each paragraph's first sentence under its heading,
+                        cut to 60 characters
+  --limit <n>           with --format thread: the most characters a post holds, 100 to 100000;
+                        500 (Mastodon's) unless given, 300 for Bluesky
+  --numbering <style>   with --format thread: suffix (" n/N" after each post, the default) or
+                        none
   --cite <style>        each [@key] citation as numeric ([1], by first use) or author-year
                         ((Knuth 1984)), linked to its entry under a References heading added at
                         the end, in any format; an unknown key is kept as written, on stderr
@@ -175,7 +184,7 @@ references doc, an unreadable --template or a {{name}} in it the doc has no valu
 3 rendered with --round-trip but some blocks not kept, or with --read-back but some blocks changed
 (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--print-links': 'printLinks=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--notes': 'notes=', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--collapsible': 'collapsible=', '--open': 'open', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--print-header': 'printHeader=', '--print-footer': 'printFooter=', '--print-links': 'printLinks=', '--search': 'search', '--progress': 'progress', '--table-tools': 'tableTools', '--image-zoom': 'imageZoom', '--no-note-popovers': 'noNotePopovers', '--notes': 'notes=', '--no-step-checks': 'noStepChecks', '--no-print-button': 'noPrintButton', '--breadcrumbs': 'breadcrumbs', '--no-breadcrumbs': 'noBreadcrumbs', '--collapsible': 'collapsible=', '--open': 'open', '--template': 'template=', '--social': 'social', '--theme': 'theme=', '--css': 'css=', '--base-url': 'baseUrl=', '--no-footer': 'noFooter', '--no-structured-data': 'noStructuredData', '--heading-ids': 'headingIds', '--width': 'width=', '--wrap': 'wrap=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--read-back': 'readBack', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--no-leaves': 'noLeaves', '--sentences': 'sentences', '--limit': 'limit=', '--numbering': 'numbering=', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--no-cite-popovers': 'noCitePopovers', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -243,6 +252,10 @@ export async function run(args, io) {
   const maxWords = number('--max-words', opts.maxWords, { max: 100000 });
   if (opts.bbcodeFlavor !== undefined && format !== 'bbcode') throw new UsageError('--bbcode-flavor is for --format bbcode');
   if (opts.bbcodeFlavor !== undefined && opts.bbcodeFlavor !== 'phpbb' && opts.bbcodeFlavor !== 'steam') throw new UsageError(`--bbcode-flavor must be phpbb or steam, not "${shown(opts.bbcodeFlavor)}"`);
+  if ((opts.limit !== undefined || opts.numbering !== undefined) && format !== 'thread') throw new UsageError(`${opts.limit !== undefined ? '--limit' : '--numbering'} is for --format thread`);
+  const limit = number('--limit', opts.limit, { min: 100, max: 100000 });
+  if (opts.numbering !== undefined && opts.numbering !== 'suffix' && opts.numbering !== 'none') throw new UsageError(`--numbering must be suffix or none, not "${shown(opts.numbering)}"`);
+  if ((opts.noLeaves || opts.sentences) && format !== 'mindmap') throw new UsageError(`${opts.noLeaves ? '--no-leaves' : '--sentences'} is for --format mindmap`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -406,7 +419,7 @@ export async function run(args, io) {
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, standalone: opts.standalone, fragments: opts.fragments, bibliography, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, standalone: opts.standalone, fragments: opts.fragments, leaves: !opts.noLeaves, sentences: opts.sentences === true, limit, numbering: opts.numbering, bibliography, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -919,7 +932,13 @@ ${FORMAT_README}- \`--format html --standalone\` writes one whole page instead: 
   read only those, each text on its background at a contrast of 4.5:1 or
   more. \`auto\`, the default, follows the reader's light or dark setting;
   \`light\` and \`dark\` force one; \`print\` uses the print rules
-  (as \`--print\` writes them) on screen too. \`--css team.css\` inlines a
+  (as \`--print\` writes them) on screen too. \`contrast\`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; \`auto\` turns to it when the reader's system asks for more
+  contrast (\`prefers-contrast: more\`), and under \`forced-colors: active\`
+  both use the system's own colours (\`Canvas\`, \`CanvasText\`, \`LinkText\`)
+  with no background images. \`--css team.css\` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding \`</style>\` is refused (exit 2), since a page cannot hold it.

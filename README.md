@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 133 changes · import reads Perl POD (.pod, and the POD of a .pm module): =head1 to =head4 headings, B&lt;> I&lt;> C&lt;> F&lt;> S&lt;> E&lt;> X&lt;> Z&lt;> L&lt;> codes and their C&lt;&lt; >> forms, =over/=item bullet, numbered and definition lists, verbatim code and =begin/=for blocks ([#2741](https://github.com/FRIKKern/portable-doc/pull/2741))
-- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
+- **Today** · 10 changes · import reads a JSON Schema (.jsonschema, or a .json whose $schema names json-schema.org): the title and description, a fields table with type, required, default, allowed values and description, nested objects as dotted names, oneOf/anyOf/allOf lists, examples as json code, and each $defs or definitions entry as its own heading and table ([#2815](https://github.com/FRIKKern/portable-doc/pull/2815))
+- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
+- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
