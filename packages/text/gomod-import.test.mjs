@@ -97,6 +97,12 @@ test('a go.mod imports to a callout, facts, direct and indirect requires, replac
   assert.equal(formatOf('go.mod', 'go 1.22\n').read('go 1.22\n', { name: 'svc/go.mod' }).doc.title, 'go.mod');
 });
 
+test('a replace whose replacement is a URL with a user and password shows them as (hidden)', () => {
+  const json = JSON.stringify(fromGoMod('module example.com/app\n\ngo 1.22\n\nreplace example.com/private => https://deploy:abc123@git.example.com/private v1.0.0\n').doc);
+  assert.ok(!json.includes('abc123'));
+  assert.match(json, /https:\/\/\(hidden\)@git\.example\.com\/private/);
+});
+
 test('{ } < > in paths, versions and comments stay text', () => {
   const text = '// Deprecated: <script>alert(1)</script> {{ x }}\nmodule "ex.com/<b>{x}"\nrequire ex.com/a v1<i> // {{ note }} <i>\n';
   const { doc } = fromGoMod(text);

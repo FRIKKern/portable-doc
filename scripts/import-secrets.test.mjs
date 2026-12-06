@@ -62,7 +62,6 @@ const KNOWN_LEAKS = {
     'variable-url-password': "a variable's URL keeps its password (task-9243dd2ec71568f1)",
   },
   'csproj.csproj': { 'dsn-password': 'a connection string keeps its Password=; found by this guard, no task yet' },
-  'gomod.mod': { password: 'a replace address keeps its user:password; found by this guard, no task yet' },
   'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
