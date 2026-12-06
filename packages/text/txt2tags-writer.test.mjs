@@ -1,0 +1,130 @@
+// toTxt2tags writes a doc as txt2tags markup (.t2t): the three header lines (title, author, date), = to
+// ===== headings with [anchor], **bold** //italic// __underline__ --strike-- ``mono``, [words address]
+// links, [src] images, - + and : lists nested by indent and closed by an empty item, | rows with || on the
+// head row, ``` code, tab-indented quotes and callouts and 20 dashes for a divider. Doc text goes through
+// one escape, so txt2tags marks in it stay text in "" raw marks, and { } < > stay text.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { keeps, toTxt2tags, writer } from './writers/txt2tags.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const h = (level, text, id) => ({ type: 'heading', level, content: [t(text)], ...(id ? { id } : {}) });
+const a = (href) => [{ type: 'link', href }];
+
+const GUIDE = {
+  title: 'Field guide',
+  meta: { author: 'A. Walker', date: '2026-12-06' },
+  blocks: [
+    h(1, 'Setup', 'setup'),
+    p(t('Bring '), t('water', ['strong']), t(', '), t('cold', ['em']), t(', '), t('wet', ['underline']), t(', '), t('old', ['strike']), t(' and '), t('pd go', ['code']), t('.')),
+    p(t('See '), t('the trail', a('https://example.com/trail')), t(' and '), t('the rules', a('./rules.json')), t('.')),
+    { type: 'image', src: 'maps/ridge.png', alt: 'The ridge' },
+    h(2, 'Packing'),
+    { type: 'list', items: [{ content: [t('Food')], children: [{ type: 'list', ordered: true, items: [[t('bread')], [t('cheese')]] }] }, [t('Tent')]] },
+    { type: 'list', items: [{ content: [t('Cairn', ['strong'])], children: [p(t('A pile of stones'))] }] },
+    { type: 'list', task: true, items: [{ content: [t('Pack')], checked: false }, { content: [t('Map')], checked: true }] },
+    { type: 'table', head: [[t('Item')], [t('Weight')]], rows: [[[t('Tent')], [t('2 kg')]], [[t('Stove')], [t('1 kg')]]] },
+    { type: 'code', lang: 'sh', value: 'echo "{x}"\n```\n' },
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The ranger' },
+    { type: 'callout', tone: 'note', title: 'Maps', content: [t('Carry two')] },
+    { type: 'divider' },
+  ],
+};
+
+const EXPECTED = `Field guide
+A. Walker
+2026-12-06
+
+= Setup =[setup]
+
+Bring **water**, //cold//, __wet__, --old-- and \`\`pd go\`\`.
+
+See [the trail https://example.com/trail] and [the rules ./rules.json].
+
+[maps/ridge.png]
+
+//The ridge//
+
+== Packing ==
+
+- Food
+  + bread
+  + cheese
+  +
+- Tent
+-
+
+: Cairn
+  A pile of stones
+:
+
+- ""[ ]"" Pack
+- ""[X]"" Map
+-
+
+|| Item | Weight |
+| Tent | 2 kg |
+| Stove | 1 kg |
+
+\`\`\`
+echo "{x}"
+ \`\`\`
+\`\`\`
+
+\tLeave no trace.
+
+\t— The ranger
+
+\t**Info — Maps**
+
+\tCarry two
+
+--------------------
+`;
+
+test('a doc with meta, headings with an anchor, every mark, links, an image, each list kind, a table with a head row, code, a quote, a note callout and a divider writes the expected .t2t', () => {
+  assert.equal(toTxt2tags(GUIDE), EXPECTED);
+  // The same twice: no state is carried from one call to the next.
+  assert.equal(toTxt2tags(GUIDE), EXPECTED);
+  assert.equal(writer.format.write(GUIDE), EXPECTED);
+});
+
+test('{ } < > and txt2tags marks in doc text stay text: each mark run in "" raw marks, in every place doc text goes', () => {
+  const odd = 'a {b} <c> **d** [e] | f';
+  const out = toTxt2tags({
+    title: odd,
+    meta: { author: '<script>' },
+    blocks: [h(1, odd), p(t(odd)), p(t(odd, ['strong'])), p(t(odd, a('https://example.com/a b'))), { type: 'callout', tone: 'info', title: odd, content: [t(odd)] }, { type: 'table', head: [[t(odd)]], rows: [[[t(odd)]]] }],
+  });
+  const r = (s) => `""${s}""`;
+  const escaped = `a {b} <c> ${r('**')}d${r('**')} ${r('[')}e${r(']')} ${r('|')} f`;
+  // Header lines and headings are read for no marks: there the words are as written.
+  for (const place of [`${odd}\n<script>\n\n\n`, `= ${odd} =\n`, `\n${escaped}\n`, `**${escaped}**`, `[${escaped} https://example.com/a%20b]`, `\t**Info — ${escaped}**`, `|| ${escaped} |\n| ${escaped} |`]) {
+    assert.ok(out.includes(place), `${place}\n---\n${out}`);
+  }
+  // With each raw run read back, the doc's text is there as written, { } < > untouched.
+  assert.ok(out.replace(/""(.*?)""/g, '$1').includes(odd), out);
+  // Every mark, and a line that would open a list, a numbered title, a comment, a heading or a definition, stays text.
+  assert.equal(
+    toTxt2tags([p(t('//e// __f__ --g-- ``h`` \'\'k\'\' ""j""')), p(t('- not a list')), p(t('+ no')), p(t('% no')), p(t('= no =')), p(t(': no')), p(t('-word'))]),
+    `\n${r('//')}e${r('//')} ${r('__')}f${r('__')} ${r('--')}g${r('--')} ${r('``')}h${r('``')} ${r("''")}k${r("''")} ${r('""')}j${r('""')}\n\n${r('-')} not a list\n\n${r('+')} no\n\n${r('%')} no\n\n${r('=')} no =\n\n${r(':')} no\n\n-word\n`,
+  );
+  // A mark run under a mark keeps the outer mark: --old-- struck through is --""--""old""--""--.
+  assert.equal(toTxt2tags([p(t('--old--', ['strike']))]), `\n--${r('--')}old${r('--')}--\n`);
+});
+
+test('the registry row writes the body alone; keeps hold this one writer; empty blocks write nothing', () => {
+  const { output } = writer.registry[0].write(GUIDE.blocks);
+  assert.ok(output.startsWith('= Setup =[setup]\n'), output);
+  assert.deepEqual(Object.keys(keeps), ['txt2tags']);
+  assert.equal(writer.format.name, 'txt2tags');
+  assert.equal(writer.format.ending, 't2t');
+  assert.equal(toTxt2tags({ blocks: [h(2, ''), { type: 'list', items: [] }, { type: 'code', value: '' }, p()] }), '');
+  // No title: an empty first line, which txt2tags reads as no header.
+  assert.equal(toTxt2tags({ blocks: [p(t('x'))] }), '\nx\n');
+  // Levels past five stay at =====; a heading inside an item is its words in bold.
+  assert.equal(toTxt2tags([h(7, 'Deep'), { type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), '\n===== Deep =====\n\n- One\n  **Inner**\n-\n');
+  // An image address txt2tags cannot show as an image is a link, its alt as the words.
+  assert.equal(toTxt2tags([{ type: 'image', src: 'https://example.com/x.png', alt: 'X' }]), '\n[X https://example.com/x.png]\n');
+});

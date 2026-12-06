@@ -101,6 +101,13 @@ test('a .bru file imports to its docs, endpoint, headers, auth, body, vars and a
   assert.equal(fromBruno('get {\n  url: https://example.com\n}\n', undefined, { title: 'ping' }).doc.title, 'ping');
 });
 
+test('a user and password written in the request URL are hidden, as the HAR import does', () => {
+  const { doc } = fromBruno('get {\n  url: https://alice:s3cr3t@api.example.com/users?page=1\n}\n');
+  assert.ok(validate(doc).ok);
+  assert.equal(JSON.stringify(doc).includes('s3cr3t'), false);
+  assert.equal(doc.blocks.find((b) => b.type === 'api-endpoint').path, `https://${HIDDEN}@api.example.com/users?page=1`);
+});
+
 test('a form body is a table and a text body keeps its kind', () => {
   // The method block names the form's kind formUrlEncoded; its block is body:form-urlencoded.
   const form = 'post {\n  url: https://example.com/login\n  body: formUrlEncoded\n}\n\nbody:json {\n  {}\n}\n\nbody:form-urlencoded {\n  user: ada\n  password: FORMSECRET\n  ~remember: yes\n}\n';
