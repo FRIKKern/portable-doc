@@ -2,9 +2,8 @@
 // `portable-doc book`: an EPUB 3 e-book from a doc, or a folder of docs one chapter each, with a contents list from the headings.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
-import { MAX_ASSET_BYTES, insideFolder, readInside } from '../inside-folder.js';
+import { MAX_ASSET_BYTES, insideFolder, readFileGiven, readInside, writeFileGiven } from '../inside-folder.js';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, renderHtml, sameFile, stylesheet, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -85,11 +84,11 @@ export function coverImage(data) {
   return { name: `images/cover.${ext}`, data, media: `image/${size.type}`, width: size.width, height: size.height };
 }
 
-// The cover at `at`, as coverImage gives it; a file that is not a readable png or jpeg is a usage error.
-function readCover(at, said) {
+// The cover at `at` (read by `read`, the file given by default), as coverImage gives it; a file that is not a readable png or jpeg is a usage error.
+function readCover(at, said, read = () => readFileGiven(at)) {
   let data;
   try {
-    data = fs.readFileSync(at);
+    data = read();
   } catch (error) {
     throw new UsageError(`${said} ${shown(at)}: cannot read: ${readWords(error)}`);
   }
@@ -117,7 +116,7 @@ function check(files, opts, io) {
   if (files[0] === '-') throw new UsageError('book --check reads a file, not stdin');
   let bytes;
   try {
-    bytes = fs.readFileSync(files[0]);
+    bytes = readFileGiven(files[0]);
   } catch (error) {
     return io.stderr(`${shown(files[0])}: cannot read: ${readWords(error)}\n`), 2;
   }
@@ -255,18 +254,22 @@ export async function run(args, io) {
   // The cover: --cover, else the first doc's meta.cover, a path from that doc's folder.
   const metaCover = typeof metaOf(docs[0].doc).cover === 'string' ? metaOf(docs[0].doc).cover.trim() || undefined : undefined;
   if (opts.cover === undefined && metaCover && !isRelative(metaCover)) io.stderr(`${shown(docs[0].file)}: meta.cover ${shown(metaCover)} is not a local file; no cover\n`);
+  // A doc's meta.cover, as its images: only a plain file inside the doc's folder by real path (no ../, no symlink out).
+  const coverDir = path.dirname(path.resolve(docs[0].file));
+  const coverIn = opts.cover === undefined && metaCover && isRelative(metaCover) && insideFolder(coverDir, target(metaCover)) !== null;
+  if (opts.cover === undefined && metaCover && isRelative(metaCover) && !coverIn) io.stderr(`${shown(docs[0].file)}: meta.cover ${shown(metaCover)} is not a file in the doc's folder; no cover\n`);
   const cover =
     opts.cover !== undefined
       ? readCover(opts.cover, '--cover')
-      : metaCover && isRelative(metaCover)
-        ? readCover(path.resolve(path.dirname(docs[0].file), target(metaCover)), `${shown(docs[0].file)}: meta.cover`)
+      : coverIn
+        ? readCover(path.resolve(coverDir, target(metaCover)), `${shown(docs[0].file)}: meta.cover`, () => readInside(coverDir, target(metaCover), { max: MAX_ASSET_BYTES }))
         : undefined;
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
   const made = await makeBook(docs, { title, authors: opts.authors, lang: opts.lang, date: opts.date, cover }, io);
   if (made.missing) return io.stderr(`portable-doc book: ${made.missing}\n`), 2;
   const { book } = made;
   try {
-    fs.writeFileSync(opts.output, book);
+    writeFileGiven(opts.output, book);
   } catch (error) {
     return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
   }

@@ -100,7 +100,7 @@ test('a row added to the table is in render --help, its completion, MCP render\'
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(r.stdout);
-  assert.match(got.help, /--format html\|[a-z|-]*\|dummy-format\]/);
+  assert.match(got.help, /--format html\|[a-z0-9|-]*\|dummy-format\]/);
   assert.match(got.help, /dummy-format\s+\(a\s+row\s+a\s+test\s+adds\)/);
   assert.ok(got.completion.includes('dummy-format'));
   assert.deepEqual([got.code, got.out], [0, 'dummy out\n']);

@@ -4,15 +4,10 @@
 // size on disk or its picture's. Never a file outside that folder, never a web address or a data: image
 // (MCP and the playground weigh those), and nothing is fetched. video-captions reads a local captions file the same way.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileImageSize } from './image-file.js';
+import { insideFolder, readInside, statInside } from './inside-folder.js';
 import { isRelative, target } from './link-list.js';
-
-const under = (dir, file) => {
-  const rel = path.relative(dir, file);
-  return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
-};
 
 // For the doc in `file`: `read(real path, stat)` of a local image file inside its folder, else null; none for stdin.
 function inside(file, read) {
@@ -20,14 +15,11 @@ function inside(file, read) {
   const dir = path.dirname(path.resolve(file));
   return (src) => {
     if (!isRelative(src)) return null;
-    const at = path.resolve(dir, target(src));
-    if (!under(dir, at)) return null;
     try {
-      // A link inside the folder may still point out of it.
-      const real = fs.realpathSync(at);
-      if (!under(fs.realpathSync(dir), real)) return null;
-      const stat = fs.statSync(real);
-      return stat.isFile() ? read(real, stat) : null;
+      // By real path: no ../, no absolute path, and a symlink inside the folder that points out of it is out.
+      const real = insideFolder(dir, target(src));
+      const stat = real === null ? null : statInside(dir, target(src));
+      return stat?.isFile() ? read(real, stat) : null;
     } catch {
       return null;
     }
@@ -57,15 +49,11 @@ export function localCaptionsText(file) {
   const dir = path.dirname(path.resolve(file));
   return (src) => {
     if (!isRelative(src) || !/\.(?:vtt|srt)$/i.test(target(src))) return undefined;
-    const at = path.resolve(dir, target(src));
-    if (!under(dir, at)) return undefined;
-    if (!fs.existsSync(at)) return null;
     try {
-      const real = fs.realpathSync(at);
-      if (!under(fs.realpathSync(dir), real)) return undefined;
-      const stat = fs.statSync(real);
-      if (!stat.isFile()) return null;
-      return stat.size > MAX_CAPTIONS_BYTES ? undefined : fs.readFileSync(real, 'utf8');
+      if (insideFolder(dir, target(src)) === null) return undefined;
+      const stat = statInside(dir, target(src));
+      if (!stat?.isFile()) return null;
+      return stat.size > MAX_CAPTIONS_BYTES ? undefined : readInside(dir, target(src), { encoding: 'utf8', max: MAX_CAPTIONS_BYTES });
     } catch {
       return null;
     }

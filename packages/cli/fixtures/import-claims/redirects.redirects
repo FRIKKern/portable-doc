@@ -1,0 +1,2 @@
+# Old blog posts moved.
+/blog/*  /news/:splat  301

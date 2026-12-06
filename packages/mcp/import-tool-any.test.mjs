@@ -72,7 +72,7 @@ async function cli(format) {
   const files = {};
   for (const name of fs.readdirSync(dir, { recursive: true }).sort()) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
+    if (fs.statSync(full).isFile() && !/^doc\.(?:json|[a-z0-9_]+)$/.test(name)) files[name.split(path.sep).join('/')] = fs.readFileSync(full).toString('base64');
   }
   return { doc, notices, files };
 }

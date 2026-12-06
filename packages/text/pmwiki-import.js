@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromPmWiki: a PmWiki page's source as a doc. Read block by block:
+//   (:title words:)                        the doc's title; any other (:directive:) left out, one notice per name
+//   ! to !!!!!!                            headings
+//   '' ''' ''''' @@ @@ {+ +} {- -}         em, strong, both, code, underline and strikethrough marks
+//   [@ @] [= =]                            code and plain words, as written; a [@ line with no @] opens a code block
+//   [[Page]] [[Group.Page]] [[Page|words]] links: a page its doc beside this one (./group-page.json), an address
+//   [[words -> target]] [[url|words]]      through safeUrl; never fetched
+//   http:// and https:// addresses         links, the sentence's stop left out; an image address an image
+//   Attach:x.png"alt"                      an image through safeImageUrl, never read; out of the folder: words
+//   * ** # ##                              lists, nested by how many markers
+//   :term:definition                       a list of strong terms, each with its definition
+//   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines left out
+//   lines led by a space   ----   ->a      code; a divider; a quote
+// Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
+// table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
+// budget's notice. Each closer is searched for once from where the last search for it stopped.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { slug } from './heading-anchors.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { safeImageUrl, safeUrl } from './util.js';
+
+const text = (value) => ({ type: 'text', value });
+const BLANK = /^[ \t]*$/;
+const HEADING = /^(!{1,6})(?!!)/;
+const ITEM = /^([*#]+)[ \t]*/;
+const TERM = /^:+([^:]*):/;
+const ROW = /^\|\|/;
+const RULE = /^-{4,}[ \t]*$/;
+const QUOTE = /^-+>/;
+const PRE = /^[ \t]+\S/;
+const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
+const ATTACH = /Attach:([^\s"'<>[\]{}|]+)(?:"([^"\n]*)")?/y;
+const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
+const WORD = /[\p{L}\p{N}]/u;
+const MARKS = { '@@': ['@@', 'code'], '[@': ['@]', 'code'], '[=': ['=]', 'raw'], '{+': ['+}', 'underline'], '{-': ['-}', 'strikethrough'] };
+// A path that leaves the page's folder: a .. step, or led by / or \.
+const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+// The most lists built one in another; a deeper item is an item of the last one.
+const MOST_LISTS = 8;
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+// Where only words can stand: an image's words.
+const unblock = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.block.alt ?? n.block.src) : n)));
+function flat(nodes) {
+  const out = unblock(nodes);
+  if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
+  if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  return out.filter((n) => n.type !== 'text' || n.value !== '');
+}
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+function urlEnd(url) {
+  let end = url.length;
+  while (end > 0 && '.,;:!?'.includes(url[end - 1])) end--;
+  if (url[end - 1] === ')' && !url.slice(0, end).includes('(')) end--;
+  return url.slice(0, end);
+}
+
+/** A PmWiki page's source as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
+export function fromPmWiki(source, limits) {
+  const meter = meterFor(limits);
+  const all = (typeof source === 'string' ? source : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (all.at(-1) === '') all.pop();
+  const blocks = [];
+  const kept = new Map();
+  const own = (b) => blocks.push(b);
+  let title;
+  let line = 1;
+  const note = (name) => {
+    const seen = kept.get(name);
+    if (seen) seen.count++;
+    else kept.set(name, { line, path: `/blocks/${blocks.length}`, count: 1 });
+  };
+
+  // A link's address: a scheme through safeUrl, Attach: a file beside the page, a page name its doc.
+  function address(target) {
+    const t = target.trim();
+    if (/^attach:/i.test(t)) {
+      const file = t.slice(7).trim();
+      return file && !OUTSIDE.test(file) ? safeUrl(`./${file.replace(/\s/g, '%20')}`) : null;
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(t)) return safeUrl(t);
+    const hash = t.indexOf('#');
+    const name = slug(hash < 0 ? t : t.slice(0, hash));
+    const part = hash < 0 ? '' : `#${slug(t.slice(hash + 1))}`;
+    if (name === '') return part.length > 1 && hash === 0 ? safeUrl(part) : null;
+    return safeUrl(`./${name}.json${part.length > 1 ? part : ''}`);
+  }
+  const image = (src, alt) => {
+    const s = OUTSIDE.test(src) ? null : safeImageUrl(src);
+    return s === null ? null : { type: 'file', block: { type: 'image', src: s, ...(alt ? { alt } : {}) } };
+  };
+
+  // Inline nodes of `s`; `linked` inside a link's words, where links and images are their words.
+  function inline(s, linked = false, depth = 0) {
+    if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
+    const found = new Map();
+    // The first place from `from` on where `m` closes; `quotes` a run of exactly that many '. `from` only grows.
+    const closer = (m, from) => {
+      let at = found.get(m);
+      if (at === undefined || (at !== -1 && at < from)) {
+        at = s.indexOf(m, from);
+        if (m[0] === "'") while (at !== -1 && (s[at - 1] === "'" || s[at + m.length] === "'")) at = s.indexOf(m, at + m.length);
+        found.set(m, at);
+      }
+      return at;
+    };
+    const out = [];
+    let from = 0;
+    const put = (i, end, nodes) => {
+      out.push(text(s.slice(from, i)));
+      for (const n of nodes) out.push(n);
+      from = end;
+      return end - 1;
+    };
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      const two = s.slice(i, i + 2);
+      if (MARKS[two]) {
+        const [shut, type] = MARKS[two];
+        const end = closer(shut, i + 2);
+        if (end === -1 || end === i + 2) continue;
+        const inner = s.slice(i + 2, end);
+        const nodes = type === 'code' ? [{ type, value: inner }] : type === 'raw' ? [text(inner)] : [{ type, children: unblock(flat(inline(inner, linked, depth + 1))) }];
+        i = put(i, end + 2, nodes);
+      } else if (two === '(:') {
+        const end = closer(':)', i + 2);
+        if (end === -1) continue;
+        const inner = s.slice(i + 2, end);
+        const name = /^[ \t]*([\w-]*)/.exec(inner)[1].toLowerCase() || 'directive';
+        if (name === 'title') title = inner.trim().slice(5).trim() || title;
+        else note(name);
+        i = put(i, end + 2, []);
+      } else if (c === "'" && s[i + 1] === "'" && s[i - 1] !== "'") {
+        let run = 2;
+        while (s[i + run] === "'") run++;
+        const n = run >= 5 ? 5 : run >= 3 ? 3 : 2;
+        const m = "'".repeat(n);
+        const end = closer(m, i + run);
+        if (end === -1) {
+          i += run - 1;
+          continue;
+        }
+        const kids = unblock(flat(inline(s.slice(i + n, end), linked, depth + 1)));
+        const nodes = n === 5 ? [{ type: 'strong', children: [{ type: 'em', children: kids }] }] : [{ type: n === 3 ? 'strong' : 'em', children: kids }];
+        i = put(i, end + n, nodes);
+      } else if (two === '[[') {
+        const end = closer(']]', i + 2);
+        if (end === -1) continue;
+        const inner = s.slice(i + 2, end);
+        const arrow = inner.indexOf('->');
+        const bar = inner.indexOf('|');
+        let [target, words] = arrow >= 0 ? [inner.slice(arrow + 2), inner.slice(0, arrow)] : bar >= 0 ? [inner.slice(0, bar), inner.slice(bar + 1)] : [inner, ''];
+        if (words.trim() === '+') words = '';
+        const t = target.trim();
+        const shown = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^attach:/i.test(t) ? t : t.replace(/^attach:/i, '').replace(/^.*\//, '');
+        const kids = words.trim() ? flat(inline(words, true, depth + 1)) : [text(shown)];
+        const href = linked ? null : address(target);
+        i = put(i, end + 2, href === null ? kids : [{ type: 'link', href, children: kids }]);
+      } else if (c === 'A' && !WORD.test(s[i - 1] ?? '') && s.startsWith('Attach:', i)) {
+        ATTACH.lastIndex = i;
+        const m = ATTACH.exec(s);
+        const file = m && (m[2] === undefined ? urlEnd(m[1]) : m[1]);
+        if (!file) continue;
+        const stop = m[2] === undefined ? i + 7 + file.length : ATTACH.lastIndex;
+        const img = linked ? null : IMAGE.test(file) ? image(file, m[2]?.trim()) : null;
+        const href = linked || img || IMAGE.test(file) ? null : address(`Attach:${file}`);
+        i = put(i, stop, [img ?? (href === null ? text(m[2]?.trim() || file) : { type: 'link', href, children: [text(file)] })]);
+      } else if (c === 'h' && !linked && !WORD.test(s[i - 1] ?? '')) {
+        WEB.lastIndex = i;
+        const m = WEB.exec(s);
+        const url = m ? urlEnd(m[0]) : '';
+        if (url.length <= url.indexOf('://') + 3) continue;
+        const alt = IMAGE.test(url) && s[i + url.length] === '"' ? /^"([^"\n]*)"/.exec(s.slice(i + url.length, i + url.length + 400)) : null;
+        const img = IMAGE.test(url) ? image(url, alt?.[1].trim()) : null;
+        const href = img ? null : safeUrl(url);
+        if (img) i = put(i, i + url.length + (alt ? alt[0].length : 0), [img]);
+        else if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
+      }
+    }
+    out.push(text(s.slice(from)));
+    return merge(out);
+  }
+
+  // A paragraph of `words`; each image in it a block of its own, where it stands.
+  function paragraph(words) {
+    let run = [];
+    const flush = () => {
+      const content = flat(run);
+      if (content.length) own({ type: 'paragraph', content });
+      run = [];
+    };
+    for (const n of inline(words)) {
+      if (n.type !== 'file') run.push(n);
+      else {
+        flush();
+        own(n.block);
+      }
+    }
+    flush();
+  }
+
+  // Lines 0 to j charged to the meter, each twice its length; false once the meter is over.
+  let charged = 0;
+  const pay = (j) => {
+    for (; charged <= j && charged < all.length; charged++) meter.spend(2 * (all[charged].length + 2));
+    return !meter.over;
+  };
+  // A [@ line with no @] after it opens a code block.
+  const fence = (l) => l.startsWith('[@') && !l.includes('@]', 2);
+  const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || ITEM.test(l) || TERM.test(l) || QUOTE.test(l) || PRE.test(l) || fence(l);
+  // A table row's cells, split at the || outside [[ ]], [@ @] and [= =]; null for a line of table attributes.
+  function cells(row) {
+    const s = row.trim().slice(2);
+    const parts = [];
+    const ends = new Map();
+    const end = (m, from) => {
+      let at = ends.get(m);
+      if (at === undefined || (at !== -1 && at < from)) ends.set(m, (at = s.indexOf(m, from)));
+      return at;
+    };
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const two = s.slice(i, i + 2);
+      const shut = two === '[[' ? ']]' : two === '[@' ? '@]' : two === '[=' ? '=]' : null;
+      if (shut) {
+        const at = end(shut, i + 2);
+        if (at !== -1) i = at + 1;
+      } else if (two === '||') {
+        parts.push(s.slice(start, i));
+        start = i + 2;
+        i++;
+      }
+    }
+    return parts.length ? parts : null;
+  }
+
+  let cut = null;
+  let cutAt = null;
+  let noClose = false;
+  for (let k = 0; k < all.length;) {
+    line = k + 1;
+    if (!pay(k)) {
+      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+      if (words) own({ type: 'paragraph', content: [text(words)] });
+      cutAt = blocks.at(-1);
+      cut = budgetNotice(meter, '', k + 1, all.length - k);
+      break;
+    }
+    const l = all[k];
+    let m;
+    if (BLANK.test(l)) k++;
+    else if (fence(l) && !noClose) {
+      // Closed by the first line with @]; with none to the end, no later [@ line is either.
+      let c = k + 1;
+      while (c < all.length && pay(c) && !all[c].includes('@]')) c++;
+      if (c >= all.length || meter.over) {
+        if (c >= all.length) noClose = true;
+        continue;
+      }
+      const at = all[c].indexOf('@]');
+      const body = [l.slice(2), ...all.slice(k + 1, c), all[c].slice(0, at)];
+      if (body[0].trim() === '') body.shift();
+      if (body.at(-1)?.trim() === '') body.pop();
+      own({ type: 'code', value: body.join('\n') });
+      if (all[c].slice(at + 2).trim()) paragraph(all[c].slice(at + 2));
+      k = c + 1;
+    } else if ((m = HEADING.exec(l))) {
+      const content = flat(inline(l.slice(m[1].length)));
+      if (content.length) own({ type: 'heading', level: m[1].length, content });
+      k++;
+    } else if (RULE.test(l)) {
+      own({ type: 'divider' });
+      k++;
+    } else if (QUOTE.test(l)) {
+      const words = [];
+      for (; k < all.length && pay(k) && QUOTE.test(all[k]); k++) words.push(all[k].replace(QUOTE, ''));
+      const content = flat(unblock(inline(words.join(' '))));
+      if (content.length) own({ type: 'blockquote', content });
+    } else if (PRE.test(l)) {
+      const lines = [];
+      for (; k < all.length && pay(k) && PRE.test(all[k]); k++) lines.push(all[k].slice(1));
+      own({ type: 'code', value: lines.join('\n') });
+    } else if (ITEM.test(l)) {
+      const lists = [];
+      const stack = [];
+      const items = [];
+      for (; k < all.length && pay(k) && (m = ITEM.exec(all[k])); k++) {
+        let indent = m[1].length;
+        const ordered = m[1].endsWith('#');
+        while (stack.length && stack.at(-1).indent > indent) stack.pop();
+        if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
+        let last = stack.at(-1);
+        if (!last || last.indent < indent || last.list.ordered !== ordered) {
+          const list = { type: 'list', ordered, items: [] };
+          if (last && last.indent === indent) stack.pop();
+          const parent = stack.at(-1)?.list.items;
+          if (!parent) lists.push(list);
+          else {
+            if (Array.isArray(parent.at(-1))) parent[parent.length - 1] = { content: parent.at(-1), children: [] };
+            parent.at(-1).children.push(list);
+          }
+          stack.push((last = { indent, list }));
+        }
+        const item = [];
+        last.list.items.push(item);
+        items.push({ item, words: all[k].slice(m[0].length) });
+      }
+      for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
+      for (const list of lists) own(list);
+    } else if (TERM.test(l)) {
+      // Each term strong, then its definition: the words after its second colon.
+      const items = [];
+      for (; k < all.length && pay(k) && (m = TERM.exec(all[k])); k++) {
+        const head = flat(inline(m[1]));
+        const said = flat(unblock(inline(all[k].slice(m[0].length))));
+        const item = merge([...(head.length ? [{ type: 'strong', children: head }] : []), ...(head.length && said.length ? [text(': ')] : []), ...said]);
+        if (item.length) items.push(item);
+      }
+      if (items.length) own({ type: 'list', ordered: false, items });
+    } else if (ROW.test(l)) {
+      const rows = [];
+      const first = k;
+      for (; k < all.length && pay(k) && ROW.test(all[k]); k++) {
+        const parts = cells(all[k]);
+        if (!parts) continue;
+        if (!meter.spend(parts.length * CELL_WORK)) break;
+        rows.push(parts.map((p) => ({ head: p.startsWith('!'), cell: flat(unblock(inline(p.startsWith('!') ? p.slice(1) : p))) })));
+      }
+      let width = 0;
+      for (const r of rows) width = Math.max(width, r.length);
+      const fill = (r) => r.map((c) => c.cell).concat(Array.from({ length: width - r.length }, () => []));
+      const head = rows.length > 1 && rows[0].every((c) => c.head) ? rows.shift() : null;
+      if (!meter.spend(width * (rows.length + 1) * CELL_WORK)) k = first;
+      else if (rows.length || head) own({ type: 'table', ...(head ? { head: fill(head) } : {}), rows: rows.map(fill) });
+    } else {
+      const words = [l];
+      for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !opens(all[k]); k++) words.push(all[k]);
+      paragraph(words.join(' '));
+    }
+  }
+
+  const notices = [...kept].map(([name, { line: at, path, count }]) => ({
+    code: 'pmwiki_directive_dropped',
+    importer: 'pmwiki',
+    path,
+    line: at,
+    name,
+    count,
+    fix: `(:${name}:) is a PmWiki directive with no doc form; it is left out, only (:title:) is read`,
+  }));
+  if (cut) {
+    cut.path = `/blocks/${Math.max(0, blocks.indexOf(cutAt))}`;
+    notices.push(cut);
+  }
+  return { doc: { ...(title ? { title } : {}), blocks }, notices };
+}

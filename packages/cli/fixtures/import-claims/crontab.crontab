@@ -1,0 +1,2 @@
+# Clean the cache every night.
+0 3 * * * /usr/bin/clean-cache

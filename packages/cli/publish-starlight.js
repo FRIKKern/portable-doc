@@ -10,6 +10,9 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (typeof v === 'string' ? v : '');
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
+// A front matter string: JSON is YAML, but YAML refuses the C1 controls, DEL and U+FFFE/U+FFFF JSON leaves as they
+// are, which would stop the whole site's build; those are written as \u escapes.
+const yamlString = (s) => JSON.stringify(s).replace(/[\x7f-\x9f\ufffe\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const isIndex = (id) => /^index$/i.test(id.split('/').pop());
 
 /** A doc's page in the site folder. */
@@ -46,8 +49,11 @@ const isCodeText = (node) => node.type === 'text' && typeof node.value === 'stri
 // A line break as \n: MDX ends a line at a lone \r too, so one would end a fence the page reads as still open.
 const lf = (s) => s.replace(/\r\n?/g, '\n');
 
-/** Whether publish --to starlight copies the file at `rel` beside the pages: not one Astro would build as a page or run as code. */
-export const starlightAsset = (rel) => !/\.(md|mdx|mdoc|markdown|astro|html?|[cm]?[jt]sx?|json5?|ya?ml|toml|vue|svelte)$/i.test(rel);
+/**
+ * Whether publish --to starlight (or vitepress) copies the file at `rel` beside the pages: only an image file by its
+ * ending. An allow list, as a block list missed endings Astro also builds as pages (.mkd, .mdown, .mdwn and more).
+ */
+export const starlightAsset = (rel) => /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|apng)$/i.test(rel);
 
 /**
  * The page's Markdown with each escaped character's token (`key` and a to d for { } < >) written back: as it was in the
@@ -120,7 +126,8 @@ export function starlightMdx(doc, title, order) {
     if (b.type === 'tabs' || b.type === 'code-tabs') {
       used.add('Tabs').add('TabItem');
       const items = asList(b.tabs).filter(isMap).map((t) => {
-        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : write([{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }]);
+        // A code tab's fence holds its code as written (a <br> in an HTML sample stays <br>), so not through write.
+        const body = b.type === 'tabs' ? md(t.blocks) : str(t.value ?? t.code).trim() === '' ? '' : toMarkdown({ blocks: [{ type: 'code', value: lf(str(t.value ?? t.code)), lang: str(t.language ?? t.lang) }] }).trimEnd();
         return `<TabItem label=${attr(oneLine(t.label))}>\n${body === '' ? '' : `\n${body}\n\n`}</TabItem>`;
       });
       return `<Tabs>\n${items.join('\n')}\n</Tabs>`;
@@ -141,8 +148,8 @@ export function starlightMdx(doc, title, order) {
   }
 
   const body = unkeyed(md(Array.isArray(doc) ? doc : doc.blocks), key).replace(new RegExp(`${key}k(\\d+)y`, 'g'), (m, n) => mdxCode(codes[Number(n)]));
-  const front = [`title: ${JSON.stringify(title)}`];
-  if (str(meta.description).trim() !== '') front.push(`description: ${JSON.stringify(oneLine(meta.description))}`);
+  const front = [`title: ${yamlString(title)}`];
+  if (str(meta.description).trim() !== '') front.push(`description: ${yamlString(oneLine(meta.description))}`);
   front.push(`sidebar:\n  order: ${order}`);
   if (meta.draft === true) front.push('draft: true');
   const imports = used.size ? `import { ${[...used].sort().join(', ')} } from '@astrojs/starlight/components';\n\n` : '';
