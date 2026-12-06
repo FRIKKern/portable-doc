@@ -1,0 +1,124 @@
+// toMuse writes a doc as Emacs Muse text, as Amusewiki publishes books from: #title, #author, #date
+// and #lang directives, * headings, *emphasis* **strong** _underline_ =code=, [[address][words]] links,
+// [[src][alt]] images, - and 1. lists nested by indent, term :: definition, || head and | body rows,
+// <src> and <example> code, <quote> for quotes and callouts, [n] footnotes at the end and ---- for a
+// divider. Doc text goes through one escape, so Muse markup in it (and { } < >) stays text.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { keeps, toMuse, writer } from './writers/muse.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const h = (level, text) => ({ type: 'heading', level, content: [t(text)] });
+
+const GUIDE = {
+  title: 'Field guide',
+  meta: { author: 'The rangers', date: '2026-12-06', lang: 'en' },
+  blocks: [
+    h(1, 'Setup'),
+    p(t('Bring '), t('water', ['strong']), t(', '), t('cold', ['em']), t(', '), t('dry', ['underline']), t(' and '), t('pd go', ['code']), t('; see '), t('the trail', [{ type: 'link', href: 'https://example.com/trail' }]), t(' and the rules[1].')),
+    { type: 'image', src: 'maps/ridge.png', alt: 'The ridge' },
+    h(2, 'Packing'),
+    { type: 'list', items: [{ content: [t('Food')], children: [{ type: 'list', ordered: true, items: [[t('bread')], [t('cheese')]] }] }, [t('Tent')]] },
+    { type: 'list', items: [{ content: [t('Cairn', ['strong'])], children: [p(t('A pile of stones'))] }] },
+    h(3, 'Weights'),
+    { type: 'table', head: [[t('Item')], [t('Weight')]], rows: [[[t('Tent')], [t('2 kg')]], [[t('Stove')], [t('1 kg')]]] },
+    { type: 'code', lang: 'sh', value: 'echo "{x}"\n' },
+    { type: 'code', value: 'plain <b>\n' },
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The ranger' },
+    { type: 'callout', tone: 'info', title: 'Maps', content: [t('Carry two')] },
+    { type: 'divider' },
+    { type: 'footnote', notes: [{ text: 'Posted at the gate.' }] },
+  ],
+};
+
+const EXPECTED = `#title Field guide
+#author The rangers
+#date 2026-12-06
+#lang en
+
+* Setup
+
+Bring **water**, *cold*, _dry_ and =pd go=; see [[https://example.com/trail][the trail]] and the rules[1].
+
+[[maps/ridge.png][The ridge]]
+
+** Packing
+
+ - Food
+   1. bread
+   2. cheese
+ - Tent
+
+ Cairn :: A pile of stones
+
+*** Weights
+
+ Item || Weight
+ Tent | 2 kg
+ Stove | 1 kg
+
+<src lang="sh">
+echo "{x}"
+</src>
+
+<example>
+plain <b>
+</example>
+
+<quote>
+Leave no trace.
+
+— The ranger
+</quote>
+
+<quote>
+**Info — Maps**
+
+Carry two
+</quote>
+
+----
+
+[1] Posted at the gate.
+`;
+
+test('a doc with meta, headings, every mark, a link, an image, lists, a table, code, a quote, a callout, a footnote and a divider writes the expected Muse', () => {
+  assert.equal(toMuse(GUIDE), EXPECTED);
+  // The same twice: no state is carried from one call to the next.
+  assert.equal(toMuse(GUIDE), EXPECTED);
+  assert.equal(writer.format.write(GUIDE), EXPECTED);
+});
+
+test('{ } < > and Muse markup in doc text stay text: each run inside <verbatim>, in every place doc text goes', () => {
+  const odd = 'a {b} <c> *d* [[e]] =f= #g | h';
+  const out = toMuse({
+    title: odd,
+    blocks: [h(1, odd), p(t(odd)), p(t(odd, ['strong'])), p(t(odd, [{ type: 'link', href: 'https://example.com/x' }])), { type: 'callout', tone: 'info', title: odd, content: [t(odd)] }, { type: 'image', src: 'a.png', alt: odd }, { type: 'table', head: [[t(odd)]], rows: [[[t(odd)]]] }],
+  });
+  const v = (s) => `<verbatim>${s}</verbatim>`;
+  const escaped = `a ${v('{')}b${v('}')} ${v('<')}c${v('>')} ${v('*')}d${v('*')} ${v('[[')}e${v(']]')} ${v('=')}f${v('=')} ${v('#')}g ${v('|')} h`;
+  assert.match(out, new RegExp(`^#title ${escaped.replace(/[[\]{}()*+?.\\^$|]/g, '\\$&')}$`, 'm'));
+  for (const place of [`* ${escaped}`, `\n${escaped}\n`, `**${escaped}**`, `[[https://example.com/x][${escaped}]]`, `**Info — ${escaped}**`, `[[a.png][${escaped}]]`, ` ${escaped}\n ${escaped}\n`]) {
+    assert.ok(out.includes(place), `${place}\n---\n${out}`);
+  }
+  // With each <verbatim> run read back, the doc's text is there as written; no bare { } < > is left.
+  assert.ok(out.replace(/<verbatim>(.*?)<\/verbatim>/g, '$1').includes(odd), out);
+  assert.doesNotMatch(out.replace(/<verbatim>.*?<\/verbatim>/g, '').replace(/<\/?(?:quote)>/g, ''), /[{}<>]/);
+  // A line that would open a list, a comment or a directive stays a line of words.
+  assert.equal(toMuse([p(t('- not a list')), p(t('; not a comment')), p(t('#not a directive')), p(t('1. not a step'))]), `${v('-')} not a list\n\n${v(';')} not a comment\n\n${v('#')}not a directive\n\n${v('1.')} not a step\n`);
+  // In code the source is as written, but for a closing tag that would end the block.
+  assert.equal(toMuse([{ type: 'code', lang: 'html', value: '<p>{x}</p></src>' }]), '<src lang="html">\n<p>{x}</p></src >\n</src>\n');
+});
+
+test('the registry row writes the body without directives; keeps hold this one writer; empty blocks write nothing', () => {
+  const { output } = writer.registry[0].write(GUIDE.blocks);
+  assert.doesNotMatch(output, /^#(?:title|author|date|lang)\b/m);
+  assert.match(output, /^\* Setup$/m);
+  assert.deepEqual(Object.keys(keeps), ['Muse']);
+  assert.equal(writer.format.name, 'muse');
+  assert.equal(toMuse([{ type: 'heading', level: 2, content: [] }, { type: 'list', items: [] }, { type: 'code', value: '' }]), '');
+  // Levels past five stay at *****; a heading inside an item is its words in bold.
+  assert.equal(toMuse([h(6, 'Deep')]), '***** Deep\n');
+  assert.equal(toMuse([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), ' - One\n   **Inner**\n');
+});
