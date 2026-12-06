@@ -38,6 +38,7 @@ const every = {
   issueUrl: 'https://forge.example.com/issues/new?title={title}&body={url}',
   approvals: { required: ['policies/**'], approvers: ['Ana'] },
   preflight: { minA11y: 90 },
+  site: { feedback: { email: 'docs@example.com' } },
 };
 const keys = (o) => Object.keys(o).sort();
 
