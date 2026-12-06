@@ -10,6 +10,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
 const CUT = "The rest of this package was not read: the import's work budget ran out.";
@@ -17,7 +18,7 @@ const KINDS = [['dependencies', 'Dependencies'], ['devDependencies', 'Dev depend
 // The scripts npm runs a pre and post script around even when the package names none of its own.
 const LIFECYCLE = new Set(['install', 'uninstall', 'publish', 'pack', 'version', 'test', 'start', 'stop', 'restart', 'shrinkwrap']);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '');
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? numberText(v) : typeof v === 'boolean' ? (v ? 'true' : 'false') : '');
 const t = (value) => (value ? [{ type: 'text', value }] : []);
 const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
