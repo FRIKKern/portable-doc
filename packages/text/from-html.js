@@ -22,6 +22,7 @@ import { safeUrl, str } from './util.js';
 // The deepest element kept: past it a tag is dropped and its words stay in the element above,
 // so a doc stays within validate's block and value depths.
 const LIMIT = 64;
+const LINK_TITLE_LIMIT = 300;
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
 const NAME = /^<(\/?)([a-z][a-z0-9-]*)/i;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -252,10 +253,11 @@ function inlineNode(node, state) {
   if (name === 'a') {
     const href = state.link ? null : safeUrl(node.attrs.get('href'));
     if (href === null) return inline(node.children, state);
+    const title = (node.attrs.get('title') ?? '').replace(/\s+/g, ' ').trim().slice(0, LINK_TITLE_LIMIT);
     state.link = true;
     const children = inline(node.children, state);
     state.link = false;
-    return [{ type: 'link', href, children: children.length ? children : [text(href)] }];
+    return [{ type: 'link', href, ...(title ? { title } : {}), children: children.length ? children : [text(href)] }];
   }
   if (!BLOCK.has(name)) return inline(node.children, state);
   // A block among words (a <p> in a <blockquote>, a list in a link) is apart from its neighbours.
