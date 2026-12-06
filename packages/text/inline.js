@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdTitle, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
 import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
@@ -16,9 +16,10 @@ import { escNotionText, notionLineStart } from './notion-flavor.js';
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
 const STRIKE = { key: 'strike' };
-const link = (href) => {
+// A link's title is part of its key: two links to one address with other titles are two links.
+const link = (href, title = '') => {
   const url = safeUrl(href);
-  return url === null ? null : { key: `link:${url}`, url };
+  return url === null ? null : { key: title ? `link:${JSON.stringify([url, title])}` : `link:${url}`, url, title };
 };
 
 /** A text leaf's payload: `value`, else its old name `text`, through the alias table. Any node flattened as text reads so. */
@@ -101,7 +102,7 @@ function leafMarks(node, inherited) {
       case 'strike': case 's': case 'strikethrough': own.unshift(STRIKE); break;
       case 'code': code = true; break;
       case 'link': {
-        const l = i === firstLink ? link(markAttr(m, 'href')) : null;
+        const l = i === firstLink ? link(markAttr(m, 'href'), markAttr(m, 'title')) : null;
         if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
@@ -141,7 +142,7 @@ function flatten(nodes, marks, out, depth) {
     case 'strike': case 's': case 'strikethrough': return kids(STRIKE);
     case 'underline': return kids(null);
     case 'code': return leaf(codeValue(n), true);
-    case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
+    case 'link': return kids(hasLink(marks) ? null : link(str(n.href), str(n.title)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
@@ -224,7 +225,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     const role = md && myst && !ref ? mystLink(out.slice(m.start), m.url, myst.ids) : null;
     if (role) return void (out = out.slice(0, m.start - 1) + role);
     const url = fullUrl(m.url, base);
-    if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
+    if (md) return void (out += ref ? `][${ref(url, m.title)}]` : `](${mdUrl(url)}${mdTitle(m.title)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
     if (bare) return;
     const label = out.slice(m.start).trim();
