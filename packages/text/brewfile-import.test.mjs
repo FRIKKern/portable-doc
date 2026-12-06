@@ -71,6 +71,14 @@ test('{ } < > in names, options and notes stay text, and "#{…}" is runtime cod
   for (const b of doc.blocks) for (const n of JSON.stringify(b).match(/"type":"\w+"/g)) assert.ok(['"type":"text"', '"type":"code"', `"type":"${b.type}"`].includes(n), n);
 });
 
+test('a tap with user and password in its address inside an if block is listed as runtime code with them left out', () => {
+  const { doc } = fromBrewfile('if OS.mac?\n  tap "acme/private", "https://bot:s3cret@git.example.com/acme/homebrew-private.git"\nend\n');
+  assert.ok(validate(doc).ok);
+  assert.ok(!JSON.stringify(doc).includes('s3cret'));
+  assert.ok(!JSON.stringify(doc).includes('bot:'));
+  assert.deepEqual(short(doc.blocks.at(-1)), ['`if OS.mac?`', '`tap "acme/private", "https://git.example.com/acme/homebrew-private.git"`', '`end`']);
+});
+
 test('100,000 entries, a 5 MB string and an args array of 50,000 items end with the budget notice, each under 1 s', () => {
   const CASES = {
     entries: Array.from({ length: 100_000 }, (_, i) => `brew "f${i}"`).join('\n'),
