@@ -5,6 +5,7 @@
 // redaction path). A format is found from the registry (import-formats.js), so a new one is in this test the day its
 // file lands: it brings a fixture, or a line in as-written.json saying it keeps text as written and hides nothing.
 // A leak already known waits in KNOWN_LEAKS as a todo test, naming the task that fixes it; the fix turns it green.
+// Not covered: DokuWiki pages, read by a branch of commands/import.js with no row in the registry (words only).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,12 +17,12 @@ import { PLANTED, plant } from './fixtures/import-secrets/planted.mjs';
 
 const dir = fileURLToPath(new URL('./fixtures/import-secrets/', import.meta.url));
 const AS_WRITTEN = JSON.parse(fs.readFileSync(path.join(dir, 'as-written.json'), 'utf8'));
-const FIXTURES = fs.readdirSync(dir).filter((f) => f !== 'planted.mjs' && f !== 'as-written.json').sort();
+const FIXTURES = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'planted.mjs' && f !== 'as-written.json').sort();
 
 // The leaks known today, by fixture and then planted secret: the task or reason each waits on. Take a line out when
 // its fix lands (a todo that passes says so in the run).
 const KNOWN_LEAKS = {
-  'har.har': { password: 'a text/plain body holding JSON keeps its password (task ffa32302)' },
+  'har.har': { 'plain-password': 'a text/plain body holding JSON keeps its password (task ffa32302)' },
   'http.http': {
     'query-token': 'a secret query parameter is kept in the URL (task 25b01656)',
     'client-secret': 'a secret JSON body field is kept (task 25b01656)',
@@ -46,9 +47,11 @@ const KNOWN_LEAKS = {
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
 };
 
-/** The format id a fixture is for: its name up to the first - or . (har.har, makefile-just.just). */
-const idOf = (file) => file.split(/[-.]/)[0];
 const ids = new Set(INPUT_FORMATS.map((row) => row.id));
+/** The format id a fixture is for: the longest registered id its name starts with, then . or - (har.har, makefile-just.just, chat-export.json); else its name up to the first . */
+const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file.startsWith(`${id}-`)).sort((a, b) => b.length - a.length)[0] ?? file.split('.')[0];
+// The planted secrets shaped as redact's patterns find them: a known leak of one of these also turns the redact check red.
+const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 
 test('every registered import format has a secrets fixture or says it keeps text as written, and nothing else is listed', () => {
   const fixed = new Set(FIXTURES.map(idOf));
@@ -85,7 +88,8 @@ for (const file of FIXTURES) {
     });
   }
 
-  test(`${file}: redact finds no key or token in the import`, { todo: Object.keys(known).length ? 'waits on the known leaks above' : undefined }, () => {
+  const shaped = Object.keys(known).filter((name) => REDACT_SHAPED.has(name));
+  test(`${file}: redact finds no key or token in the import`, { todo: shaped.length ? `waits on the known leaks of ${shaped.join(', ')}` : undefined }, () => {
     const secrets = redactDoc(out().doc).findings.filter((f) => f.kind === 'secret');
     assert.deepEqual(secrets, [], `Fix: ${row.id} writes a key or token redact finds at these paths; hide it as the format hides its others`);
   });
