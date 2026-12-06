@@ -5,12 +5,14 @@
 // required when its description says "required" or its value is empty. Written: the file name as the title; per
 // section a heading and a table (name and example value as code, required, description); a value is "(hidden)"
 // when the name holds KEY, TOKEN, SECRET, PASSWORD, PASS or PRIVATE, or the value is 20+ characters of base64 or
-// hex, with one notice counting them. A real .env file (by its name) is refused with a notice and nothing else.
+// hex, and a URL's password is (hidden) in a value or description (url-secret.js), with one notice counting them.
+// A real .env file (by its name) is refused with a notice and nothing else.
 // Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one line (or one hop to a closing quote) over its length. */
 export const LINE_WORK = 8;
@@ -159,12 +161,14 @@ export function fromDotenv(source, limits, { name } = {}) {
     const rows = s.vars.map((v) => {
       const hide = v.value !== '' && (SECRET_NAME.test(v.name) || SECRET_VALUE.test(v.value));
       if (hide) hidden++;
-      const shown = hide ? t('(hidden)') : v.value ? [{ type: 'code', value: v.value.replace(/\r?\n/g, '\\n') }] : [];
-      return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(v.desc) : []];
+      const value = hide ? '' : hideUrlPassword(v.value);
+      if (value !== v.value && !hide) hidden++;
+      const shown = hide ? t('(hidden)') : value ? [{ type: 'code', value: value.replace(/\r?\n/g, '\\n') }] : [];
+      return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(hideUrlPassword(v.desc)) : []];
     });
     blocks.push({ type: 'table', head: ['Name', 'Example', 'Required', 'Description'].map((h) => t(h)), rows });
   }
-  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name or a long base64 or hex value) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
+  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name, a long base64 or hex value, or a password in a URL) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
   if (skipped) notices.push({ code: SKIPPED, path: '', line: firstSkipped, fix: `${plural(skipped, 'line')} that ${skipped === 1 ? 'is' : 'are'} no KEY=value, # comment or ### section title ${skipped === 1 ? 'was' : 'were'} skipped` });
   if (syntax) notices.push({ code: SYNTAX, path: '', line: syntax.line, fix: syntax.why });
   if (!count && !readOver) notices.push({ code: NO_VARIABLES, path: '', line: 1, fix: 'this file has no KEY=value line, so the doc has no table' });
