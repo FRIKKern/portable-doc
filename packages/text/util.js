@@ -112,6 +112,12 @@ export const mdUrl = (url) =>
     .replace(/[\s()<>\x00-\x1f\x7f]/g, (c) => (c > '\x7f' ? encodeURIComponent(c) : '%' + hexOf(c.charCodeAt(0))))
     .replace(/[&\\]/g, '\\$&');
 
+/** A link's title as Markdown writes it after the destination: ` "title"`, with each backslash, ", (, ) and &
+ * backslash-escaped, so a reader takes back the title as written, and a line break as a space,
+ * so it cannot end the paragraph; '' for no title. */
+export const mdTitle = (title) =>
+  typeof title === 'string' && title !== '' ? ` "${title.replace(/[\r\n]+/g, ' ').replace(/[\\"()&]/g, '\\$&')}"` : '';
+
 /** The largest of a list of numbers, or `floor`. A loop, so a long list
  * cannot overflow the call stack the way Math.max(...list) does. */
 export function maxOf(list, floor = -Infinity) {
@@ -237,13 +243,14 @@ const opensBlock = (w) => escLineStart(w) !== w || /^(?:`{3,}|~{3,})/.test(w);
 
 /**
  * A Markdown line as wrapText's parts, words at even indices and space runs at odd: a space inside
- * a link's text (`[…]`, unescaped brackets) or a code span is part of its word, and a word that
+ * a link's text (`[…]`, unescaped brackets), its destination and title (`](… "title")`) or a code span is part of its word, and a word that
  * would open a block at a line's start is joined to the word before it, so no break goes there.
  */
 function mdParts(line) {
   const parts = [];
   let word = '';
   let depth = 0;
+  let dest = false;
   const push = (w) => {
     if (w === '' || parts.length === 0 || !opensBlock(w)) return parts.push(w);
     const space = parts.pop();
@@ -262,7 +269,9 @@ function mdParts(line) {
       take = m ? m.index + run.length - i : run.length;
     } else if (c === '[') depth++;
     else if (c === ']' && depth) depth--;
-    else if (c === ' ' && depth === 0) {
+    else if (c === '(' && line[i - 1] === ']') dest = true;
+    else if (c === ')') dest = false;
+    else if (c === ' ' && depth === 0 && !dest) {
       const run = /^ +/.exec(line.slice(i))[0];
       push(word);
       parts.push(run);
@@ -280,7 +289,7 @@ function mdParts(line) {
 /**
  * Each line of `text` broken at spaces into lines of at most `max` terminal cells. A word
  * longer than that (a URL) stays whole on its own line; the spaces at a break go. With `md`
- * the line is Markdown: it never breaks inside a link's text or a code span, nor before a
+ * the line is Markdown: it never breaks inside a link's text, destination and title or a code span, nor before a
  * word that would open a block (mdParts), and a line whose breaks would still open one (a
  * table's delimiter row) stays whole.
  */
