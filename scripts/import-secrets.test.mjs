@@ -40,8 +40,6 @@ const KNOWN_LEAKS = {
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dotenv.env.example': {
-    jwt: 'a JWT under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
-    cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },

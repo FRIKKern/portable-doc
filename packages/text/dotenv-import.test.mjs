@@ -63,6 +63,41 @@ this line is no variable
   assert.deepEqual(read("A='open\nB=2\n").notices, [[SYNTAX, 1]]);
 });
 
+test('a JWT or a cookie or session value is hidden whatever its name; plain and dotted values are kept', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl';
+  const { blocks, notices } = read(`DATA_BLOB=${jwt}
+PREFS=session=abc123
+SID=abc
+NEXTAUTH_URL=http://localhost:3000
+UPSTREAM='Set-Cookie: id=a3fWa; Path=/; HttpOnly'
+PAIRS=theme=dark; lang=en
+APP_NAME=Harbour
+VERSION=1.2
+AUTHOR=Ada
+LAYOUT=a=b
+`);
+  assert.deepEqual(blocks, [
+    '# Variables',
+    [
+      HEAD,
+      '`DATA_BLOB` | (hidden) | no | ',
+      '`PREFS` | (hidden) | no | ',
+      '`SID` | (hidden) | no | ',
+      '`NEXTAUTH_URL` | (hidden) | no | ',
+      '`UPSTREAM` | (hidden) | no | ',
+      '`PAIRS` | (hidden) | no | ',
+      '`APP_NAME` | `Harbour` | no | ',
+      '`VERSION` | `1.2` | no | ',
+      '`AUTHOR` | `Ada` | no | ',
+      '`LAYOUT` | `a=b` | no | ',
+    ],
+  ]);
+  assert.deepEqual(notices, [[HIDDEN, 1]]);
+  const { notices: raw } = fromDotenv(`DATA_BLOB=${jwt}\nPREFS=session=abc123\n`, undefined, { name: '.env.example' });
+  assert.match(raw[0].fix, /^2 values that look secret .*JWT.* are shown as \(hidden\)/);
+  assert.doesNotMatch(JSON.stringify(raw), /abc123|eyJ/);
+});
+
 test('a real .env file is refused with a notice and nothing else', () => {
   for (const name of ['.env', 'app/.env', '.env.local', '.env.production']) {
     const { doc, notices } = fromDotenv('STRIPE_SECRET_KEY=sk_live_real\n', undefined, { name });
