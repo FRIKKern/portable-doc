@@ -72,16 +72,31 @@ test('a composer.json with platform packages, require-dev, psr-4 and files autol
   assert.deepEqual(importText('composer.json', JSON.stringify(PKG)), { doc, notices });
 });
 
-test('hideSecrets hides a Bearer or Authorization value, an _authToken= after a colon, a quoted SECRET=value and a --password value', () => {
-  assert.equal(hideSecrets('curl -H "Authorization: Bearer eyJabc.def.ghi" https://h/x'), 'curl -H "Authorization: Bearer (hidden)" https://h/x');
-  assert.equal(hideSecrets("curl -H 'Authorization: Basic dXNlcjpwYXNz' https://h"), "curl -H 'Authorization: Basic (hidden)' https://h");
+test('hideSecrets in code hides a Bearer, Basic or Digest value, a secret header or JSON key, a --password value, and keeps flags that only hold a word', () => {
+  const c = (s) => hideSecrets(s, { code: true });
+  assert.equal(c('curl -H "Authorization: Bearer eyJabc.def.ghi" https://h/x'), 'curl -H "Authorization: Bearer (hidden)" https://h/x');
+  assert.equal(c("curl -H 'authorization:bearer abcdefgh123' https://h"), "curl -H 'authorization:bearer (hidden)' https://h");
+  assert.equal(c("curl -H 'Authorization: Basic dXNlcjpwYXNz' https://h"), "curl -H 'Authorization: Basic (hidden)' https://h");
+  assert.equal(c('curl -H \'Authorization: Digest username="a", response="deadbeef"\''), 'curl -H \'Authorization: Digest (hidden)');
+  assert.equal(c("curl -H 'X-Api-Key: abc123' -H 'PRIVATE-TOKEN: glpat-x' https://h"), "curl -H 'X-Api-Key: (hidden)' -H 'PRIVATE-TOKEN: (hidden)' https://h");
+  assert.equal(c(`node -e '{"api_key":"abc","token":"t0k","name":"x"}'`), `node -e '{"api_key":"(hidden)","token":"(hidden)","name":"x"}'`);
+  assert.equal(c('psql --password hunter2 -h db --port 5432'), 'psql --password (hidden) -h db --port 5432');
+  assert.equal(c('deploy --api-key "a b" --verbose'), 'deploy --api-key (hidden) --verbose');
+  assert.equal(c('jq --sort-keys . package.json && jest --monkey patch.js --tokenizer bert'), 'jq --sort-keys . package.json && jest --monkey patch.js --tokenizer bert');
+  assert.equal(c('run --token-stdin --port 80 PORT=80'), 'run --token-stdin --port 80 PORT=80');
+});
+
+test('hideSecrets hides an _authToken= or _auth= after a colon, a quoted or escaped SECRET=value and a $( ) or ${ } value, and leaves prose alone', () => {
   assert.equal(hideSecrets('npm config set //registry.npmjs.org/:_authToken=npm_abc123'), 'npm config set //registry.npmjs.org/:_authToken=(hidden)');
+  assert.equal(hideSecrets('npm config set //h/:_auth=dXNlcjpwYXNz'), 'npm config set //h/:_auth=(hidden)');
   assert.equal(hideSecrets('env "API_SECRET=s3cr3t" node seed.js'), 'env "API_SECRET=(hidden)" node seed.js');
   assert.equal(hideSecrets("env 'DB_PASSWORD=x y' run"), "env 'DB_PASSWORD=(hidden)' run");
-  assert.equal(hideSecrets('psql --password hunter2 -h db --port 5432'), 'psql --password (hidden) -h db --port 5432');
-  assert.equal(hideSecrets('deploy --api-key "a b" --verbose'), 'deploy --api-key (hidden) --verbose');
-  // Words that only look like one stay: a flag with no value, a non-secret pair, prose about a bearer.
-  assert.equal(hideSecrets('run --token-stdin --port 80 PORT=80 the bearer of news'), 'run --token-stdin --port 80 PORT=80 the bearer of news');
+  assert.equal(hideSecrets('env "A_SECRET=a\\"b c" run'), 'env "A_SECRET=(hidden)" run');
+  assert.equal(hideSecrets('A_SECRET="a\\"b c" run'), 'A_SECRET=(hidden) run');
+  assert.equal(hideSecrets('TOKEN=$(echo sec ret) NPM_TOKEN=${X:-abc def} go'), 'TOKEN=(hidden) NPM_TOKEN=(hidden) go');
+  assert.equal(hideSecrets('cross-env API_KEY=abc,run TOKEN=abc>out'), 'cross-env API_KEY=(hidden),run TOKEN=(hidden)>out');
+  // Words, not code: a description about Bearer or Authorization keeps its words.
+  assert.equal(hideSecrets('Supports Bearer authentication; Authorization: required for admin'), 'Supports Bearer authentication; Authorization: required for admin');
 });
 
 test('hideSecrets hides a URL user, a secret-named query value and NAME=value word, and leaves the rest', () => {

@@ -33,31 +33,48 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
-// An Authorization header's credentials (Bearer, Basic, Token or bare), and a Bearer token anywhere.
-const AUTHORIZATION = /(\bAuthorization:\s*(?:(?:Bearer|Basic|Token|Digest)\s+)?)[^\s'"`]+/gi;
-const BEARER = /(\bBearer\s+)[\w.~+/-]{8,}=*/g;
-// "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and all.
-const QUOTED_PAIR = /(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:(?!\1)[^\n])*)\1/g;
-// NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts), its value
-// quoted or up to a space, quote or shell separator; one already (hidden) is left.
-const NAME_VALUE = /(^|[\s"'`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))("[^"]*"|'[^']*'|[^\s"'`;&|)]*)/g;
-// A --flag or -flag whose name holds KEY, TOKEN, SECRET or PASSWORD, and the word after it (--password hunter2).
-const FLAG_VALUE = /(^|\s)(--?[A-Za-z][\w-]*)(\s+)("[^"]*"|'[^']*'|[^\s"'`;&|)-][^\s"'`;&|)]*)/g;
+// A name whose value is a secret: KEY, TOKEN, SECRET or PASSWORD in it, or an AUTH word (.npmrc's _auth).
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])/i;
+// A flag whose whole last word is a secret (--password, --api-key, --token), not one that only holds it (--sort-keys).
+const SECRET_FLAG = /(?:^|-)(?:api-?key|key|token|secret|client-secret|password|passwd|pass)$/i;
+// A value: double or single quoted (escapes kept inside), a $( ) or ${ } expansion, else up to a space, quote or
+// shell separator. Every alternative is linear.
+const VALUE = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\$\([^)\n]*\)|\$\{[^}\n]*\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
+// "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and escapes and all.
+const QUOTED_PAIR = /(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\\n])*)\1/g;
+// NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts); one already
+// (hidden) is left.
+const NAME_VALUE = new RegExp(String.raw`(^|[\s"'` + '`' + String.raw`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))(${VALUE})`, 'g');
+// In code only (a script, a command): an Authorization header's credentials (Digest to the end of the line), a
+// Bearer token, a secret-named Header: value or JSON "key": "value", and a --secret-flag's value.
+const AUTHORIZATION = /(\bAuthorization:\s*(?:(?:Bearer|Basic|Token|Digest)\s+)?)(?!\(hidden\))[^\s'"`]+/gi;
+const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n]*/gi;
+const BEARER = /(\bBearer\s+)(?!\(hidden\))[\w.~+/-]{8,}=*/gi;
+const HEADER = /(^|[\s"'`])([A-Za-z][\w-]*)(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
+const JSON_PAIR = /("([\w.-]*)"\s*:\s*)"((?:[^"\\\n]|\\.)*)"/g;
+const FLAG_VALUE = new RegExp(String.raw`(^|\s)(--?[A-Za-z][\w-]*)(\s+)(?!\(hidden\))("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s"'` + '`' + String.raw`;&|)<>-][^\s"'` + '`' + ';&|)<>]*)', 'g');
 
 /**
- * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, such a
- * NAME=value or --name=value (quoted or after a colon, as in //registry/:_authToken=), such a --name value, and
- * an Authorization header's or a Bearer token's credentials shown as (hidden). Every pattern is linear in `s`.
+ * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
+ * NAME=value or --name=value (quoted, escaped or after a colon, as in //registry/:_authToken=) shown as (hidden).
+ * With { code: true } (a script or command, never words), also an Authorization header's or a Bearer token's
+ * credentials, a secret-named Header: value or JSON "key": "value", and a --password, --token or --api-key value.
+ * Every pattern is linear in `s`.
  */
-export function hideSecrets(s) {
-  return s
+export function hideSecrets(s, { code = false } = {}) {
+  const out = s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
+    .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
+    .replace(NAME_VALUE, (all, before, name) => (SECRET_NAME.test(name) ? `${before}${name}=${HIDDEN}` : all));
+  if (!code) return out;
+  return out
+    .replace(DIGEST, `$1${HIDDEN}`)
     .replace(AUTHORIZATION, `$1${HIDDEN}`)
     .replace(BEARER, `$1${HIDDEN}`)
-    .replace(QUOTED_PAIR, (all, quote, name) => (SECRET.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
-    .replace(NAME_VALUE, (all, before, name) => (SECRET.test(name) ? `${before}${name}=${HIDDEN}` : all))
-    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
+    .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
+    .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
+    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */
@@ -98,7 +115,7 @@ export function fromComposer(text, limits, { title } = {}) {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v)) }] : []);
+  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
   const list = (v) => (Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : str(v));
   const section = (value, id) => {
     if (!meter.over) blocks.push({ type: 'heading', level: 2, ...(id ? { id } : {}), content: t(value) });
