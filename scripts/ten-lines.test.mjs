@@ -7,7 +7,10 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 // F05: a doc rendered in a new app with one npm i and at most 10 lines (examples/ten-lines).
-// render.mjs runs against the workspace @portable-doc/react dist, which the root test run builds first.
+// render.mjs runs against the workspace @portable-doc/react dist, which the root test run builds first, so
+// it cannot see what npm holds: the names it imports are held to RELEASED, what the pinned version on npm
+// exports (read from its published tarball), so a user's `npm i` gets every name it uses.
+const RELEASED = { version: '0.1.0-alpha.1', names: ['PortableDoc', 'renderPortableDocument'] };
 
 const dir = new URL('../examples/ten-lines/', import.meta.url);
 const script = fileURLToPath(new URL('render.mjs', dir));
@@ -33,6 +36,14 @@ test('package.json has exactly one dependency, @portable-doc/react, and no build
   assert.equal(pkg.scripts?.build, undefined);
 });
 
+test('render.mjs imports only names the pinned @portable-doc/react on npm exports', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.dependencies['@portable-doc/react'], RELEASED.version, 'package.json pins the version RELEASED was read from; update both when a new release is out');
+  const imports = [...read('render.mjs').matchAll(/import \{([^}]*)\} from '@portable-doc\/react'/g)].flatMap((m) => m[1].split(',').map((n) => n.trim()).filter(Boolean));
+  assert.ok(imports.length > 0, 'render.mjs imports from @portable-doc/react');
+  for (const name of imports) assert.ok(RELEASED.names.includes(name), `${name} is not in @portable-doc/react ${RELEASED.version} on npm; use a released name or wait for the release`);
+});
+
 test("the README's code block is render.mjs, beside the one npm i line", () => {
   const readme = read('README.md');
   const js = readme.match(/```js\n([^]*?)```/);
@@ -41,22 +52,22 @@ test("the README's code block is render.mjs, beside the one npm i line", () => {
   assert.match(readme, /^npm i @portable-doc\/react$/m);
 });
 
-test("running render.mjs prints a page holding doc.json's heading and paragraph", () => {
+test("running render.mjs prints doc.json's heading and paragraph as HTML", () => {
   const doc = JSON.parse(read('doc.json'));
   const heading = doc.blocks.find((b) => b.type === 'heading');
   const paragraph = doc.blocks.find((b) => b.type === 'paragraph');
   const html = render();
-  assert.match(html, /^<!doctype html>/);
-  assert.match(html, new RegExp(`<h1[^>]*>${heading.text}</h1>`));
+  const escaped = heading.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(html, new RegExp(`<h1[^>]*>${escaped}</h1>`));
   assert.ok(html.includes(`>${paragraph.content[0].value}</p>`), 'the paragraph is on the page');
 });
 
 test('< > & { } in doc text stay text', () => {
   const file = path.join(tmp, 'hostile.json');
   const value = 'a <script>alert(1)</script> & {b} } {';
-  fs.writeFileSync(file, JSON.stringify({ title: '<i>T</i>', blocks: [{ type: 'paragraph', content: [{ type: 'text', value }] }] }));
+  fs.writeFileSync(file, JSON.stringify({ title: 'T', blocks: [{ type: 'heading', level: 2, text: '<i>H</i>' }, { type: 'paragraph', content: [{ type: 'text', value }] }] }));
   const html = render(file);
-  assert.ok(!html.includes('<script>alert') && !html.includes('<i>T'), 'no markup from doc text');
+  assert.ok(!html.includes('<script>alert') && !html.includes('<i>H'), 'no markup from doc text');
   assert.ok(html.includes('a &lt;script&gt;alert(1)&lt;/script&gt; &amp; {b} } {'), 'the paragraph is escaped text');
-  assert.ok(html.includes('<title>&lt;i&gt;T&lt;/i&gt;</title>'));
+  assert.ok(html.includes('&lt;i&gt;H&lt;/i&gt;'), 'the heading is escaped text');
 });
