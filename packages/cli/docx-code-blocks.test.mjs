@@ -1,0 +1,220 @@
+// Word import reads code blocks: paragraphs in code styles (Code, Source Code, HTML Preformatted,
+// Macro Text, Code <Lang>) or whose non-empty runs are all monospace join consecutively into one code block.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { validate } from '@portable-doc/validate';
+import { readDocx } from './docx-import.js';
+import { toDocx } from './docx.js';
+import { zip } from './zip.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const bin = path.join(here, 'bin', 'portable-doc.mjs');
+const run = (args) => spawnSync(process.execPath, [bin, ...args], { cwd: here, encoding: 'utf8' });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-docx-code-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+const text = (value) => ({ type: 'text', value });
+const p = (inner, props = '') => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inner}</w:p>`;
+const styled = (style, inner) => p(inner, `<w:pStyle w:val="${style}"/>`);
+const r = (words, props = '') => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}<w:t xml:space="preserve">${words}</w:t></w:r>`;
+const font = (name) => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:cs="${name}"/>`;
+const styleDef = (id, name, extra = '') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/>${extra}</w:style>`;
+
+const word = (body, styles = '', extra = []) =>
+  zip([
+    { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>${body}<w:sectPr/></w:body></w:document>` },
+    ...(styles ? [{ name: 'word/styles.xml', data: `<?xml version="1.0" encoding="UTF-8"?><w:styles ${W}>${styles}</w:styles>` }] : []),
+    ...extra,
+  ]);
+
+const readValid = (bytes) => {
+  const got = readDocx(bytes);
+  assert.equal(got.error, undefined);
+  assert.deepEqual(validate(got.doc), { ok: true });
+  return got;
+};
+
+test('three consecutive Code-style paragraphs with w:br, leading spaces and w:tab join into one 4-line code block', () => {
+  const body =
+    styled('Code', r('function tide(hour) {')) +
+    styled('Code', '<w:r><w:t xml:space="preserve">  const level = hour * 2;</w:t><w:br/><w:tab/><w:t xml:space="preserve">return level;</w:t></w:r>') +
+    styled('Code', r('}'));
+  const got = readValid(word(body, styleDef('Code', 'Code')));
+  assert.deepEqual(got.notices, []);
+  assert.deepEqual(got.doc.blocks, [
+    {
+      type: 'code',
+      value: 'function tide(hour) {\n  const level = hour * 2;\n\treturn level;\n}',
+    },
+  ]);
+  assert.equal('lang' in got.doc.blocks[0], false, 'no invented language');
+});
+
+test('a paragraph whose non-empty runs are all Consolas becomes a code block, and consecutive ones join', () => {
+  const body =
+    p(r('const ', font('Consolas') + '<w:b/>') + r('port = 8080;', font('Consolas'))) +
+    p(r('  listen(port);', font('Consolas')) + '<w:r><w:br/></w:r>' + r('  ready();', font('Consolas')));
+  const got = readValid(word(body));
+  assert.deepEqual(got.doc.blocks, [
+    {
+      type: 'code',
+      value: 'const port = 8080;\n  listen(port);\n  ready();',
+    },
+  ]);
+  assert.equal('lang' in got.doc.blocks[0], false);
+});
+
+test('a paragraph with one Consolas word among regular runs stays a paragraph with inline code', () => {
+  const body = p(r('Run ') + r('npm test', font('Consolas')) + r(' before shipping.'));
+  const got = readValid(word(body));
+  assert.deepEqual(got.doc.blocks, [
+    {
+      type: 'paragraph',
+      content: [text('Run '), { type: 'code', value: 'npm test' }, text(' before shipping.')],
+    },
+  ]);
+});
+
+test('other code styles, basedOn inheritance, and Code <Lang> language extraction work without inventing lang', () => {
+  const styles =
+    styleDef('SourceCode', 'Source Code') +
+    styleDef('HTMLPreformatted', 'HTML Preformatted') +
+    styleDef('MacroText', 'Macro Text') +
+    styleDef('CodeBlock', 'Code Block') +
+    styleDef('CodePython', 'Code Python') +
+    styleDef('CodeBash', 'Code Bash') +
+    styleDef('CustomCode', 'Harbour Snippet', '<w:basedOn w:val="SourceCode"/>');
+  const body =
+    styled('SourceCode', r('echo source')) +
+    p(r('between')) +
+    styled('HTMLPreformatted', r('&lt;pre&gt;hi&lt;/pre&gt;')) +
+    p(r('between')) +
+    styled('MacroText', r('Sub Run()')) +
+    p(r('between')) +
+    styled('CodeBlock', r('plain block')) +
+    p(r('between')) +
+    styled('CodePython', r('def add(a, b):')) +
+    styled('CodePython', r('    return a + b')) +
+    styled('CodeBash', r('printf "ok\\n"')) +
+    p(r('between')) +
+    styled('CustomCode', r('inherited style'));
+  const got = readValid(word(body, styles));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'code', value: 'echo source' },
+    { type: 'paragraph', content: [text('between')] },
+    { type: 'code', value: '<pre>hi</pre>' },
+    { type: 'paragraph', content: [text('between')] },
+    { type: 'code', value: 'Sub Run()' },
+    { type: 'paragraph', content: [text('between')] },
+    { type: 'code', value: 'plain block' },
+    { type: 'paragraph', content: [text('between')] },
+    { type: 'code', lang: 'python', value: 'def add(a, b):\n    return a + b' },
+    { type: 'code', lang: 'bash', value: 'printf "ok\\n"' },
+    { type: 'paragraph', content: [text('between')] },
+    { type: 'code', value: 'inherited style' },
+  ]);
+});
+
+test('recognized monospace fonts and monospace paragraph styles produce code blocks, unless overridden by a regular run', () => {
+  const fonts = [
+    'Consolas',
+    'Courier New',
+    'Courier',
+    'Menlo',
+    'Monaco',
+    'SF Mono',
+    'JetBrains Mono',
+    'Fira Code',
+    'Inconsolata',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Source Code Pro',
+  ];
+  const body = fonts.map((name) => p(r(name, font(name))) + p(r('sep'))).join('');
+  const got = readValid(word(body));
+  const codes = got.doc.blocks.filter((b) => b.type === 'code').map((b) => b.value);
+  assert.deepEqual(codes, fonts);
+
+  const styles = styleDef('Listing', 'Listing', `<w:rPr>${font('Inconsolata')}</w:rPr>`);
+  const mixBody =
+    styled('Listing', r('all inherited')) +
+    p(r('sep')) +
+    styled('Listing', r('code ', '') + r('plain', font('Calibri')));
+  const mix = readValid(word(mixBody, styles));
+  assert.deepEqual(mix.doc.blocks, [
+    { type: 'code', value: 'all inherited' },
+    { type: 'paragraph', content: [text('sep')] },
+    { type: 'paragraph', content: [text('code plain')] },
+  ]);
+});
+
+test('blank Code-style paragraph preserves a blank line; empty normal paragraph separates two code blocks', () => {
+  const body =
+    styled('Code', r('first')) +
+    styled('Code', '') +
+    styled('Code', r('second')) +
+    p('') +
+    styled('Code', r('separate'));
+  const got = readValid(word(body, styleDef('Code', 'Code')));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'code', value: 'first\n\nsecond' },
+    { type: 'code', value: 'separate' },
+  ]);
+});
+
+test('lists, tables, and text boxes are not turned into code blocks or merged across boundaries', () => {
+  const numbering = `<?xml version="1.0"?><w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+  const body =
+    p(r('list item', font('Consolas')), '<w:pStyle w:val="Code"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>') +
+    `<w:tbl><w:tr><w:tc>${styled('Code', r('cell code', font('Consolas')))}</w:tc></w:tr></w:tbl>` +
+    styled('Code', r('outside') + '<w:r><w:drawing><wp:anchor><a:graphic><a:graphicData><w:txbxContent>' + styled('Code', r('in box')) + '</w:txbxContent></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>') +
+    styled('Code', r('after box'));
+  const got = readValid(word(body, styleDef('Code', 'Code'), [{ name: 'word/numbering.xml', data: numbering }]));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'list', items: [{ content: [{ type: 'code', value: 'list item' }] }] },
+    { type: 'table', rows: [[[{ type: 'code', value: 'cell code' }]]] },
+    { type: 'code', value: 'outside' },
+    { type: 'code', value: 'in box' },
+    { type: 'code', value: 'after box' },
+  ]);
+});
+
+test('round-trip: render --format docx then import keeps the exact code value and passes validate', () => {
+  const sample = 'function greet(name) {\n  if (name && name.length > 0) {\n\treturn `hi <${name}>`;\n  }\n}';
+  const input = {
+    title: 'Code round-trip',
+    blocks: [
+      { type: 'paragraph', content: [text('Intro line.')] },
+      { type: 'code', value: sample },
+      { type: 'paragraph', content: [text('Outro line.')] },
+    ],
+  };
+
+  // Direct toDocx -> readDocx round-trip.
+  const direct = readValid(toDocx(input).data);
+  assert.equal(direct.doc.title, 'Code round-trip');
+  assert.deepEqual(direct.doc.blocks, [
+    { type: 'paragraph', content: [text('Intro line.')] },
+    { type: 'code', value: sample },
+    { type: 'paragraph', content: [text('Outro line.')] },
+  ]);
+
+  // End-to-end CLI render --format docx -> import -o -> validate.
+  const srcFile = path.join(tmp, 'src.json');
+  const docxFile = path.join(tmp, 'out.docx');
+  const importedFile = path.join(tmp, 'imported.json');
+  fs.writeFileSync(srcFile, JSON.stringify(input));
+  const rendered = run(['render', srcFile, '--format', 'docx', '-o', docxFile]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const imported = run(['import', docxFile, '-o', importedFile]);
+  assert.equal(imported.status, 0, imported.stderr);
+  const doc = JSON.parse(fs.readFileSync(importedFile, 'utf8'));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(doc.blocks[1], { type: 'code', value: sample });
+});

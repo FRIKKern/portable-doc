@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `import file.docx -o doc.json`: a Word file (Office Open XML) as a doc. word/document.xml is read with
-// styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
+// styles.xml (Title, heading and code styles, outline levels), numbering.xml (bullets, numbers and their start)
 // and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
 // notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// Consecutive code-styled or all-monospace paragraphs join into one code block.
 // A link to a bookmark in a heading (a table of contents entry, a cross-reference) is a #link to that heading's anchor.
 
 import fs from 'node:fs';
@@ -20,7 +21,12 @@ import { unzip } from './zip.js';
 
 export const isDocx = (file) => typeof file === 'string' && /\.docx$/i.test(file);
 
-const MONO = /consolas|courier|menlo|monaco|lucida console|mono|source code|fira code|cascadia/i;
+const MONO = /consolas|courier|menlo|monaco|lucida console|mono|source code|fira code|cascadia|inconsolata/i;
+// Paragraph styles that hold code: Word's HTML Preformatted and Macro Text, Pandoc's Source Code, our own Code,
+// and language-named styles such as "Code Python" (generic suffixes like "Code Block" keep no language).
+const CODE_WORD = '(?:block|listing|snippet|sample|example|paragraph|text|style|char|inline)';
+const CODE_STYLE = new RegExp(`^(?:(?:source\\s*)?code(?:[\\s:_-]*${CODE_WORD})?|html\\s*preformatted|preformatted(?:\\s*text)?|macro(?:\\s*text)?|verbatim)$`, 'i');
+const CODE_LANG = /^(?:code|source\s*code)[\s:_-]+([a-z][a-z0-9+#.-]*)$/i;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 const EMU_PER_PX = 9525;
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
@@ -89,6 +95,52 @@ function headingOf(styles, id, outline) {
   }
 }
 
+// Font name set on an rPr's rFonts element (ascii, hAnsi or cs).
+const rFont = (rPr) => {
+  const f = child(rPr, 'rFonts');
+  return attr(f, 'ascii') ?? attr(f, 'hAnsi') ?? attr(f, 'cs');
+};
+
+// `{}` or `{ lang }` when the style (or one it is based on) is a code style, else null.
+function codeStyleOf(styles, id) {
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    for (const said of [s?.name ?? '', id]) {
+      const t = said.trim();
+      if (!t) continue;
+      if (CODE_STYLE.test(t)) return {};
+      const m = CODE_LANG.exec(t);
+      if (m) return { lang: m[1].toLowerCase() };
+    }
+    id = s?.based;
+  }
+  return null;
+}
+
+// Whether the style (or one it is based on) sets a monospace font.
+function monoStyleOf(styles, id) {
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    const font = rFont(s?.rPr);
+    if (font) return MONO.test(font);
+    id = s?.based;
+  }
+  return false;
+}
+
+// Whether every non-empty text piece in the paragraph is in a monospace font (its own, or its paragraph style's
+// when the run sets none) and none carries a link.
+function allMono(pieces, paraMono) {
+  let seen = false;
+  for (const p of pieces) {
+    if (!p.text.trim()) continue;
+    seen = true;
+    if (p.href) return false;
+    if (!(p.code === true || (p.code === undefined && paraMono))) return false;
+  }
+  return seen;
+}
+
 // Each numId's levels, ilvl -> { ordered, start }: its abstractNum's, with the num's startOverride.
 function readNumbering(xml) {
   const nums = new Map();
@@ -115,7 +167,7 @@ function runMarks(rPr, styles) {
       const set = names.map((n) => child(p, n)).filter(Boolean);
       if (set.length) marks[mark] = set.some(on);
     }
-    const font = attr(child(p, 'rFonts'), 'ascii') ?? attr(child(p, 'rFonts'), 'hAnsi');
+    const font = rFont(p);
     if (font) marks.code = MONO.test(font);
   }
   if (/code|verbatim/i.test(style?.name ?? '')) marks.code = true;
@@ -247,13 +299,19 @@ function paragraph(p, ctx) {
   for (let id = style, n = 0; !numPr && id !== undefined && n < 10; n++, id = ctx.styles.get(id)?.based) numPr = ctx.styles.get(id)?.numPr;
   const numId = attr(child(numPr, 'numId'), 'val');
   const got = inlineOf(p.children, ctx);
-  const words = got.pieces.map((x) => x.text).join('').trim();
+  const raw = got.pieces.map((x) => x.text).join('');
+  const words = raw.trim();
+  const isList = numId !== undefined && numId !== '0';
+  const codeStyle = !heading && !isList ? codeStyleOf(ctx.styles, style) : null;
   const add = (block) => {
     ctx.lists = [];
+    ctx.code = null;
     if (block) ctx.blocks.push(block);
   };
   if (!words) {
-    // An empty paragraph adds nothing and leaves an open list open.
+    // An empty paragraph adds nothing and leaves an open list open; an empty code-styled one inside a code block holds its blank line.
+    if (codeStyle && ctx.code && ctx.code.block.lang === codeStyle.lang) ctx.code.gap.push(raw);
+    else ctx.code = null;
   } else if (heading === 'title' && ctx.title === undefined) {
     add();
     ctx.title = words.replace(/\s+/g, ' ');
@@ -261,8 +319,22 @@ function paragraph(p, ctx) {
     const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) };
     for (const name of got.bookmarks) if (!ctx.bookmarks.has(name)) ctx.bookmarks.set(name, block);
     add(block);
-  } else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
-  else add({ type: 'paragraph', content: inline(got.pieces) });
+  } else if (isList) {
+    ctx.code = null;
+    item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
+  } else if (codeStyle || allMono(got.pieces, monoStyleOf(ctx.styles, style))) {
+    ctx.lists = [];
+    const lang = codeStyle?.lang;
+    if (ctx.code && ctx.code.block.lang === lang) {
+      for (const blank of ctx.code.gap) ctx.code.block.value += `\n${blank}`;
+      ctx.code.gap.length = 0;
+      ctx.code.block.value += `\n${raw}`;
+    } else {
+      const block = { type: 'code', ...(lang ? { lang } : {}), value: raw };
+      ctx.blocks.push(block);
+      ctx.code = { block, gap: [] };
+    }
+  } else add({ type: 'paragraph', content: inline(got.pieces) });
   for (const pic of got.pictures) {
     const rel = ctx.rels.get(pic.id);
     const data = rel && !rel.external ? ctx.files.get(rel.file) : undefined;
@@ -279,6 +351,7 @@ function paragraph(p, ctx) {
     add({ type: 'image', src: `./${ctx.images.get(rel.file).name}`, ...(pic.alt ? { alt: pic.alt } : {}), ...pic.size });
   }
   for (const box of got.boxes) {
+    ctx.code = null;
     // A box inside a box inside a box: one nested deeper than a doc's blocks may is left out, with a notice.
     if (ctx.boxDepth >= MAX_DEPTH) {
       ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
@@ -287,6 +360,7 @@ function paragraph(p, ctx) {
     ctx.boxDepth++;
     body(box.children, ctx);
     ctx.boxDepth--;
+    ctx.code = null;
   }
 }
 
@@ -302,6 +376,7 @@ function body(nodes, ctx) {
     if (name === 'p') paragraph(n, ctx);
     else if (name === 'tbl') {
       ctx.lists = [];
+      ctx.code = null;
       const t = table(n, ctx);
       if (t) ctx.blocks.push(t);
     } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
@@ -360,7 +435,7 @@ function swapRefs(value, swap) {
     const v = stack.pop();
     if (Array.isArray(v)) for (const x of v) stack.push(x);
     else if (v && typeof v === 'object') {
-      if (v.type === 'text' && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
+      if ((v.type === 'text' || v.type === 'code') && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
       else for (const x of Object.values(v)) stack.push(x);
     }
   }
@@ -440,7 +515,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
     return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
   };
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], code: null, images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };
