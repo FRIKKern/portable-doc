@@ -63,6 +63,44 @@ this line is no variable
   assert.deepEqual(read("A='open\nB=2\n").notices, [[SYNTAX, 1]]);
 });
 
+test('a JWT or a cookie or session value is hidden under any name; plain values and dotted versions are kept', () => {
+  const jwt = ['eyJ', 'hbGciOiJIUzI1NiJ9', '.eyJ', 'zdWIiOiJ4In0', '.c2lnbmF0dXJl'].join('');
+  // A header with a space before "alg" does not start eyJ; it is found by decoding to JSON with an alg.
+  const spaced = `${btoa('{ "alg": "HS256" }').replace(/=+$/, '')}.${btoa('{}').replace(/=+$/, '')}.c2ln`;
+  const { blocks, notices } = read(`DATA_BLOB=${jwt}
+SIGNED=${spaced}
+PREFS=sid=Abc123; Path=/; HttpOnly
+HEADER_LINE="Set-Cookie: theme=dark; Secure"
+SESSION_STORE=redis
+APP_SID=abc
+AUTH_PROVIDER=github
+APP_NAME=Harbour
+INSIDE_PORT=8080
+AUTHOR=Ada
+VERSION=1.2
+RELEASE=1.2.3
+FILTER=a=b
+`);
+  const hidden = (name) => `\`${name}\` | (hidden) | no | `;
+  const kept = (name, value) => `\`${name}\` | \`${value}\` | no | `;
+  assert.deepEqual(blocks, [
+    '# Variables',
+    [
+      HEAD,
+      ...['DATA_BLOB', 'SIGNED', 'PREFS', 'HEADER_LINE', 'SESSION_STORE', 'APP_SID', 'AUTH_PROVIDER'].map(hidden),
+      kept('APP_NAME', 'Harbour'),
+      kept('INSIDE_PORT', '8080'),
+      kept('AUTHOR', 'Ada'),
+      kept('VERSION', '1.2'),
+      kept('RELEASE', '1.2.3'),
+      kept('FILTER', 'a=b'),
+    ],
+  ]);
+  assert.deepEqual(notices, [[HIDDEN, 1]]);
+  const { notices: full } = fromDotenv(`DATA_BLOB=${jwt}\nPREFS=sid=x; Path=/\n`, undefined, { name: '.env.example' });
+  assert.match(full[0].fix, /^2 values .* are shown as \(hidden\)/);
+});
+
 test('a real .env file is refused with a notice and nothing else', () => {
   for (const name of ['.env', 'app/.env', '.env.local', '.env.production']) {
     const { doc, notices } = fromDotenv('STRIPE_SECRET_KEY=sk_live_real\n', undefined, { name });

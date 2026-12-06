@@ -5,7 +5,9 @@
 // required when its description says "required" or its value is empty. Written: the file name as the title; per
 // section a heading and a table (name and example value as code, required, description); a value is "(hidden)"
 // when the name holds KEY, TOKEN, SECRET, PASSWORD, PASS or PRIVATE, or the value is 20+ characters of base64 or
-// hex, with one notice counting them. A real .env file (by its name) is refused with a notice and nothing else.
+// hex; and under any name when the value is a JWT or a cookie (name=value; pairs), or the name holds COOKIE,
+// SESSION, or SID or AUTH as a part; one notice counts them. A real .env file (by its name) is refused with a
+// notice and nothing else.
 // Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
@@ -28,6 +30,23 @@ const CUT = "The rest of this file was not read: the import's work budget ran ou
 const KEY = /^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=[ \t]*/;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASS|PRIVATE/i;
 const SECRET_VALUE = /^(?:[0-9a-f]{20,}|(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9+/_-]{20,}={0,2})$/i;
+// A session or auth name: COOKIE or SESSION anywhere, SID or AUTH (AUTHORIZATION) as a part between _ . - (not INSIDE, AUTHOR).
+const SESSION_NAME = /COOKIE|SESSION|(?:^|[_.-])(?:SID|AUTH|AUTHORI[SZ]ATION)(?:[_.-]|$)/i;
+// A Cookie or Set-Cookie style value: name=value; then more pairs or attributes.
+const COOKIE_VALUE = /^(?:(?:set-)?cookie:[ \t]*)?[\w!#$%&'*+.^`|~-]+=[^;\s]*;[ \t]*\S/i;
+const B64URL = /^[A-Za-z0-9_-]+$/;
+/** Whether a value is a JWT: three base64url parts joined by dots, the first eyJ or decoding to JSON with an alg. */
+const isJwt = (v) => {
+  const parts = v.split('.');
+  if (parts.length !== 3 || !B64URL.test(parts[0]) || !B64URL.test(parts[1]) || !/^[A-Za-z0-9_-]*$/.test(parts[2])) return false;
+  if (parts[0].startsWith('eyJ')) return true;
+  try {
+    const head = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(parts[0].length / 4) * 4, '=')));
+    return typeof head === 'object' && head !== null && Object.hasOwn(head, 'alg');
+  } catch {
+    return false;
+  }
+};
 const WORDY = /[\p{L}\p{N}]/u;
 
 const t = (value) => [{ type: 'text', value }];
@@ -157,14 +176,14 @@ export function fromDotenv(source, limits, { name } = {}) {
     blocks.push({ type: 'heading', level: 1, content: t(s.title) });
     if (!s.vars.length) continue;
     const rows = s.vars.map((v) => {
-      const hide = v.value !== '' && (SECRET_NAME.test(v.name) || SECRET_VALUE.test(v.value));
+      const hide = v.value !== '' && (SECRET_NAME.test(v.name) || SESSION_NAME.test(v.name) || SECRET_VALUE.test(v.value) || isJwt(v.value) || COOKIE_VALUE.test(v.value));
       if (hide) hidden++;
       const shown = hide ? t('(hidden)') : v.value ? [{ type: 'code', value: v.value.replace(/\r?\n/g, '\\n') }] : [];
       return [[{ type: 'code', value: v.name }], shown, t(v.required ? 'yes' : 'no'), v.desc ? t(v.desc) : []];
     });
     blocks.push({ type: 'table', head: ['Name', 'Example', 'Required', 'Description'].map((h) => t(h)), rows });
   }
-  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name or a long base64 or hex value) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
+  if (hidden) notices.push({ code: HIDDEN, path: '', line: 1, fix: `${plural(hidden, 'value')} that look secret (by the name, a long base64 or hex value, a JWT or a cookie) ${hidden === 1 ? 'is' : 'are'} shown as (hidden), not as written` });
   if (skipped) notices.push({ code: SKIPPED, path: '', line: firstSkipped, fix: `${plural(skipped, 'line')} that ${skipped === 1 ? 'is' : 'are'} no KEY=value, # comment or ### section title ${skipped === 1 ? 'was' : 'were'} skipped` });
   if (syntax) notices.push({ code: SYNTAX, path: '', line: syntax.line, fix: syntax.why });
   if (!count && !readOver) notices.push({ code: NO_VARIABLES, path: '', line: 1, fix: 'this file has no KEY=value line, so the doc has no table' });
