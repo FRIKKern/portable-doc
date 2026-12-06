@@ -106,6 +106,25 @@ test('a package.json with pre/post scripts, bin, a nested exports map, engines, 
   assert.deepEqual(importText('package.json', JSON.stringify(PKG)), { doc, notices });
 });
 
+test('a Bearer header, an _authToken setting, a quoted secret setting and a --password value in scripts are hidden', () => {
+  const scripts = {
+    hook: 'curl -H "Authorization: Bearer planted-one" https://example.com/hook',
+    login: 'npm config set //registry.example.com/:_authToken=planted-two',
+    serve: 'cross-env "SECRET_KEY=planted-three" node server.js',
+    seed: 'mysql --password planted-four -u root < seed.sql',
+  };
+  const { doc } = read({ name: 'leaky', version: '1.0.0', scripts });
+  assert.ok(validate(doc).ok);
+  for (const planted of ['planted-one', 'planted-two', 'planted-three', 'planted-four']) assert.ok(!JSON.stringify(doc).includes(planted), planted);
+  assert.deepEqual(short(doc.blocks.find((b) => b.type === 'table' && words(b.head[0]) === 'Script')), [
+    'Script | Runs | Note',
+    '`hook` | `curl -H "Authorization: Bearer (hidden)" https://example.com/hook` | ',
+    '`login` | `npm config set //registry.example.com/:_authToken=(hidden)` | ',
+    '`serve` | `cross-env "SECRET_KEY=(hidden)" node server.js` | ',
+    '`seed` | `mysql --password (hidden) -u root < seed.sql` | ',
+  ]);
+});
+
 test('a bin string names the package without its scope; an exports string is the "." subpath; a conditions-only map is "."', () => {
   const { doc } = read({ name: '@acme/dim', version: '1.0.0', bin: './cli.js', exports: { import: './a.mjs', require: './a.cjs' } });
   assert.deepEqual(doc.blocks.map(short), [
