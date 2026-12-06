@@ -30,7 +30,8 @@ const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
 // text. Each match starts at a //, and the user part is bounded, so the scan is linear.
 const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
 // A query, fragment or form pair: after ? & # ; or the start of a form body.
-const QUERY_PAIR = /([?&#;])([^=&#;\s]*)=([^&#;\s]*)/g;
+// A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
+const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
 
 /** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
 function jsonKey(raw) {

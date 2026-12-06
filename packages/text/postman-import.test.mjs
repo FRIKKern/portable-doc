@@ -80,6 +80,15 @@ test('a secret key holding an object, array or literal, an escaped key, a form-e
   assert.match(json, /password=\(hidden\)&user=\{\{u\}\}/);
 });
 
+test('a raw body of 200,000 ? & # ; or // reads in linear time, and a JSON body keeps its quotes and commas around (hidden)', () => {
+  for (const raw of ['?'.repeat(200_000), '&'.repeat(200_000), '//'.repeat(100_000), `{"token":${'['.repeat(100_000)}`]) {
+    const item = [{ name: 'r', request: { method: 'POST', url: { raw: 'h' }, body: { mode: 'raw', raw } } }];
+    underBudget(1000, () => fromPostman(collection(item)));
+  }
+  const item = [{ name: 'r', request: { method: 'POST', url: { raw: 'h' }, body: { mode: 'raw', raw: '{"next": "a?token=abc", "page": 2}' } } }];
+  assert.match(JSON.stringify(fromPostman(collection(item)).doc), /a\?token=\(hidden\)\\", \\"page\\": 2/);
+});
+
 test('{ } < > in the text stay text, and a long saved response is cut at 4 KB', () => {
   const { doc, notices } = fromPostman(collection([{ name: '<b>{x}</b>', request: { url: 'https://a.example/<i>{y}</i>', header: [{ key: 'X-Note', value: '<script>{z}</script>' }], body: { mode: 'raw', raw: '<p>{{ name }}</p>', options: { raw: { language: 'html' } } } }, response: [{ code: 500, body: 'e'.repeat(5000) }] }], {}, ''));
   assert.deepEqual(notices, []);
