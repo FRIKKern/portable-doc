@@ -58,6 +58,25 @@ test('a v2.1 collection with two folders, params, a raw JSON body, a form body, 
   ]);
 });
 
+test('an unlabelled or text-labelled raw body, a text-labelled saved response and a variable holding user:password@ hide every planted secret', () => {
+  const login = (raw, options) => ({ name: 'Log in', request: { method: 'POST', url: 'https://a.example/login', body: { mode: 'raw', raw, ...(options ? { options } : {}) } } });
+  const text = collection(
+    [
+      { ...login('{"username": "u", "password": "plant-p1"}'), response: [{ name: 'Signed in', code: 200, _postman_previewlanguage: 'text', body: '{"access_token": "plant-t1"}' }] },
+      login('user=u&password=plant-p2', { raw: { language: 'text' } }),
+      login('see postgres://admin:plant-p3@db/shop'),
+    ],
+    { variable: [{ key: 'db', value: 'postgres://admin:plant-p4@db' }, { key: 'pin', value: 'plant-p5', type: 'secret' }] },
+    '',
+  );
+  const { doc } = fromPostman(text);
+  assert.ok(validate(doc).ok);
+  assert.doesNotMatch(JSON.stringify(doc), /plant-/);
+  const shown = doc.blocks.map(short);
+  assert.deepEqual(shown[1], ['Name | Value', 'db | postgres://(hidden)@db', 'pin | (hidden)']);
+  for (const want of ['code : {"username": "u", "password": "(hidden)"}', 'code : {"access_token": "(hidden)"}', 'code : user=u&password=(hidden)', 'code : see postgres://(hidden)@db/shop']) assert.ok(shown.includes(want), want);
+});
+
 test('{ } < > in the text stay text, and a long saved response is cut at 4 KB', () => {
   const { doc, notices } = fromPostman(collection([{ name: '<b>{x}</b>', request: { url: 'https://a.example/<i>{y}</i>', header: [{ key: 'X-Note', value: '<script>{z}</script>' }], body: { mode: 'raw', raw: '<p>{{ name }}</p>', options: { raw: { language: 'html' } } } }, response: [{ code: 500, body: 'e'.repeat(5000) }] }], {}, ''));
   assert.deepEqual(notices, []);

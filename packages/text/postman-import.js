@@ -6,9 +6,10 @@
 // its query and path params), a headers table, its body (raw as code, a form as a table) and its auth by type
 // only; then each saved response as an example (its status and body, cut at 4 KB). Always "(hidden)":
 // Authorization, Cookie, and any header, param, form field, JSON key or variable whose name holds KEY, TOKEN,
-// SECRET, PASSWORD or AUTH. Scripts are counted, never shown or run. Every step is drawn from the import's
-// work meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and the budget
-// notice. Nothing is sent, run, evaluated or read besides.
+// SECRET, PASSWORD or AUTH, any variable typed secret, and the password in any address's user:password@, in
+// every raw body and saved response whatever its language label. Scripts are counted, never shown or run.
+// Every step is drawn from the import's work meter (import-work.js); where it runs out the rest is left out,
+// said in a last paragraph and the budget notice. Nothing is sent, run, evaluated or read besides.
 
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
@@ -25,6 +26,10 @@ const SCHEMA = /^https?:\/\/schema\.getpostman\.com\/json\/collection\/v2\.[01]\
 const SECRET = /KEY|TOKEN|SECRET|PASSWORD|AUTH|^\s*cookie\s*$/i;
 const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/xml/i, 'xml'], [/javascript/i, 'javascript']];
 const JSON_PAIR = /"((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)/g;
+// A user:password@ in any address in a text (the scheme bounded, so a long dotted run is not rescanned), and a
+// name=value pair in a form or query text.
+const USERINFO = /\b([a-z][\w+.-]{0,31}:\/\/)[^\s/?#@"'<>]*@/gi;
+const FORM_PAIR = /(^|[?&;\s])([^\s=&#;"']+)=([^\s&#;"']*)/g;
 const CUT = "The rest of this collection was not read: the import's work budget ran out.";
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -82,6 +87,9 @@ export function fromPostman(text, limits, { title } = {}) {
   const hideJson = (s) => s.replace(JSON_PAIR, (m, k, c) => (secret(k) ? `"${k}"${c}"${HIDDEN}"` : m));
   const hideUrl = (url) =>
     url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const hideUser = (s) => s.replace(USERINFO, `$1${HIDDEN}@`);
+  // A body or saved response, whatever its label says: its secret JSON keys, form pairs and address passwords.
+  const hideText = (s) => hideUser(hideJson(s)).replace(FORM_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
@@ -96,7 +104,7 @@ export function fromPostman(text, limits, { title } = {}) {
     if (!rows.length || !meter.spend((rows.length + 1) * 2 * CELL_WORK)) return;
     const made = rows.map((p) => {
       const name = words(p.key);
-      const value = secret(name) ? HIDDEN : valueOf(p);
+      const value = secret(name) || p.type === 'secret' ? HIDDEN : hideUser(valueOf(p));
       return [cell(name), cell(p.disabled === true ? `${value} (off)`.trim() : value)];
     });
     blocks.push(para(`${label}:`), { type: 'table', head: [t('Name'), t('Value')], rows: made });
@@ -142,7 +150,7 @@ export function fromPostman(text, limits, { title } = {}) {
     markdown(r.description ?? x.description);
     if (meter.over) return;
     const ps = [['query', list(u.query)], ['path', list(u.variable)]].flatMap(([where, given]) =>
-      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : words(scalar(p.value)) } : {}) })) : [],
+      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : hideUser(words(scalar(p.value))) } : {}) })) : [],
     );
     blocks.push({ type: 'api-endpoint', method, path: url, ...(ps.length ? { params: ps } : {}) });
     pairs('Headers', list(r.header));
@@ -151,7 +159,7 @@ export function fromPostman(text, limits, { title } = {}) {
     if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : words(scalar(p.value))));
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(lang === 'json' ? hideJson(body.raw) : body.raw, langOf(lang)));
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideText(body.raw), langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -166,7 +174,7 @@ export function fromPostman(text, limits, { title } = {}) {
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
       const shown = full.length > EXAMPLE_CUT ? `${full.slice(0, EXAMPLE_CUT)}\n...` : full;
-      blocks.push(code(lang === 'json' ? hideJson(shown) : shown, lang));
+      blocks.push(code(hideText(shown), lang));
       if (full.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
