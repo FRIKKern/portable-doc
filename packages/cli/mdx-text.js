@@ -7,8 +7,11 @@
 /** The characters MDX reads as code in text: { } (an expression) and < > (JSX). */
 export const MDX_CODE = /[{}<>]/g;
 
-/** `s` as MDX words that show as written: each { } < > backslash-escaped. */
-export const mdxText = (s) => String(s).replace(MDX_CODE, '\\$&');
+/**
+ * `s` as MDX words that show as written: each { } < > backslash-escaped, and each backslash too, so a \ before
+ * one never escapes the backslash this adds (\{ would be a literal backslash and an open expression).
+ */
+export const mdxText = (s) => String(s).replace(/[\\{}<>]/g, '\\$&');
 
 // What could end a string, an expression, a table cell or a code span around it, or a line: written as a \u escape.
 const UNSAFE_IN_CODE = /[|<>{}`\u2028\u2029]/g;
