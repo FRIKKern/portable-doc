@@ -81,6 +81,8 @@ test('hideSecrets in code hides a Bearer, Basic or Digest value, a secret header
   assert.equal(c('curl -d "{\\"token\\":\\"abc\\",\\"name\\":\\"x\\"}" https://h'), 'curl -d "{\\"token\\":\\"(hidden)\\",\\"name\\":\\"x\\"}" https://h');
   assert.equal(c('login --password $(cat f) --no-password foo'), 'login --password (hidden) --no-password foo');
   assert.equal(c('echo key: done && docker run -v monkey:/app x'), 'echo key: done && docker run -v monkey:/app x');
+  assert.equal(c('npm config set //host/:_authToken abc123 && curl -u user:pass123 https://h'), 'npm config set //host/:_authToken (hidden) && curl -u user:(hidden) https://h');
+  assert.equal(c("mysql -h db -psecretpw app && mkdir -p out && curl -H 'Cookie: session=abc; id=2' x"), "mysql -h db -p(hidden) app && mkdir -p out && curl -H 'Cookie: (hidden)' x");
   assert.equal(c("curl -H 'X-Api-Key: abc123' -H 'PRIVATE-TOKEN: glpat-x' https://h"), "curl -H 'X-Api-Key: (hidden)' -H 'PRIVATE-TOKEN: (hidden)' https://h");
   assert.equal(c(`node -e '{"api_key":"abc","token":"t0k","name":"x"}'`), `node -e '{"api_key":"(hidden)","token":"(hidden)","name":"x"}'`);
   assert.equal(c('psql --password hunter2 -h db --port 5432'), 'psql --password (hidden) -h db --port 5432');
@@ -104,6 +106,7 @@ test('hideSecrets hides an _authToken= or _auth= after a colon, a quoted or esca
   assert.equal(hideSecrets('Supports Bearer authentication; Authorization: required for admin'), 'Supports Bearer authentication; Authorization: required for admin');
   // Words hold a credential too when it looks like one: a Bearer or Authorization value with a digit, a --password value.
   assert.equal(hideSecrets('Call it with Authorization: Bearer abc123def456 or --password hunter2'), 'Call it with Authorization: Bearer (hidden) or --password (hidden)');
+  assert.equal(hideSecrets('Use the --token option'), 'Use the --token option');
 });
 
 test('hideSecrets reads hostile code in linear time: runs of letters and _, quotes, escapes and expansions', () => {

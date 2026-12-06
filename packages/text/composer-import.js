@@ -56,6 +56,14 @@ const BEARER = /(\bBearer\s+)(?!\(hidden\))([\w.~+/-]{8,}=*)/gi;
 // In words, a credential only when it looks like one (a digit and 8 or more characters, or 20 or more), so
 // "Bearer authentication" and "Authorization: required" stay words.
 const tokenLike = (v) => (v.length >= 8 && /\d/.test(v)) || v.length >= 20;
+// A flag's value in words: hidden unless it is a plain word ("the --token option"), so --password hunter2 is not.
+const plainWord = (v) => /^[A-Za-z]{1,11}$/.test(v);
+// In code: npm's `config set //host/:_authToken value` (a space, not =), curl's -u/--user user:password, a
+// mysql -pPASSWORD, and a Cookie header's whole value.
+const NPM_SETTING = /(:_(?:authToken|auth|password)[ \t]+)(?!\(hidden\))[^\s'"`]+/gi;
+const USER_PASSWORD = /((?:^|\s)(?:-u|--user)(?:[ \t]+|=))([^\s:'"`]{1,256}):(?!\(hidden\))[^\s'"`]+/g;
+const MYSQL_PASSWORD = /(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n;&|]{0,200}?[ \t]-p)(?=[^\s'"`-])[^\s'"`]+/g;
+const COOKIE = /(\bCookie:[ \t]*)(?!\(hidden\))[^'"`\n]+/gi;
 // A header or YAML key: a name with a - or _ in it (X-Api-Key, PRIVATE-TOKEN, api_key), so `key: done` is words.
 // Its name's parts are split only at - or _ and bounded, so a long run of letters and _ is tried once, not at every split.
 const HEADER = /(^|[\s"'`])([A-Za-z][A-Za-z0-9]{0,63}(?:[-_][A-Za-z0-9]{1,64}){1,8})(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
@@ -84,10 +92,14 @@ export function hideSecrets(s, { code = false } = {}) {
     .replace(NAME_VALUE, namedValue(2))
     .replace(AUTHORIZATION, (all, head, scheme, value) => (code || tokenLike(value) ? `${head}${scheme}${HIDDEN}` : all))
     .replace(BEARER, (all, head, value) => (code || tokenLike(value) ? `${head}${HIDDEN}` : all))
-    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
+    .replace(FLAG_VALUE, (all, before, flag, gap, value) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) && (code || !plainWord(value)) ? `${before}${flag}${gap}${HIDDEN}` : all));
   if (!code) return out;
   return out
     .replace(DIGEST, `$1${HIDDEN}`)
+    .replace(NPM_SETTING, `$1${HIDDEN}`)
+    .replace(USER_PASSWORD, `$1$2:${HIDDEN}`)
+    .replace(MYSQL_PASSWORD, `$1${HIDDEN}`)
+    .replace(COOKIE, `$1${HIDDEN}`)
     .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
     .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
     .replace(ESCAPED_JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}\\"${HIDDEN}\\"` : all));
