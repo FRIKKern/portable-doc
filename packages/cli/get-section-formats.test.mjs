@@ -97,7 +97,7 @@ test('the old names keep working, and a name no table has is still refused', asy
 });
 
 test('the usages list every text format in the table, in their --format choices and their help', () => {
-  const choices = (usage) => usage.match(/--format ([a-z|-]+)/)[1].split('|');
+  const choices = (usage) => usage.match(/--format ([a-z0-9|-]+)/)[1].split('|');
   for (const [name, usage] of [['get', getUsage], ['section', sectionUsage]]) {
     for (const f of TEXT) {
       assert.ok(choices(usage).includes(f), `${name} usage: --format ${f}`);
