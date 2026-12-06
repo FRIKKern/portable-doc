@@ -33,17 +33,31 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
-/** `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD and such a NAME=value or --name=value word shown as (hidden). */
+// An Authorization header's credentials (Bearer, Basic, Token or bare), and a Bearer token anywhere.
+const AUTHORIZATION = /(\bAuthorization:\s*(?:(?:Bearer|Basic|Token|Digest)\s+)?)[^\s'"`]+/gi;
+const BEARER = /(\bBearer\s+)[\w.~+/-]{8,}=*/g;
+// "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and all.
+const QUOTED_PAIR = /(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:(?!\1)[^\n])*)\1/g;
+// NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts), its value
+// quoted or up to a space, quote or shell separator; one already (hidden) is left.
+const NAME_VALUE = /(^|[\s"'`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))("[^"]*"|'[^']*'|[^\s"'`;&|)]*)/g;
+// A --flag or -flag whose name holds KEY, TOKEN, SECRET or PASSWORD, and the word after it (--password hunter2).
+const FLAG_VALUE = /(^|\s)(--?[A-Za-z][\w-]*)(\s+)("[^"]*"|'[^']*'|[^\s"'`;&|)-][^\s"'`;&|)]*)/g;
+
+/**
+ * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, such a
+ * NAME=value or --name=value (quoted or after a colon, as in //registry/:_authToken=), such a --name value, and
+ * an Authorization header's or a Bearer token's credentials shown as (hidden). Every pattern is linear in `s`.
+ */
 export function hideSecrets(s) {
   return s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
-    .split(/(\s+)/)
-    .map((word) => {
-      const name = /^-{0,2}[A-Za-z_][\w-]*(?==)/.exec(word)?.[0];
-      return name && SECRET.test(name) ? `${name}=${HIDDEN}` : word;
-    })
-    .join('');
+    .replace(AUTHORIZATION, `$1${HIDDEN}`)
+    .replace(BEARER, `$1${HIDDEN}`)
+    .replace(QUOTED_PAIR, (all, quote, name) => (SECRET.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
+    .replace(NAME_VALUE, (all, before, name) => (SECRET.test(name) ? `${before}${name}=${HIDDEN}` : all))
+    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */

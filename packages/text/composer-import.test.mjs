@@ -72,6 +72,18 @@ test('a composer.json with platform packages, require-dev, psr-4 and files autol
   assert.deepEqual(importText('composer.json', JSON.stringify(PKG)), { doc, notices });
 });
 
+test('hideSecrets hides a Bearer or Authorization value, an _authToken= after a colon, a quoted SECRET=value and a --password value', () => {
+  assert.equal(hideSecrets('curl -H "Authorization: Bearer eyJabc.def.ghi" https://h/x'), 'curl -H "Authorization: Bearer (hidden)" https://h/x');
+  assert.equal(hideSecrets("curl -H 'Authorization: Basic dXNlcjpwYXNz' https://h"), "curl -H 'Authorization: Basic (hidden)' https://h");
+  assert.equal(hideSecrets('npm config set //registry.npmjs.org/:_authToken=npm_abc123'), 'npm config set //registry.npmjs.org/:_authToken=(hidden)');
+  assert.equal(hideSecrets('env "API_SECRET=s3cr3t" node seed.js'), 'env "API_SECRET=(hidden)" node seed.js');
+  assert.equal(hideSecrets("env 'DB_PASSWORD=x y' run"), "env 'DB_PASSWORD=(hidden)' run");
+  assert.equal(hideSecrets('psql --password hunter2 -h db --port 5432'), 'psql --password (hidden) -h db --port 5432');
+  assert.equal(hideSecrets('deploy --api-key "a b" --verbose'), 'deploy --api-key (hidden) --verbose');
+  // Words that only look like one stay: a flag with no value, a non-secret pair, prose about a bearer.
+  assert.equal(hideSecrets('run --token-stdin --port 80 PORT=80 the bearer of news'), 'run --token-stdin --port 80 PORT=80 the bearer of news');
+});
+
 test('hideSecrets hides a URL user, a secret-named query value and NAME=value word, and leaves the rest', () => {
   assert.equal(hideSecrets('git clone https://u:p@h/x.git --password=hunter2 DB_PASSWORD="x" PORT=80 ?a=1'), 'git clone https://(hidden)@h/x.git --password=(hidden) DB_PASSWORD=(hidden) PORT=80 ?a=1');
   assert.equal(hideSecrets('https://h/x?api_key=1&page=2'), 'https://h/x?api_key=(hidden)&page=2');
