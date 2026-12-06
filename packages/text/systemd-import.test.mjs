@@ -121,13 +121,15 @@ test('every secret shape an Exec line can carry is hidden, whole values only, an
     assert.ok(json.includes(kept), kept);
 });
 
-test('a 1 MB Exec line or Environment value of any hostile shape reads in linear time, under 100 ms', () => {
+test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
-  const shapes = ['eyJ-', 'eyJa.', '.eyJ', 'token', '--x-', 'a-', '=', '"', "'", '\\', 'key=', ' -u ', '--token ', 'a=1;', 'a.a.', '//', 'u:p@', '-p', 'Authorization: '];
-  for (const unit of shapes) {
-    const word = unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
-    underBudget(100, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${word}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
-    underBudget(100, () => fromSystemd(`[Service]\nEnvironment=X=${word}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
+  const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+  // The shapes the adversarial reviews timed: JWT starts, secret words, URL and quote runs, and long runs after a flag.
+  const values = ['eyJ-', 'eyJa.', '.eyJ', 'token', '--x-', 'a-', '=', '"', "'", '\\', 'key=', 'a=1;', 'a.a.', '//', 'u:p@', '-p', 'a://'].map(fill);
+  values.push(`-u ${' '.repeat(MB)}x`, `--token ${' '.repeat(MB)}x`, `-H Authorization:${' '.repeat(MB)}x`);
+  for (const value of values) {
+    underBudget(100, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${value}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
+    underBudget(100, () => fromSystemd(`[Service]\nEnvironment="X=${value.replace(/"/g, "'")}x"\n`, { budget: 64 * MB }, { name: 'app.service' }));
   }
 });
 

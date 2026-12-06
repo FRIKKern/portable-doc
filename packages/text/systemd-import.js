@@ -34,7 +34,9 @@ const SECRET_VAR = /KEY|TOKEN|SECRET|PASSWORD/i;
 const COOKIE_VAR = /COOKIE|SESSION|SID|AUTH/i;
 /** A cookie or session value: name=value pairs joined by ;, or one pair whose name is a cookie or session's. */
 const COOKIE_PAIRS = /^[\w.-]+=[^;\s]*(?:;\s*[\w.-]+=[^;\s]*)*;?$/;
-const cookieLike = (v) => COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.split('=')[0]));
+const cookieLike = (v) => COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.slice(0, v.indexOf('='))));
+// A NAME=value pair as [name, value, whether it has an =]; one indexOf, so a value of a million = is one slice.
+const splitPair = (p) => (p.indexOf('=') === -1 ? [p, '', false] : [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1), true]);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const SHORT = { minutely: 'every minute', hourly: 'every hour', daily: 'every day at 00:00', weekly: 'every Monday at 00:00', monthly: 'on the first of every month at 00:00', yearly: 'every 1 January at 00:00', annually: 'every 1 January at 00:00', quarterly: 'on the first of every third month at 00:00', semiannually: 'on 1 January and 1 July at 00:00' };
 const SPAN = { us: 'microsecond', usec: 'microsecond', ms: 'millisecond', msec: 'millisecond', s: 'second', sec: 'second', second: 'second', seconds: 'second', m: 'minute', min: 'minute', minute: 'minute', minutes: 'minute', h: 'hour', hr: 'hour', hour: 'hour', hours: 'hour', d: 'day', day: 'day', days: 'day', w: 'week', week: 'week', weeks: 'week', M: 'month', month: 'month', months: 'month', y: 'year', year: 'year', years: 'year' };
@@ -187,10 +189,24 @@ export function fromSystemd(source, limits, { name } = {}) {
   const shownExec = (v) => (paid(v) ? counted(hideShellSecrets(v)) : '(hidden)');
   // A credential set inline (SetCredential=id:data) shows its id only.
   const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideValueSecrets(k.value)));
+  // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
+  // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
+  const envValue = (n, value, has) => {
+    if (!has) return value;
+    if (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
+    return counted(hideShellSecrets(value));
+  };
   const valueCell = (k) => {
     if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');
     // An Exec line in any section ([Socket], [Path]) is hidden as [Service]'s are.
     if (/^Exec/.test(k.key)) return code(shownExec(k.value));
+    // An Environment line outside [Service] keeps each quoted pair whole, as [Service]'s table does.
+    if (k.key === 'Environment')
+      return code(envPairs(k.value).map((p) => {
+        const [n, value, has] = splitPair(p);
+        const shown = envValue(n, value, has);
+        return has ? `${n}=${shown ?? '(hidden)'}` : p;
+      }).join(' '));
     if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
       const shown = hide(w);
@@ -228,10 +244,9 @@ export function fromSystemd(source, limits, { name } = {}) {
       }
       if (env.length || files.length) blocks.push({ type: 'heading', level: 2, content: t('Environment') });
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
-        const [n, ...v] = p.split('=');
-        const value = v.join('=');
-        const secret = v.length && (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) && (hidden++, true);
-        return [code(n), secret ? t('(hidden)') : code(hide(value)), said(k.note)];
+        const [n, value, has] = splitPair(p);
+        const shown = envValue(n, value, has);
+        return [code(n), shown === null ? t('(hidden)') : code(shown), said(k.note)];
       })));
       for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });
