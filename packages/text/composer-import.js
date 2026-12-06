@@ -10,7 +10,9 @@
 //                  the Scripts heading) and its scripts-descriptions words
 //   Repositories   a table of type and url, as text; Extra and Config, their keys by name only
 // Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (a script
-// so named, a NAME=value in a command, a URL query value), are shown as (hidden).
+// so named, a NAME=value in a command, quoted or not, a URL query value), an Authorization: Bearer or Basic
+// word, an _auth= or _authToken= value and the value after a --password, --token or --secret flag, are
+// shown as (hidden).
 // Text only: composer is never run, no script runs, no repository or path is read or fetched. All the work
 // is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a
 // last paragraph and the budget notice.
@@ -33,17 +35,41 @@ const t = (value) => [{ type: 'text', value }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a composer.json: ${message}` } });
 
-/** `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD and such a NAME=value or --name=value word shown as (hidden). */
+// A NAME= or --name= word, bare or after a quote, at a word's start or after another NAME=; its value, by
+// that quote: to the closing quote, else a quoted run or the rest of the word.
+const NAMED = /(?<=^|[\s=])(["']?)(-{0,2}[A-Za-z_][\w-]*)=/g;
+const VALUE = { '"': /[^"]*/y, "'": /[^']*/y, '': /"[^"]*"?|'[^']*'?|\S*/y };
+
+const hideNamed = (s) => {
+  let out = '';
+  let from = 0;
+  NAMED.lastIndex = 0;
+  for (let m = NAMED.exec(s); m; m = NAMED.exec(s)) {
+    if (!SECRET.test(m[2])) continue;
+    const value = VALUE[m[1]];
+    value.lastIndex = NAMED.lastIndex;
+    value.exec(s);
+    out += `${s.slice(from, NAMED.lastIndex)}${HIDDEN}`;
+    from = NAMED.lastIndex = value.lastIndex;
+  }
+  return out + s.slice(from);
+};
+
+/**
+ * `s` with these shown as (hidden): a URL's user and password; a query value whose name holds KEY, TOKEN,
+ * SECRET or PASSWORD, and such a NAME=value or --name=value word, bare or inside quotes; the word after
+ * Authorization: Bearer, Basic or Token; an _auth= or _authToken= value; and the value after a --password,
+ * --token or --secret flag (or a --*-password, --*-token, --*-secret one).
+ */
 export function hideSecrets(s) {
-  return s
-    .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
-    .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
-    .split(/(\s+)/)
-    .map((word) => {
-      const name = /^-{0,2}[A-Za-z_][\w-]*(?==)/.exec(word)?.[0];
-      return name && SECRET.test(name) ? `${name}=${HIDDEN}` : word;
-    })
-    .join('');
+  return hideNamed(
+    s
+      .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
+      .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
+      .replace(/(Authorization:[ \t]*(?:Bearer|Basic|Token)[ \t]+)[^\s"'\\]+/gi, `$1${HIDDEN}`)
+      .replace(/(_auth(?:Token)?=)[^\s"']+/gi, `$1${HIDDEN}`)
+      .replace(/(^|\s)(--(?:[a-z\d]+-)*(?:password|token|secret))(\s+)(?!-)(?:"[^"]*"?|'[^']*'?|\S+)/gi, `$1$2$3${HIDDEN}`)
+  );
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */
