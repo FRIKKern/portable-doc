@@ -79,6 +79,13 @@ test('hideSecrets hides a URL user, a secret-named query value and NAME=value wo
     hideSecrets(`curl -H 'Authorization: Basic dXA6cHc=' //r.example.com/:_auth=b64 "APP_SECRET=s1 x" FOO='API_KEY=s2' --api-token s3 --token --verbose`),
     `curl -H 'Authorization: Basic (hidden)' //r.example.com/:_auth=(hidden) "APP_SECRET=(hidden)" FOO='API_KEY=(hidden)' --api-token (hidden) --token --verbose`,
   );
+  const jwt = ['eyJ', 'hbGciOiJub25lIn0', '.', 'eyJ', 'zdWIiOiJ4In0', '.', 'c2ln'].join('');
+  assert.equal(hideSecrets(`curl -H "Authorization: Bearer ${jwt}" https://h/x`), 'curl -H "Authorization: Bearer (hidden)" https://h/x');
+  assert.equal(hideSecrets(`curl -H "X-Auth: Bearer abc" -d token=${jwt} https://h/x`), 'curl -H "X-Auth: Bearer (hidden)" -d token=(hidden) https://h/x');
+  assert.equal(hideSecrets(`./sync --token=abc --api-key xyz API_KEY=abc ./run ${jwt}`), './sync --token=(hidden) --api-key (hidden) API_KEY=(hidden) ./run (hidden)');
+  // An ordinary command, dotted names and all, is kept as written.
+  const plain = 'php vendor/bin/phpunit -c phpunit.xml.dist --testsuite unit && php -d memory_limit=-1 bin/console cache:clear';
+  assert.equal(hideSecrets(plain), plain);
 });
 
 test('a .json is taken only when its root has a vendor/package name and a require or autoload key', () => {

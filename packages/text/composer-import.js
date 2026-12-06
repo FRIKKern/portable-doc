@@ -11,8 +11,8 @@
 //   Repositories   a table of type and url, as text; Extra and Config, their keys by name only
 // Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (a script
 // so named, a NAME=value in a command, quoted or not, a URL query value), an Authorization: Bearer or Basic
-// word, an _auth= or _authToken= value and the value after a --password, --token or --secret flag, are
-// shown as (hidden).
+// word, the word after a bare Bearer, a JWT (eyJ… in three base64url parts), an _auth= or _authToken= value
+// and the value after a --password, --token, --secret or --api-key flag, are shown as (hidden).
 // Text only: composer is never run, no script runs, no repository or path is read or fetched. All the work
 // is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a
 // last paragraph and the budget notice.
@@ -58,8 +58,9 @@ const hideNamed = (s) => {
 /**
  * `s` with these shown as (hidden): a URL's user and password; a query value whose name holds KEY, TOKEN,
  * SECRET or PASSWORD, and such a NAME=value or --name=value word, bare or inside quotes; the word after
- * Authorization: Bearer, Basic or Token; an _auth= or _authToken= value; and the value after a --password,
- * --token or --secret flag (or a --*-password, --*-token, --*-secret one).
+ * Authorization: Bearer, Basic or Token, or after a bare Bearer; a JWT (eyJ… in three base64url parts); an
+ * _auth= or _authToken= value; and the value after a --password, --token, --secret or --api-key flag (or a
+ * --*-password, --*-token, --*-secret, --*-api-key one).
  */
 export function hideSecrets(s) {
   return hideNamed(
@@ -67,8 +68,10 @@ export function hideSecrets(s) {
       .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
       .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
       .replace(/(Authorization:[ \t]*(?:Bearer|Basic|Token)[ \t]+)[^\s"'\\]+/gi, `$1${HIDDEN}`)
+      .replace(/(?<![\w-])(Bearer[ \t]+)[^\s"'\\]+/g, `$1${HIDDEN}`)
+      .replace(/(?<![\w-])eyJ[\w-]*\.[\w-]+\.[\w-]+/g, HIDDEN)
       .replace(/(_auth(?:Token)?=)[^\s"']+/gi, `$1${HIDDEN}`)
-      .replace(/(^|\s)(--(?:[a-z\d]+-)*(?:password|token|secret))(\s+)(?!-)(?:"[^"]*"?|'[^']*'?|\S+)/gi, `$1$2$3${HIDDEN}`)
+      .replace(/(^|\s)(--(?:[a-z\d]+-)*(?:password|token|secret|api-key))(\s+)(?!-)(?:"[^"]*"?|'[^']*'?|\S+)/gi, `$1$2$3${HIDDEN}`)
   );
 }
 
