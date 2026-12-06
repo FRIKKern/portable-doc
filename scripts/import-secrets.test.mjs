@@ -51,10 +51,6 @@ const KNOWN_LEAKS = {
   'crontab.crontab': {
     'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
   },
-  'nginx.nginx': {
-    'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
-    'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
-  },
 };
 
 const ids = new Set(INPUT_FORMATS.map((row) => row.id));
