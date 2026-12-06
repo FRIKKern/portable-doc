@@ -1,0 +1,3 @@
+# Docs belong to the writers.
+docs/ @acme/writers
+*.svg @ana
