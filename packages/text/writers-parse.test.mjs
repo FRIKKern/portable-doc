@@ -35,6 +35,7 @@ export const PARSE = {
   'render slack-blocks': json,
   'render slides': none("a page of renderPortableDocument's HTML, a slide per section, built by commands/render.js; the HTML rows above parse that writer"),
   'render pptx': zip,
+  'render mindmap': none('Mermaid mindmap text, which no parser in this repo reads: packages/text/mindmap-writer.test.mjs pins its quoting, so no doc text ends a node'),
 };
 
 /**
@@ -59,6 +60,12 @@ const ALL = [
 
 /** The names in `names` with no row in `table`. */
 export const missingRows = (names, table = PARSE) => names.filter((n) => !Object.hasOwn(table, n));
+
+/** The failure for writers with no parse row: each by name, and where its row belongs (its writer file's keeps, not PARSE here). */
+export const missingRowsMessage = (missing) =>
+  missing
+    .map((n) => `${n} has no parse row: declare it in its writer file's keeps as keeps['${n}'].parse.parse = { as: '<kind>' } or { as: null, why: '<why>' } (see CONTRIBUTING.md, Adding a writer); do not add it to PARSE here`)
+    .join('\n');
 
 const at = (s, i) => ` at ${i}: ${JSON.stringify(s.slice(Math.max(0, i - 30), i + 40))}`;
 const CONTROL_CHAR = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/;
@@ -207,10 +214,18 @@ async function allCases() {
 
 test('every writer has a row in PARSE, and every row a writer', () => {
   const names = ALL.map((w) => w.name);
-  assert.deepEqual(missingRows(names), [], 'add a row to PARSE in packages/text/writers-parse.test.mjs');
+  const missing = missingRows(names);
+  assert.deepEqual(missing, [], missingRowsMessage(missing));
   assert.deepEqual(Object.keys(PARSE).filter((n) => !names.includes(n)), [], 'rows no writer has: take them out');
   for (const [name, row] of Object.entries(PARSE)) assert.ok(row.as || row.why?.trim(), `${name}: a row with no parse says why`);
   assert.deepEqual(missingRows(['HTML', 'a new writer']), ['a new writer']);
+});
+
+test('a missing parse row points to the writer file\'s keeps, not to PARSE', () => {
+  const message = missingRowsMessage(['render kanban']);
+  for (const word of ['render kanban', 'keeps', 'parse.parse', 'CONTRIBUTING.md']) assert.ok(message.includes(word), word);
+  assert.doesNotMatch(message, /add (?:a|its) row to PARSE/i);
+  assert.equal(missingRowsMessage(['a', 'b']).split('\n').length, 2);
 });
 
 test('the checkers fail broken output', () => {
