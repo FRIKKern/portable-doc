@@ -9,8 +9,9 @@
 //   Engines, OS and CPU as lines; then Dependencies, Dev dependencies, Peer dependencies and Optional
 //   dependencies as tables of package and range, sorted by name, every range as written (workspace:, file:
 //   and link: ones are never read)
-// Hidden: a URL's user and password, and a NAME=value whose name holds KEY, TOKEN, SECRET or PASSWORD in a
-// command, as composer-import.js hides them. Text only: no script runs, no registry is asked, no dependency
+// Hidden: a URL's user and password, a NAME=value whose name holds KEY, TOKEN, SECRET or PASSWORD (quoted or
+// not), an Authorization: Bearer or Basic word, an _authToken= value and a --password, --token or --secret
+// flag's value in a command, as composer-import.js hides them. Text only: no script runs, no registry is asked, no dependency
 // is resolved and no file is read. All the work is drawn from the import's work meter (import-work.js);
 // where it runs out the rest is left out, said in a last paragraph and the budget notice.
 
@@ -68,7 +69,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
     const w = words(v);
     return w ? t(w) : [];
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v)) }] : []);
+  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v), { code: true }) }] : []);
   const link = (v) => {
     const shown = hideSecrets(words(v));
     const href = shown === str(v).trim() && /^https?:/i.test(shown) ? safeUrl(shown) : null;

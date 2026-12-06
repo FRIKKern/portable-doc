@@ -24,7 +24,47 @@ export const EXAMPLE_CUT = 4096;
 const SCHEMA = /^https?:\/\/schema\.getpostman\.com\/json\/collection\/v2\.[01]\.\d+\/collection\.json$/;
 const SECRET = /KEY|TOKEN|SECRET|PASSWORD|AUTH|^\s*cookie\s*$/i;
 const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/xml/i, 'xml'], [/javascript/i, 'javascript']];
-const JSON_PAIR = /"((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*)/g;
+// A JSON key (at most 256 characters, so a run of quotes is never scanned twice) and the colon after it.
+const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
+// A URL's user and password, after its // whatever the scheme (jdbc:postgresql:, {{proto}}:), anywhere in the
+// text. Each match starts at a //, and the user part is bounded, so the scan is linear.
+const URL_CREDENTIALS = /\/\/[^\s/?#@'"]{1,256}@/g;
+// A query, fragment or form pair: after ? & # ; or the start of a form body.
+// A name never holds ? & # ; or =, so a run of them is never scanned from each start; a value stops at a quote.
+const QUERY_PAIR = /([?&#;])([^=?&#;\s"']*)=([^&#;\s"']*)/g;
+
+/** The key `raw` (as written between its quotes) as JSON reads it: password is password. */
+function jsonKey(raw) {
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch {
+    return raw;
+  }
+}
+
+/** Where the JSON value starting at `at` in `s` ends: past a string, a balanced { } or [ ] (strings inside skipped), or a bare word. */
+function valueEnd(s, at) {
+  const c = s[at];
+  if (c === '"') {
+    let i = at + 1;
+    while (i < s.length && s[i] !== '"') i += s[i] === '\\' ? 2 : 1;
+    return Math.min(i + 1, s.length);
+  }
+  if (c === '{' || c === '[') {
+    let depth = 0;
+    for (let i = at; i < s.length; i++) {
+      if (s[i] === '"') {
+        i++;
+        while (i < s.length && s[i] !== '"') i += s[i] === '\\' ? 2 : 1;
+      } else if (s[i] === '{' || s[i] === '[') depth++;
+      else if ((s[i] === '}' || s[i] === ']') && --depth === 0) return i + 1;
+    }
+    return s.length;
+  }
+  let i = at;
+  while (i < s.length && !/[,}\]\s]/.test(s[i])) i++;
+  return i;
+}
 const CUT = "The rest of this collection was not read: the import's work budget ran out.";
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -79,9 +119,28 @@ export function fromPostman(text, limits, { title } = {}) {
   let scripts = 0;
   const words = (v) => (meter.spend(str(v).length) ? str(v).replace(/\s+/g, ' ').trim() : '');
   const secret = (name) => SECRET.test(name);
-  const hideJson = (s) => s.replace(JSON_PAIR, (m, k, c) => (secret(k) ? `"${k}"${c}"${HIDDEN}"` : m));
-  const hideUrl = (url) =>
-    url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  // Each secret JSON key's whole value (a string, number, literal, object or array, even one cut short) as "(hidden)";
+  // one pass, each value scanned once.
+  const hideJson = (s) => {
+    let out = '';
+    let from = 0;
+    JSON_KEY.lastIndex = 0;
+    for (let m; (m = JSON_KEY.exec(s)); ) {
+      if (m.index < from || !secret(jsonKey(m[1]))) continue;
+      const at = m.index + m[0].length;
+      const end = valueEnd(s, at);
+      out += `${s.slice(from, at)}"${HIDDEN}"`;
+      from = end;
+      JSON_KEY.lastIndex = Math.max(end, JSON_KEY.lastIndex);
+    }
+    return out + s.slice(from);
+  };
+  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `//${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
+  const hideBody = (s) => {
+    const json = hideUrl(hideJson(s));
+    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
+  };
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
     if (!md.trim() || meter.over) return;
@@ -90,8 +149,9 @@ export function fromPostman(text, limits, { title } = {}) {
     for (const x of read.notices) notices.push(typeof x.path === 'string' ? { ...x, path: x.path.replace(/^\/blocks\/(\d+)/, (_, i) => `/blocks/${Number(i) + at}`) } : x);
     for (const b of read.blocks) blocks.push(b);
   }
-  // Key/value rows, each secret value hidden and a disabled one marked; charged before any row is made.
-  function pairs(label, given, valueOf = (p) => words(scalar(p.value))) {
+  // Key/value rows, each secret value hidden (and a URL's user and password in any value) and a disabled one
+  // marked; charged before any row is made.
+  function pairs(label, given, valueOf = (p) => hideUrl(words(scalar(p.value)))) {
     const rows = given.filter(isObject);
     if (!rows.length || !meter.spend((rows.length + 1) * 2 * CELL_WORK)) return;
     const made = rows.map((p) => {
@@ -142,16 +202,17 @@ export function fromPostman(text, limits, { title } = {}) {
     markdown(r.description ?? x.description);
     if (meter.over) return;
     const ps = [['query', list(u.query)], ['path', list(u.variable)]].flatMap(([where, given]) =>
-      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : words(scalar(p.value)) } : {}) })) : [],
+      meter.spend(given.length * CELL_WORK) ? given.filter(isObject).map((p) => ({ name: words(p.key), in: p.disabled === true ? `${where} (off)` : where, ...(scalar(p.value) !== '' ? { description: secret(str(p.key)) ? HIDDEN : hideUrl(words(scalar(p.value))) } : {}) })) : [],
     );
     blocks.push({ type: 'api-endpoint', method, path: url, ...(ps.length ? { params: ps } : {}) });
     pairs('Headers', list(r.header));
     const body = isObject(r.body) ? r.body : {};
     const mode = words(body.mode);
-    if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : words(scalar(p.value))));
+    if (mode === 'urlencoded' || mode === 'formdata') pairs(`Body (${mode})`, list(body[mode]), (p) => (p.type === 'file' ? `file ${words(str(Array.isArray(p.src) ? p.src[0] : p.src).split(/[/\\]/).pop())}`.trim() : hideUrl(words(scalar(p.value)))));
     else if (mode === 'raw' && str(body.raw) && meter.spend(body.raw.length)) {
       const lang = words(body.options?.raw?.language);
-      blocks.push(para(`Body (${lang || 'raw'}):`), code(lang === 'json' ? hideJson(body.raw) : body.raw, langOf(lang)));
+      // A secret JSON key is hidden whatever the body is labelled: an unlabelled or text body may hold JSON too.
+      blocks.push(para(`Body (${lang || 'raw'}):`), code(hideBody(body.raw), langOf(lang)));
     } else if (mode === 'graphql' && isObject(body.graphql) && meter.spend(str(body.graphql.query).length)) blocks.push(para('Body (GraphQL):'), code(str(body.graphql.query), 'graphql'));
     else if (mode === 'file') blocks.push(para(`Body: a file${isObject(body.file) && str(body.file.src) ? ` (${words(body.file.src.split(/[/\\]/).pop())})` : ''}.`));
     auth(r.auth);
@@ -165,9 +226,11 @@ export function fromPostman(text, limits, { title } = {}) {
       // A body is charged at its whole size, though only its first 4 KB are shown.
       if (!full || !meter.spend(full.length)) continue;
       const lang = langOf(words(res._postman_previewlanguage));
-      const shown = full.length > EXAMPLE_CUT ? `${full.slice(0, EXAMPLE_CUT)}\n...` : full;
-      blocks.push(code(lang === 'json' ? hideJson(shown) : shown, lang));
-      if (full.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
+      // Hidden before the cut, so a secret the cut falls inside is hidden whole.
+      const hidden = hideBody(full);
+      const shown = hidden.length > EXAMPLE_CUT ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
+      blocks.push(code(shown, lang));
+      if (hidden.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
 
