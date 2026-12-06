@@ -97,6 +97,29 @@ test('a go.mod imports to a callout, facts, direct and indirect requires, replac
   assert.equal(formatOf('go.mod', 'go 1.22\n').read('go 1.22\n', { name: 'svc/go.mod' }).doc.title, 'go.mod');
 });
 
+test('a replace to a URL with user:password keeps the URL whole with the password hidden, and spaced or quoted secrets in comments are hidden', () => {
+  const text = 'module example.com/app\n\ngo 1.22\n\n// DB_PASSWORD = g1-s3cret\n// API_KEY="g2-s3cret more"\nrequire example.com/lib v1.2.3 // token: g3-s3cret\n\nreplace example.com/private => https://deploy:g4-s3cret@git.example.com/private v1.0.0\n';
+  const json = JSON.stringify(fromGoMod(text).doc);
+  for (const secret of ['g1-s3cret', 'g2-s3cret', 'g3-s3cret', 'g4-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /https:\/\/\(hidden\)@git\.example\.com\/private/);
+  assert.match(json, /v1\.0\.0/);
+  for (const s of ['a.'.repeat(200_000), `${'a'.repeat(400_000)} `, '://'.repeat(100_000)]) underBudget(1000, () => fromGoMod(`module m\n// ${s}\n`, { budget: 64 << 20 }));
+  // Every place a URL or a secret can be written: versions, go, toolchain, tool, retract, comments of each form.
+  const more = 'module m\ngo 1.22 // https://u:h1-s3cret@h\ntoolchain https://u:h2-s3cret@h\ntool https://u:h3-s3cret@h/x\nrequire x https://u:h4-s3cret@h // --api-key=h5-s3cret ${GITHUB_TOKEN}=h6-s3cret {"api_key":"h7-s3cret"} 1PASSWORD=h8-s3cret PASSWORD="h9-s3cret and h9-s3cret"\ngodebug x_token="h12-s3cret h12-s3cret"\nrequire y v1 // {"api_key": "h13-s3cret"} token:"h14-s3cret h14-s3cret" https://u:h15/s3cret#x@h\nexclude x https://u:h10@s3cret@h\nretract [https://u:h11-s3cret@h, v2]\n';
+  const all = JSON.stringify(fromGoMod(more).doc);
+  const notes = JSON.stringify(fromGoMod('module m\nrequire a v1 // TODO: API_KEY=k1-s3cret see doc: DB_PASSWORD=k2-s3cret note= token=k3-s3cret\nrequire b v1 // msg="hello token=k4-s3cret x=1;token=k5-s3cret Authorization: Bearer k6-s3cret GITHUB_PAT=k7-s3cret DB_PASS=k8-s3cret deploy:k9-s3cret@git.example.com\n').doc);
+  for (let i = 1; i <= 9; i++) assert.ok(!notes.includes(`k${i}-s3cret`), `k${i}`);
+  const urls = JSON.stringify(fromGoMod('module m\ntool https://m1-s3cret@h/x@y\nrequire c v1 // fetch https://ghp_m2-s3cret@github.com/org/mod@main creds: password: m3-s3cret header: Authorization: Bearer m4-s3cret TODO: API_KEY: m5-s3cret\nreplace a => https://m6-s3cret@host/repo@v1.2.0 v1\n').doc);
+  for (let i = 1; i <= 6; i++) assert.ok(!urls.includes(`m${i}-s3cret`), `m${i}`);
+  assert.match(urls, /github\.com\/org\/mod@main/);
+  const padded = JSON.stringify(fromGoMod('module m\ngodebug x_token=p3-s3cret==\nrequire c v1 // API_KEY=p1-s3cret== --api-key=p2-s3cret== password: p4-s3cret= Authorization: p5-s3cret==\n').doc);
+  for (let i = 1; i <= 5; i++) assert.ok(!padded.includes(`p${i}-s3cret`), `p${i}`);
+  const lists = JSON.stringify(fromGoMod('module m\nrequire a v1 // https://u:L1x@h,https://v:L2x@h https://u:L3x@p1|https://u:L4x@p2|direct x: token="L5x L6x" y\n').doc);
+  for (let i = 1; i <= 6; i++) assert.ok(!lists.includes(`L${i}x`), `L${i}`);
+  underBudget(1000, () => fromGoMod(`module m\n// ${'https://u:p/x,'.repeat(70_000)}\n`, { budget: 64 << 20 }));
+  for (let i = 1; i <= 15; i++) assert.ok(!all.includes(`h${i}-s3cret`) && !all.includes(`h${i}@s3cret`) && !all.includes(`h${i}/s3cret`), `h${i}`);
+});
+
 test('{ } < > in paths, versions and comments stay text', () => {
   const text = '// Deprecated: <script>alert(1)</script> {{ x }}\nmodule "ex.com/<b>{x}"\nrequire ex.com/a v1<i> // {{ note }} <i>\n';
   const { doc } = fromGoMod(text);
