@@ -1,0 +1,7 @@
+{
+  "title": "Hello, PortableDoc",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Hello, PortableDoc" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "One npm i and a few lines turn this doc into a page." }] }
+  ]
+}
