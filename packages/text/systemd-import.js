@@ -34,8 +34,9 @@ const SECRET_VAR = /KEY|TOKEN|SECRET|PASSWORD/i;
 const COOKIE_VAR = /COOKIE|SESSION|SID|AUTH/i;
 /** A cookie or session value: name=value pairs joined by ;, or one pair whose name is a cookie or session's. */
 const COOKIE_PAIRS = /^[\w.-]+=[^;\s]*(?:;\s*[\w.-]+=[^;\s]*)*;?$/;
-// Judged only for a value of a cookie's size (at most 4 KB): a longer one is read pair by pair as words instead.
-const cookieLike = (v) => v.length <= 4096 && COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.slice(0, v.indexOf('='))));
+// A cookie jar: name=value pairs joined by ;. Judged by the pattern up to 4 KB; a longer value holding both = and ;
+// is taken as one too (a long cookie jar is hidden whole), so no long value is scanned by the pattern.
+const cookieLike = (v) => (v.length > 4096 ? v.includes('=') && v.includes(';') : COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.slice(0, v.indexOf('=')))));
 // A NAME=value pair as [name, value, whether it has an =]; one indexOf, so a value of a million = is one slice.
 const splitPair = (p) => (p.indexOf('=') === -1 ? [p, '', false] : [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1), true]);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
