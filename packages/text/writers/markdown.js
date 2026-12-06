@@ -70,11 +70,6 @@ export const keeps = {
         ['stats', 'numbering', 'the writer keeps it, a nested list in the item with the paragraph after it indented under the item; fromMarkdown reads a paragraph after a nested list in an item as the next item'],
       ],
     },
-    'link-words': {
-      excused: [
-        ['title', "no writer writes a link mark's title yet: the renderers read only its href; round-trip Markdown keeps it in its block's JSON"],
-      ],
-    },
     meta: {
       noPlace: 'a body to place in a page of your own, which holds the meta; --front-matter writes it',
     },
