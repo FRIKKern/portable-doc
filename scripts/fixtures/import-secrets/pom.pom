@@ -1,0 +1,17 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>app</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <api.key>@@api-key@@</api.key>
+    <db.password>@@password@@</db.password>
+    <db.url>jdbc:postgresql://app:@@dsn-password@@@db.example.com:5432/app</db.url>
+  </properties>
+  <repositories>
+    <repository>
+      <id>private</id>
+      <url>https://deploy:@@github-token@@@repo.example.com/maven</url>
+    </repository>
+  </repositories>
+</project>
