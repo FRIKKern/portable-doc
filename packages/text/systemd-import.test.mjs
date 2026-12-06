@@ -121,12 +121,25 @@ test('every secret shape an Exec line can carry is hidden, whole values only, an
     assert.ok(json.includes(kept), kept);
 });
 
+test('single-dash flags with =, login and env flags, npm, git, redis, openssl, ssh-keygen, htpasswd and smbclient secrets, connection strings and a --dsn are hidden', () => {
+  const lines = [
+    '/usr/bin/vault -token=Q1x -address=https://v', '/usr/bin/consul agent -token=Q2x -encrypt=Q3x', '/usr/bin/app -api-key=Q4x -secret=Q5x -password=Q6x',
+    '/usr/bin/docker login -p Q7x -u me', "/bin/sh -c 'mkdir -p /x; app -p Q9x'", '/usr/bin/docker run --env=API_KEY=Q10x -eDB_PASSWORD=Q11x -e TOKEN=Q12x img',
+    '/usr/bin/npm config set //registry.npmjs.org/:_authToken Q13x', '/usr/bin/npm --//registry.npmjs.org/:_authToken=Q14x i', '/usr/bin/git -c http.extraheader="AUTHORIZATION: bearer Q15x" clone x',
+    '/usr/bin/redis-server --requirepass Q16x --masterauth Q17x', '/usr/bin/openssl enc -k Q18x -pass pass:Q19x', '/usr/bin/ssh-keygen -N Q20x -f k', '/usr/bin/htpasswd -b /etc/pw user Q21x',
+    '/usr/bin/smbclient -U user%Q22x //h/s', '/usr/bin/app --github-pat Q23x', '/usr/bin/psql "host=h user=u password=Q24x dbname=d"', '/usr/bin/app "Server=h;User Id=u;Password=Q25x;"', '/usr/bin/app --dsn u:Q26x@tcp(h:3306)/db',
+  ];
+  const json = JSON.stringify(fromSystemd(`[Service]\n${lines.map((l) => `ExecStart=${l}`).join('\n')}\n`, undefined, { name: 'app.service' }).doc);
+  for (let i = 1; i <= 26; i++) if (i !== 8) assert.ok(!json.includes(`Q${i}x`), `Q${i}x`);
+  assert.match(json, /-p (\(hidden\)) -u me/);
+});
+
 test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
   const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
   // The shapes the adversarial reviews timed: JWT starts, secret words, URL and quote runs, and long runs after a flag.
   const values = ['eyJ-', 'eyJa.', '.eyJ', 'token', '--x-', 'a-', '=', '"', "'", '\\', 'key=', 'a=1;', 'a.a.', '//', 'u:p@', '-p', 'a://'].map(fill);
-  values.push(`-u ${' '.repeat(MB)}x`, `--token ${' '.repeat(MB)}x`, `-H Authorization:${' '.repeat(MB)}x`);
+  values.push(`-u ${' '.repeat(MB)}x`, `--token ${' '.repeat(MB)}x`, `-H Authorization:${' '.repeat(MB)}x`, `; sh -${'c'.repeat(MB)}1`, `-${'a'.repeat(MB)}=x`, `--dsn ${':@'.repeat(MB / 2)}`);
   for (const value of values) {
     underBudget(100, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${value}x\n`, { budget: 64 * MB }, { name: 'app.service' }));
     underBudget(100, () => fromSystemd(`[Service]\nEnvironment="X=${value.replace(/"/g, "'")}x"\n`, { budget: 64 * MB }, { name: 'app.service' }));

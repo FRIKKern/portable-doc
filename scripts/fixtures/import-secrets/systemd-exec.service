@@ -11,3 +11,9 @@ SetCredential=db-password:@@client-secret@@
 
 [Mount]
 Options=rw,password=@@raw-body-password@@,uid=0
+
+[Socket]
+ExecStartPre=/usr/bin/vault -token=@@query-token@@ && /usr/bin/consul agent -encrypt=@@client-secret@@ && /usr/bin/docker login -p @@password@@ reg
+ExecStartPost=/usr/bin/docker run --env=API_KEY=@@api-key@@ -eDB_PASSWORD=@@dsn-password@@ img && /usr/bin/npm config set //registry.npmjs.org/:_authToken @@npm-token@@
+ExecStopPost=/usr/bin/git -c http.extraheader="AUTHORIZATION: bearer @@jwt@@" fetch && /usr/bin/redis-server --requirepass @@cookie@@ && /usr/bin/openssl enc -k @@session-id@@ -pass pass:@@tap-password@@
+ExecReload=/usr/bin/ssh-keygen -N @@plain-password@@ -f k && /usr/bin/htpasswd -b /etc/pw user @@flag-password@@ && /usr/bin/smbclient -U user%@@quoted-secret@@ //h/s && /usr/bin/psql "host=h user=u password=@@response-password@@" && /usr/bin/app --dsn u:@@variable-url-password@@@tcp(h:3306)/db --github-pat @@github-token@@

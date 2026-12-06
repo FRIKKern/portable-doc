@@ -7,7 +7,9 @@
 export const HIDDEN = '(hidden)';
 
 // A flag's name (no dashes, lower case) whose value is a secret: by its last part, or a secret word anywhere in it.
-const SECRET_LAST = new Set(['token', 'password', 'passwd', 'pass', 'passphrase', 'pwd', 'pw', 'secret', 'key', 'apikey', 'credential', 'credentials', 'auth', 'cookie', 'bearer', 'storepass', 'keypass', 'srcstorepass', 'deststorepass', 'srckeypass', 'destkeypass', 'passin', 'passout']);
+const SECRET_LAST = new Set(['token', 'password', 'passwd', 'pass', 'passphrase', 'pwd', 'pw', 'pat', 'secret', 'key', 'apikey', 'credential', 'credentials', 'auth', 'authtoken', 'cookie', 'bearer', 'encrypt', 'requirepass', 'masterauth', 'storepass', 'keypass', 'srcstorepass', 'deststorepass', 'srckeypass', 'destkeypass', 'passin', 'passout']);
+// A flag whose value is an address that may carry user:password@ (--dsn u:p@h, --database-url, --uri).
+const ADDRESS_LAST = new Set(['dsn', 'url', 'uri', 'connection', 'conn', 'endpoint']);
 const SECRET_PART = ['password', 'passwd', 'passphrase', 'secret', 'apikey', 'credential'];
 // A flag that names where a secret is, or switches one off, not the secret itself.
 const NOT_A_VALUE = new Set(['file', 'path', 'dir', 'stdin', 'env', 'name', 'id', 'length', 'type', 'prompt', 'helper', 'command', 'cmd']);
@@ -23,15 +25,15 @@ const MYSQL = new Set(['mysql', 'mysqldump', 'mysqladmin', 'mysqlimport', 'mysql
 // A -p value that is a flag cluster (-pv, -pr) or a port (-p2222, -p 8080:80, -p 53/udp), never a password.
 const P_SAFE_VALUE = /^(?:[A-Za-z]{1,3}|\d+(?::\d+){0,2}(?:\/\w+)?)$/;
 // Short flags whose value is a password for these commands only (-P is a port or a switch elsewhere).
-const SHORT_SECRET = { '-a': new Set(['redis-cli', 'keydb-cli']), '-P': new Set(['mosquitto_pub', 'mosquitto_sub', 'sqlcmd', 'bcp', 'zip', 'unzip', 'ldapsearch', 'ldapmodify']), '-w': new Set(['ldapsearch', 'ldapmodify', 'ldapadd', 'ldapdelete']) };
+const SHORT_SECRET = { '-a': new Set(['redis-cli', 'keydb-cli']), '-P': new Set(['mosquitto_pub', 'mosquitto_sub', 'sqlcmd', 'bcp', 'zip', 'unzip', 'ldapsearch', 'ldapmodify']), '-w': new Set(['ldapsearch', 'ldapmodify', 'ldapadd', 'ldapdelete']), '-k': new Set(['openssl']), '-N': new Set(['ssh-keygen']) };
 // Short flags whose value is user:password for these commands (curl -u, curl -U and httpie -a).
-const USER_FLAG = { '-u': new Set(['curl', 'wget', 'http', 'https', 'lftp', 'ftp']), '-U': new Set(['curl']), '-a': new Set(['http', 'https']) };
+const USER_FLAG = { '-u': new Set(['curl', 'wget', 'http', 'https', 'lftp', 'ftp']), '-U': new Set(['curl', 'smbclient', 'rpcclient']), '-a': new Set(['http', 'https']) };
 const COOKIE_FLAG = new Set(['curl', 'wget']);
 const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash']);
 const SEPARATORS = new Set(['&&', '||', ';', '|', '&']);
 // The tables a command's names are looked up in, by label: a name seen once marks its label for the whole command, so
 // each word is judged in constant time however many names came before it.
-const TABLES = { mysql: MYSQL, cookie: COOKIE_FLAG, '-u': USER_FLAG['-u'], '-U': USER_FLAG['-U'], '-a user': USER_FLAG['-a'], '-a': SHORT_SECRET['-a'], '-P': SHORT_SECRET['-P'], '-w': SHORT_SECRET['-w'] };
+const TABLES = { mysql: MYSQL, cookie: COOKIE_FLAG, '-u': USER_FLAG['-u'], '-U': USER_FLAG['-U'], '-a user': USER_FLAG['-a'], '-a': SHORT_SECRET['-a'], '-P': SHORT_SECRET['-P'], '-w': SHORT_SECRET['-w'], '-k': SHORT_SECRET['-k'], '-N': SHORT_SECRET['-N'], login: new Set(['login']), htpasswd: new Set(['htpasswd']), env: new Set(['docker', 'podman', 'nerdctl', 'kubectl']) };
 // Each name's labels, looked up once per word.
 const LABELS = new Map();
 for (const [label, names] of Object.entries(TABLES)) for (const name of names) LABELS.set(name, [...(LABELS.get(name) ?? []), label]);
@@ -159,7 +161,9 @@ export function hideShellSecrets(line, depth = 0) {
   let seen = new Set(); // the labels of TABLES the names in this command so far are in
   let shell = false; // a shell named in this command
   let lastName = '';
+  let resetNext = false;
   for (let k = 0; k < words.length; k++) {
+    if (resetNext) (command = ''), (seen = new Set()), (shell = false), (resetNext = false);
     const w = words[k];
     const v = w.value;
     const raw = w.end - w.start <= 2 || line[w.end - 1] === ';' ? line.slice(w.start, w.end) : '';
@@ -169,7 +173,8 @@ export function hideShellSecrets(line, depth = 0) {
       shell = false;
       continue;
     }
-    const ends = raw.endsWith(';') && !raw.endsWith('\;');
+    // A word ending in ; (not an escaped \;) ends its command: the next word starts a new one.
+    if (raw.length > 1 && raw.endsWith(';') && raw[raw.length - 2] !== '\\') resetNext = true;
     const next = words[k + 1];
     const nextValue = next && !(next.end - next.start <= 2 && SEPARATORS.has(line.slice(next.start, next.end))) ? next.value : undefined;
     const eqAt = v.indexOf('=');
@@ -194,11 +199,13 @@ export function hideShellSecrets(line, depth = 0) {
         if (eq === -1) set(k + 1, shown), k++;
         else set(k, `--${name}=${shown}`);
       };
+      const last = name.split(/[-_]/).at(-1);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
+      else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
+      else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentials(value)));
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
       else if (secretFlag(name) && (eq !== -1 || (value !== undefined && !value.startsWith('--')))) take(HIDDEN);
-      if (ends) (command = ''), (seen = new Set()), (shell = false);
       continue;
     }
     if (v[0] === '-' && /^-[A-Za-z]/.test(v)) {
@@ -210,9 +217,24 @@ export function hideShellSecrets(line, depth = 0) {
         if (secretName(name) || secretFlag(name.split('.').at(-1))) set(k, `-D${name}=${HIDDEN}`);
         continue;
       }
+      // A single-dash flag with = (-token=X, -api-key=X, -encrypt=X): hidden after its = when its last part is secret.
+      const eqd = v.indexOf('=');
+      if (eqd > 2 && /^-[A-Za-z][\w-]*=/.test(v) && SECRET_LAST.has(v.slice(1, eqd).toLowerCase().split(/[-_]/).at(-1))) {
+        set(k, `${v.slice(0, eqd)}=${HIDDEN}`);
+        continue;
+      }
+      // docker -e NAME=X / -eNAME=X: the pair's value when its name is secret.
+      if (flag === '-e' && has('env')) {
+        const pair = joined || nextValue;
+        if (pair !== undefined && pair.includes('=')) {
+          const shown = namedPair(pair);
+          if (shown !== pair) joined ? set(k, `-e${shown}`) : (set(k + 1, shown), k++);
+        }
+        continue;
+      }
       // A single-dash long flag (-token X, -storepass X, -password X, -passin pass:X).
       // Only by its whole last part (a joined -pVALUE that merely holds a secret word is -p's value, not a flag).
-      if (joined.length > 1 && /^[A-Za-z][\w-]*$/.test(v.slice(1)) && !P_SAFE_VALUE.test(joined) && SECRET_LAST.has(v.slice(1).toLowerCase().split(/[-_]/).at(-1)) && secretFlag(v.slice(1))) {
+      if (joined.length > 1 && v.length <= 64 && /^[A-Za-z][\w-]*$/.test(v.slice(1)) && SECRET_LAST.has(v.slice(1).toLowerCase().split(/[-_]/).at(-1)) && secretFlag(v.slice(1))) {
         if (nextValue !== undefined && !nextValue.startsWith('--')) set(k + 1, HIDDEN), k++;
         continue;
       }
@@ -227,13 +249,29 @@ export function hideShellSecrets(line, depth = 0) {
       else if (flag === '-b' && has('cookie')) take(HIDDEN);
       else if (flag === '-H') take(value === undefined ? value : header(value));
       else if (SHORT_SECRET[flag] && has(flag)) take(HIDDEN);
-      else if (flag === '-p' && (has('mysql') || !P_FLAG.has(command)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
-      else if (shell && /^-[A-Za-z]*c[A-Za-z]*$/.test(v) && next) script(k + 1, nextValue), k++;
+      else if (has('htpasswd') && v.length <= 8 && v.includes('b')) {
+        // htpasswd -b FILE USER PASSWORD, or -nb USER PASSWORD (no file).
+        const off = v.includes('n') ? 2 : 3;
+        if (words[k + off]) set(k + off, HIDDEN), (k += off);
+      }
+      else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(command)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
+      else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
       continue;
     }
     if (eqAt > 0 && /^[A-Za-z_][\w.-]*=/.test(v) && secretName(v.slice(0, eqAt))) {
       set(k, `${v.slice(0, eqAt)}=${HIDDEN}`);
+    } else if (eqAt > 0 && /header=/i.test(v.slice(0, eqAt + 1)) && header(v.slice(eqAt + 1)) !== v.slice(eqAt + 1)) {
+      // git -c http.extraheader="AUTHORIZATION: bearer X"
+      set(k, `${v.slice(0, eqAt)}=${header(v.slice(eqAt + 1))}`);
+    } else if (/:_(?:authtoken|auth|password)$/i.test(v) && nextValue !== undefined) {
+      // npm config set //host/:_authToken X
+      set(k + 1, HIDDEN), k++;
+    } else if (/:_(?:authtoken|auth|password)=/i.test(v)) {
+      set(k, `${v.slice(0, v.indexOf('=', v.search(/:_(?:authtoken|auth|password)=/i)))}=${HIDDEN}`);
+    } else if (eqAt > 0 && (v.includes(' ') || v.includes(';')) && hidePairs(v) !== v) {
+      // A connection string as one word ("host=h user=u password=X", "Server=h;Password=X").
+      set(k, hidePairs(v));
     } else if (v.length === 14 && /^authorization:$/i.test(v) && next) {
       // An unquoted header: the scheme word stays, the credential after it goes.
       const scheme = /^(?:bearer|basic|token|digest)$/i.test(next.value) ? 1 : 0;
@@ -243,7 +281,6 @@ export function hideShellSecrets(line, depth = 0) {
       const url = urlCredentials(v);
       if (url !== v) set(k, url);
     }
-    if (ends) (command = ''), (seen = new Set()), (shell = false);
   }
   if (!replace.size) return { text: line, hidden: 0 };
   let out = '';
@@ -256,11 +293,25 @@ export function hideShellSecrets(line, depth = 0) {
   return { text: out + line.slice(at), hidden };
 }
 
+/** NAME=value with the value hidden when NAME is a secret one. */
+const namedPair = (pair) => (pair.indexOf('=') > 0 && secretName(pair.slice(0, pair.indexOf('='))) ? `${pair.slice(0, pair.indexOf('='))}=${HIDDEN}` : pair);
+
+/** user:password@host (no scheme) with the password hidden. */
+function userAtHost(value) {
+  const atSign = value.lastIndexOf('@');
+  const colon = value.indexOf(':');
+  return atSign > 0 && colon > 0 && colon < atSign && !value.slice(0, atSign).includes('/') ? `${value.slice(0, colon)}:${HIDDEN}${value.slice(atSign)}` : value;
+}
+
+/** The NAME=value pairs in `s` (split at spaces, ; and ,) with each secret one's value hidden. */
+const hidePairs = (s) => s.replace(/[^;\s,]+/g, (part) => namedPair(part));
+
 /** A user:password value with its password hidden; a numeric uid:gid (docker -u 1000:1000) or a bare user stays. */
 function userPassword(value) {
-  const colon = value.indexOf(':');
+  // smbclient -U user%password
+  const colon = value.includes(':') ? value.indexOf(':') : value.indexOf('%');
   if (colon === -1 || /^\d+:\d+$/.test(value)) return value;
-  return `${value.slice(0, colon)}:${HIDDEN}`;
+  return `${value.slice(0, colon)}${value[colon]}${HIDDEN}`;
 }
 
 /** A Name: value header with the value hidden when the name is a secret one. */
