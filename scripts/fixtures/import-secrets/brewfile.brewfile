@@ -1,0 +1,6 @@
+# Command line tools.
+tap "acme/tools", "https://deploy:@@password@@@git.example.com/acme/tools.git"
+if OS.mac?
+  tap "acme/private", "https://deploy:@@tap-password@@@git.example.com/acme/private.git"
+end
+brew "git"

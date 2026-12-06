@@ -40,6 +40,8 @@ const BLOCK = new Set([
   'hr', 'html', 'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'search', 'section', 'summary', 'table', 'tbody', 'td',
   'tfoot', 'th', 'thead', 'tr', 'ul',
 ]);
+// Each element's parent, so a <pre> can read a language its wrappers name (codeLang).
+const UP = new WeakMap();
 const MARKS = { b: 'strong', strong: 'strong', i: 'em', em: 'em', s: 'strikethrough', del: 'strikethrough', strike: 'strikethrough' };
 
 const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
@@ -177,6 +179,7 @@ function tree(list, notices, s) {
       continue;
     }
     stack.at(-1).children.push(el);
+    UP.set(el, stack.at(-1));
     stack.push(el);
   }
   return root;
@@ -358,10 +361,33 @@ function code(pre) {
   const inner = pre.children.filter((n) => typeof n !== 'string' || !blank(n));
   const el = inner.length === 1 && typeof inner[0] !== 'string' && inner[0].name === 'code' ? inner[0] : null;
   const langOf = (e) => /(?:^|\s)lang(?:uage)?-(\S+)/.exec(e?.attrs.get('class') ?? '')?.[1];
-  const lang = langOf(el) ?? langOf(pre);
+  const lang = langOf(el) ?? langOf(pre) ?? codeLang(el, pre);
   const value = raw(el ?? pre).replace(/^\r?\n/, '').replace(/\r?\n$/, '');
   if (blank(value)) return [];
   return [lang ? { type: 'code', value, lang } : { type: 'code', value }];
+}
+
+// A language a highlighter put on the pre's wrappers, its own class words first: data-lang="go" on
+// the code, pre or a wrapper (Hugo), and on the two wrappers above the pre highlight-source-js or
+// highlight-text-js (GitHub), highlight-python (Sphinx) or language-ruby with highlighter-rouge
+// (Jekyll). Lowercased; a word of anything but letters, digits, + and - is refused.
+const LANG_WORD = /^[a-z0-9+-]{1,40}$/;
+const HIGHLIGHT = /^highlight-(?:(?:source|text)-)?(.+)$/;
+function codeLang(el, pre) {
+  const ok = (w) => (w && LANG_WORD.test(w.toLowerCase()) ? w.toLowerCase() : undefined);
+  const up = [UP.get(pre), UP.get(UP.get(pre))].filter((e) => e && e.name !== '#root');
+  for (const e of [el, pre, ...up]) {
+    const said = ok(e?.attrs.get('data-lang')?.trim());
+    if (said) return said;
+    if (!up.includes(e)) continue;
+    const names = classes(e).map((c) => c.toLowerCase());
+    for (const c of names) {
+      const word = c === 'highlight-highlight' ? undefined : HIGHLIGHT.exec(c)?.[1];
+      const rouge = names.includes('highlighter-rouge') ? /^language-(.+)$/.exec(c)?.[1] : undefined;
+      if (ok(word ?? rouge)) return ok(word ?? rouge);
+    }
+  }
+  return undefined;
 }
 
 // A <figure> of one picture and its <figcaption> as a figure block; any other figure reads as its parts.

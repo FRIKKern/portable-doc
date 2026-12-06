@@ -63,6 +63,14 @@ this line is no variable
   assert.deepEqual(read("A='open\nB=2\n").notices, [[SYNTAX, 1]]);
 });
 
+test('a JWT, a session id and a cookie value are hidden, by their name or, for a JWT, by its shape', () => {
+  const text = 'SESSION_ID=sess-s3cret\nSESSION_COOKIE=cook-s3cret\nID_TOKEN_CLAIMS=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl\nAUTH_HEADER=auth-s3cret\nAUTHOR=ada\nPORT=8080\n';
+  const json = JSON.stringify(fromDotenv(text, undefined, { name: '.env.example' }).doc);
+  for (const secret of ['sess-s3cret', 'cook-s3cret', 'eyJhbGciOiJIUzI1NiJ9', 'auth-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /"ada"/);
+  assert.match(json, /"8080"/);
+});
+
 test('a real .env file is refused with a notice and nothing else', () => {
   for (const name of ['.env', 'app/.env', '.env.local', '.env.production']) {
     const { doc, notices } = fromDotenv('STRIPE_SECRET_KEY=sk_live_real\n', undefined, { name });

@@ -55,7 +55,7 @@ export function tryItFor(aliases, fixtures = oldNameFixtures().map(([name, file]
 // Each alias key's table row, grouped by block type in key order; `base` prefixes the Try it link.
 function rowsByType(aliases, tryIt, base = '') {
   const byType = new Map();
-  for (const [key, alias] of Object.entries(aliases).sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [key, alias] of Object.entries(aliases).sort(([a], [b]) => a.localeCompare(b, 'en'))) {
     const type = blockTypeOf(key);
     if (!byType.has(type)) byType.set(type, []);
     byType.get(type).push(`<tr data-alias="${escapeHtml(key)}"><td><code>${escapeHtml(key)}</code></td><td><code>${escapeHtml(alias.to)}</code></td><td>${escapeHtml(alias.reason)}</td><td>${tryIt.has(key) ? `<a class="try-it" href="${base}playground.html#example=${encodeURIComponent(tryIt.get(key))}">Try it</a>` : ''}</td></tr>`);
@@ -81,7 +81,7 @@ export function oldNamesFor(type, aliases = TABLE.aliases, tryIt = aliases === T
  */
 export function oldNamesBody(aliases, spellings, tryIt = new Map()) {
   const fields = [...rowsByType(aliases, tryIt)].map(([type, rows]) => `<h3>${escapeHtml(type)}</h3>${fieldsTable(rows)}`).join('');
-  const types = [...spellings].sort(([a], [b]) => a.localeCompare(b)).map(([name, definition]) => {
+  const types = [...spellings].sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, definition]) => {
     const type = definition['x-alias-of'];
     return `<tr data-spelling="${escapeHtml(name)}"><td><code>${escapeHtml(name)}</code></td><td><a href="blocks/${encodeURIComponent(type)}.html"><code>${escapeHtml(type)}</code></a></td></tr>`;
   }).join('');

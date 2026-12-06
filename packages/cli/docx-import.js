@@ -3,11 +3,14 @@
 // styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
 // and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
 // notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// A link to a bookmark in a heading (a table of contents entry, a cross-reference) is a #link to that heading's anchor.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { importMeta } from '@portable-doc/text';
+import { importMeta, toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { anchors } from './anchors.js';
+import { eachBlock, isHeading } from './block-walk.js';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -29,6 +32,9 @@ const child = (node, name) => kids(node, name)[0];
 const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => localName(k) === name)?.[1] : undefined);
 // A toggle such as <w:b/> is on unless its val says 0, false, off or none.
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
+const INSIDE = 'a link to a place within the document (its words kept)';
+// A link to bookmark `name` until the heading anchors are known: no address import keeps (only http, https, mailto) starts so.
+const BOOKMARK = 'bookmark:';
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
 // The elements named `name` under `node`, not those inside one found or inside a text box (w:txbxContent)
@@ -117,7 +123,7 @@ function runMarks(rPr, styles) {
 }
 
 // A paragraph's (or cell's) inline parts: text pieces with their marks and link, pictures and text boxes.
-function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [] }) {
+function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [], bookmarks: [] }) {
   // Depth first, in document order, with a stack of [node, marks around it] instead of recursion, so wrappers nested deep cost no call stack.
   const stack = [];
   const push = (children, around) => {
@@ -141,10 +147,12 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
       }
     } else if (name === 'hyperlink') {
       const rel = ctx.rels.get(attr(n, 'id'));
-      const href = rel?.external ? safeHref(rel.target) : null;
-      if (!href) ctx.drop(attr(n, 'anchor') !== undefined ? 'a link to a place within the document (its words kept)' : 'a link that is not http, https or mailto (its words kept)');
+      const anchor = attr(n, 'anchor');
+      const href = rel?.external ? safeHref(rel.target) : anchor !== undefined && ctx.inHeadings?.has(anchor) ? BOOKMARK + anchor : null;
+      if (!href) ctx.drop(anchor !== undefined ? INSIDE : 'a link that is not http, https or mailto (its words kept)');
       push(n.children, href ? { ...around, href } : around);
-    } else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
+    } else if (name === 'bookmarkStart') out.bookmarks.push(attr(n, 'name'));
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
     else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) push(n.children, around);
   }
   return out;
@@ -249,8 +257,11 @@ function paragraph(p, ctx) {
   } else if (heading === 'title' && ctx.title === undefined) {
     add();
     ctx.title = words.replace(/\s+/g, ' ');
-  } else if (heading) add({ type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) });
-  else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
+  } else if (heading) {
+    const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) };
+    for (const name of got.bookmarks) if (!ctx.bookmarks.has(name)) ctx.bookmarks.set(name, block);
+    add(block);
+  } else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
   else add({ type: 'paragraph', content: inline(got.pieces) });
   for (const pic of got.pictures) {
     const rel = ctx.rels.get(pic.id);
@@ -355,6 +366,50 @@ function swapRefs(value, swap) {
   }
 }
 
+// The names of the bookmarks in heading paragraphs (a text box's own paragraphs too): a link to one is read as a link.
+function headingMarks(root, styles) {
+  const names = new Set();
+  for (const p of find(root, 'p')) {
+    const pPr = child(p, 'pPr');
+    if (typeof headingOf(styles, attr(child(pPr, 'pStyle'), 'val'), attr(child(pPr, 'outlineLvl'), 'val')) !== 'number') continue;
+    for (const b of nearest(p, 'bookmarkStart')) names.add(attr(b, 'name'));
+  }
+  return names;
+}
+
+// Each link to a bookmark as a #link to the anchor of the heading block the bookmark is in, as anchorsOf names it; a
+// bookmark that made no heading block (an empty heading, one in a table cell) leaves the link's words, with a notice.
+function resolveBookmarks(blocks, ctx) {
+  const heads = [];
+  eachBlock(blocks, (b) => {
+    if (isHeading(b)) heads.push(b);
+  });
+  const ids = anchors(heads.map((b) => ({ id: b.id, text: toPlainText([b]).trim() })));
+  const anchorOf = new Map(heads.map((b, i) => [b, ids[i]]));
+  const stack = [blocks];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) {
+      const kept = [];
+      for (const x of v) {
+        const id = x?.type === 'link' && typeof x.href === 'string' && x.href.startsWith(BOOKMARK) ? anchorOf.get(ctx.bookmarks.get(x.href.slice(BOOKMARK.length))) ?? null : undefined;
+        if (id === null) {
+          ctx.drop(INSIDE);
+          for (const c of x.children) kept.push(c);
+          continue;
+        }
+        if (id !== undefined) x.href = `#${id}`;
+        kept.push(x);
+      }
+      v.length = 0;
+      for (const x of kept) {
+        v.push(x);
+        stack.push(x);
+      }
+    } else if (v && typeof v === 'object') for (const x of Object.values(v)) stack.push(x);
+  }
+}
+
 function readRels(xml) {
   const rels = new Map();
   for (const r of find(parseXml(xml ?? '<Relationships/>'), 'Relationship')) {
@@ -385,7 +440,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
     return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
   };
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };
@@ -396,7 +451,9 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     part = 'word/numbering.xml';
     ctx.nums = readNumbering(text(part));
     part = 'word/document.xml';
-    body(child(parseXml(text(part)), 'body')?.children ?? [], ctx);
+    const root = parseXml(text(part));
+    ctx.inHeadings = headingMarks(root, ctx.styles);
+    body(child(root, 'body')?.children ?? [], ctx);
     // Footnotes first, then endnotes, each in reading order; a reference whose note is missing is left out.
     for (const kind of ['footnote', 'endnote']) {
       part = `word/${kind}s.xml`;
@@ -412,6 +469,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const swap = (m, k, i) => (numbers[k][i] ? `[${numbers[k][i]}]` : '');
   swapRefs(ctx.blocks, swap);
   if (notes.length) ctx.blocks.push({ type: 'footnote', notes });
+  resolveBookmarks(ctx.blocks, ctx);
   if (ctx.title !== undefined) ctx.title = ctx.title.replace(REF, swap).replace(/\s+/g, ' ').trim();
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
   const { title, ...meta } = readCore(text('docProps/core.xml'));

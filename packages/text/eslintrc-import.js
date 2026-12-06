@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromEslintrc: a legacy ESLint config (.eslintrc, .eslintrc.json: JSON with comments and trailing commas
+// allowed) as a lint rules doc, read as text only: ESLint never runs and no extended config or plugin is loaded.
+// Written: the file name as the title; root and parser as facts; Extends and Plugins as lists; Rules as a
+// table sorted by rule (the rule as code, a core rule linked to its page, its level as off, warn or error and
+// its options as code); each of the Overrides a heading of its files (and a line of its excludedFiles) with
+// its own rules table; Environments as a list; Globals as a table of name and readonly or writable; Ignored as
+// a list. A config that is code (.eslintrc.js, .cjs) or YAML is refused with a notice, nothing read. All the
+// work is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in
+// a last paragraph and the budget notice. Nothing is fetched and no other file is read.
+
+import { importMeta } from './import-meta.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { stringOf } from './number-text.js';
+import { safeUrl } from './util.js';
+
+/** The notice for a config this import does not read (code or YAML). */
+export const REFUSED = 'eslintrc_refused';
+const ROOT_BYTES = 16_384;
+const CUT = "The rest of this config was not read: the import's work budget ran out.";
+// How deep an option's value is written; deeper parts show as an ellipsis.
+const SHOWN_RINGS = 8;
+const SEVERITIES = { 0: 'off', 1: 'warn', 2: 'error', off: 'off', warn: 'warn', error: 'error' };
+const GLOBALS = { readonly: 'readonly', readable: 'readonly', false: 'readonly', writable: 'writable', writeable: 'writable', true: 'writable', off: 'off' };
+
+const t = (value) => (value ? [{ type: 'text', value }] : []);
+const code = (value) => (value ? [{ type: 'code', value }] : []);
+const para = (value) => ({ type: 'paragraph', content: t(value) });
+const heading = (level, value) => ({ type: 'heading', level, content: t(value) });
+const str = (v) => (typeof v === 'string' ? v : '');
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const strings = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+
+// JSON with comments and trailing commas as plain JSON, in two linear passes that keep strings as they are.
+const uncomment = (src) => src.replace(/("(?:[^"\\\n]|\\.)*"?)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (all, s) => s ?? ' ');
+const dropTrailingCommas = (src) => src.replace(/("(?:[^"\\\n]|\\.)*"?)|,(?=\s*[}\]])/g, (all, s) => s ?? '');
+
+/** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
+export function eslintrcRoot(text, end) {
+  if (end === 'eslintrc') return true;
+  const s = uncomment(str(text).slice(0, ROOT_BYTES));
+  if (!/^\uFEFF?\s*\{/.test(s)) return false;
+  const keys = new Set();
+  let depth = 0;
+  for (const m of s.matchAll(/"((?:[^"\\\n]|\\.)*)"(\s*:\s*\{)?(\s*:)?|[{}[\]]/g)) {
+    if (m[0] === '{' || m[0] === '[') depth++;
+    else if (m[0] === '}' || m[0] === ']') depth--;
+    else if (depth === 1 && (m[2] || m[3])) keys.add(m[2] && m[1] === 'rules' ? 'rules{' : m[1]);
+    if (m[2]) depth++;
+  }
+  return keys.has('rules{') && (keys.has('extends') || keys.has('plugins'));
+}
+
+/**
+ * A legacy ESLint config as { doc, notices }, by the rules above; `title` the doc's title (the file name),
+ * `name` the file's name (a .js, .cjs or .mjs one is refused). Text that is not JSON, or not an object, gives
+ * { doc: null, notices: [], failure }. `limits` are the import's. Never throws, runs nothing, loads nothing.
+ */
+export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = '' } = {}) {
+  const meter = meterFor(limits);
+  const src = str(text).replace(/^\uFEFF/, '');
+  const lines = () => src.split('\n').length;
+  const refuse = (what, why, fix) => ({ doc: importMeta({ title, blocks: [para(`This ESLint config is ${what}, so it was not read: ${why}.`)] }), notices: [{ code: REFUSED, path: '/blocks/0', line: 1, fix }] });
+  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || /^\s*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(src.slice(0, ROOT_BYTES))) {
+    return refuse('code', 'ESLint runs such a config, and an import runs nothing', 'ESLint configs in JavaScript run as code and are not read; save it as .eslintrc.json to import it');
+  }
+  const cut = (blocks) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, 1, lines())] });
+  // Two passes over the text to drop comments, then JSON.parse: three times its length, drawn before any of it.
+  if (!meter.spend(src.length * 3)) return cut([]);
+  const plain = dropTrailingCommas(uncomment(src));
+  if (!/^\s*\{/.test(plain) && /^\s*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) {
+    return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
+  }
+  let config;
+  try {
+    config = JSON.parse(plain);
+  } catch {
+    return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
+  }
+  if (!isObject(config)) return { doc: null, notices: [], failure: { message: 'its text is not an ESLint config: not a JSON object' } };
+
+  // A value as JSON text, each part drawn from the meter; parts deeper than SHOWN_RINGS show as an ellipsis.
+  const show = (v, depth = 0) => {
+    if (!meter.spend(1) || meter.over) return '';
+    if (Array.isArray(v) || isObject(v)) {
+      if (depth >= SHOWN_RINGS) return Array.isArray(v) ? '[\u2026]' : '{\u2026}';
+      const parts = [];
+      for (const k of Object.keys(v)) {
+        const part = show(v[k], depth + 1);
+        if (meter.over) return '';
+        parts.push(Array.isArray(v) ? part : `${JSON.stringify(k)}: ${part}`);
+      }
+      return Array.isArray(v) ? `[${parts.join(', ')}]` : `{${parts.join(', ')}}`;
+    }
+    const s = typeof v === 'string' ? JSON.stringify(v) : stringOf(v);
+    return meter.spend(s.length) ? s : '';
+  };
+  const blocks = [];
+  const list = (items) => blocks.push({ type: 'list', ordered: false, items: items.map((s) => ({ content: code(s) })) });
+  const words = (v) => (meter.spend(str(v).length) ? str(v) : '');
+
+  const rulesTable = (rules) => {
+    const names = isObject(rules) ? Object.keys(rules) : [];
+    if (!names.length) return blocks.push(para('No rules set here.'));
+    if (!meter.spend((names.length + 1) * 3 * CELL_WORK)) return;
+    names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const rows = [];
+    for (const rule of names) {
+      const entry = rules[rule];
+      const [raw, ...options] = Array.isArray(entry) ? entry : [entry];
+      const level = Object.hasOwn(SEVERITIES, stringOf(raw)) && (typeof raw === 'number' || typeof raw === 'string') ? SEVERITIES[stringOf(raw)] : `not a level ESLint knows: ${show(raw)}`;
+      const href = /^[a-z][a-z-]*$/.test(rule) ? safeUrl(`https://eslint.org/docs/latest/rules/${rule}`) : null;
+      const label = code(words(rule));
+      rows.push([href && label.length ? [{ type: 'link', href, children: label }] : label, t(level), code(show(options).slice(1, -1))]);
+      if (meter.over) return;
+    }
+    blocks.push({ type: 'table', head: [t('Rule'), t('Level'), t('Options')], rows });
+  };
+
+  const facts = [];
+  if (typeof config.root === 'boolean') facts.push(config.root ? 'root: yes, ESLint looks in no folder above this one' : 'root: no, configs in the folders above apply too');
+  if (typeof config.parser === 'string') facts.push(`parser: ${words(config.parser)}`);
+  if (facts.length) blocks.push({ type: 'list', ordered: false, items: facts.map((f) => ({ content: t(f) })) });
+  for (const [key, label, note] of [['extends', 'Extends', 'Named here only: no extended config is read.'], ['plugins', 'Plugins', 'Named here only: no plugin is loaded.']]) {
+    const items = strings(config[key]);
+    if (!items.length || meter.over || !meter.spend(items.length * CELL_WORK)) continue;
+    blocks.push(heading(1, label), para(note));
+    list(items.map(words));
+  }
+  blocks.push(heading(1, 'Rules'));
+  rulesTable(config.rules);
+  const overrides = Array.isArray(config.overrides) ? config.overrides : [];
+  if (overrides.length && !meter.over) blocks.push(heading(1, 'Overrides'));
+  for (const o of overrides) {
+    if (meter.over || !meter.spend(CELL_WORK)) break;
+    const files = strings(o?.files).map(words).join(', ');
+    blocks.push({ type: 'heading', level: 2, content: files ? code(files) : t('(no files)') });
+    const not = strings(o?.excludedFiles).map(words).join(', ');
+    if (not) blocks.push({ type: 'paragraph', content: [...t('Not for: '), ...code(not)] });
+    rulesTable(o?.rules);
+  }
+  const env = isObject(config.env) ? Object.keys(config.env).filter((k) => config.env[k] === true) : [];
+  if (env.length && !meter.over && meter.spend(env.length * CELL_WORK)) {
+    blocks.push(heading(1, 'Environments'));
+    list(env.map(words));
+  }
+  const globals = isObject(config.globals) ? Object.keys(config.globals) : [];
+  if (globals.length && !meter.over && meter.spend((globals.length + 1) * 2 * CELL_WORK)) {
+    blocks.push(heading(1, 'Globals'));
+    const rows = globals.map((g) => [code(words(g)), t(Object.hasOwn(GLOBALS, stringOf(config.globals[g])) ? GLOBALS[stringOf(config.globals[g])] : 'not a setting ESLint knows')]);
+    blocks.push({ type: 'table', head: [t('Name'), t('Setting')], rows });
+  }
+  const ignored = strings(config.ignorePatterns);
+  if (ignored.length && !meter.over && meter.spend(ignored.length * CELL_WORK)) {
+    blocks.push(heading(1, 'Ignored'));
+    list(ignored.map(words));
+  }
+  if (meter.over) return cut(blocks);
+  return { doc: importMeta({ title, blocks }), notices: [] };
+}

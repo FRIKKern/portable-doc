@@ -1,6 +1,9 @@
 {
-  // Shared settings.
+  // The app's own settings.
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "strict": true, "outDir": "dist", },
+  "compilerOptions": {
+    "strict": true,
+    "outDir": "dist",
+  },
   "include": ["src"],
 }

@@ -318,6 +318,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
+| `djot` | Djot, the light markup Pandoc and djot.js read | `.dj` | `writers/djot.js` | no | no |
 | `mindmap` | a Mermaid mindmap of the doc's outline: the title as the root, headings as branches, list items as leaves | `.mmd` | `writers/mindmap.js` | no | yes |
 | `pandoc-json` | Pandoc's JSON document tree, for pandoc -f json to turn into Word, LaTeX, EPUB or any Pandoc output | `.json` | `writers/pandoc-json.js` | no | yes |
 | `tana` | Tana Paste, to paste into Tana as a tree of nodes | `.txt` | `writers/tana.js` | no | yes |
@@ -1849,6 +1850,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
+| `markua` | Markua manuscript | `.markua` | `formats/markua.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
 | `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
@@ -1870,6 +1872,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `gomod` | Go module file | `.mod` | `formats/gomod.js` | yes |
 | `packagejson` | npm package.json | `.packagejson`, `.json` | `formats/packagejson.js` | yes |
 | `securitytxt` | security.txt (RFC 9116) | `.securitytxt` | `formats/securitytxt.js` | yes |
+| `pom` | Maven pom.xml | `.pom` | `formats/pom.js` | yes |
 | `sitemap` | Sitemap (sitemaps.org) | `.sitemap` | `formats/sitemap.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
@@ -1894,6 +1897,10 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
+| `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
+| `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
+| `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices

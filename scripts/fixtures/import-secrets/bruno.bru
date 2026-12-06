@@ -1,0 +1,34 @@
+meta {
+  name: Log in
+  type: http
+}
+
+post {
+  url: https://api.example.com/login?access_token=@@query-token@@&page=2
+  body: json
+  auth: bearer
+}
+
+params:query {
+  access_token: @@query-token@@
+  page: 2
+}
+
+headers {
+  Authorization: Basic @@basic-auth@@
+  Cookie: sid=@@cookie@@
+  X-Api-Key: @@aws-key@@
+}
+
+auth:bearer {
+  token: @@jwt@@
+}
+
+body:json {
+  {"user": "ada", "client_secret": "@@client-secret@@"}
+}
+
+vars:pre-request {
+  api_key: @@api-key@@
+  db_password: @@password@@
+}

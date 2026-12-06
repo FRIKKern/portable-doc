@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ApiKey>@@api-key@@</ApiKey>
+    <DbPassword>@@password@@</DbPassword>
+    <ConnectionString>Server=db.example.com;User Id=app;Password=@@dsn-password@@;</ConnectionString>
+    <RestoreSources>https://deploy:@@github-token@@@nuget.example.com/v3/index.json</RestoreSources>
+  </PropertyGroup>
+</Project>

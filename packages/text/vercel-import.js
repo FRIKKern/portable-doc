@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// fromVercel: a vercel.json (JSON text) as a deployment reference doc, in the order Vercel applies it.
-//   title          the file's name (vercel.json)
-//   facts          a table: framework, build command, output directory, clean URLs and trailing slash in words
-//   Headers        a table per source of each header and its value; Set-Cookie, Authorization and a
-//                  secret-named header's value shown as (hidden)
-//   Redirects      a table of source, destination, status in words and conditions, in file order: the first
-//                  that matches wins
-//   Rewrites       a table of source, destination and conditions, in file order: the first that matches wins
-//   Functions      a table of glob, runtime, memory and max duration
-//   Crons          a table of path and schedule, as written and in words
-//   Environment    env and build.env names, every value hidden
-// Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD.
-// Text only: nothing is deployed, requested or run, and no file is read. All the work is drawn from the
-// import's work meter (import-work.js); where it runs out the rest is left out, said in a last paragraph and
-// the budget notice.
+// fromVercel: a Vercel project's vercel.json (JSON text) as a deployment reference doc, titled by its file name.
+//   facts      a table: framework, build command, output directory, clean URLs, trailing slash
+//   Redirects  a table in file order (source, destination, status, conditions), a line saying the first match wins
+//   Rewrites   a table in file order (source, destination, conditions)
+//   Headers    per source, a table of header and value; Set-Cookie, Cookie and Authorization values hidden
+//   Functions  a table of glob, runtime, memory and max duration
+//   Crons      a table of path and schedule, as written and in words (crontab-import.js describe)
+//   env, build.env  the names only, values hidden
+// Hidden as composer-import.js hides them (hideSecrets): a URL's user and password, and a value whose name holds
+// KEY, TOKEN, SECRET or PASSWORD. Text only: nothing is deployed, requested or evaluated. All the work is drawn
+// from the import's work meter (import-work.js); where it runs out the rest is left out, said in a last
+// paragraph and the budget notice.
 
 import { hideSecrets } from './composer-import.js';
 import { describe } from './crontab-import.js';
@@ -22,175 +19,159 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
+/** The work of one rule (a redirect, rewrite, header, function or cron) over its cells. */
+export const ROW_WORK = 2048;
+/** A value longer than this is shown cut, with "...". */
+export const VALUE_CUT = 500;
 const ROOT_BYTES = 16_384;
-const SCHEMA = /^https?:\/\/openapi\.vercel\.sh\/vercel\.json/;
-// The keys of vercel.json; a .json is taken when its top-level keys are all among them and one is its own.
-const KEYS = new Set(['$schema', 'version', 'name', 'alias', 'scope', 'env', 'build', 'builds', 'routes', 'images', 'github', 'git', 'public', 'regions', 'functionFailoverRegions', 'bunVersion', 'fluid', 'ignoreCommand', 'installCommand', 'devCommand', 'framework', 'buildCommand', 'outputDirectory', 'cleanUrls', 'trailingSlash', 'redirects', 'rewrites', 'headers', 'functions', 'crons']);
-const OWN = /^(?:framework|buildCommand|outputDirectory|cleanUrls|trailingSlash|redirects|rewrites|headers|functions|crons|routes|regions)$/;
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD/i;
-const SECRET_HEADER = /^(?:set-cookie|authorization|proxy-authorization|cookie)$/i;
 const HIDDEN = '(hidden)';
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^(?:set-)?cookie$|^(?:proxy-)?authorization$/i;
+const SCHEMA = /^https?:\/\/openapi\.vercel\.sh\/vercel\.json\b/;
+// vercel.json's top-level keys, and those only it has: a .json is taken when every key is one and one is its own.
+const KEYS = new Set(['$schema', 'alias', 'build', 'buildCommand', 'builds', 'bunVersion', 'cleanUrls', 'crons', 'devCommand', 'env', 'fluid', 'framework', 'functions', 'git', 'github', 'headers', 'ignoreCommand', 'images', 'installCommand', 'name', 'outputDirectory', 'public', 'redirects', 'regions', 'functionFailoverRegions', 'rewrites', 'routes', 'scope', 'trailingSlash', 'version']);
+const OWN = ['buildCommand', 'cleanUrls', 'crons', 'framework', 'functions', 'headers', 'outputDirectory', 'redirects', 'rewrites', 'routes', 'trailingSlash'];
 const CUT = "The rest of this vercel.json was not read: the import's work budget ran out.";
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? numberText(v) : typeof v === 'boolean' ? (v ? 'true' : 'false') : '');
-const t = (value) => [{ type: 'text', value }];
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? numberText(v) : typeof v === 'boolean' ? `${v}` : '');
+const t = (value) => (value ? [{ type: 'text', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a vercel.json: ${message}` } });
 
-/** True when the first 16 kB of `text` are a JSON object with a vercel $schema, or whose top-level keys are all vercel.json's with one of its own. */
+/** True when the first 16 kB of `text` are a JSON object with a Vercel $schema, or whose top-level keys are all vercel.json's and one is its own. */
 export function vercelRoot(text) {
   const s = (typeof text === 'string' ? text : '').slice(0, ROOT_BYTES);
   if (!/^\uFEFF?\s*\{/.test(s)) return false;
+  const keys = [];
   let depth = 0;
-  let own = false;
-  for (const m of s.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?(?:\s*"((?:[^"\\]|\\.)*)")?|[{}[\]]/g)) {
+  for (const m of s.matchAll(/"((?:[^"\\]|\\.)*)"(?:\s*:\s*"((?:[^"\\]|\\.)*)")?|[{}[\]]/g)) {
     if (m[0] === '{' || m[0] === '[') depth++;
     else if (m[0] === '}' || m[0] === ']') depth--;
-    else if (depth === 1 && m[2]) {
-      if (m[1] === '$schema' && SCHEMA.test(m[3] ?? '')) return true;
-      if (!KEYS.has(m[1])) return false;
-      own ||= OWN.test(m[1]);
+    else if (depth === 1) {
+      if (m[1] === '$schema' && SCHEMA.test(m[2] ?? '')) return true;
+      keys.push(m[1]);
     }
   }
-  return own;
+  return keys.every((key) => KEYS.has(key)) && keys.some((key) => OWN.includes(key));
 }
 
 /**
- * A vercel.json (JSON text) as { doc, notices }, by the rules above; `title` the doc's title (its file name).
- * Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the
- * import's. Never throws, reads no file, runs nothing and fetches nothing.
+ * A vercel.json (JSON text) as { doc, notices }, by the rules above; `title` the doc's title (the file name).
+ * Text that is not JSON, or not an object, gives { doc: null, notices: [], failure }. `limits` are the import's.
+ * Never throws, reads no file and fetches nothing.
  */
 export function fromVercel(text, limits, { title = 'vercel.json' } = {}) {
   const meter = meterFor(limits);
   const src = (typeof text === 'string' ? text : '').replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
   if (!meter.spend(src.length)) return { doc: importMeta({ title, blocks: [para(CUT)] }), notices: [budgetNotice(meter, '/blocks/0', 1, lines())] };
-  let cfg;
+  let config;
   try {
-    cfg = JSON.parse(src);
+    config = JSON.parse(src);
   } catch {
     return fail('its text is not JSON');
   }
-  if (!isObject(cfg)) return fail('its root is not an object');
+  if (!isObject(config)) return fail('its root is not an object');
 
   const blocks = [];
-  const words = (v) => (meter.spend(str(v).length) ? hideSecrets(str(v).replace(/\s+/g, ' ').trim()) : '');
-  const cell = (v) => {
-    const w = words(v);
-    return w ? t(w) : [];
+  // A value as shown: charged in full, cut at VALUE_CUT, its secrets hidden.
+  const shown = (v, code = false) => {
+    const s = str(v);
+    if (!s || !meter.spend(s.length)) return '';
+    return hideSecrets(s.length > VALUE_CUT ? `${s.slice(0, VALUE_CUT)}...` : s, { code });
   };
-  const code = (v) => (str(v) && meter.spend(str(v).length) ? [{ type: 'code', value: hideSecrets(str(v)) }] : []);
-  // A destination: an absolute http(s) address with nothing hidden is a link, else code.
+  const words = (v) => t(shown(v).replace(/\s+/g, ' ').trim());
+  const code = (v) => {
+    const s = shown(v, true);
+    return s ? [{ type: 'code', value: s }] : [];
+  };
+  // A destination: an http(s) address with nothing hidden is a link, anything else code.
   const target = (v) => {
-    const href = /^https?:\/\/[^\s]*$/i.test(str(v)) && hideSecrets(str(v)) === str(v) ? safeUrl(str(v)) : null;
-    return href ? [{ type: 'link', href, children: code(v) }] : code(v);
+    const s = shown(v, true);
+    const href = s === str(v) && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
+    return href ? [{ type: 'link', href, children: t(s) }] : s ? [{ type: 'code', value: s }] : [];
   };
-  const section = (value) => {
-    if (!meter.over) blocks.push({ type: 'heading', level: 2, content: t(value) });
-  };
-  // A table: each row's cells charged before it is made.
-  const table = (head, rows, row) => {
+  const heading = (value, level = 2) => blocks.push({ type: 'heading', level, content: t(value) });
+  // Each item of a list, or [key, value] of an object, charged before `row` makes it into a row (null skips it);
+  // a row the budget ran out in is left out whole.
+  const each = (v, row) => {
     const out = [];
-    for (const r of rows) {
-      if (!meter.spend(head.length * CELL_WORK)) break;
-      out.push(row(r));
-    }
-    if (out.length) blocks.push({ type: 'table', head: head.map((h) => t(h)), rows: out });
-  };
-  // An array's objects, or an object's entries, each charged before it is taken.
-  const items = (v) => {
-    const out = [];
-    for (const x of Array.isArray(v) ? v : []) {
-      if (!meter.spend(CELL_WORK)) break;
-      if (isObject(x)) out.push(x);
-    }
+    const take = (item) => {
+      if (!meter.spend(ROW_WORK)) return false;
+      const made = row(item);
+      if (meter.over) return false;
+      if (made) out.push(made);
+      return true;
+    };
+    if (Array.isArray(v)) {
+      for (const item of v) if (!take(item)) break;
+    } else if (isObject(v)) for (const key in v) if (!take([key, v[key]])) break;
     return out;
   };
-  const entries = (v) => {
-    const out = [];
-    if (!isObject(v)) return out;
-    for (const key in v) {
-      if (!meter.spend(CELL_WORK)) break;
-      out.push([key, v[key]]);
-    }
-    return out;
+  const table = (head, rows) => {
+    if (rows.length) blocks.push({ type: 'table', head: head.map((h) => t(h)), rows });
   };
-  // has and missing in words: "has header x-beta = 1; missing cookie session".
-  const conditions = (rule) =>
-    cell(
-      [['has', rule.has], ['missing', rule.missing]]
-        .flatMap(([word, list]) => items(list).map((c) => `${word} ${str(c.type)}${c.key !== undefined ? ` ${str(c.key)}` : ''}${c.value !== undefined ? ` = ${SECRET.test(str(c.key)) || SECRET_HEADER.test(str(c.key)) ? HIDDEN : str(c.value)}` : ''}`))
-        .join('; '),
-    );
+  // A section: its heading and line, then what `write` adds, when it has rows.
+  const section = (label, line, rows, write) => {
+    if (!rows.length) return;
+    heading(label);
+    if (line) blocks.push(para(line));
+    write(rows);
+  };
+  // has and missing conditions in words: "has header x-flag = on", "missing cookie session".
+  const conditions = (rule) => {
+    const out = [];
+    for (const [word, list] of [['has', rule.has], ['missing', rule.missing]]) {
+      for (const c of each(list, (c) => isObject(c) && c)) {
+        const hide = SECRET_NAME.test(str(c.key)) || c.type === 'cookie';
+        const value = c.value === undefined ? '' : isObject(c.value) ? '(a match rule)' : hide ? HIDDEN : shown(c.value);
+        const key = shown(c.key);
+        out.push([word, shown(c.type), key, value && key ? `= ${value}` : value].filter(Boolean).join(' '));
+      }
+    }
+    return t(out.join('; '));
+  };
 
   const facts = [
-    ['framework', cell(cfg.framework === null ? 'none (other)' : cfg.framework)],
-    ['build command', code(cfg.buildCommand)],
-    ['output directory', code(cfg.outputDirectory)],
-    ['clean URLs', typeof cfg.cleanUrls === 'boolean' ? t(cfg.cleanUrls ? 'yes: /about.html is served at /about' : 'no') : []],
-    ['trailing slash', typeof cfg.trailingSlash === 'boolean' ? t(cfg.trailingSlash ? 'added: /about redirects to /about/' : 'removed: /about/ redirects to /about') : []],
+    ['framework', words(config.framework)],
+    ['build command', code(config.buildCommand)],
+    ['output directory', code(config.outputDirectory)],
+    ['clean URLs', t(config.cleanUrls === undefined ? '' : config.cleanUrls ? 'on: /about.html is served at /about' : 'off')],
+    ['trailing slash', t(config.trailingSlash === undefined ? '' : config.trailingSlash ? 'added: /about redirects to /about/' : 'removed: /about/ redirects to /about')],
   ].filter(([, value]) => value.length);
-  table(['Setting', 'Value'], facts, ([key, value]) => [t(key), value]);
+  table(['Setting', 'Value'], facts.map(([key, value]) => [t(key), value]));
 
-  const headers = items(cfg.headers);
-  if (headers.length && !meter.over) {
-    section('Headers');
-    blocks.push(para('Every rule whose source matches adds its headers; for the same header a later rule wins.'));
-    for (const rule of headers) {
-      if (meter.over) break;
-      blocks.push({ type: 'paragraph', content: [...t('Source '), ...code(rule.source), ...(rule.has || rule.missing ? [...t(', when it '), ...conditions(rule)] : [])] });
-      table(['Header', 'Value'], items(rule.headers), (h) => [code(h.key), SECRET_HEADER.test(str(h.key)) || SECRET.test(str(h.key)) ? t(HIDDEN) : cell(h.value)]);
+  const status = (r) => (r.statusCode !== undefined ? shown(r.statusCode) : r.permanent === false ? '307 temporary' : '308 permanent');
+  const redirects = each(config.redirects, (r) => isObject(r) && [code(r.source), target(r.destination), t(status(r)), conditions(r)]);
+  section('Redirects', 'Redirects apply in file order: the first whose source and conditions match wins.', redirects, (rows) => table(['Source', 'Destination', 'Status', 'Conditions'], rows));
+  const rewrites = each(config.rewrites, (r) => isObject(r) && [code(r.source), target(r.destination), conditions(r)]);
+  section('Rewrites', 'Rewrites apply in file order, after redirects and the files: the first whose source and conditions match wins.', rewrites, (rows) => table(['Source', 'Destination', 'Conditions'], rows));
+  const header = (h) => isObject(h) && [code(h.key), SECRET_NAME.test(str(h.key)) ? t(HIDDEN) : code(h.value)];
+  const headers = each(config.headers, (rule) => isObject(rule) && { source: shown(rule.source, true) || '(no source)', when: conditions(rule), rows: each(rule.headers, header) });
+  section('Headers', 'Every rule whose source and conditions match adds its headers.', headers, (rules) => {
+    for (const rule of rules) {
+      heading(rule.source, 3);
+      if (rule.when.length) blocks.push({ type: 'paragraph', content: [{ type: 'text', value: 'When: ' }, ...rule.when] });
+      table(['Header', 'Value'], rule.rows);
     }
+  });
+  const unit = (v, end) => t(v === undefined ? '' : `${shown(v)} ${end}`);
+  const functions = each(config.functions, ([glob, f]) => (isObject(f) ? [code(glob), code(f.runtime), unit(f.memory, 'MB'), unit(f.maxDuration, 's')] : null));
+  section('Functions', '', functions, (rows) => table(['Glob', 'Runtime', 'Memory', 'Max duration'], rows));
+  // A schedule in words, its text charged before it is split.
+  const inWords = (v) => {
+    const s = str(v).trim();
+    if (!meter.spend(s.length + CELL_WORK)) return [];
+    const parts = s.split(/\s+/);
+    const got = parts.length === 5 ? describe(parts, meter) : null;
+    return t(got?.words ?? (got?.bad ? `not read: ${got.bad}` : parts.length === 5 ? '' : 'not a five-field schedule'));
+  };
+  const crons = each(config.crons, (c) => isObject(c) && [code(c.path), code(c.schedule), inWords(c.schedule)]);
+  section('Crons', '', crons, (rows) => table(['Path', 'Schedule', 'In words'], rows));
+  for (const [label, env] of [['Environment', config.env], ['Build environment', isObject(config.build) ? config.build.env : undefined]]) {
+    const names = each(env, ([key]) => shown(key));
+    if (names.length) blocks.push(para(`${label} (values hidden): ${names.join(', ')}`));
   }
-
-  const redirects = items(cfg.redirects);
-  if (redirects.length && !meter.over) {
-    section('Redirects');
-    blocks.push(para('Tried in this order, before rewrites; the first that matches wins.'));
-    const status = (r) => {
-      const n = Number.isInteger(r.statusCode) ? r.statusCode : r.permanent === false ? 307 : 308;
-      return `${numberText(n)} ${{ 301: 'moved permanently', 302: 'found', 303: 'see other', 307: 'temporary', 308: 'permanent' }[n] ?? ''}`.trim();
-    };
-    table(['Source', 'Destination', 'Status', 'Conditions'], redirects, (r) => [code(r.source), target(r.destination), t(status(r)), conditions(r)]);
-  }
-
-  const rewrites = items(cfg.rewrites);
-  if (rewrites.length && !meter.over) {
-    section('Rewrites');
-    blocks.push(para("Tried in this order, after redirects and the deployment's own files; the first that matches wins."));
-    table(['Source', 'Destination', 'Conditions'], rewrites, (r) => [code(r.source), target(r.destination), conditions(r)]);
-  }
-
-  const functions = entries(cfg.functions);
-  if (functions.length && !meter.over) {
-    section('Functions');
-    table(['Files', 'Runtime', 'Memory', 'Max duration'], functions, ([glob, f]) => {
-      const fn = isObject(f) ? f : {};
-      return [code(glob), cell(fn.runtime ?? 'default'), cell(typeof fn.memory === 'number' ? `${numberText(fn.memory)} MB` : 'default'), cell(typeof fn.maxDuration === 'number' ? `${numberText(fn.maxDuration)} s` : 'default')];
-    });
-  }
-
-  const crons = items(cfg.crons);
-  if (crons.length && !meter.over) {
-    section('Crons');
-    table(['Path', 'Schedule', 'In words'], crons, (c) => {
-      const parts = str(c.schedule).trim().split(/\s+/);
-      const read = parts.length === 5 && str(c.schedule).length <= 200 ? describe(parts, meter) : { bad: 'not a five-field schedule' };
-      return [code(c.path), code(c.schedule), cell(read ? (read.words ?? `not read: ${read.bad}`) : '')];
-    });
-  }
-
-  const env = [...entries(cfg.env).map(([k]) => [k, 'env']), ...entries(isObject(cfg.build) ? cfg.build.env : null).map(([k]) => [k, 'build.env'])];
-  if (env.length && !meter.over) {
-    section('Environment');
-    table(['Name', 'Set in', 'Value'], env, ([name, where]) => [code(name), t(where), t(HIDDEN)]);
-  }
-
-  const other = entries(cfg)
-    .map(([k]) => k)
-    .filter((k) => !/^(?:\$schema|framework|buildCommand|outputDirectory|cleanUrls|trailingSlash|headers|redirects|rewrites|functions|crons|env|build)$/.test(k));
-  if (other.length && !meter.over) blocks.push(para(`Other settings, not read: ${words(other.join(', '))}`));
 
   const notices = [];
   if (meter.over) {

@@ -1,0 +1,10 @@
+{"_type": "export", "__export_format": 4, "resources": [
+ {"_id": "wrk_1", "_type": "workspace", "name": "Shop API"},
+ {"_id": "req_1", "_type": "request", "parentId": "wrk_1", "name": "Log in", "method": "POST",
+  "url": "https://api.example.com/login?access_token=@@query-token@@",
+  "parameters": [{"name": "api_key", "value": "@@api-key@@"}],
+  "headers": [{"name": "Authorization", "value": "Bearer @@jwt@@"}, {"name": "Cookie", "value": "sid=@@cookie@@"}, {"name": "X-Api-Key", "value": "@@aws-key@@"}],
+  "authentication": {"type": "basic", "username": "ada", "password": "@@password@@"},
+  "body": {"mimeType": "application/json", "text": "{\"user\": \"ada\", \"client_secret\": \"@@client-secret@@\"}"}},
+ {"_id": "env_1", "_type": "environment", "parentId": "wrk_1", "name": "Base", "data": {"base": "https://api.example.com", "github_token": "@@github-token@@", "database_url": "postgres://app:@@dsn-password@@@db.example.com:5432/app"}}
+]}
