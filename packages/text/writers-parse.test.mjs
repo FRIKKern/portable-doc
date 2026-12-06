@@ -35,6 +35,7 @@ export const PARSE = {
   'render slack-blocks': json,
   'render slides': none("a page of renderPortableDocument's HTML, a slide per section, built by commands/render.js; the HTML rows above parse that writer"),
   'render pptx': zip,
+  'render gift': none('Moodle GIFT quiz questions, a text format with no parser here; packages/text/gift-writer.test.mjs pins its questions and escapes'),
   'render mindmap': none('Mermaid mindmap text, which no parser in this repo reads: packages/text/mindmap-writer.test.mjs pins its quoting, so no doc text ends a node'),
 };
 
