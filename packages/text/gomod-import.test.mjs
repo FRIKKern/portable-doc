@@ -109,6 +109,9 @@ test('a replace to a URL with user:password keeps the URL whole with the passwor
   const all = JSON.stringify(fromGoMod(more).doc);
   const notes = JSON.stringify(fromGoMod('module m\nrequire a v1 // TODO: API_KEY=k1-s3cret see doc: DB_PASSWORD=k2-s3cret note= token=k3-s3cret\nrequire b v1 // msg="hello token=k4-s3cret x=1;token=k5-s3cret Authorization: Bearer k6-s3cret GITHUB_PAT=k7-s3cret DB_PASS=k8-s3cret deploy:k9-s3cret@git.example.com\n').doc);
   for (let i = 1; i <= 9; i++) assert.ok(!notes.includes(`k${i}-s3cret`), `k${i}`);
+  const urls = JSON.stringify(fromGoMod('module m\ntool https://m1-s3cret@h/x@y\nrequire c v1 // fetch https://ghp_m2-s3cret@github.com/org/mod@main creds: password: m3-s3cret header: Authorization: Bearer m4-s3cret TODO: API_KEY: m5-s3cret\nreplace a => https://m6-s3cret@host/repo@v1.2.0 v1\n').doc);
+  for (let i = 1; i <= 6; i++) assert.ok(!urls.includes(`m${i}-s3cret`), `m${i}`);
+  assert.match(urls, /github\.com\/org\/mod@main/);
   for (let i = 1; i <= 15; i++) assert.ok(!all.includes(`h${i}-s3cret`) && !all.includes(`h${i}@s3cret`) && !all.includes(`h${i}/s3cret`), `h${i}`);
 });
 

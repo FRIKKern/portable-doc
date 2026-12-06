@@ -24,7 +24,8 @@ const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[
 // A NAME=value or NAME: value: a name from a word's start up to = or : (--api-key, ${GITHUB_TOKEN}, {"api_key"),
 // spaces around the = or : allowed, and its value: an Authorization scheme and its credential, a quoted run (to the
 // closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
-const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
+// A word that itself ends in : or = is a name, not a value (creds: password: S), so the pair after it is matched.
+const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|(?!\S*[:=](?:\s|$))\S+)/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|(?:^|_)PASS(?:$|_)|(?:^|_)PAT(?:$|_)|AUTH(?!ORS?(?:$|_))|CREDENTIAL/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
@@ -69,23 +70,29 @@ const userAtHost = (text) =>
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
 function hideUrls(text) {
-  // From each //, to the end of its word: the last @ in it ends the user part when a : comes before the @ and no /
-  // comes before that : (so a password holding / # ? or @ is hidden whole). Each character is read once.
+  // From each //, to the end of its word: the first @ before the host's first / ends the user part
+  // (https://TOKEN@host/mod@v1 keeps its path); with none there, the last @ does when a : comes before that first /
+  // (a password holding / # ? or @). Each character is read once per //.
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
-    let j = i + 2;
+    let firstSlash = -1;
+    let atBeforeSlash = -1;
     let lastAt = -1;
-    let colon = -1;
-    let slashBeforeColon = false;
+    let colonBeforeSlash = false;
+    let j = i + 2;
     for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n'; j++) {
-      if (text[j] === '@') lastAt = j;
-      else if (text[j] === ':' && colon === -1) colon = j;
-      else if (text[j] === '/' && colon === -1) slashBeforeColon = true;
+      const c = text[j];
+      if (c === '/' && firstSlash === -1) firstSlash = j;
+      else if (c === '@') {
+        lastAt = j;
+        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
     }
-    if (lastAt > i + 2 && ((colon > -1 && colon < lastAt && !slashBeforeColon) || text.slice(i + 2, lastAt).indexOf('/') === -1)) {
+    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    if (end > i + 2) {
       out += text.slice(at, i + 2) + HIDDEN;
-      at = lastAt;
+      at = end;
     }
     i = text.indexOf('//', Math.max(j, i + 2));
   }
