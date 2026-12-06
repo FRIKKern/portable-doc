@@ -319,6 +319,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
 | `mindmap` | a Mermaid mindmap of the doc's outline: the title as the root, headings as branches, list items as leaves | `.mmd` | `writers/mindmap.js` | no | yes |
+| `pandoc-json` | Pandoc's JSON document tree, for pandoc -f json to turn into Word, LaTeX, EPUB or any Pandoc output | `.json` | `writers/pandoc-json.js` | no | yes |
 | `tana` | Tana Paste, to paste into Tana as a tree of nodes | `.txt` | `writers/tana.js` | no | yes |
 | `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
