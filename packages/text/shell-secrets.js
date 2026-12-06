@@ -380,12 +380,14 @@ export function urlCredentials(word) {
   let out = '';
   let at = 0;
   for (let i = word.indexOf('//'); i !== -1; ) {
+    // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
+    // once whatever the number of URLs.
     let firstSlash = -1;
     let atBeforeSlash = -1;
     let lastAt = -1;
     let colonBeforeSlash = false;
     let j = i + 2;
-    for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n'; j++) {
+    for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n' && !(word[j] === '/' && word[j + 1] === '/'); j++) {
       const c = word[j];
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
@@ -398,7 +400,7 @@ export function urlCredentials(word) {
       out += word.slice(at, i + 2) + HIDDEN;
       at = end;
     }
-    i = word.indexOf('//', Math.max(j, i + 2));
+    i = word.indexOf('//', Math.max(j, end, i + 2));
   }
   return at ? out + word.slice(at) : word;
 }

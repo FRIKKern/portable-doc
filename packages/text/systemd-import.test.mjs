@@ -174,6 +174,13 @@ test('a -p after an interpreter or program belongs to that program, a quoted Env
   assert.ok(json.includes('mkdir -pv /run/app && ssh -p 2222 h && docker run -p 8080:80 img && nginx -p /etc/nginx'));
 });
 
+test('every URL of a list joined by , or | has its user and password hidden', () => {
+  const text = '[Unit]\nDocumentation=https://u:V1x@h1,https://u:V2x@h2\n\n[Service]\nExecStart=/usr/bin/app http://u:V3x@h1,http://u:V4x@h2 --peers=https://h/x,https://u:V5x@h|https://u:V6x@h\nEnvironment=GOPROXY=https://u:V7x@p1,https://u:V8x@p2,direct\n\n[Socket]\nListenStream=https://u:V9x@h1,https://u:V10x@h2\n';
+  const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
+  for (let n = 1; n <= 10; n++) assert.ok(!json.includes(`V${n}x`), `V${n}x`);
+  underBudget(100, () => fromSystemd(`[Service]\nExecStart=/usr/bin/app ${'https://u:p/x,'.repeat(70_000)}\n`, { budget: 64 << 20 }, { name: 'app.service' }));
+});
+
 test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
   const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);

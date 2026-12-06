@@ -27,3 +27,4 @@ Environment="PROXY_AUTHORIZATION=Basic @@basic-auth@@" PHPSESSID=@@cookie@@
 ExecStopPost=/usr/bin/app --db https://u:@@raw-body-password@@#x@h/db && /usr/bin/go get https://ghp_@@response-password@@@github.com/org/mod@main
 ExecStartPost=/usr/bin/java -jar /opt/a.jar -p @@variable-url-password@@ --accessToken @@github-token@@
 Environment=DB_PASSWORD="@@client-secret@@ @@raw-body-password@@"
+Environment=GOPROXY=https://u:@@password@@@p1,https://u:@@tap-password@@@p2|direct
