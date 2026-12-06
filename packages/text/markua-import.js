@@ -61,7 +61,7 @@ const inFolder = (src) => {
   const cut = src.search(/[?#]/);
   const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
   const path = decodeOnce(raw).replace(/^\.\//, '');
-  return barePath(raw) && barePath(path) && !/[<>]/.test(path) && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/?#]/).includes('..');
+  return barePath(raw) && barePath(path) && !/[<>]/.test(path) && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/]/).includes('..');
 };
 
 const IMAGE_DROP_FIX = 'an image is read only from a path in the manuscript folder; its words are kept';
