@@ -1,5 +1,6 @@
 {"name": "acme-app", "version": "1.0.0", "description": "The app.",
  "scripts": {
+  "verify": "./verify --session @@bare-jwt@@",
   "deploy": "NPM_TOKEN=@@github-token@@ npm publish",
   "sync": "curl https://deploy:@@password@@@api.example.com/sync",
   "hook": "curl -H \"Authorization: Bearer @@jwt@@\" https://example.com/hook",

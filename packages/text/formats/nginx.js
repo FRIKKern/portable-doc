@@ -16,6 +16,7 @@ Upstreams as a table of name, servers, balancing method and note; each server bl
 server_name (or "default server") with a facts table (listen ports and flags, names, root, index,
 ssl_protocols, certificate, return) and a Locations table of match, path, what it does (proxy_pass, root or
 alias, return, try_files, headers) and note. The # lines right above a directive are its note. Key files,
-password files, password or secret values and Authorization or Cookie header values are shown as (hidden).`,
+password files, password or secret values, Authorization, Cookie and key, token, secret or auth header values (X-Api-Key)
+and a URL's user and password (proxy_pass, upstream servers) are shown as (hidden).`,
   sample: 'upstream app {\n  least_conn;\n  server 127.0.0.1:3000;\n}\n\n# The site.\nserver {\n  listen 80;\n  server_name example.com;\n  location / {\n    proxy_pass http://app;\n  }\n}\n',
 };
