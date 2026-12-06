@@ -77,7 +77,10 @@ test('hideSecrets in code hides a Bearer, Basic or Digest value, a secret header
   assert.equal(c('curl -H "Authorization: Bearer eyJabc.def.ghi" https://h/x'), 'curl -H "Authorization: Bearer (hidden)" https://h/x');
   assert.equal(c("curl -H 'authorization:bearer abcdefgh123' https://h"), "curl -H 'authorization:bearer (hidden)' https://h");
   assert.equal(c("curl -H 'Authorization: Basic dXNlcjpwYXNz' https://h"), "curl -H 'Authorization: Basic (hidden)' https://h");
-  assert.equal(c('curl -H \'Authorization: Digest username="a", response="deadbeef"\''), 'curl -H \'Authorization: Digest (hidden)');
+  assert.equal(c('curl -H \'Authorization: Digest username="a", response="deadbeef"\' https://h'), 'curl -H \'Authorization: Digest (hidden)\' https://h');
+  assert.equal(c('curl -d "{\\"token\\":\\"abc\\",\\"name\\":\\"x\\"}" https://h'), 'curl -d "{\\"token\\":\\"(hidden)\\",\\"name\\":\\"x\\"}" https://h');
+  assert.equal(c('login --password $(cat f) --no-password foo'), 'login --password (hidden) --no-password foo');
+  assert.equal(c('echo key: done && docker run -v monkey:/app x'), 'echo key: done && docker run -v monkey:/app x');
   assert.equal(c("curl -H 'X-Api-Key: abc123' -H 'PRIVATE-TOKEN: glpat-x' https://h"), "curl -H 'X-Api-Key: (hidden)' -H 'PRIVATE-TOKEN: (hidden)' https://h");
   assert.equal(c(`node -e '{"api_key":"abc","token":"t0k","name":"x"}'`), `node -e '{"api_key":"(hidden)","token":"(hidden)","name":"x"}'`);
   assert.equal(c('psql --password hunter2 -h db --port 5432'), 'psql --password (hidden) -h db --port 5432');

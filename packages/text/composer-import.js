@@ -39,20 +39,24 @@ const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|(?:^|[_-])AUTH(?:$|[_-])/i;
 const SECRET_FLAG = /(?:^|-)(?:api-?key|key|token|secret|client-secret|password|passwd|pass)$/i;
 // A value: double or single quoted (escapes kept inside), a $( ) or ${ } expansion, else up to a space, quote or
 // shell separator. Every alternative is linear.
-const VALUE = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\$\([^)\n]*\)|\$\{[^}\n]*\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
+const VALUE = String.raw`"(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|\$\{[^{}\n]{0,4096}\}|[^\s"'` + '`' + String.raw`;&|)<>,]*`;
 // "NAME=value" or 'NAME=value' as one quoted word: the value runs to the closing quote, spaces and escapes and all.
-const QUOTED_PAIR = /(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\\n])*)\1/g;
+// A pair never starts at an escaped quote, and its value is bounded, so a run of \" is scanned once.
+const QUOTED_PAIR = /(?<!\\)(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\\n]){0,4096})\1/g;
 // NAME=value after a start, a space, a quote, a colon or a slash (so //registry/:_authToken=x counts); one already
 // (hidden) is left.
 const NAME_VALUE = new RegExp(String.raw`(^|[\s"'` + '`' + String.raw`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))(${VALUE})`, 'g');
 // In code only (a script, a command): an Authorization header's credentials (Digest to the end of the line), a
 // Bearer token, a secret-named Header: value or JSON "key": "value", and a --secret-flag's value.
 const AUTHORIZATION = /(\bAuthorization:\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\s+)?\(hidden\))((?:(?:Bearer|Basic|Token|Digest)\s+)?)[^\s'"`]+/gi;
-const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n]*/gi;
+const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n'`]*/gi;
 const BEARER = /(\bBearer\s+)(?!\(hidden\))[\w.~+/-]{8,}=*/gi;
-const HEADER = /(^|[\s"'`])([A-Za-z][\w-]*)(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
-const JSON_PAIR = /("([\w.-]*)"\s*:\s*)"((?:[^"\\\n]|\\.)*)"/g;
-const FLAG_VALUE = new RegExp(String.raw`(^|\s)(--?[A-Za-z][\w-]*)(\s+)(?!\(hidden\))("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s"'` + '`' + String.raw`;&|)<>-][^\s"'` + '`' + ';&|)<>]*)', 'g');
+// A header or YAML key: a name with a - or _ in it (X-Api-Key, PRIVATE-TOKEN, api_key), so `key: done` is words.
+const HEADER = /(^|[\s"'`])([A-Za-z][\w]*[-_][\w-]*)(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
+// JSON escaped inside a shell string: \"token\":\"abc\".
+const ESCAPED_JSON_PAIR = /(\\"([\w.-]{0,256})\\"\s*:\s*)\\"((?:[^"\\\n]|\\[^"\n]){0,4096})\\"/g;
+const JSON_PAIR = /("([\w.-]{0,256})"\s*:\s*)"((?:[^"\\\n]|\\.){0,4096})"/g;
+const FLAG_VALUE = new RegExp(String.raw`(^|\s)(--?[A-Za-z][\w-]*)(\s+)(?!\(hidden\))("(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|[^\s"'` + '`' + String.raw`;&|)<>-][^\s"'` + '`' + ';&|)<>]*)', 'g');
 
 /**
  * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
@@ -74,7 +78,8 @@ export function hideSecrets(s, { code = false } = {}) {
     .replace(BEARER, `$1${HIDDEN}`)
     .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
     .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
-    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
+    .replace(ESCAPED_JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}\\"${HIDDEN}\\"` : all))
+    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */
