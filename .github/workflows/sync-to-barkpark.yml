@@ -1,0 +1,47 @@
+# DRY RUN ONLY. Enabling a real sync to Barkpark (pushing a branch and opening the pull request in
+# FRIKKern/barkpark) is owner-only and needs a cross-repo token; this file holds none and must not gain one here.
+#
+# On a push to main that touches spec/ or goldens/, or when run by hand, it checks out Barkpark's
+# api/priv/portable_doc read-only and prints the pull request a sync would open there (scripts/sync-to-barkpark.mjs)
+# to the log and the job summary, or "nothing to sync". It grants nothing at the top and contents: read to its one
+# job, stores no credentials, reads no secret, installs nothing, and pushes, opens or publishes nothing.
+# scripts/sync-to-barkpark.test.mjs holds this shape in place.
+name: sync-to-barkpark
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'spec/**'
+      - 'goldens/**'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: sync-to-barkpark
+  cancel-in-progress: true
+jobs:
+  dry-run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: FRIKKern/barkpark
+          ref: main
+          path: .barkpark
+          sparse-checkout: |
+            api/priv/portable_doc
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - name: Print the pull request a sync would open
+        run: |
+          set -euo pipefail
+          node scripts/sync-to-barkpark.mjs .barkpark --commit "$GITHUB_SHA" > "$RUNNER_TEMP/dry-run.txt"
+          cat "$RUNNER_TEMP/dry-run.txt"
+          { echo '~~~~text'; cat "$RUNNER_TEMP/dry-run.txt"; echo '~~~~'; } >> "$GITHUB_STEP_SUMMARY"
