@@ -84,6 +84,14 @@ export const LINT_OPTIONS = {
     { key: 'altRedundantRemove', type: 'list of phrases', default: 'none', meaning: 'Phrases of the list, or of lint.altRedundantAdd, left alone.', example: ['icon of'] },
   ],
   'link-target-mismatch': [{ key: 'linkTargetMismatch', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether an internal link whose words name another heading of its target doc than the one it goes to is named.', example: true }],
+  'heading-form': [{ key: 'headingForm', type: '"imperative", "gerund" or "consistent"', default: 'unset: the rule is off', meaning: 'The form sibling headings open with: an imperative verb (Install the CLI), a gerund (Installing the CLI), or consistent, the form most siblings under one parent use; English docs only, reference and glossary docs left alone.', example: 'consistent' }],
+  'equation-description': [{ key: 'equationDescription', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a display equation with no alt, caption or paragraph beside it saying what it is is named.', example: true }],
+  'time-relative': [
+    { key: 'timeRelative', type: 'true or false', default: 'unset: the rule is off', meaning: 'Whether a word that goes stale, such as currently, recently, new, soon or next month, is named in a sentence with no ISO date or version number.', example: true },
+    { key: 'timeRelativeAdd', type: 'list of words or phrases', default: 'none', meaning: 'More words named, for docs in other languages (the only list they get) or the team\'s own.', example: ['as yet'] },
+    { key: 'timeRelativeRemove', type: 'list of words or phrases', default: 'none', meaning: 'Words of the list, or of lint.timeRelativeAdd, left alone.', example: ['new'] },
+  ],
+  'banned-words': [{ key: 'bannedWords', type: 'list of { word, reason?, allowIn?, inCode? }', default: 'unset: the rule is off', meaning: 'The words and phrases the team must never publish, each named as an error with its reason, case aside; allowIn the globs of docs it may stand in, inCode true to name it in code too.', example: [{ word: 'Project Falcon', reason: 'unreleased', allowIn: ['internal/**'] }] }],
   terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
 };
 
@@ -92,6 +100,7 @@ export const LINT_ALL_OPTIONS = [
   { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
   { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
   { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+  { key: 'maxWarnings', type: 'whole number from 0', default: 'unset: any warning fails', meaning: 'The most warnings check and lint let pass; one more fails the run, and errors fail as before; --max-warnings sets it for one run.' },
 ];
 
 /**
@@ -370,6 +379,34 @@ export const LINT_EXAMPLES = {
     fixed: [heading(2, 'Installation'), para('Set the port first: see ', link('#configuration', 'Configuration'), '.'), { ...heading(2, 'Configuration'), id: 'configuration' }],
   },
   'hidden-characters': { fails: [para('Check the tide tab\u200bles before you sail.')], fixed: [para('Check the tide tables before you sail.')] },
+  'heading-form': {
+    options: { headingForm: 'consistent' },
+    config: { lint: { headingForm: 'consistent' } },
+    fails: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leaving the harbour'), para('Keep to the marked channel.')],
+    fixed: [heading(2, 'Check the tide table'), para('High water is at noon.'), heading(2, 'Untie the boat'), para('Start with the stern line.'), heading(2, 'Leave the harbour'), para('Keep to the marked channel.')],
+  },
+  'banned-words': {
+    options: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] },
+    config: { lint: { bannedWords: [{ word: 'Project Falcon', reason: 'unreleased' }] } },
+    fails: [para('Project Falcon ships to the harbour office in May.')],
+    fixed: [para('The new tide planner ships to the harbour office in May.')],
+  },
+  'equation-description': {
+    options: { equationDescription: true },
+    config: { lint: { equationDescription: true } },
+    fails: [para('The tide tables are on the harbour office wall.'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
+    fixed: [para('The height of the tide is given by:'), { type: 'equation', tex: 'h(t) = A \\cos(\\omega t)', display: true }, para('Boats leave at high water.')],
+  },
+  'action-label': {
+    fails: [{ type: 'action', label: 'Book a harbour tour', href: 'javascript:book()' }],
+    fixed: [{ type: 'action', label: 'Book a harbour tour', href: 'https://example.com/harbour-tour' }],
+  },
+  'time-relative': {
+    options: { timeRelative: true },
+    config: { lint: { timeRelative: true } },
+    fails: [para('The harbour office currently opens at six.')],
+    fixed: [para('Since 2026-03-01 the harbour office opens at six.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],

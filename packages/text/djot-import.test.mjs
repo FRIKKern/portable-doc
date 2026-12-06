@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromDjot: a Djot page reads as a doc, its marks, links, lists, tables, divs, notes and maths as their
+// blocks, { } < > in its words stay words, and hostile inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromDjot } from './djot-import.js';
+import { format } from './formats/djot.js';
+
+const t = (value) => ({ type: 'text', value });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+
+const PAGE = `# Field guide
+
+{#intro .lead}
+## Set up
+
+_em_ *strong* \`co*de*\` {= hi =} {+ in +} {- out -} x^2^ H~2~O.
+See [the site](https://example.com/a), [the list][site] and a note[^1].
+
+![The map](img/map.png)
+
+- [ ] pack
+- [x] go
+  - nested
+
+| Name | Count |
+|------|------:|
+| beans | \`a|b\` |
+
+^ Supplies
+
+\`\`\` js
+first();
+\`\`\`
+
+> quoted
+> > deeper
+
+::: warning
+Back up first.
+
+More.
+:::
+
+::: aside
+Plain words.
+:::
+
+***
+
+$$\`e = mc^2\`
+
+Inline $\`x^2\` maths.
+
+[site]: https://example.com/b
+[^1]: The note words.
+`;
+
+test('a Djot page reads as a title, headings, marks, links, an image, a task list, a captioned table, code, a quote, divs, a divider, maths and notes', () => {
+  const { doc, notices } = fromDjot(PAGE);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, 'Field guide');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'image', 'list', 'figure', 'code', 'blockquote', 'callout', 'section', 'divider', 'equation', 'paragraph', 'footnote']);
+  const [heading, para, image, list, figure, code, quote, callout, section, , equation, inlineMaths, notes] = doc.blocks;
+  assert.deepEqual(heading, { type: 'heading', level: 2, content: [t('Set up')], id: 'intro' });
+  assert.deepEqual(para.content, [
+    { type: 'em', children: [t('em')] },
+    t(' '),
+    { type: 'strong', children: [t('strong')] },
+    t(' '),
+    { type: 'code', value: 'co*de*' },
+    t(' hi '),
+    { type: 'underline', children: [t('in')] },
+    t(' '),
+    { type: 'strikethrough', children: [t('out')] },
+    t(' x'),
+    { type: 'text', value: '2', marks: ['sup'] },
+    t(' H'),
+    { type: 'text', value: '2', marks: ['sub'] },
+    t('O. See '),
+    { type: 'link', href: 'https://example.com/a', children: [t('the site')] },
+    t(', '),
+    { type: 'link', href: 'https://example.com/b', children: [t('the list')] },
+    t(' and a note[1].'),
+  ]);
+  assert.deepEqual(image, { type: 'image', src: 'img/map.png', alt: 'The map' });
+  assert.deepEqual(list, {
+    type: 'list',
+    ordered: false,
+    task: true,
+    items: [
+      { content: [t('pack')], checked: false },
+      { content: [t('go')], checked: true, children: [{ type: 'list', ordered: false, items: [[t('nested')]] }] },
+    ],
+  });
+  assert.deepEqual(figure, { type: 'figure', caption: 'Supplies', child: { type: 'table', head: [[t('Name')], [t('Count')]], rows: [[[t('beans')], [{ type: 'code', value: 'a|b' }]]] } });
+  assert.deepEqual(code, { type: 'code', value: 'first();', lang: 'js' });
+  assert.deepEqual(quote, { type: 'blockquote', content: [t('quoted deeper')] });
+  assert.deepEqual(callout, { type: 'callout', tone: 'warning', content: [t('Back up first.')], slots: { body: [{ type: 'paragraph', content: [t('More.')] }] } });
+  assert.deepEqual(section, { type: 'section', blocks: [{ type: 'paragraph', content: [t('Plain words.')] }] });
+  assert.deepEqual(equation, { type: 'equation', tex: 'e = mc^2', display: true });
+  assert.deepEqual(inlineMaths.content, [t('Inline '), { type: 'code', value: 'x^2' }, t(' maths.')]);
+  assert.deepEqual(notes, { type: 'footnote', notes: [{ text: 'The note words.' }] });
+  assert.deepEqual(notices.map((n) => [n.code, n.kind, n.count, n.path]), [
+    ['markup_kept_as_text', 'highlight', 1, '/blocks/1'],
+    ['markup_kept_as_text', 'aside', 1, '/blocks/8'],
+    ['djot_attributes_dropped', undefined, 1, '/blocks/0'],
+  ]);
+});
+
+test('{ } < > in the words stay words, an escaped mark is its character, and inline attributes are dropped', () => {
+  const { doc, notices } = fromDjot('a {b} <c> d > e } \\*f\\* [g]{.x} h{#i}\n');
+  assert.deepEqual(doc.blocks, [{ type: 'paragraph', content: [t('a {b} <c> d > e } *f* g h')] }]);
+  assert.deepEqual(notices.map((n) => [n.code, n.count]), [['djot_attributes_dropped', 2]]);
+});
+
+test('an unsafe address, or an image out of the folder, is kept as words, never a link or an image', () => {
+  const { doc } = fromDjot('[bad](javascript:alert) [up](../secret.dj) ![out](../x.png) ![root](/etc/x.png) ![js](javascript:x.png)\n');
+  assert.equal(validate(doc).ok, true);
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  assert.equal(strings(doc.blocks[0]).join(''), 'bad up out root js');
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'Packing');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'list']);
+  assert.deepEqual(format.ends, ['dj', 'djot']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['50,000 nested > quotes', `${'> '.repeat(50_000)}word\n`, undefined],
+    ['100,000 unclosed _ runs', '_word '.repeat(100_000), { budget: 500_000 }],
+    ['20,000 nested ::: divs', `${'::: note\n'.repeat(20_000)}word\n`, undefined],
+  ];
+  for (const [what, input, limits] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromDjot(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.ok(strings(doc).join(' ').includes('word'), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ['*a ', '_a ', '[a ', '![a](', '`a ', '{=a ', '{.a ', '{a="', '<http:a ', '[^a ', '$`', '|a`|', '```\n', ':::\n']) {
+    const { doc } = underBudget(1000, () => fromDjot(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', '#', '|', '||', '|-|', '```', '{', '{#}', '{#a}', '[^1]', '[^1]:', '> ', '::: ', ':::', '$`', '![](', '[]()', '- [ ]', '1.', '^ x', '***', '{=html}', '`x`{=html}', '\\', '*', '_ _']) {
+    assert.equal(validate(fromDjot(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});

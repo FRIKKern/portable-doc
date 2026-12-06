@@ -23,6 +23,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { problemSummary, summaryText } from '../lint-summary.js';
+import { exceededLine, maxWarningsOf, warningsAgainst } from '../max-warnings.js';
 import { titleOf } from '../lint-heading-title.js';
 import { baseUrl, commentMarkdown } from '../check-comment.js';
 import { compactLines, formatOf } from '../compact.js';
@@ -47,6 +48,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { isRelative, missingLinks } from './links.js';
 import { isStub } from '../links-create-missing.js';
 import { approvalProblems, approvalsOf } from '../approval.js';
+import { lockedChanged } from '../check-locked.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
@@ -56,7 +58,7 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
        portable-doc check --new-since <ref> [-- pathspec...] [options]
-             [--affected <ref> [--verbose]]
+             [--affected <ref> [--verbose]] [--locked-changed <ref>]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
@@ -116,6 +118,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
   --fail-on <level>  error: exit 1 only for errors, every validate, links, budget and read problem and each lint
            rule lint.severity sets to error; warning (the default): for any problem
+  --max-warnings <n>  let warnings (lint problems not set to error) pass up to n, a whole number from 0, and exit 1
+           with "N warnings, more than the allowed M" past it, counting those reported (after a baseline and
+           --new-since); errors fail as before; portable-doc.json's lint.maxWarnings sets it for every run; with
+           --json, the object form gains maxWarnings, warnings and exceeded (--format ndjson: its summary line).
+           Cannot go with --fail-on warning
   --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named;
@@ -138,6 +145,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
            the files or folders given (none: this folder) hold. Links are still judged against the whole folder.
            Goes with --new-since and a baseline; cannot go with --staged or --since
   --verbose  with --affected, print on stderr how many docs it checks and why each is in the set
+  --locked-changed <ref>  also hold each checked doc changed or renamed since the merge base of <ref> and HEAD (renames
+           followed) against itself there, its blocks paired as diff pairs them: each block locked there whose content
+           differs now, or that is gone, is an error (locked locked-changed) naming its first words and the reason
+           meta.locks gives; one unlocked as well says "unlocked and changed". Key order and layout are not changes.
+           Cannot go with --rule
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -163,9 +175,9 @@ ${CONFIG_HELP}
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
---staged, --since, --new-since or --affected outside a git checkout, or an unknown ref.`;
+--staged, --since, --new-since, --affected or --locked-changed outside a git checkout, or an unknown ref.`;
 
-export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
+export const flags = { ...PICK_FLAGS, '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--max-warnings': 'maxWarnings=', ...CONFIG_FLAGS, '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--affected': 'affected=', '--locked-changed': 'lockedChanged=', '--verbose': 'verbose', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', '--docs-url': 'docsUrl=', '--blob-url': 'blobUrl=', '--summary': 'summary', '--summary-only': 'summaryOnly' };
 /** The checks, in the order they run (MCP check, watch and report run these). */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 /** check's own: those, structure (each doc against the sections its kind in portable-doc.json lists), image-size, vars (each {{name}} against its vars), master (each master-ref against its master doc), approval (approvals.required docs approved, and not changed since) and stubs (a note, no problems). */
@@ -173,6 +185,9 @@ export const CHECK_NAMES = [...CHECKS, 'structure', 'image-size', 'vars', 'maste
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+
+// lint over `doc` (its blocks, or `blocks`, part of them: check --cache's sections) with `given` as lint-core's lint takes it.
+const lintDoc = (file, doc, o, given, blocks = blocksOf(doc)) => lint(blocks, { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), captionsText: localCaptionsText(file), mark: o.mark, given }).filter((p) => !o.ignore.has(p.rule));
 
 /**
  * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase, tags, domains, headingMaxWords, allowHosts, dateFormat, maxColumns, maxCellWords, maxKB }
@@ -184,7 +199,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags, meta: isMap(doc) ? doc.meta : undefined, title: titleOf(doc), domains: o.domains, headingMaxWords: o.headingMaxWords, allowHosts: o.allowHosts, dateFormat: o.dateFormat, fileName: file === '-' ? undefined : file, ...limitsOf(o), imageBytes: localImageBytes(file), captionsText: localCaptionsText(file), mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o, given) => lintDoc(file, doc, o, given),
   links: (file, doc, o) => [
     ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
     ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
@@ -324,7 +339,7 @@ export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
   // The reports place problems by reading each file, and --cache keys docs by file, so they cannot go with stdin.
-  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', affected: '--affected', lockedChanged: '--locked-changed', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
   const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
@@ -349,13 +364,19 @@ export async function run(args, given) {
   if (opts.output !== undefined && !report && !markdown) throw new UsageError('-o goes with --sarif, --junit, --gitlab or --format markdown');
   if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
   const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip, CHECK_NAMES);
-  const fails = failsOn(opts.failOn);
+  const failOn = failsOn(opts.failOn);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError(`--ignore and --max-words set lint, so they cannot go with ${opts.onlyChecks !== undefined ? '--only without lint' : '--skip lint'}`);
   const wanted = opts.rule !== undefined ? ruled(opts.rule) : null;
   if (wanted && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --rule');
   if (opts.onlyChecks !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --only');
   if (ndjson && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem in its file, so it cannot go with --format ndjson');
   const config = configOf(opts, configFrom(io));
+  // --max-warnings (or lint.maxWarnings): warnings pass up to a count, errors fail as --fail-on error has them.
+  // A --fail-on warning given wins over the config's count, and cannot go with the flag.
+  if (opts.maxWarnings !== undefined && opts.failOn === 'warning') throw new UsageError('--max-warnings lets warnings pass up to a count, so it cannot go with --fail-on warning');
+  const maxWarnings = opts.failOn === 'warning' ? undefined : maxWarningsOf(opts.maxWarnings, config);
+  const fails = maxWarnings === undefined ? failOn : failsOn('error');
+  const isWarning = (p) => !fails(p);
   const lintOptions = lintOptionsOf(opts, config);
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
@@ -390,6 +411,8 @@ export async function run(args, given) {
   const affected = opts.affected !== undefined;
   if (affected && (opts.staged || opts.since !== undefined)) throw new UsageError(`--affected cannot go with ${opts.staged ? '--staged' : '--since'}: it picks the docs to check itself`);
   if (opts.verbose && !affected) throw new UsageError('--verbose goes with --affected');
+  // --locked-changed's rows are no check's rule, so --rule would hide them all.
+  if (opts.lockedChanged !== undefined && wanted) throw new UsageError('--locked-changed cannot go with --rule');
   const since = opts.since ?? (affected ? undefined : opts.newSince);
   const changed = opts.staged || since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
@@ -494,11 +517,14 @@ export async function run(args, given) {
     return each.length === 1 ? each[0] : JSON.stringify(each);
   };
   const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsAll(), docs, checks.includes('links'), io);
+  // A lint row keeps the severity lint.severity gives its rule, else the rule's own (banned-words is an error).
   const rowsOf = (d, check) => {
-    const fresh = () => RUN[check](d.file, d.doc, d.options);
+    const fresh = (found) => RUN[check](d.file, d.doc, d.options, found);
+    // lint's section rules run on the sections the cache has no problems for (counted apart from RUN's runs).
+    const part = check === 'lint' ? (blocks) => lintDoc(d.file, d.doc, d.options, undefined, blocks) : undefined;
     // image-size reads the image files, and master the master docs, whose bytes the cache does not key on.
-    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh) : fresh());
-    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && d.options.severity?.[p.rule] ? { severity: d.options.severity[p.rule] } : {}) }));
+    const work = () => (cache && check !== 'image-size' && check !== 'master' ? cache.problems(d, check, fresh, part) : fresh());
+    return (profile ? profile.time(check, d.name, work) : work()).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && (d.options.severity?.[p.rule] ?? p.severity) ? { severity: d.options.severity?.[p.rule] ?? p.severity } : {}) }));
   };
   // --format ndjson writes each doc's problems once all its checks ran; the rest gather them all first.
   const stream = ndjson ? streamOf({ io, sources, wanted, fails, baselineFile, before: newSince ? printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources) : null }) : null;
@@ -507,6 +533,13 @@ export async function run(args, given) {
     stream.add(unread);
     for (const d of docs) stream.add(checks.flatMap((check) => rowsOf(d, check)));
   } else for (const check of checks) for (const d of docs) for (const p of rowsOf(d, check)) problems.push(p);
+  // --locked-changed: each block locked at the ref whose content changed since, an error beside the checks' rows.
+  if (opts.lockedChanged !== undefined) {
+    const got = lockedChanged(opts.lockedChanged, docs);
+    if (got.error) return io.stderr(`portable-doc check: ${got.error}\n`), 2;
+    if (stream) stream.add(got.rows);
+    else for (const p of got.rows) problems.push(p);
+  }
   // A var no checked doc uses is a note, not a problem: it fails nothing.
   if (checks.includes('vars')) {
     const where = config.file ? shown(path.relative(process.cwd(), config.file) || config.file) : CONFIG_FILE;
@@ -529,7 +562,9 @@ export async function run(args, given) {
       }
     }
     if (profile) io.stderr(profileLines(profile.result()));
-    return stream.out.summary(inputs.length, failed ? 2 : stream.fails ? 1 : 0, { ...(stream.entries ? { baselined: stream.hidden, fixed } : {}), ...(newSince ? { old: stream.old } : {}) });
+    const over = maxWarnings === undefined ? null : { maxWarnings, warnings: stream.out.tally.warnings, exceeded: stream.out.tally.warnings > maxWarnings };
+    if (over?.exceeded) io.stderr(exceededLine(over));
+    return stream.out.summary(inputs.length, failed ? 2 : stream.fails || over?.exceeded ? 1 : 0, { ...(stream.entries ? { baselined: stream.hidden, fixed } : {}), ...(newSince ? { old: stream.old } : {}), ...(over ? { maxWarnings, exceeded: over.exceeded } : {}) });
   }
   if (wanted) problems = problems.filter(isWanted(wanted));
   let old = null; // with --new-since, how many problems the docs already had at the ref
@@ -573,7 +608,7 @@ export async function run(args, given) {
     }
     problems = held.kept;
   }
-  const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
+  const counts = [...checks, ...(opts.lockedChanged === undefined ? [] : ['locked'])].map((check) => count(check, problems.filter((p) => p.check === check).length));
   if (stubs.length) counts.push(`stubs: ${stubs.length} stub doc${stubs.length === 1 ? '' : 's'} not written yet: ${stubs.join(', ')}`);
   // With a baseline, a last line: how many it hid, and how many of its entries are fixed (and pruned).
   if (held) {
@@ -582,6 +617,8 @@ export async function run(args, given) {
   }
   if (old !== null) counts.push(`new-since ${shown(opts.newSince)}: ${old} old problem${old === 1 ? '' : 's'} left`);
   const tail = held || old !== null; // a last count line, on stderr beside a report
+  // --max-warnings counts the warnings as reported, after --rule, a baseline and --new-since.
+  const over = maxWarnings === undefined ? null : warningsAgainst(problems, maxWarnings, isWarning);
   // --summary counts the problems as reported, after --rule, a baseline and --new-since.
   const tally = summed ? problemSummary(problems, inputs.length) : null;
   const fixedLines = held ? held.fixed.map(fixedLine).join('') : '';
@@ -604,7 +641,7 @@ export async function run(args, given) {
     if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     io.stdout(compactLines(problems, sources));
   } else if (opts.json) {
-    io.stdout(jsonText(tail || timed || tally ? { ...(opts.summaryOnly ? {} : { problems }), ...(tally ? { summary: tally } : {}), ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
+    io.stdout(jsonText(tail || timed || tally || over ? { ...(opts.summaryOnly ? {} : { problems }), ...(tally ? { summary: tally } : {}), ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}), ...(over ?? {}) } : problems));
   }
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
@@ -620,7 +657,8 @@ export async function run(args, given) {
     io.stdout(listed + (tally ? (listed ? '\n' : '') + summaryText(tally) : '') + counts.map((c) => `${c}\n`).join('') + timedLines);
   }
   if (timedLines && (report || compact || opts.github)) io.stderr(timedLines);
-  return failed ? 2 : problems.some(fails) ? 1 : 0;
+  if (over?.exceeded) io.stderr(exceededLine(over));
+  return failed ? 2 : problems.some(fails) || over?.exceeded ? 1 : 0;
 }
 
 export const readme = `## Check

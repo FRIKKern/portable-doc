@@ -1,107 +1,133 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lint --style-guide`: the team's writing rules as a doc, built from portable-doc.json's lint
-// section and each rule's meaning and example (lint-meaning.js, check-sarif.js), so the guide never drifts.
+// section and each rule's meaning, options and example (check-sarif.js), so the written guide never drifts
+// from what lint enforces. The doc holds no date, so --check can compare it with the one written before.
 
-import fs from 'node:fs';
+import path from 'node:path';
 import { toMarkdown } from '@portable-doc/text';
-import { LINT_EXAMPLES, LINT_RULES } from './check-sarif.js';
-import { HEADING_MAX_WORDS, MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from './lint-core.js';
+import { LINT_EXAMPLES, LINT_OPTIONS } from './check-sarif.js';
+import { offRules } from './config-parse.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, RULES } from './lint-core.js';
 import { ruleInfo } from './lint-explain.js';
-import { jsonText, writeWords } from './shared.js';
+import { writeFileGiven } from './inside-folder.js';
+import { UsageError, jsonText, readUtf8, writeWords } from './shared.js';
 import { shown } from './words.js';
 
-/** Each rule's group, in the guide's order; a rule in none goes under Other. */
-const GROUPS = {
-  Headings: 'heading-jump heading-empty heading-case heading-punctuation heading-long heading-repeats-title duplicate-anchor linked-heading-id section-empty',
-  Links: 'link-words bare-url link-vague insecure-link link-domain link-self link-local link-empty link-target-mismatch',
-  Images: 'image-alt alt-filename alt-repeated alt-long alt-redundant image-heavy image-format',
-  Wording: 'long-paragraph long-sentence repeated-word spelling terms date-format typography future-tense latin-abbreviations contractions emphasis-overuse literal-markdown',
-  Structure: 'empty-paragraph footnote-unused footnote-missing tag-unknown code-language callout-empty list-single-item table-wide id-style code-long callout-overuse list-sequence list-lead-in footnote-overuse api-endpoint-params',
-  Accessibility: 'table-head link-ambiguous chart-caption video-captions',
-};
-const groupOf = (rule) => Object.keys(GROUPS).find((g) => GROUPS[g].split(' ').includes(rule)) ?? 'Other';
+/** The guide's sections, in order; a rule not named by the first five is structure. */
+export const CATEGORIES = ['headings', 'links', 'images', 'wording', 'structure', 'accessibility'];
+const WORDING = new Set(['long-paragraph', 'long-sentence', 'repeated-word', 'spelling', 'terms', 'typography', 'date-format', 'future-tense', 'latin-abbreviations', 'contractions', 'emphasis-overuse', 'literal-markdown']);
+const ACCESSIBILITY = new Set(['table-head', 'table-wide', 'hidden-characters']);
 
-// A setting a reader takes in at a glance, in words; any other is shown as portable-doc.json holds it.
-const SAID = { maxWords: (n) => `Paragraphs of at most ${n} words.`, maxSentenceWords: (n) => `Sentences of at most ${n} words.`, headingMaxWords: (n) => `Headings of at most ${n} words.` };
-const DEFAULTS = { maxWords: MAX_WORDS, maxSentenceWords: MAX_SENTENCE_WORDS, headingMaxWords: HEADING_MAX_WORDS };
-const kebab = (key) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-
-/** The settings rule's meaning names (lint.maxLines, --max-words) as [key, value]: the config's value, else lint's default. */
-function settingsOf(rule, lint) {
-  const words = LINT_RULES[rule].join(' ');
-  const keys = [...new Set([...Object.keys(DEFAULTS), ...Object.keys(lint)])].filter((k) => k !== 'terms' && k !== 'severity');
-  return keys.filter((k) => new RegExp(`(?:lint\\.${k}|--${kebab(k)})(?![\\w-])`).test(words)).map((k) => [k, lint[k] ?? DEFAULTS[k]]).filter(([, v]) => v !== undefined);
+/** The section rule `rule` goes in. */
+export function categoryOf(rule) {
+  if (WORDING.has(rule)) return 'wording';
+  if (ACCESSIBILITY.has(rule)) return 'accessibility';
+  if (/^(heading-|section-|duplicate-anchor$|linked-heading-id$|id-style$)/.test(rule)) return 'headings';
+  if (/^(link-|bare-url$|insecure-link$)/.test(rule)) return 'links';
+  if (/^(image-|alt-|video-|chart-)/.test(rule)) return 'images';
+  return 'structure';
 }
 
-/** Whether lint runs `rule` under this lint section: not skipped, and its setting given when it is off until one is. */
-function isOn(rule, lint, skip) {
-  if (skip.has(rule)) return false;
-  const key = ruleInfo(rule).offUntil?.slice('lint.'.length);
-  return key === undefined || (lint[key] !== undefined && lint[key] !== false);
+const text = (value) => ({ type: 'text', value });
+const para = (value) => ({ type: 'paragraph', content: [text(value)] });
+const heading = (level, value) => ({ type: 'heading', level, content: [text(value)] });
+const cell = (value) => [text(value)];
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+const valueText = (v) => (Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v));
+
+// What an option says as configured: the two word limits in words, the rest as their key and value.
+function optionLine({ key, meaning, default: fallback }, lint) {
+  const set = lint[key];
+  if (key === 'maxSentenceWords') return `Sentences of at most ${set ?? MAX_SENTENCE_WORDS} words.`;
+  if (key === 'maxWords') return `Paragraphs of at most ${set ?? MAX_WORDS} words.`;
+  return `${meaning} lint.${key}: ${set === undefined ? `${fallback} (the default)` : valueText(set)}.`;
 }
 
-const heading = (level, text) => ({ type: 'heading', level, text });
-const para = (text) => ({ type: 'paragraph', text });
-const example = (blocks) => ({ type: 'code', lang: 'markdown', value: toMarkdown(structuredClone(blocks)).trim() });
+/** Why `rule` is off under `lint`, or null when it is on. */
+function offWhy(rule, lint, skip) {
+  if (lint.severity?.[rule] === 'off') return 'lint.severity sets it off';
+  if (skip.has(rule)) return lint.only ? 'not in lint.only' : 'in lint.ignore';
+  const needs = ruleInfo(rule).offUntil;
+  const set = needs ? lint[needs.slice('lint.'.length)] : true;
+  return set === undefined || set === false ? `off until portable-doc.json sets ${needs}` : null;
+}
 
-/** One rule's blocks: its name, meaning and fix, severity and settings, the team's terms as a table, then an example failing and passing. */
+// A rule whose rows carry their own severity when lint.severity does not set it (lint-banned-words.js).
+const OWN_SEVERITY = { 'banned-words': 'error' };
+
+/** The rule's own section: what it flags, its fix, severity, options, the team's words, and an example failing and passing. */
 function ruleBlocks(rule, lint) {
-  const [short, help] = LINT_RULES[rule];
-  const settings = settingsOf(rule, lint).map(([k, v]) => (SAID[k] ? SAID[k](v) : `lint.${k}: ${JSON.stringify(v)}.`));
-  const out = [heading(3, rule), para(`${short}. ${help}`), para([`Severity: ${lint.severity?.[rule] ?? 'warning'}.`, ...settings].join(' '))];
-  if (rule === 'terms') out.push({ type: 'table', head: ['Instead of', 'Write'], rows: Object.entries(lint.terms ?? {}).map(([from, to]) => [from, to]) });
+  const info = ruleInfo(rule);
   const ex = LINT_EXAMPLES[rule];
-  out.push(para('Not this:'), example(ex.fails), para('But this:'), example(ex.fixed));
-  return out;
+  const blocks = [heading(3, rule), para(`${info.short}.`), para(info.help), para(`Severity: ${lint.severity?.[rule] ?? OWN_SEVERITY[rule] ?? 'warning'}.`)];
+  for (const option of LINT_OPTIONS[rule] ?? []) if (!(rule === 'terms' && option.key === 'terms')) blocks.push(para(optionLine(option, lint)));
+  if (rule === 'terms' && lint.terms && typeof lint.terms === 'object') {
+    blocks.push(para('The team writes:'), { type: 'table', head: [cell('Instead of'), cell('Write')], rows: Object.entries(lint.terms).map(([from, to]) => [cell(from), cell(String(to))]) });
+  }
+  const example = (label, b) => [para(label), { type: 'code', lang: 'markdown', value: toMarkdown({ blocks: structuredClone(b) }).trimEnd() }];
+  return [...blocks, ...example('Fails:', ex.fails), ...example('Passes:', ex.fixed)];
 }
 
 /**
- * The style guide for portable-doc.json's `lint` section (readConfig's), `skip` the rules lint.ignore, lint.only
- * and lint.severity's off ones leave out: a section per group of rules lint runs, then the rules it does not.
- * meta.generated is true: lint --style-guide writes it, and --check holds the written file to it.
+ * The style guide doc for `config` (readConfig's, or null): a section per category with each rule on, a
+ * last section listing the rules off and why (lint.severity off, lint.ignore, lint.only, a key unset).
  */
-export function styleGuide(lint = {}, skip = new Set()) {
-  const blocks = [para("The team's writing rules, as portable-doc.json's lint section sets them. portable-doc lint --style-guide writes this doc, so change portable-doc.json and write it again rather than edit it.")];
-  for (const group of [...Object.keys(GROUPS), 'Other']) {
-    const rules = RULES.filter((r) => groupOf(r) === group && isOn(r, lint, skip));
-    if (rules.length) blocks.push(heading(2, group));
-    for (const r of rules) for (const b of ruleBlocks(r, lint)) blocks.push(b);
+export function styleGuide(config) {
+  const lint = config?.lint ?? {};
+  const out = offRules(new Set(lint.only ? RULES.filter((r) => !lint.only.includes(r)) : lint.ignore ?? []), lint.severity);
+  const off = RULES.map((rule) => ({ rule, why: offWhy(rule, lint, out) })).filter((r) => r.why);
+  const on = RULES.filter((rule) => !off.some((r) => r.rule === rule));
+  let blocks = [para(`Written by portable-doc lint --style-guide from portable-doc.json: ${on.length} rules on, ${off.length} off. Change the config, then run it again; lint --style-guide --check fails until you do.`)];
+  for (const category of CATEGORIES) {
+    const rules = on.filter((rule) => categoryOf(rule) === category);
+    if (rules.length) blocks = blocks.concat([heading(2, capital(category))], rules.flatMap((rule) => ruleBlocks(rule, lint)));
   }
-  const off = RULES.filter((r) => !isOn(r, lint, skip));
-  if (off.length) blocks.push(heading(2, 'Rules not in use'), para('lint leaves these out: off in lint.severity or lint.ignore, outside lint.only, or waiting for the setting they need.'), { type: 'list', ordered: false, items: off.map((r) => `${r}: ${LINT_RULES[r][0]}`) });
+  if (off.length) blocks.push(heading(2, 'Rules off'), { type: 'list', items: off.map((r) => ({ content: [text(`${r.rule}: ${r.why}`)] })) });
   return { title: 'Writing style', meta: { generated: true }, blocks };
 }
 
-function readOrNull(file) {
+// The -o file's text, or null when there is none yet.
+function written(file) {
   try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
+    return readUtf8(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
 }
 
-// The written guide is current when it parses to the same doc, however it is laid out.
-function sameJson(text, doc) {
+// Whether two JSON texts hold the same value, whatever their spacing; text that is not JSON is not the guide.
+function sameJson(a, b) {
   try {
-    return JSON.stringify(JSON.parse(text)) === JSON.stringify(doc);
+    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
   } catch {
     return false;
   }
 }
 
-/** --style-guide: print the guide, or write it to `output`; with `check`, write nothing and exit 1 when the file is missing or differs. */
-export function styleGuideRun(doc, output, check, io) {
-  if (output === undefined || output === '-') return io.stdout(jsonText(doc)), 0;
-  if (check) {
-    const text = readOrNull(output);
-    if (text !== null && sameJson(text, doc)) return 0;
-    io.stderr(`${shown(output)}: ${text === null ? 'missing' : 'out of date with portable-doc.json'}; run portable-doc lint --style-guide -o ${shown(output)}\n`);
-    return 1;
-  }
+const ASKS = ['styleGuide', 'output', 'check', 'configFile', 'configProfile'];
+
+/**
+ * lint --style-guide: print the guide, write it with -o, or with --check exit 1 when the -o file is not the
+ * guide portable-doc.json makes now (missing, or the config changed since), 0 when it is.
+ */
+export function styleGuideRun(opts, files, config, io) {
+  const other = Object.keys(opts).find((k) => !ASKS.includes(k));
+  if (files.length || other) throw new UsageError('--style-guide takes no file and no flag but -o, --check, --config and --config-profile');
+  if (opts.check && (opts.output === undefined || opts.output === '-')) throw new UsageError('--check compares the guide with the file -o names, so give -o <file>');
+  const text = jsonText(styleGuide(config));
+  if (opts.output === undefined || opts.output === '-') return io.stdout(text), 0;
+  const name = shown(path.relative('.', opts.output) || opts.output);
   try {
-    fs.writeFileSync(output, jsonText(doc));
+    if (opts.check) {
+      const now = written(opts.output);
+      if (now !== null && sameJson(now, text)) return io.stdout(`${name} is current with portable-doc.json\n`), 0;
+      io.stderr(`${name} ${now === null ? 'is not written yet' : 'is out of date with portable-doc.json'}; run portable-doc lint --style-guide -o ${name}\n`);
+      return 1;
+    }
+    writeFileGiven(opts.output, text);
   } catch (error) {
-    io.stderr(`portable-doc lint: ${shown(output)}: ${writeWords(error)}\n`);
+    io.stderr(`portable-doc lint: ${name}: ${writeWords(error)}\n`);
     return 2;
   }
   return 0;

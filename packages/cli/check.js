@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { insideFolder } from './inside-folder.js';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine, number, readWords } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
@@ -24,7 +25,7 @@ export const isFolder = (file) => {
 
 /**
  * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`,
+ * and symlinked folders are skipped, and so is a symlinked file whose real path leaves `folder`, and a file `skip(path)` holds. None found is a usage error naming `what`,
  * and so is a folder on the way that cannot be read, in plain words rather than the engine's.
  */
 export function filesUnder(folder, endings, what, skip = () => false) {
@@ -40,7 +41,7 @@ export function filesUnder(folder, endings, what, skip = () => false) {
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
-      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at))) && !skip(at)) found.push(at);
+      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at) && insideFolder(folder, at) !== null)) && !skip(at)) found.push(at);
     }
   };
   walk(folder);

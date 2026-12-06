@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { withinBudget } from './lib/cpu-budget.mjs';
+import { HEADROOM, MAX_SLOWDOWN, REFERENCE_MS, fitsBudget, referenceMs, runnerSlowdown, withinBudget } from './lib/cpu-budget.mjs';
 
 // Timing tests measure CPU time (scripts/lib/cpu-budget.mjs), never the wall clock: the
 // gate runs test files side by side, and on a loaded machine wall time measures the queue.
@@ -53,8 +53,29 @@ test('no test outside packages/editor reads the wall clock, except to stop a wai
   assert.deepEqual(found, [], `Fix: time with underBudget from scripts/lib/cpu-budget.mjs; mark a wait that only stops a hang with a "hang deadline" comment\n${found.join('\n')}`);
 });
 
-test('withinBudget fails exactly at the budget, not on time that rounds up to it', () => {
-  withinBudget(2, 1999);
-  withinBudget(2000, 1999600);
-  assert.throws(() => withinBudget(2, 2000), /2 ms of CPU, budget 2 ms/);
+test('withinBudget fails exactly at the budget times its headroom on a runner at its usual speed, not on time that rounds up to it', () => {
+  const usual = () => 1;
+  withinBudget(2, 2999, '', usual);
+  withinBudget(2000, 2999600, '', usual);
+  assert.throws(() => withinBudget(2, 3000, '', usual), /3 ms of CPU, budget 2 ms \(allowed 3 ms/);
+});
+
+test('past its headroom, a budget grows with the runner slowdown measured then, and only then', () => {
+  let asked = 0;
+  const twice = () => (asked++, 2);
+  withinBudget(100, 149_000, '', twice);
+  assert.equal(asked, 0, 'a run under the headroom measures nothing');
+  withinBudget(100, 299_000, '', twice);
+  assert.equal(asked, 1);
+  assert.throws(() => withinBudget(100, 300_000, 'slow', twice), /^AssertionError.*slow: 300 ms of CPU, budget 100 ms \(allowed 300 ms: 1\.5x headroom, runner slowdown 2\.00x\)/s);
+  assert.equal(fitsBudget(100, 300_000, twice), false);
+});
+
+test('the runner slowdown stays from 1 to MAX_SLOWDOWN, so a square still fails on the slowest runner', (t) => {
+  const now = referenceMs();
+  t.diagnostic(`reference work: ${now.toFixed(1)} ms of CPU (usual ${REFERENCE_MS} ms); slowdown ${Math.min(MAX_SLOWDOWN, Math.max(1, now / REFERENCE_MS)).toFixed(2)}x`);
+  const slowdown = runnerSlowdown();
+  assert.ok(slowdown >= 1 && slowdown <= MAX_SLOWDOWN, String(slowdown));
+  // No runner stretches a budget past five times it: a square on a hostile input costs tens to thousands of times.
+  assert.ok(HEADROOM * MAX_SLOWDOWN <= 5, `${HEADROOM * MAX_SLOWDOWN}`);
 });

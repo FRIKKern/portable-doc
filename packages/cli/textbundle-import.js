@@ -14,6 +14,7 @@ import { addresses } from './link-list.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
 import { ENTRY_CAP_MB, unzip } from './zip.js';
+import { entryWriter, writeFileGiven } from './inside-folder.js';
 
 export const isTextBundle = (file) => typeof file === 'string' && /\.(?:textbundle|textpack)[/\\]?$/i.test(file);
 
@@ -156,12 +157,13 @@ export function runTextBundle(file, output, opts, io) {
   const got = readTextBundle(file, { ids: opts.ids, stem: path.basename(output, path.extname(output)) });
   if (got.error) return fail(shown(file), { kind: 'read', message: got.error });
   let at = output;
+  // The doc at -o, as given; its assets beside it through entryWriter (inside-folder.js), never through a symlink out.
+  const write = entryWriter(path.dirname(path.resolve(output)));
   try {
-    fs.writeFileSync(output, jsonText(got.doc));
+    writeFileGiven(output, jsonText(got.doc));
     for (const asset of got.assets) {
-      at = path.join(path.dirname(output), asset.name);
-      fs.mkdirSync(path.dirname(at), { recursive: true });
-      fs.writeFileSync(at, asset.data);
+      at = path.join(path.dirname(output), String(asset.name));
+      write(asset.name, asset.data);
     }
   } catch (error) {
     return fail(shown(at), { kind: 'write', message: `cannot write: ${writeWords(error)}` }, { output: shown(output) });

@@ -107,7 +107,7 @@ const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
 /** The blocks whose body is their words, written with their marks and links. */
-const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
+const PROSE = new Set(['paragraph', 'ingress']);
 /** A block chat has no form for: its plain text, escaped, with no line that would open a fence. */
 const asText = (f, b) => f.esc(toPlainText({ meta: { lang: f.lang }, blocks: [b] }).trim()).replace(/```/g, 'ʼʼʼ');
 /** A block nested in a list item or callout, a fence written out in place. */
@@ -183,6 +183,20 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // An action (a button) as a link of its label, as Slack and Discord write links; its label alone when its address is not http, https or mailto.
+    case 'action': {
+      const label = plain(str(b.label));
+      const url = emailHref(str(b.href));
+      return url === null || label === '' ? f.esc(label) : f.link(f.url(url), f.esc(label));
+    }
+    // Columns one after the other, each block written as it is alone, so a card's action stays a link.
+    case 'columns': return asList(b.columns).flatMap((col) => asList(col)).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '').join('\n\n');
+    // A card as plain text writes it, but each action in it a link, as it is written alone.
+    case 'card': {
+      const slots = isMap(b.slots) ? b.slots : {};
+      const acts = asList(slots.action).map((c) => nestedText(block(f, c, depth + 1)));
+      return [asText(f, { ...b, slots: { ...slots, action: [] } }), ...acts].filter((k) => k !== '').join('\n\n');
+    }
     case 'heatmap': {
       // Its numbers as an aligned grid in a fence, a wide character two columns (heatmapTable, tableOut).
       const t = heatmapTable(b);
@@ -190,6 +204,12 @@ function block(f, b, depth = 0) {
       const lines = tableOut(t.head, t.body, false).split('\n').map(f.raw);
       return { fence: '', lines: t.turned ? [HEAT_TURNED, '', ...lines] : lines };
     }
+    // A kicker as an italic line above the heading it introduces.
+    case 'eyebrow': {
+      const text = inline(f, body(b)).trim();
+      return text === '' ? '' : f.italic(text);
+    }
+    // Any other block as plain text writes it: a badge as "[label: tone]" and its title.
     default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }

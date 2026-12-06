@@ -87,3 +87,23 @@ test('an unknown template lists the names; --set or --profile out of place is a 
   assert.match(cli('init', '--template', 'handbook', '--profile', 'strict').stderr, /leave out --profile/);
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+test('an existing package.json keeps its name, dependencies and scripts and gains docs:check and docs:publish, with or without --yes', () => {
+  for (const yes of [[], ['--yes']]) {
+    const { dir, cli, read } = folder();
+    const own = { name: 'acme', version: '1.0.0', dependencies: { left: '^1.0.0' }, scripts: { test: 'node --test', 'docs:check': 'ours' } };
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(own));
+    const r = cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', '--docs', 'my docs', '--json', ...yes);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).steps.find((s) => s.step === 'publish').done, 'wrote');
+    const pkg = read('package.json');
+    assert.equal(pkg.name, 'acme');
+    assert.equal(pkg.version, '1.0.0');
+    assert.deepEqual(pkg.dependencies, own.dependencies);
+    assert.equal(pkg.scripts.test, 'node --test');
+    assert.equal(pkg.scripts['docs:check'], yes.length ? 'portable-doc check "my docs"' : 'ours');
+    assert.equal(pkg.scripts['docs:publish'], 'portable-doc publish "my docs" --to mkdocs -o site');
+    const again = cli('init', '--template', 'docs-site', '--no-editor', '--no-hook', '--docs', 'my docs', '--json', ...yes);
+    assert.equal(JSON.parse(again.stdout).steps.find((s) => s.step === 'publish').done, 'skipped');
+  }
+});

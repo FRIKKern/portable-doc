@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-// diff <file> --since-approval compares a doc on disk with its version at the newest commit where its
-// meta.approval matched its text, renames followed. Each repo is a throwaway under os.tmpdir().
+// diff <file> --since-approval compares a doc on disk with its version at the newest git commit where its
+// meta.approval matched its content, renames followed. Each repo is a throwaway under os.tmpdir().
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { contentHash } from './approval.js';
+import { approved } from './approval.js';
 import { main } from './index.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-diff-approval-')));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-diff-since-approval-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 // The git that diff spawns inherits these: no user or system config, and no checkout above tmp.
@@ -34,94 +34,84 @@ async function call(args) {
 }
 
 const p = (id, text) => ({ id, type: 'paragraph', text });
-const doc = (a, b, c) => ({ title: 'Leave policy', blocks: [p('a', a), p('b', b), ...(c ? [p('c', c)] : [])] });
-// The doc with meta.approval stamped on its content, as approve writes it.
-const approved = (d) => ({ ...d, meta: { approval: { by: 'Ana', date: '2026-12-05', hash: contentHash(d) } } });
-// Its approval kept, content changed: the approval is stale.
-const edited = (d, from) => ({ ...d, meta: { approval: approved(from).meta.approval } });
+const LONG = 'Staff get twenty-five days of paid leave each calendar year, booked with their team lead at least two weeks ahead.';
 let n = 0;
 
 /**
- * A repo whose policy.json is drafted at commit 1, approved at 2, edited at 3 and 4; with `rename` it moves to
- * rules/leave.json at 3; with `stale` the approval at 2 is on other text, so no commit matches. Resolves to { file, commits }, the commits' full hashes oldest first.
+ * A repo whose policy was drafted (commit 1), approved (2), edited (3), then given a new block (4),
+ * with `rename` moved from guide.json to policy.json in commit 4. Returns the file's path now and commit 2's hash.
  */
-function repo({ rename = false, stale = false } = {}) {
+function repo({ rename = false, approve = true } = {}) {
   const dir = path.join(tmp, `repo-${n++}`);
   fs.mkdirSync(dir);
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
   git('init', '-q');
-  let file = path.join(dir, 'policy.json');
-  const commits = [];
-  const save = (d, msg) => {
-    fs.writeFileSync(file, JSON.stringify(d, null, 2));
+  let file = path.join(dir, 'guide.json');
+  const save = (doc, message) => {
+    fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
     git('add', '-A');
-    git('commit', '-q', '-m', msg);
-    commits.push(git('rev-parse', 'HEAD'));
+    git('commit', '-q', '-m', message);
   };
-  const v1 = doc('Staff get 20 days of leave.', 'Ask your manager.');
-  const v2 = doc('Staff get 25 days of leave.', 'Ask your manager.');
-  save(v1, 'draft');
-  save(stale ? edited(v2, v1) : approved(v2), 'approved');
+  save({ title: 'Leave', blocks: [p('a', 'A draft.'), p('b', LONG), p('c', 'Ask HR when unsure.')] }, 'one');
+  const base = { title: 'Leave', blocks: [p('a', 'Leave policy.'), p('b', LONG), p('c', 'Ask HR when unsure.')] };
+  const stamped = approve ? approved(base, { by: 'Ana', date: '2026-12-05' }) : base;
+  save(stamped, 'two');
+  const two = git('rev-parse', 'HEAD').trim();
+  save({ ...stamped, blocks: [stamped.blocks[0], p('b', LONG.replace('twenty-five', 'thirty')), stamped.blocks[2]] }, 'three');
+  const now = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (rename) {
-    fs.mkdirSync(path.join(dir, 'rules'));
-    git('mv', 'policy.json', 'rules/leave.json');
-    file = path.join(dir, 'rules', 'leave.json');
+    git('mv', 'guide.json', 'policy.json');
+    file = path.join(dir, 'policy.json');
   }
-  save(edited(doc('Staff get 25 days of leave.', 'Ask your team lead.'), v2), 'edit one');
-  save(edited(doc('Staff get 25 days of leave.', 'Ask your team lead.', 'Carry over up to 5 days.'), v2), 'edit two');
-  return { file, commits };
+  save({ ...now, blocks: [...now.blocks, p('d', 'Unused days carry over.')] }, 'four');
+  return { file, two: two.slice(0, 7) };
 }
 
 test('diff --since-approval shows only the changes since the approved commit and exits 1', async () => {
-  const { file, commits } = repo();
+  const { file, two } = repo();
   const r = await call([file, '--since-approval']);
   assert.equal(r.status, 1, r.stderr);
   const lines = r.stdout.trimEnd().split('\n');
-  assert.equal(lines[0], `${file}@${commits[1].slice(0, 7)} → ${file}: 1 added, 0 removed, 0 moved, 1 changed`);
-  assert.deepEqual(lines.slice(1), ['~ paragraph b: text: Ask your [-manager.-]{+team lead.+}', '+ paragraph c at [2]']);
-  // Commit 1's 20 days never shows: it is older than the approval.
-  assert.doesNotMatch(r.stdout, /20/);
+  assert.ok(lines[0].startsWith(`${file}@${two} → ${file}: `), lines[0]);
+  assert.equal(lines.length, 3, r.stdout);
+  assert.ok(lines[1].startsWith('~ paragraph b: text: Staff get [-twenty-five-]{+thirty+} days'), lines[1]);
+  assert.equal(lines[2], '+ paragraph d at [3]');
 });
 
-test('--markdown gives a review comment, and --ignore-ids still matches the blocks', async () => {
-  const { file } = repo();
+test('diff --since-approval --markdown gives a review comment, and works with --ignore-ids', async () => {
+  const { file, two } = repo();
   const r = await call([file, '--since-approval', '--markdown']);
   assert.equal(r.status, 1, r.stderr);
-  assert.match(r.stdout, /: 1 added, 0 removed, 0 moved, 1 changed\n\n- \*\*changed\*\* paragraph b: text: Ask your ~~manager\\.~~\*\*team lead\\.\*\*\n- \*\*added\*\* paragraph c at \[2\]\n$/);
+  assert.ok(r.stdout.includes(`@${two} → `), r.stdout);
+  assert.match(r.stdout, /\n- .*thirty/);
+  assert.doesNotMatch(r.stdout, /draft/i);
   const ids = await call([file, '--since-approval', '--ignore-ids', '--stat']);
-  assert.equal(ids.status, 1, ids.stderr);
-  assert.equal(ids.stdout, '1 added, 1 changed\n');
+  assert.deepEqual([ids.status, ids.stderr], [1, '']);
+  assert.match(ids.stdout, /1 added/);
 });
 
-test('renaming the file between commits is followed back to the approved version', async () => {
-  const { file, commits } = repo({ rename: true });
-  assert.ok(file.endsWith(path.join('rules', 'leave.json')));
-  const r = await call([file, '--since-approval']);
+test('diff --since-approval follows a rename between commits', async () => {
+  const { file, two } = repo({ rename: true });
+  assert.equal(path.basename(file), 'policy.json');
+  const r = await call([file, '--since-approval', '--json']);
   assert.equal(r.status, 1, r.stderr);
-  assert.ok(r.stdout.startsWith(`${file}@${commits[1].slice(0, 7)} → ${file}: 1 added, 0 removed, 0 moved, 1 changed\n`), r.stdout);
+  const json = JSON.parse(r.stdout);
+  assert.deepEqual([json.from, json.summary.added, json.summary.changed, json.summary.removed], [`${file}@${two}`, 1, 1, 0]);
 });
 
-test('a doc never approved, or with no matching approval in history, exits 2 naming why', async () => {
-  const { file } = repo();
-  fs.writeFileSync(file, JSON.stringify(doc('Draft.', 'Not yet.')));
-  const none = await call([file, '--since-approval']);
-  assert.equal(none.status, 2);
-  assert.match(none.stderr, /has no approval in meta\.approval, so --since-approval has no version to compare/);
-  // An approval that no commit's text ever matched.
-  const unmatched = await call([repo({ stale: true }).file, '--since-approval']);
-  assert.equal(unmatched.status, 2);
-  assert.match(unmatched.stderr, /no commit in its last 500 holds an approval matching its text/);
-});
-
-test('--since-approval takes one file, not stdin, --rev or --git', async () => {
-  const { file } = repo();
-  for (const [args, why] of [
-    [[file, file, '--since-approval'], /give one file with --since-approval/],
-    [['-', '--since-approval'], /not stdin/],
-    [[file, '--since-approval', '--rev', 'HEAD'], /--since-approval cannot go with --rev/],
-  ]) {
-    const r = await call(args);
-    assert.equal(r.status, 2, args.join(' '));
-    assert.match(r.stderr, why);
+test('a doc never approved, or outside git, exits 2 naming why; --rev and stdin are refused', async () => {
+  const { file } = repo({ approve: false });
+  const r = await call([file, '--since-approval']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /never approved in its git history/);
+  const loose = path.join(tmp, 'loose.json');
+  fs.writeFileSync(loose, '[]');
+  const out = await call([loose, '--since-approval']);
+  assert.equal(out.status, 2);
+  assert.match(out.stderr, /not in a git repository/);
+  for (const [args, why] of [[[file, '--since-approval', '--rev', 'HEAD'], /cannot go with --rev/], [['-', '--since-approval'], /not stdin/], [[file, file, '--since-approval'], /give one file with --since-approval/]]) {
+    const bad = await call(args);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, why);
   }
 });

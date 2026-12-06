@@ -1,0 +1,7 @@
+= Packing
+
+Pack /water/ before __noon__; see 'foldr' in "Data.List".
+
+* tent
+
+> main = pure ()
