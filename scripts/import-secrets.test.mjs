@@ -4,7 +4,8 @@
 // or notices, as written or URL-encoded, is a leak; so is a key or token redact finds there (redactDoc, the one
 // redaction path). A format is found from the registry (import-formats.js), so a new one is in this test the day its
 // file lands: it brings a fixture, or a line in as-written.json saying it keeps text as written and hides nothing.
-// A leak already known waits in KNOWN_LEAKS as a todo test, naming the task that fixes it; the fix turns it green.
+// A leak already known waits in KNOWN_LEAKS, naming the task that fixes it; its test asserts it still leaks, so the fix
+// turns that test red until the line is taken out.
 // Not covered: DokuWiki pages, read by a branch of commands/import.js with no row in the registry (words only).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,42 +21,16 @@ const AS_WRITTEN = JSON.parse(fs.readFileSync(path.join(dir, 'as-written.json'),
 const FIXTURES = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'planted.mjs' && f !== 'as-written.json').sort();
 
 // The leaks known today, by fixture and then planted secret: the task or reason each waits on. Take a line out when
-// its fix lands (a todo that passes says so in the run).
+// its fix lands (the run fails on a listed leak that no longer leaks).
 const KNOWN_LEAKS = {
-  'har.har': { 'plain-password': 'a text/plain body holding JSON keeps its password (task ffa32302)' },
-  'http.http': {
-    'query-token': 'a secret query parameter is kept in the URL (task 25b01656)',
-    'client-secret': 'a secret JSON body field is kept (task 25b01656)',
-  },
-  'makefile.mk': {
-    'github-token': 'a secret-named variable keeps its value (task 83ff2d39)',
-    'aws-key': 'a secret-named variable keeps its value (task 83ff2d39)',
-    password: 'a secret-named variable keeps its value (task 83ff2d39)',
-    'client-secret': 'a secret-named variable keeps its value (task 83ff2d39)',
-    'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
-  },
-  'makefile-just.just': {
-    'api-key': 'a secret-named variable keeps its value (task 83ff2d39)',
-    password: 'a secret-named variable keeps its value (task 83ff2d39)',
-    'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
-  },
+  'makefile.mk': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
+  'makefile-just.just': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
   'dotenv.env.example': {
     jwt: 'a JWT under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
     cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'composer.json': {
-    jwt: 'a script keeps an Authorization: Bearer value (task-569adab4a505d76c)',
-    'quoted-secret': 'a script keeps a quoted SECRET=value (task-569adab4a505d76c)',
-    'flag-password': 'a script keeps a --password <value> (task-569adab4a505d76c)',
-  },
-  'packagejson.json': {
-    jwt: 'a script keeps an Authorization: Bearer value (task-569adab4a505d76c)',
-    'npm-token': 'a script keeps an //registry/:_authToken= value (task-569adab4a505d76c)',
-    'quoted-secret': 'a script keeps a quoted SECRET=value (task-569adab4a505d76c)',
-    'flag-password': 'a script keeps a --password <value> (task-569adab4a505d76c)',
-  },
   'postman.postman_collection.json': {
     'raw-body-password': 'a raw body with no language keeps its JSON password (task-9243dd2ec71568f1)',
     'response-password': 'a saved response labelled text keeps its JSON password (task-9243dd2ec71568f1)',
@@ -114,19 +89,37 @@ for (const file of FIXTURES) {
     assert.equal(out().failure, undefined, `Fix: ${file} does not import: ${JSON.stringify(out().failure)}`);
   });
 
+  /** Whether the import's doc or notices hold this planted value, as written or encoded. */
+  const leaks = (value) => {
+    const written = JSON.stringify({ doc: out().doc, notices: out().notices });
+    return [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)].some((form) => written.includes(form));
+  };
+
   for (const [name, value] of planted) {
-    test(`${file}: the planted ${name} is not in the import`, { todo: known[name] }, () => {
-      const written = JSON.stringify({ doc: out().doc, notices: out().notices });
-      const forms = [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)];
-      assert.ok(!forms.some((form) => written.includes(form)), `Fix: ${row.id} must hide this ${name} where ${file} plants it (show it as (hidden)), as its help promises`);
+    if (Object.hasOwn(known, name)) continue;
+    test(`${file}: the planted ${name} is not in the import`, () => {
+      assert.ok(!leaks(value), `Fix: ${row.id} must hide this ${name} where ${file} plants it (show it as (hidden)), as its help promises`);
+    });
+  }
+
+  for (const [name, why] of Object.entries(known)) {
+    test(`${file}: the known leak of ${name} still leaks (${why})`, () => {
+      assert.ok(planted.some(([n]) => n === name), `Fix: KNOWN_LEAKS[${file}] names ${name}, which ${file} does not plant; take the line out`);
+      assert.ok(leaks(PLANTED[name]), `Fix: ${row.id} now hides the ${name} in ${file}; take its line out of KNOWN_LEAKS in scripts/import-secrets.test.mjs so the guard holds the fix`);
     });
   }
 
   const shaped = Object.keys(known).filter((name) => REDACT_SHAPED.has(name));
-  test(`${file}: redact finds no key or token in the import`, { todo: shaped.length ? `waits on the known leaks of ${shaped.join(', ')}` : undefined }, () => {
-    const secrets = redactDoc(out().doc).findings.filter((f) => f.kind === 'secret');
-    assert.deepEqual(secrets, [], `Fix: ${row.id} writes a key or token redact finds at these paths; hide it as the format hides its others`);
-  });
+  const secrets = () => redactDoc(out().doc).findings.filter((f) => f.kind === 'secret');
+  if (shaped.length) {
+    test(`${file}: redact still finds a key or token while it keeps the known leak of ${shaped.join(', ')}`, () => {
+      assert.notDeepEqual(secrets(), [], `Fix: redact finds no key or token in ${file} now; take ${shaped.join(', ')} out of KNOWN_LEAKS if it is hidden, else the guard has lost its redact check`);
+    });
+  } else {
+    test(`${file}: redact finds no key or token in the import`, () => {
+      assert.deepEqual(secrets(), [], `Fix: ${row.id} writes a key or token redact finds at these paths; hide it as the format hides its others`);
+    });
+  }
 }
 
 test('the fixtures name each planted secret they mean to, and the known leaks name planted ones', () => {
