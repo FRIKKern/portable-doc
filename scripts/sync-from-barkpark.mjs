@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { makeDocSchema } from '../packages/cli/doc-schema.js';
+import { jsonText } from '../packages/cli/json.js';
 import { draw } from './lib/heatmap.mjs';
 import { BARKPARK_EDITOR, copyEditor, editorErrors, editorHashes, prefixed } from './lib/editor.mjs';
-import { BARKPARK_PACK, BARKPARK_REPO, PACK_DIRS, checkPack, diff, hashes, stampId } from './lib/pack.mjs';
+import { BARKPARK_PACK, BARKPARK_REPO, PACK_DIRS, VSCODE_SCHEMA, checkPack, diff, hashes, sha256, stampId } from './lib/pack.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -16,6 +18,8 @@ if (positionals.length !== 1) {
   process.exit(2);
 }
 
+// Barkpark's license, recorded in SOURCE.json for THIRD-PARTY.md (scripts/third-party.test.mjs holds the two equal).
+const LICENSE = 'Apache-2.0';
 const barkpark = positionals[0];
 const source = path.join(barkpark, BARKPARK_PACK);
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -26,7 +30,14 @@ if (sourceErrors.length) {
 }
 
 const commit = execFileSync('git', ['-C', barkpark, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const all = () => ({ ...hashes(root), ...prefixed(editorHashes(root)) });
+const schemaFile = path.join(root, VSCODE_SCHEMA);
+const blockSchema = JSON.parse(fs.readFileSync(path.join(source, 'spec/blocks.schema.json'), 'utf8'));
+const schema = Buffer.from(jsonText(makeDocSchema(blockSchema)));
+const all = () => ({
+  ...hashes(root),
+  ...prefixed(editorHashes(root)),
+  ...(fs.existsSync(schemaFile) && { [VSCODE_SCHEMA]: sha256(schemaFile) }),
+});
 const before = { stamp: stampId(root), files: all() };
 for (const dir of PACK_DIRS) {
   fs.rmSync(path.join(root, dir), { recursive: true, force: true });
@@ -34,7 +45,11 @@ for (const dir of PACK_DIRS) {
 }
 const editor = copyEditor(barkpark, root);
 const files = hashes(root);
-fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, files, editor }, null, 2)}\n`);
+fs.writeFileSync(path.join(root, 'SOURCE.json'), `${JSON.stringify({ repo: BARKPARK_REPO, commit, path: BARKPARK_PACK, license: LICENSE, files, editor }, null, 2)}\n`);
+if (!fs.existsSync(schemaFile) || !fs.readFileSync(schemaFile).equals(schema)) {
+  fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
+  fs.writeFileSync(schemaFile, schema);
+}
 
 const after = stampId(root);
 const d = diff(before.files, all());
