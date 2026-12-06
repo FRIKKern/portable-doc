@@ -169,6 +169,7 @@ export function hideShellSecrets(line, depth = 0) {
   let shell = false; // a shell named in this command
   let lastName = '';
   let resetNext = false;
+  const scrubbed = new Set(); // words the last rule already read for pairs and URLs
   for (let k = 0; k < words.length; k++) {
     if (resetNext) (command = ''), (seen = new Set()), (shell = false), (resetNext = false);
     const w = words[k];
@@ -297,11 +298,13 @@ export function hideShellSecrets(line, depth = 0) {
       // Pairs anywhere in a word (a connection string, a ?api_key= query, -o a,password=X) and a URL's user and password.
       const shown = urlCredentials(v.includes('=') ? hidePairs(v) : v);
       if (shown !== v) set(k, shown);
+      scrubbed.add(k);
     }
   }
   // Every word, whatever rule judged it, is scrubbed last for what any value can hold: a JWT after a flag's =, a
   // URL's user and password, and secret pairs inside it (--proxy=http://u:X@h, -Dapp.url=jdbc:x://u:X@h, -Dapp.jwt=eyJ..).
   for (let k = 0; k < words.length; k++) {
+    if (scrubbed.has(k)) continue;
     const before = replace.has(k) ? replace.get(k) : words[k].value;
     if (before === HIDDEN || !(before.includes('=') || before.includes('//') || before.includes('eyJ'))) continue;
     const after = scrub(before);
