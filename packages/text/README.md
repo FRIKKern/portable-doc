@@ -329,8 +329,10 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `texinfo` | a Texinfo manual with a node and a menu for each heading, to build with makeinfo into Info, HTML or PDF | `.texi` | `writers/texinfo.js` | no | yes |
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
+| `moinmoin` | MoinMoin 1.9 wiki text | `.moin` | `writers/moinmoin.js` | no | yes |
 | `vimwiki` | a VimWiki page to browse and edit in Vim, with %title, = headings =, [[links]] and {{images}} | `.vimwiki` | `writers/vimwiki.js` | no | no |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
+| `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
 | `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
 | `slack` | Slack mrkdwn chat messages, each under 4000 characters, as a JSON list | `.json` | `writers/slack.js` | no | yes |
@@ -1819,6 +1821,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `insomnia` | Insomnia export (v4) | `.insomnia`, `.json` | `formats/insomnia.js` | yes |
 | `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
+| `openrpc` | OpenRPC document | `.openrpc`, `.json` | `formats/openrpc.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
@@ -1857,7 +1860,11 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
 | `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
 | `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
+| `editorconfig` | EditorConfig file | `.editorconfig` | `formats/editorconfig.js` | yes |
 | `pyrequirements` | pip requirements file | `.in` | `formats/pyrequirements.js` | yes |
+| `csproj` | .NET project file | `.csproj`, `.fsproj`, `.vbproj` | `formats/csproj.js` | yes |
+| `gomod` | Go module file | `.mod` | `formats/gomod.js` | yes |
+| `securitytxt` | security.txt (RFC 9116) | `.securitytxt` | `formats/securitytxt.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
 | `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
@@ -1880,6 +1887,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `avro` | Avro schema | `.avsc` | `formats/avro.js` | yes |
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
+| `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices
