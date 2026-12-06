@@ -53,11 +53,9 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
-- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
-- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **Last week** · 1 change
-- **Last month** · 99 changes, 101 milestones closed
+- **Yesterday** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
+- **Last week** · 1517 changes
+- **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
