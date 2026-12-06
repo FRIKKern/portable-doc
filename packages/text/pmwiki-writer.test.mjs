@@ -112,6 +112,6 @@ test('the registry row writes the body without (:title:); keeps hold this one wr
   assert.equal(toPmWiki([h(9, 'Deep')]), '!!!!!! Deep\n');
   assert.equal(toPmWiki([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), "* One\\\\\n'''Inner'''\n");
   assert.equal(toPmWiki([{ type: 'image', src: 'https://example.com/a b.png', alt: 'Map' }]), "https://example.com/a%20b.png\\\\\n''Map''\n");
-  // A callout inside another keeps its label but not a second >> << block, which PmWiki cannot nest.
-  assert.equal(toPmWiki([{ type: 'callout', tone: 'danger', title: 'Out', slots: { body: [{ type: 'callout', tone: 'info', title: 'In' }] } }]), ">>danger<<\n'''Danger — Out'''\n\n'''Info — In'''\n>><<\n");
+  // A callout inside another is written as it is alone, its own >> << block in the outer one's.
+  assert.equal(toPmWiki([{ type: 'callout', tone: 'danger', title: 'Out', slots: { body: [{ type: 'callout', tone: 'info', title: 'In' }] } }]), ">>danger<<\n'''Danger — Out'''\n\n>>info<<\n'''Info — In'''\n>><<\n>><<\n");
 });

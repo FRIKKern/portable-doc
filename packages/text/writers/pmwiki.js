@@ -177,10 +177,11 @@ function list(b, c, ordered, marks = '') {
 // -> before each line; a quote's source on a — line last.
 const indented = (s) => s.split('\n').filter((l) => l.trim() !== '').map((l) => `->${l.trim()}`).join('\n');
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => indented(join([para(inline(body(b))), cite ? `— ${esc(oneLine(cite), false)}` : ''], '\n'));
-// >>tone<< … >><< (a class the wiki's skin may style), the label and title in bold first; inside another block, without the wrapper.
+// >>tone<< … >><< (a class the wiki's skin may style), the label and title in bold first; at the top and in
+// another callout's body (so a callout shows the same there as alone), else without the wrapper.
 function callout(b, c) {
-  const inside = join([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]);
-  return inside === '' || c.depth > 0 ? inside : `>>${calloutTone(b.tone)}<<\n${inside}\n>><<`;
+  const inside = join([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1, inCallout: true }))]);
+  return inside === '' || (c.depth > 0 && c.inCallout !== true) ? inside : `>>${calloutTone(b.tone)}<<\n${inside}\n>><<`;
 }
 
 // [@ … @], the source as written but for a @] that would end it, spaced; PmWiki's code has no language.
@@ -258,7 +259,9 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+|\s+$/g, '');
+    // Only a callout right in a callout's body is wrapped; the blocks under another block are not.
+    const here = c.inCallout === true && type !== 'callout' ? { ...c, inCallout: false } : c;
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, here).replace(/^\n+|\s+$/g, '');
   } catch {
     return '';
   }
