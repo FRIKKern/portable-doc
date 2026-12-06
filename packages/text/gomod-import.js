@@ -150,7 +150,7 @@ export function fromGoMod(text, limits, { title } = {}) {
     table('Replace', 1, ['Module', 'Version', 'Replacement', 'Replacement version', 'Note'], replaces, (r) => [
       code(hide(r.path)),
       t(r.version),
-      LOCAL.test(r.to) ? t(r.to) : code(hide(r.to)),
+      LOCAL.test(r.to) ? t(r.to) : code(r.to),
       t(r.toVersion),
       t(r.note),
     ]) &&
