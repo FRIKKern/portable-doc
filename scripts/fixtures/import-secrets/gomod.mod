@@ -2,6 +2,5 @@ module example.com/app
 
 go 1.22
 
-require example.com/lib v1.2.3
-
-replace example.com/private => https://deploy:@@password@@@git.example.com/private v1.0.0
+// Mirror: https://deploy:@@password@@@proxy.example.com/go
+require example.com/lib v1.2.3 // GOPROXY_TOKEN=@@github-token@@
