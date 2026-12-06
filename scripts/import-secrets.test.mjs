@@ -73,10 +73,6 @@ const KNOWN_LEAKS = {
     'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
     'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
   },
-  'systemd.service': {
-    cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
-    'query-token': 'an Exec line keeps a --token argument; found by this guard, no task yet',
-  },
 };
 
 const ids = new Set(INPUT_FORMATS.map((row) => row.id));
