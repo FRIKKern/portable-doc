@@ -15,7 +15,7 @@ const SECRET_PART = ['password', 'passwd', 'passphrase', 'secret', 'apikey', 'cr
 const NOT_A_VALUE = new Set(['file', 'path', 'dir', 'stdin', 'env', 'name', 'id', 'length', 'type', 'prompt', 'helper', 'command', 'cmd']);
 const PASS_THROUGH = new Set(['pass-through', 'passthrough', 'bypass', 'cache-key', 'sort-key', 'partition-key', 'primary-key', 'routing-key', 'hash-key', 'range-key']);
 // An environment name whose value is a secret.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|AUTH(?!ORS?(?:$|_))|COOKIE|SESSION|SESSID|CREDENTIAL|PRIVATE|(?:^|_)SID(?:$|_)|(?:^|_)PAT(?:$|_)/i;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|AUTH(?!ORS?(?:$|_))|COOKIE|SESSION|SESSID|CREDENTIAL|PRIVATE|SID(?:$|_)|(?:^|_)PAT(?:$|_)/i;
 // A header whose value is a secret.
 const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|passw|auth/i;
 // Commands whose -p is a flag of its own, never a password (mkdir -p, cp -p, ssh -p 2222, docker -p 8080:80), unless a
@@ -55,6 +55,8 @@ export function secretFlag(name) {
 export const secretName = (name) => SECRET_NAME.test(name);
 
 const isWordChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_' || c === '-';
+// What may not come right before a JWT: a letter, digit or _ (a - may: -eyJ... after a flag).
+const isNameChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_';
 
 /**
  * Whether `s` holds a JWT (a JWS: three base64url parts, the first two starting eyJ; or a JWE: five parts, the first
@@ -63,7 +65,7 @@ const isWordChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c
  */
 export function holdsJwt(s) {
   for (let i = s.indexOf('eyJ'); i !== -1; ) {
-    if (i === 0 || !isWordChar(s[i - 1])) {
+    if (i === 0 || !isNameChar(s[i - 1])) {
       // Read the dotted run from here once: its parts and where it ends.
       const parts = [];
       let start = i;
@@ -365,19 +367,32 @@ function header(value) {
 }
 
 /**
- * `word` with each URL's user and password (scheme://user:password@host) hidden: from each //, the last @ before the
- * host's first / ? or # ends the user part (so a raw @ in the password is hidden too). Each character is read once.
+ * `word` with each URL's user and password (scheme://user:password@host) hidden. From each //, to the end of its
+ * word: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path); with none
+ * there, the last @ does when a : comes before that first / (a password holding / # ? , or @). Each character is read
+ * once per //.
  */
 export function urlCredentials(word) {
   let out = '';
   let at = 0;
   for (let i = word.indexOf('//'); i !== -1; ) {
-    let j = i + 2;
+    let firstSlash = -1;
+    let atBeforeSlash = -1;
     let lastAt = -1;
-    for (; j < word.length && word[j] !== '/' && word[j] !== '?' && word[j] !== '#'; j++) if (word[j] === '@') lastAt = j;
-    if (lastAt > i + 2) {
+    let colonBeforeSlash = false;
+    let j = i + 2;
+    for (; j < word.length && word[j] !== ' ' && word[j] !== '\t' && word[j] !== '\n'; j++) {
+      const c = word[j];
+      if (c === '/' && firstSlash === -1) firstSlash = j;
+      else if (c === '@') {
+        lastAt = j;
+        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
+    }
+    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    if (end > i + 2) {
       out += word.slice(at, i + 2) + HIDDEN;
-      at = lastAt;
+      at = end;
     }
     i = word.indexOf('//', Math.max(j, i + 2));
   }
@@ -390,13 +405,14 @@ export function urlCredentials(word) {
  */
 export function hideValueSecrets(value) {
   let hidden = 0;
-  const text = value.replace(/[^,\s]+/g, (part) => {
+  // URL credentials first, over the whole value, so a password holding , is not split before it is read.
+  const urls = urlCredentials(value);
+  if (urls !== value) hidden++;
+  const text = urls.replace(/[^,\s]+/g, (part) => {
     const eq = part.search(/[=:]/);
     if (eq > 0 && part[eq] === '=' && secretName(part.slice(0, eq))) return hidden++, `${part.slice(0, eq + 1)}${HIDDEN}`;
     if (holdsJwt(part)) return hidden++, HIDDEN;
-    const url = urlCredentials(part);
-    if (url !== part) hidden++;
-    return url;
+    return part;
   });
   return { text, hidden };
 }

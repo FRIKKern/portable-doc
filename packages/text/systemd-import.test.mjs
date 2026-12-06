@@ -159,6 +159,14 @@ test('every word is scrubbed last: a URL password or JWT after any flag or -D, a
   for (const kept of ['grep -P x f && xargs -P 4 cmd && wget -P /dir u', '`ada`']) assert.ok(json.includes(kept.replace(/`/g, '')), kept);
 });
 
+test('a URL password holding # ? , or /, a token as the URL user with a later @ in the path, a JWT after -, and SID names are hidden', () => {
+  const jwt = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.T7xsig';
+  const text = `[Unit]\nDocumentation=https://u:T4x#x@h/d\n\n[Service]\nExecStart=/usr/bin/app --db https://u:T1x#x@h/db --db=redis://:T2x?x@h -${jwt} https://u:pa/T10x@h\nExecStartPre=/usr/bin/go get https://ghp_T9x@github.com/org/mod@main https://h/x@y\nEnvironment=REDIS_URL=redis://:T3x#x@h GSID=T8x\n\n[Socket]\nListenStream=https://u:T5x,y@h\n`;
+  const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
+  for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 10]) assert.ok(!json.includes(`T${n}x`), `T${n}x`);
+  assert.ok(json.includes('github.com/org/mod@main') && json.includes('https://h/x@y'));
+});
+
 test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
   const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
