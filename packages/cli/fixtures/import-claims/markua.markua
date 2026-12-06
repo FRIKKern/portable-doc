@@ -1,0 +1,13 @@
+{class: part}
+# Part One
+
+## Packing
+
+Pack *water* before noon.{i: "water"}
+
+W> Check the weather first.
+
+{title: "list.txt"}
+```
+tent
+```
