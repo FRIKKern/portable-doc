@@ -1,4 +1,10 @@
 {"name": "acme-app", "version": "1.0.0", "description": "The app.",
- "scripts": {"deploy": "NPM_TOKEN=@@github-token@@ npm publish", "sync": "curl https://deploy:@@password@@@api.example.com/sync"},
+ "scripts": {
+  "deploy": "NPM_TOKEN=@@github-token@@ npm publish",
+  "sync": "curl https://deploy:@@password@@@api.example.com/sync",
+  "hook": "curl -H \"Authorization: Bearer @@jwt@@\" https://example.com/hook",
+  "login": "npm config set //registry.npmjs.org/:_authToken=@@npm-token@@",
+  "seed": "env \"API_SECRET=@@quoted-secret@@\" node seed.js",
+  "db": "psql --password @@flag-password@@ -h db.example.com"},
  "dependencies": {"lib": "git+https://deploy:@@dsn-password@@@git.example.com/lib.git"},
  "config": {"api_key": "@@api-key@@"}}

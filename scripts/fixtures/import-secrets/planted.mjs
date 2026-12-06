@@ -13,6 +13,12 @@ export const PLANTED = {
   password: join('Planted', 'Guard', 'Passw0rd1'),
   'plain-password': join('Planted', 'Guard', 'PlainBodyPass1'),
   'tap-password': join('Planted', 'Guard', 'TapPass1'),
+  'npm-token': join('npm', '_', 'PlantedGuardNpmToken', '0'.repeat(15), '1'),
+  'quoted-secret': join('Planted', 'Guard', 'QuotedSecret1'),
+  'flag-password': join('Planted', 'Guard', 'FlagPass1'),
+  'raw-body-password': join('Planted', 'Guard', 'RawBodyPass1'),
+  'response-password': join('Planted', 'Guard', 'ResponsePass1'),
+  'variable-url-password': join('Planted', 'Guard', 'VarUrlPass1'),
   cookie: join('Planted', 'Guard', 'Cookie1'),
   'dsn-password': join('Planted', 'Guard', 'DsnPass1'),
   // base64 of planted:PlantedGuardBasic1, an Authorization: Basic value.
