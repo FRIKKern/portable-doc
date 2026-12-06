@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `import file.docx -o doc.json`: a Word file (Office Open XML) as a doc. word/document.xml is read with
 // styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
-// and document.xml.rels (links, images); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
+// notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -133,7 +134,10 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
         if (piece !== null) out.pieces.push({ ...own, text: piece });
         else if (['drawing', 'pict', 'object', 'AlternateContent'].includes(k)) media(k === 'AlternateContent' ? c.children[0] ?? c : c, out);
-        else if (/^(?:footnote|endnote|comment)Reference$/.test(k)) ctx.drop('a footnote, endnote or comment');
+        else if (k === 'footnoteReference' || k === 'endnoteReference') {
+          if (ctx.ref) out.pieces.push({ ...around, text: ctx.ref(k === 'footnoteReference' ? 'footnote' : 'endnote', attr(c, 'id')) });
+          else ctx.drop('a note reference inside a footnote or endnote');
+        } else if (k === 'commentReference') ctx.drop('a comment');
       }
     } else if (name === 'hyperlink') {
       const rel = ctx.rels.get(attr(n, 'id'));
@@ -295,6 +299,72 @@ function body(nodes, ctx) {
   }
 }
 
+// A reference's stand-in while the body is read: its kind's letter and its place among that kind's references.
+// Footnotes are numbered before endnotes, so the numbers are known only once the whole body is read.
+const REF = /\uE001([fe])(\d+)\uE002/gu;
+
+// Pieces with the whitespace at their start and end taken off (a note's text starts after its own number and a space).
+function trimmed(pieces) {
+  const out = pieces.map((x) => ({ ...x }));
+  while (out.length && !out[0].text.trimStart()) out.shift();
+  while (out.length && !out.at(-1).text.trimEnd()) out.pop();
+  if (out.length) {
+    out[0].text = out[0].text.trimStart();
+    out.at(-1).text = out.at(-1).text.trimEnd();
+  }
+  return out;
+}
+
+// The referenced notes of `kind` (footnote or endnote) in reading order, each { text, content }: its paragraphs'
+// words with their marks and links, the part's own rels for its links. null for a reference whose note is missing.
+function readNotes(kind, ids, ctx, text) {
+  const xml = text(`word/${kind}s.xml`);
+  const byId = new Map();
+  // Word's separator and continuation notes are the line above the notes, no note of the doc's.
+  for (const n of xml === undefined ? [] : kids(parseXml(xml), kind)) if (!/separator|continuation/i.test(attr(n, 'type') ?? '')) byId.set(attr(n, 'id'), n);
+  const nctx = { ...ctx, rels: readRels(text(`word/_rels/${kind}s.xml.rels`)), ref: null };
+  return ids.map((id) => {
+    const note = byId.get(id);
+    if (!note) return null;
+    const content = [];
+    const words = [];
+    for (const p of nearest(note, 'p')) {
+      const got = inlineOf(p.children, nctx);
+      if (got.pictures.length) ctx.drop('an image in a footnote or endnote');
+      if (got.boxes.length) ctx.drop('a text box in a footnote or endnote');
+      const pieces = trimmed(got.pieces);
+      if (!pieces.length) continue;
+      if (content.length) content.push({ type: 'text', value: '\n' });
+      content.push(...inline(pieces));
+      words.push(pieces.map((x) => x.text).join('').replace(/\s+/g, ' '));
+    }
+    return { text: words.join(' '), content };
+  });
+}
+
+// Each text node under `value` (and its title) with the references' stand-ins written `swap` gives; read with a stack, not recursion.
+function swapRefs(value, swap) {
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) stack.push(...v);
+    else if (v && typeof v === 'object') {
+      if (v.type === 'text' && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
+      else stack.push(...Object.values(v));
+    }
+  }
+}
+
+function readRels(xml) {
+  const rels = new Map();
+  for (const r of find(parseXml(xml ?? '<Relationships/>'), 'Relationship')) {
+    const external = attr(r, 'TargetMode') === 'External';
+    const target = attr(r, 'Target') ?? '';
+    rels.set(attr(r, 'Id'), { external, target, file: external ? undefined : target.startsWith('/') ? target.slice(1) : path.posix.normalize(`word/${target}`) });
+  }
+  return rels;
+}
+
 /**
  * Word file `bytes` as { doc, notices, pictures } or { error }: pictures [{ name, data }] the embedded images,
  * each named `<stem>-images/<file>` and pointed at by its image block. Notices name, by kind and count, what was left out.
@@ -309,24 +379,40 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
   if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
   const dropped = new Map();
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
-  let part = 'word/document.xml';
+  // Each kind's referenced note ids in reading order; a reference is a stand-in until its number is known.
+  const refs = { footnote: new Map(), endnote: new Map() };
+  const ref = (kind, id) => {
+    if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
+    return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
+  };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  let part = 'word/_rels/document.xml.rels';
+  const notes = [];
+  const numbers = { f: [], e: [] };
   try {
-    ctx.rels = new Map();
-    for (const r of find(parseXml(text('word/_rels/document.xml.rels') ?? '<Relationships/>'), 'Relationship')) {
-      const external = attr(r, 'TargetMode') === 'External';
-      const target = attr(r, 'Target') ?? '';
-      ctx.rels.set(attr(r, 'Id'), { external, target, file: external ? undefined : target.startsWith('/') ? target.slice(1) : path.posix.normalize(`word/${target}`) });
-    }
+    ctx.rels = readRels(text(part));
     part = 'word/styles.xml';
     ctx.styles = readStyles(text(part));
     part = 'word/numbering.xml';
     ctx.nums = readNumbering(text(part));
     part = 'word/document.xml';
     body(child(parseXml(text(part)), 'body')?.children ?? [], ctx);
+    // Footnotes first, then endnotes, each in reading order; a reference whose note is missing is left out.
+    for (const kind of ['footnote', 'endnote']) {
+      part = `word/${kind}s.xml`;
+      for (const note of refs[kind].size ? readNotes(kind, [...refs[kind].keys()], ctx, text) : []) {
+        if (note) notes.push(note);
+        else ctx.drop(`a ${kind} reference whose note is missing`);
+        numbers[kind[0]].push(note ? notes.length : null);
+      }
+    }
   } catch (error) {
     return { error: `${part}: ${error.message}` };
   }
+  const swap = (m, k, i) => (numbers[k][i] ? `[${numbers[k][i]}]` : '');
+  swapRefs(ctx.blocks, swap);
+  if (notes.length) ctx.blocks.push({ type: 'footnote', notes });
+  if (ctx.title !== undefined) ctx.title = ctx.title.replace(REF, swap).replace(/\s+/g, ' ').trim();
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
   const { title, ...meta } = readCore(text('docProps/core.xml'));
   const named = ctx.title ?? title;

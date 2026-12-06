@@ -880,10 +880,12 @@ style is the doc's \`title\`, \`Heading 1\` to \`Heading 6\` (by name, else
 outline level) its headings, numbered and bulleted paragraphs nested lists with
 their start number, tables lists of rows (a row marked to repeat as a header
 row is the head), hyperlinks links, and bold, italic, strikethrough and
-monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
+monospace-font runs marks. Footnotes and endnotes are [n] markers where their
+references stood, the notes, footnotes first, in one footnote block at the end
+with their marks and links. Embedded png, jpeg, gif and webp images are written
 beside the doc as \`report-images/<file>\`, each an image block with its size
 and its description as alt. Other content keeps its words; what is left out (a
-link within the document, a footnote, a linked image) is one \`docx_left_out\`
+link within the document, a comment, a linked image) is one \`docx_left_out\`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
 An Excel workbook imports as one table, \`import book.xlsx -o book.json\`: its
