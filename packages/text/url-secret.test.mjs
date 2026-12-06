@@ -35,7 +35,18 @@ test('urlPasswords gives where each password sits, and leaves one already hidden
   assert.equal(hideUrlPassword(hideUrlPassword(s)), hideUrlPassword(s));
 });
 
+test('a password holding / # ? or @, a query or ; pair password, a token used as the user and each URL of a list are hidden', () => {
+  assert.equal(hideUrlPassword(`postgres://app:pa/${PASS}@h/db`), 'postgres://app:(hidden)@h/db');
+  assert.equal(hideUrlPassword(`postgres://app:pa#${PASS}@h/db redis://:pa?${PASS}@h`), 'postgres://app:(hidden)@h/db redis://:(hidden)@h');
+  assert.equal(hideUrlPassword(`jdbc:postgresql://h/db?user=app&password=${PASS}&ssl=true`), 'jdbc:postgresql://h/db?user=app&password=(hidden)&ssl=true');
+  assert.equal(hideUrlPassword(`jdbc:sqlserver://h;user=a;password=${PASS};db=x`), 'jdbc:sqlserver://h;user=a;password=(hidden);db=x');
+  assert.equal(hideUrlPassword(`postgres://app:x@h/db?password=${PASS}`), 'postgres://app:(hidden)@h/db?password=(hidden)');
+  assert.equal(hideUrlPassword(`https://ghp_${PASS}0000000000@github.com/org/mod@main`), 'https://(hidden)@github.com/org/mod@main');
+  assert.equal(hideUrlPassword(`https://u:${PASS}@h1,https://u:${PASS}@h2|direct`), 'https://u:(hidden)@h1,https://u:(hidden)@h2|direct');
+  assert.equal(hideUrlPassword('see https://example.com/?page=2 and https://h/x@y'), 'see https://example.com/?page=2 and https://h/x@y');
+});
+
 test('a long run of schemes and colons is read in linear time', () => {
   const MB = 1024 * 1024;
-  for (const text of ['a://'.repeat(MB / 4), `x://${'u:'.repeat(MB / 2)}`, `${'a'.repeat(MB)}://${'b@'.repeat(MB / 2)}`]) underBudget(1000, () => hideUrlPassword(text));
+  for (const text of ['a://'.repeat(MB / 4), `x://${'u:'.repeat(MB / 2)}`, `${'a'.repeat(MB)}://${'b@'.repeat(MB / 2)}`, 'a://u:p/x,'.repeat(MB / 10), '?password='.repeat(MB / 10), ';a=b'.repeat(MB / 4)]) underBudget(1000, () => hideUrlPassword(text));
 });

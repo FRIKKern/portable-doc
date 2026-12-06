@@ -1,39 +1,77 @@
 // SPDX-License-Identifier: Apache-2.0
-// The password in a URL's user part (scheme://user:password@host…, any scheme: postgres, mysql, redis, mongodb+srv,
-// amqp, https, …): found by urlPasswords and shown as (hidden) by hideUrlPassword, the user, host, port, path and
-// query kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
-// Linear in the text: each "://" is looked at once and the walk goes on from the end of its host part.
+// The secrets in a URL: its user part's password (scheme://user:password@host, any scheme), a token used as the user
+// (https://TOKEN@host), and a secret query or ;-pair value (?password=x, &token=x, jdbc:...;password=x;). Found by
+// urlPasswords as spans and shown as (hidden) by hideUrlPassword; the user name, host, port, path and other pairs are
+// kept as written. The one masker: the importers and redact (packages/cli/commands/redact.js) use it.
+// Linear in the text: from each ://, the walk reads to the end of its word or to the next // (the next URL of a list
+// joined by , or |), so each character is read once; the pair pass reads each word once.
 
 const SCHEME = /[A-Za-z0-9+.-]/;
-// A host part ends at the path, query or fragment, or at a character a written URL does not hold.
-const AUTHORITY_END = /[/?#\s"'`<>\\]/;
+// Where a URL's word ends: white space, a quote or a character a written URL does not hold.
+const WORD_END = /[\s"'`<>\\]/;
 // A password already shown hidden, by these importers or by redact: not one to find again.
 const SHOWN_HIDDEN = /^(?:\(hidden\)|\[redacted [a-z]+\])$/;
+// A query or ;-separated pair whose name holds a secret word, and its value.
+const PAIR = /([?&;])([A-Za-z_][\w.-]{0,64})=([^&;#\s"'`<>\\]*)/g;
+const SECRET_PAIR = /pass(?:word|wd)?$|^pwd$|secret|token|api_?key|^key$|^auth$|credential/i;
 
-/** The passwords in the URLs of `text`: [{ start, end }], in order, each the characters between user: and @; one shown hidden already is left out. */
+/** The secret spans of the URLs in `text`: [{ start, end }], in order, not overlapping; one shown hidden already is left out. */
 export function urlPasswords(text) {
   const spans = [];
   if (typeof text !== 'string') return spans;
-  let from = 0;
-  for (let at = text.indexOf('://'); at !== -1; at = text.indexOf('://', from)) {
+  for (let at = text.indexOf('://'); at !== -1; ) {
     let s = at;
     while (s > 0 && SCHEME.test(text[s - 1])) s--;
     while (s < at && !/[A-Za-z]/.test(text[s])) s++;
-    let end = at + 3;
-    while (end < text.length && !AUTHORITY_END.test(text[end])) end++;
-    from = Math.max(end, at + 3);
-    if (s === at) continue;
-    // The user part ends at the last @ of the host part; a password is after its first :.
-    const authority = text.slice(at + 3, end);
-    const userEnd = authority.lastIndexOf('@');
-    const colon = authority.indexOf(':');
-    if (userEnd === -1 || colon === -1 || colon >= userEnd - 1 || SHOWN_HIDDEN.test(authority.slice(colon + 1, userEnd))) continue;
-    spans.push({ start: at + 3 + colon + 1, end: at + 3 + userEnd });
+    // Read the rest of the URL's word once: the host part's first /, the first @ before it, the last @, and a :.
+    let firstSlash = -1;
+    let atBeforeSlash = -1;
+    let lastAt = -1;
+    let colonBeforeSlash = -1;
+    let j = at + 3;
+    for (; j < text.length && !WORD_END.test(text[j]) && !(text[j] === '/' && text[j + 1] === '/'); j++) {
+      const c = text[j];
+      if (c === '/' && firstSlash === -1) firstSlash = j;
+      else if (c === '@') {
+        lastAt = j;
+        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1 && colonBeforeSlash === -1) colonBeforeSlash = j;
+    }
+    // The user part ends at the first @ before the host's first / (https://TOKEN@host/mod@v1 keeps its path); with
+    // none there, at the last @ when a : comes before that / (a password holding / # ? or @).
+    const userEnd = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash !== -1 ? lastAt : -1;
+    if (s !== at && userEnd > at + 3) {
+      const colon = text.indexOf(':', at + 3);
+      // The password after user:, or the whole user part when it has no : and reads as a token (a digit and 8 or more
+      // characters, or 20 or more: https://ghp_...@github.com), not a plain name (amqp://guest@host).
+      const user = text.slice(at + 3, userEnd);
+      const start = colon !== -1 && colon < userEnd ? colon + 1 : (user.length >= 8 && /\d/.test(user)) || user.length >= 20 ? at + 3 : userEnd;
+      if (start < userEnd && !SHOWN_HIDDEN.test(text.slice(start, userEnd))) spans.push({ start, end: userEnd });
+    }
+    // The next URL: its :// starts one before the // the walk stopped at.
+    const next = text.indexOf('://', Math.max(j - 1, at + 3));
+    at = next;
   }
-  return spans;
+  // Secret query and ;-pair values anywhere (?password=x, &token=x, jdbc:...;password=x;), outside the spans above.
+  PAIR.lastIndex = 0;
+  const pairs = [];
+  for (let m; (m = PAIR.exec(text)); ) {
+    if (!m[3] || !SECRET_PAIR.test(m[2]) || SHOWN_HIDDEN.test(m[3])) continue;
+    const start = m.index + 1 + m[2].length + 1;
+    pairs.push({ start, end: start + m[3].length });
+  }
+  if (!pairs.length) return spans;
+  // Merge the two ordered lists, dropping a pair inside a user-part span.
+  const all = [];
+  for (let a = 0, b = 0; a < spans.length || b < pairs.length; ) {
+    const take = b >= pairs.length || (a < spans.length && spans[a].start <= pairs[b].start) ? spans[a++] : pairs[b++];
+    if (all.length && take.start < all.at(-1).end) continue;
+    all.push(take);
+  }
+  return all;
 }
 
-/** `text` with the password of each URL in it shown as (hidden): scheme://user:(hidden)@host…; a URL with no password is unchanged. */
+/** `text` with each URL secret shown as (hidden): scheme://user:(hidden)@host…, ?password=(hidden); a URL with none is unchanged. */
 export function hideUrlPassword(text) {
   if (typeof text !== 'string') return text;
   let out = '';
