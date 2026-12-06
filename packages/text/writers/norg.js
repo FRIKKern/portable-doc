@@ -277,6 +277,10 @@ const HANDLERS = {
   table: (b) => table(b),
   footnote: (b, c) => (b === c.notesBlock ? '' : noteLines(notesOf(b))),
   divider: () => '___',
+  // An action as a link of its label; a card as its plain text with each action a link, as written alone.
+  action: (b) => para(link(str(b.href), str(b.label))),
+  card: (b, c) => join([fallback({ ...b, slots: { ...(isMap(b.slots) ? b.slots : {}), action: [] } }), ...asList(isMap(b.slots) ? b.slots.action : []).map((k) => block(k, { ...c, depth: c.depth + 1 }))]),
+  columns: (b, c) => join(asList(b.columns).flatMap((col) => asList(col)).map((k) => block(k, { ...c, depth: c.depth + 1 }))),
 };
 
 function block(b, c) {
