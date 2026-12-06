@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The Command line page's example runs: for each command, the first `$ npx portable-doc ...` line
 // of its README section, run through the CLI's own main() in-process at build time, in a fresh
-// copy of a small synthetic sample folder in a temp dir, with colours off and no network. The
-// page shows the command and what it printed (stdout and stderr, in order), cut at MAX_LINES lines
-// with a note. A command whose example needs git, a terminal or a long-running session, or that
+// copy of a small synthetic sample folder in a temp dir, with colours off, no network and the site's
+// fixed day as today (docs-site-clock.mjs). The page shows the command and what it printed (stdout
+// and stderr, in order), cut at MAX_LINES lines with a note. A command whose example needs git, a terminal or a long-running session, or that
 // has no example line, shows its usage only and says why (NO_RUN). The build is synchronous and
 // main() answers with a promise, so generate-docs-site.mjs runs this file as a child and puts the
 // rows it prints under each command's heading (insertRuns).
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../../packages/cli/index.js';
 import { loadCommands } from '../../packages/cli/registry.js';
+import { withSiteClock } from './docs-site-clock.mjs';
 
 export const MAX_LINES = 30;
 
@@ -123,7 +124,7 @@ export async function runExample(argv) {
     delete process.env.PORTABLE_DOC_WEBHOOK;
     const write = (text) => { output += text; };
     const refuse = () => Promise.reject(new Error('no network while the docs site builds'));
-    const code = await main(argv, { stdout: write, stderr: write, readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false, fetch: refuse });
+    const code = await withSiteClock(() => main(argv, { stdout: write, stderr: write, readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false, fetch: refuse }));
     for (const own of new Set([fs.realpathSync(dir), dir])) output = output.split(own).join('.');
     return { output: output.replace(/\n+$/, ''), code };
   } finally {

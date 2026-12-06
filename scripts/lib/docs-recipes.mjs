@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The docs site's Recipes page: short task-first walk-throughs from docs/recipes/recipes.json, each a
 // goal and its commands in order. They run when the site is built, through the CLI's own main() in a
-// fresh copy of the recipe's sample folder (docs/recipes/<id>/), colours off and nothing fetched, so the
-// page shows what each command prints. A step names its exit code (`exit`, default 0) and lines its
-// output must hold (`shows`); one that exits otherwise, prints otherwise or throws fails the build,
-// naming the recipe. A step with `mcp` runs the MCP server's bin with those arguments (its config
+// fresh copy of the recipe's sample folder (docs/recipes/<id>/), colours off, nothing fetched and the
+// site's fixed day as today (docs-site-clock.mjs), so the page shows what each command prints. A step
+// names its exit code (`exit`, default 0) and lines its output must hold (`shows`); one that exits
+// otherwise, prints otherwise or throws fails the build, naming the recipe. A step with `mcp` runs the MCP server's bin with those arguments (its config
 // lines; no server starts). main() answers with a promise and the build is synchronous, so writeRecipes
 // runs this file as a child, as the Command line page's examples run.
 import { spawnSync } from 'node:child_process';
@@ -14,6 +14,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../../packages/cli/index.js';
 import { cut } from './docs-cli-examples.mjs';
+import { withSiteClock } from './docs-site-clock.mjs';
+import { siteEnv } from './docs-site-env.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const RECIPES_DIR = path.join(root, 'docs', 'recipes');
@@ -41,7 +43,7 @@ async function runStep(step) {
   let output = '';
   const write = (text) => { output += text; };
   const refuse = () => Promise.reject(new Error('no network while the docs site builds'));
-  const code = await main(argvOf(step.run), { stdout: write, stderr: write, readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false, fetch: refuse });
+  const code = await withSiteClock(() => main(argvOf(step.run), { stdout: write, stderr: write, readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false, fetch: refuse }));
   return { line: `$ portable-doc ${step.run}`, output, code };
 }
 
@@ -92,7 +94,7 @@ export function recipesBody(recipes, runs) {
 
 /** Runs every recipe of `dir` in a child, writes recipes.html into `staging` with the site's `page` layout and returns its manifest entry. */
 export function writeRecipes(staging, page, stamp, dir = RECIPES_DIR) {
-  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), dir], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), dir], { cwd: root, env: siteEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (child.status !== 0) throw new Error((child.stderr || child.error?.message || `recipes exited ${child.status}`).trim().split('\n').at(-1));
   const recipes = readRecipes(dir);
   fs.writeFileSync(path.join(staging, 'recipes.html'), page('Recipes', stamp, recipesBody(recipes, JSON.parse(child.stdout))));

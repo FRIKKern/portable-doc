@@ -23,6 +23,7 @@ import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { writeRecipes } from './lib/docs-recipes.mjs';
 import { writeManual } from './lib/docs-manual.mjs';
 import { writeWritingStyle } from './lib/docs-writing-style.mjs';
+import { siteEnv } from './lib/docs-site-env.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -118,7 +119,7 @@ export function codesBody(markdown, codes, broken = []) {
 // The MCP page's tool examples, one real call and reply per tool (scripts/lib/docs-mcp-examples.mjs).
 // Three tools answer with a promise and the build is synchronous, so the examples run in a child.
 function mcpExamples() {
-  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-mcp-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-mcp-examples.mjs')], { cwd: root, env: siteEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (run.status !== 0) throw new Error(`MCP examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
   return run.stdout;
 }
@@ -126,7 +127,7 @@ function mcpExamples() {
 // The Command line page's example runs, one per command (scripts/lib/docs-cli-examples.mjs): main()
 // answers with a promise and the build is synchronous, so they run in a child, as the MCP examples do.
 function cliRuns() {
-  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-cli-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-cli-examples.mjs')], { cwd: root, env: siteEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (run.status !== 0) throw new Error(`CLI examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
   return JSON.parse(run.stdout);
 }
@@ -276,9 +277,9 @@ export function describeType(node) {
 
 function reportsInOrder() {
   const directory = path.join(root, 'conformance');
-  const reports = fs.readdirSync(directory).filter((file) => file.endsWith('.json')).map((file) => JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8')));
+  const reports = fs.readdirSync(directory).filter((file) => file.endsWith('.json')).sort().map((file) => JSON.parse(fs.readFileSync(path.join(directory, file), 'utf8')));
   const rank = (report) => (report.reference ? 0 : report.compare === 'dom' ? 1 : 2);
-  return reports.sort((a, b) => rank(a) - rank(b) || a.renderer.localeCompare(b.renderer));
+  return reports.sort((a, b) => rank(a) - rank(b) || a.renderer.localeCompare(b.renderer, 'en'));
 }
 
 // The playground's menu holds one example per golden, `block-<type>` (playground/examples.mjs).
@@ -303,7 +304,7 @@ function neighbourLinks(previous, next) {
 }
 
 // The field names a block page's Fields table lists, in its order; the index's finder matches them too.
-const fieldNames = (definition) => Object.keys(definition.properties ?? {}).filter((name) => name !== 'type').sort((a, b) => a.localeCompare(b));
+const fieldNames = (definition) => Object.keys(definition.properties ?? {}).filter((name) => name !== 'type').sort((a, b) => a.localeCompare(b, 'en'));
 
 function blockPage(type, definition, spellings, golden, reports, stamp, { previous = null, next = null } = {}) {
   const required = new Set(definition.required ?? []);
@@ -356,7 +357,7 @@ function conformancePage(pages, reports, stamp) {
   return page('Conformance', stamp, body, { head: conformanceCss });
 }
 
-const spellingsOf = (aliases, type) => Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b));
+const spellingsOf = (aliases, type) => Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b, 'en'));
 
 // The finder's pure match: a type whose name or other spelling holds the letters comes first with no field;
 // then a type with a field name holding them, with that field. Case-insensitive; an empty query keeps every type.
@@ -443,7 +444,21 @@ function writeBlockPages(staging, stamp) {
   return { pages, css, section: `<h2 id="blocks">Block types</h2><p>${pages.length} types, one page each, from <code>spec/blocks.schema.json</code>, the goldens and the conformance reports.</p><p><a href="conformance.html">Conformance of every renderer</a>: all types and renderers in one table.</p>${finder}<div id="block-list">${cards}</div>${findScript}` };
 }
 
-export function generateDocsSite(output = defaultOutput) {
+// Builds the site in UTC whatever the machine's zone (its children run in siteEnv too), so a date the
+// build formats reads the same on every machine; the caller's zone is put back after.
+export function generateDocsSite(output = defaultOutput, options = {}) {
+  const zone = process.env.TZ;
+  process.env.TZ = 'UTC';
+  try {
+    return buildSite(output, options);
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+}
+
+// `playground: false` leaves out the playground page and its bundle, to save time in
+// scripts/docs-site-deterministic.test.mjs, which builds the site three times.
+function buildSite(output, { playground: withPlayground = true } = {}) {
   const out = safeOutput(output);
   const stamp = sha256(path.join(root, 'goldens', 'stamp.json'));
   const source = JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8'));
@@ -482,7 +497,7 @@ export function generateDocsSite(output = defaultOutput) {
     }).join('');
     const fixtureCards = variants.map(([id, label]) => `<article class="card"><h3>${escapeHtml(label)}</h3><p>Exact synced HTML snapshot. Barkpark-local assets are inventoried in the build manifest.</p><a href="fixtures/${id}.html" download>Download HTML snapshot</a></article>`).join('\n');
     const blockPages = writeBlockPages(staging, stamp);
-    const playground = writePlayground(staging, { page, stamp });
+    const playground = withPlayground ? writePlayground(staging, { page, stamp }) : null;
     const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="lede"><a href="recipes.html">Recipes</a>: start from a task, such as gating a pull request on new problems or moving a Notion export into docs, and see each command with what it prints.</p><p class="lede"><a href="manual.html">The whole manual on one page</a>: the spec, command line, MCP server, lint rules, formats and recipes in order under one contents list, to read offline or print to PDF.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
