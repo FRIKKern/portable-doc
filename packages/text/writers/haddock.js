@@ -197,7 +197,7 @@ function table(b, caption = '') {
   const { head, cells, n } = parts;
   if (n === 0) return '';
   const rows = [...(head.length ? [head] : []), ...cells].map((r) => Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? '')))));
-  const widths = Array.from({ length: n }, (_, j) => Math.max(1, ...rows.map((r) => [...r[j]].length)));
+  const widths = Array.from({ length: n }, (_, j) => rows.reduce((m, r) => Math.max(m, [...r[j]].length), 1));
   const rule = (ch) => `+${widths.map((w) => ch.repeat(w + 2)).join('+')}+`;
   const row = (r) => `|${r.map((s, j) => ` ${s}${' '.repeat(widths[j] - [...s].length)} `).join('|')}|`;
   const out = [rule('-')];
@@ -231,6 +231,14 @@ const HANDLERS = {
   table: (b) => table(b),
   footnote: (b) => asList(b.notes).map((note, i) => `[${i + 1}] ${isMap(note) && nonblank(note.text) ? esc(oneLine(note.text), 'piece') : '—'}`).join('\n\n'),
   divider: () => '',
+  // An action as a <url words> link; a card's and columns' blocks each written as it is alone, so a link in them stays one.
+  action: (b) => para(link(str(b.href), str(b.label))),
+  card: (b, c) => {
+    const slot = (name) => (isMap(b.slots) ? asList(b.slots[name]) : []);
+    const media = slot('media').map((el) => (isMap(el) && !('type' in el) ? { ...el, type: 'image' } : el));
+    return join([...media, ...slot('title'), ...slot('body'), ...slot('action')].map((k) => block(k, { ...c, depth: c.depth + 1 })));
+  },
+  columns: (b, c) => join(asList(b.columns).flatMap((col) => asList(col)).map((k) => block(k, { ...c, depth: c.depth + 1 }))),
 };
 
 function block(b, c) {
