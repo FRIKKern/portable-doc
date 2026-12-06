@@ -72,12 +72,12 @@ test('a secret key holding an object, array or literal, an escaped key, a form-e
   const item = [
     { name: 'r', request: { method: 'POST', url: { raw: '{{base}}/x#access_token=frag-s3cret&a=1', query: [{ key: 'db', value: 'jdbc:postgresql://u:query-s3cret@h/db' }] }, header: [{ key: 'X-Up', value: 'DB=postgres://u:header-s3cret@h' }], body: { mode: 'raw', raw: '{"auth": {"user": "a", "pass": "obj-s3cret"}, "api_keys": ["arr-s3cret"], "token": null, "p\\u0061ssword": "esc-s3cret", "name": "ok"}' } }, response: [{ name: 'R', code: 200, _postman_previewlanguage: 'text', body: `${'x'.repeat(4080)}", "token": "cut-s3cret-value"}` }] },
     { name: 'f', request: { method: 'POST', url: { raw: 'h/y' }, body: { mode: 'urlencoded', urlencoded: [{ key: 'dsn', value: '{{proto}}://u:form-s3cret@h' }] } } },
-    { name: 'u', request: { method: 'POST', url: { raw: 'h/z' }, body: { mode: 'raw', raw: 'user=ada&password=raw-form-s3cret' } } },
+    { name: 'u', request: { method: 'POST', url: { raw: 'h/z' }, body: { mode: 'raw', raw: 'password=raw-form-s3cret&user={{u}}' } } },
   ];
   const json = JSON.stringify(fromPostman(collection(item)).doc);
   for (const secret of ['frag-s3cret', 'query-s3cret', 'header-s3cret', 'obj-s3cret', 'arr-s3cret', 'esc-s3cret', 'cut-s3cret', 'form-s3cret', 'raw-form-s3cret']) assert.ok(!json.includes(secret), secret);
   assert.match(json, /\\"name\\": \\"ok\\"/);
-  assert.match(json, /user=ada&password=\(hidden\)/);
+  assert.match(json, /password=\(hidden\)&user=\{\{u\}\}/);
 });
 
 test('{ } < > in the text stay text, and a long saved response is cut at 4 KB', () => {

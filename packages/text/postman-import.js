@@ -27,7 +27,8 @@ const LANG = [[/json/i, 'json'], [/graphql/i, 'graphql'], [/html/i, 'html'], [/x
 // A JSON key (at most 256 characters, so a run of quotes is never scanned twice) and the colon after it.
 const JSON_KEY = /"((?:[^"\\\n]|\\.){0,256})"(\s*:\s*)/g;
 // A URL's user and password: after any scheme (jdbc:postgresql:, {{proto}}:) or a bare //, anywhere in the text.
-const URL_CREDENTIALS = /((?:[a-z][\w+.-]*:|\{\{[^{}\s]{0,64}\}\}:)?\/\/)[^\s/?#@'"]+@/gi;
+// The scheme and the user part are bounded, so a long run of letters is never scanned from each of its starts.
+const URL_CREDENTIALS = /((?:[a-z][\w+.-]{0,31}:|\{\{[^{}\s]{0,64}\}\}:)?\/\/)[^\s/?#@'"]{1,256}@/gi;
 // A query, fragment or form pair: after ? & # ; or the start of a form body.
 const QUERY_PAIR = /([?&#;])([^=&#;\s]*)=([^&#;\s]*)/g;
 
@@ -134,10 +135,10 @@ export function fromPostman(text, limits, { title } = {}) {
     return out + s.slice(from);
   };
   const hideUrl = (url) => url.replace(URL_CREDENTIALS, `$1${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
-  // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (no { or <) read as pairs.
+  // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
   const hideBody = (s) => {
     const json = hideUrl(hideJson(s));
-    return /[{<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
+    return /^\s*[{[<]/.test(s) ? json : hideUrl(`&${json}`).slice(1);
   };
   function markdown(value) {
     const md = isObject(value) ? str(value.content) : str(value);
@@ -228,7 +229,7 @@ export function fromPostman(text, limits, { title } = {}) {
       const hidden = hideBody(full);
       const shown = hidden.length > EXAMPLE_CUT ? `${hidden.slice(0, EXAMPLE_CUT)}\n...` : hidden;
       blocks.push(code(shown, lang));
-      if (full.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
+      if (hidden.length > EXAMPLE_CUT) blocks.push(para(`Cut at 4 KB of ${numberText(full.length)} characters.`));
     }
   }
 
