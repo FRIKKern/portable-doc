@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 10 changes · import reads a JSON Schema (.jsonschema, or a .json whose $schema names json-schema.org): the title and description, a fields table with type, required, default, allowed values and description, nested objects as dotted names, oneOf/anyOf/allOf lists, examples as json code, and each $defs or definitions entry as its own heading and table ([#2815](https://github.com/FRIKKern/portable-doc/pull/2815))
+- **Today** · 18 changes · import reads a Terraform module's .tf file (HCL) as a module reference doc: requirements, variables and outputs as tables A to Z (no output value shown), resources and data sources as type.name, module calls with their source; locals and provider blocks left out with one notice each ([#2827](https://github.com/FRIKKern/portable-doc/pull/2827))
 - **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
 - **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
