@@ -1,0 +1,3 @@
+requests==2.31.0
+flask>=3.0 ; python_version >= "3.9"
+-r base.in

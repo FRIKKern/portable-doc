@@ -1817,6 +1817,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
+| `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
 | `chat-export` | ChatGPT or Claude conversation export | `.json` | `../cli/import-formats/chat-export.js` | no |
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
@@ -1847,6 +1848,9 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `terraform` | Terraform module | `.tf` | `formats/terraform.js` | yes |
 | `dotenv` | dotenv example file | `.env` | `formats/dotenv.js` | yes |
 | `http` | HTTP request file | `.http`, `.rest` | `formats/http.js` | yes |
+| `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
+| `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
+| `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
 | `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
