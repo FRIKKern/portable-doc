@@ -332,6 +332,11 @@ function code(pre) {
 
 // A <figure> of one picture and its <figcaption> as a figure block; any other figure reads as its parts.
 function figure(node, ctx) {
+  const solid = node.children.filter((c) => typeof c !== 'string' || !blank(c));
+  if (solid.length === 2 && solid[0].name === 'blockquote' && solid[1].name === 'figcaption') {
+    const said = quote(solid[0], solid[1]);
+    if (said.length) return said;
+  }
   const imgs = findAll(node, 'img');
   const caption = findAll(node, 'figcaption')[0];
   const rest = { name: '#rest', children: node.children.filter((c) => c !== caption) };
@@ -339,6 +344,19 @@ function figure(node, ctx) {
   if (!child) return flow(node.children, ctx);
   const said = caption ? words(caption) : '';
   return [{ type: 'figure', child, ...(said ? { caption: said } : {}) }];
+}
+
+// A <blockquote> with its source: its cite="" address (safeUrl) as cite, and the words of a last
+// <footer> or <figcaption> in it, or of the <figure>'s caption, as attribution, the leading dash gone.
+function quote(node, caption) {
+  const solid = node.children.filter((c) => typeof c !== 'string' || !blank(c));
+  const last = solid.at(-1);
+  const foot = caption ?? (typeof last === 'object' && (last.name === 'footer' || last.name === 'figcaption') ? last : null);
+  const inner = content(node.children.filter((c) => c !== foot));
+  const cite = safeUrl(node.attrs.get('cite'));
+  const attribution = foot ? words(foot).replace(/^[\s\-\u2010-\u2015]+/, '') : '';
+  if (!inner.length) return [];
+  return [{ type: 'blockquote', content: inner, ...(cite === null ? {} : { cite }), ...(attribution ? { attribution } : {}) }];
 }
 
 // A <table> as the Markdown import reads a raw one (table-import.js), from its source: head row,
@@ -455,10 +473,8 @@ function flow(nodes, ctx) {
       }
     } else if (name === 'p') add(out, paragraph(node.children, ctx, node.at));
     else if (LISTS.has(name)) add(out, list(node, ctx));
-    else if (name === 'blockquote') {
-      const inner = content(node.children);
-      if (inner.length) out.push({ type: 'blockquote', content: inner });
-    } else if (name === 'pre') add(out, code(node));
+    else if (name === 'blockquote') add(out, quote(node));
+    else if (name === 'pre') add(out, code(node));
     else if (name === 'hr') out.push({ type: 'divider' });
     else if (name === 'figure') add(out, figure(node, ctx));
     else if (name === 'table') add(out, table(node, ctx));
