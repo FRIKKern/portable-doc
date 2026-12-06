@@ -31,7 +31,7 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
-// `s` as tokens [kind, value]: s string, y symbol, n number, w true/false/nil, k a key (key: or "key":),
+// Exported for the Podfile reader (podfile-import.js). `s` as tokens [kind, value]: s string, y symbol, n number, w true/false/nil, k a key (key: or "key":),
 // p one of , [ ] { } =>, # the comment after. null for anything else: Ruby this does not read. One pass.
 export function tokens(s) {
   const out = [];
