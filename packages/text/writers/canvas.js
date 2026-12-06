@@ -41,7 +41,9 @@ function eachMap(x, visit) {
 
 /** A card's Markdown: its heading and blocks, cut past MAX_TEXT characters with … and a note. */
 function cardText(heading, blocks) {
-  const text = [heading ? toMarkdown([heading]) : '', toMarkdown(blocks)].map((s) => s.trim()).filter(Boolean).join('\n\n');
+  // An empty code block has no words, and its bare fence would make a card of nothing.
+  const said = blocks.filter((b) => !(b.type === 'code' && toPlainText([b]).trim() === ''));
+  const text = [heading ? toMarkdown([heading]) : '', toMarkdown(said)].map((s) => s.trim()).filter(Boolean).join('\n\n');
   if (text.length <= MAX_TEXT) return text;
   const cut = text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, '');
   return `${cut.trimEnd()}…\n\n${CUT}`;
