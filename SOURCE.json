@@ -2,6 +2,7 @@
   "repo": "FRIKKern/barkpark",
   "commit": "a2522e44ea7be1f45810a57f1097cab668e1beb8",
   "path": "api/priv/portable_doc",
+  "license": "Apache-2.0",
   "files": {
     "spec/blocks.schema.json": "4a9882f13e1ae8bc198764eb9160ef5951216b9bfccb30d66b6d5971b0542333",
     "goldens/blocks/action.golden.json": "5bde37b1cb3fd5ff82ee0efca094f3c365faf9ce42a7adfb818936bf9dcdbc9f",

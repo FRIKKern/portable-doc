@@ -1,6 +1,9 @@
 {
   "repository": "https://github.com/FRIKKern/barkpark",
+  "repo": "FRIKKern/barkpark",
   "commit": "c4e8f9adeb6cc86a15b7dd7f84903abbbce77f05",
+  "path": "api/assets/paper-editor",
+  "license": "Apache-2.0",
   "sources": [
     {
       "path": "api/assets/paper-editor/src/reader-code.js",
