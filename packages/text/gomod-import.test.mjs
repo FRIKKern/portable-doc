@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromGoMod reads a go.mod file (gomod-import.js): the module path as the title, its deprecation as a callout,
+// a facts table, direct and indirect requires sorted by path, replace (a local path as text, never read),
+// exclude and retract; credentials and secret-named values hidden; { } < > kept as text; and hostile inputs
+// cut by the import's one work meter in under a second.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { formatOf } from '../cli/import-formats.js';
+import { HIDDEN, fromGoMod } from './gomod-import.js';
+
+const FILE = `// Deprecated: use example.com/app/v2 instead.
+module example.com/app
+
+go 1.22.1
+
+toolchain go1.23.4
+
+godebug (
+	default=go1.21
+	API_KEY=abc123secret
+)
+
+require golang.org/x/text v0.14.0
+
+require (
+	// Errors with stacks.
+	github.com/pkg/errors v0.9.1
+	example.com/zeta v1.2.3 // pinned for the CLI
+	github.com/davecgh/go-spew v1.1.1 // indirect
+	golang.org/x/sys v0.15.0 // indirect; via x/text
+)
+
+replace example.com/zeta v1.2.3 => example.com/zeta-fork v1.2.4
+
+replace (
+	example.com/lib => ../lib // work in progress
+	example.com/old => "https://bob:hunter2@git.example.com/old"
+)
+
+exclude golang.org/x/net v0.0.1
+
+retract (
+	v1.0.0 // published by mistake
+	[v1.1.0, v1.1.9] // broken builds
+)
+`;
+
+const words = (nodes) => nodes.map((n) => (n.type === 'code' ? `\`${n.value}\`` : n.value)).join('');
+const short = (b) =>
+  b.type === 'heading'
+    ? `${'#'.repeat(b.level)} ${words(b.content)}`
+    : b.type === 'table'
+      ? [b.head, ...b.rows].map((r) => r.map(words).join(' | '))
+      : b.type === 'list'
+        ? b.items.map((i) => `- ${words(i.content)}`)
+        : b.type === 'callout'
+          ? `[${b.tone}: ${b.title}] ${words(b.content)}`
+          : words(b.content);
+
+test('a go.mod imports to a callout, facts, direct and indirect requires, replace, exclude and retract; secrets hidden and no file read', () => {
+  const { doc, notices } = fromGoMod(FILE, undefined, { title: 'go.mod' });
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.title, 'example.com/app');
+  assert.deepEqual(doc.blocks.map(short), [
+    '[warning: Deprecated] use example.com/app/v2 instead.',
+    ['Field | Value', 'Module | `example.com/app`', 'Go | `1.22.1`', 'Toolchain | `go1.23.4`', 'Godebug | `default=go1.21`', `Godebug | \`API_KEY=${HIDDEN}\``],
+    '# Requires',
+    '## Direct',
+    ['Module | Version | Note', '`example.com/zeta` | v1.2.3 | pinned for the CLI', '`github.com/pkg/errors` | v0.9.1 | Errors with stacks.', '`golang.org/x/text` | v0.14.0 | '],
+    '## Indirect',
+    ['Module | Version | Note', '`github.com/davecgh/go-spew` | v1.1.1 | ', '`golang.org/x/sys` | v0.15.0 | via x/text'],
+    '# Replace',
+    [
+      'Module | Version | Replacement | Replacement version | Note',
+      '`example.com/zeta` | v1.2.3 | `example.com/zeta-fork` | v1.2.4 | ',
+      '`example.com/lib` |  | ../lib |  | work in progress',
+      `\`example.com/old\` |  | \`https://${HIDDEN}@git.example.com/old\` |  | `,
+    ],
+    '# Exclude',
+    ['Module | Version | Note', '`golang.org/x/net` | v0.0.1 | '],
+    '# Retract',
+    ['- `v1.0.0` — published by mistake', '- `[v1.1.0, v1.1.9]` — broken builds'],
+  ]);
+  const local = doc.blocks.find((b) => b.type === 'table' && b.head.length === 5).rows[1][2];
+  assert.deepEqual(local, [{ type: 'text', value: '../lib' }]);
+  const all = JSON.stringify(doc);
+  for (const secret of ['abc123secret', 'bob', 'hunter2']) assert.equal(all.includes(secret), false, secret);
+  assert.deepEqual(notices, []);
+  // The reader reads no file and fetches nothing: it has no way to.
+  const source = fs.readFileSync(new URL('./gomod-import.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from\s+['"]node:|\bfetch\(|\brequire\(|import\(/);
+  // Import picks it by .mod; with no module line the file name is the title.
+  assert.equal(formatOf('go.mod', FILE)?.id, 'gomod');
+  assert.equal(formatOf('go.mod', 'go 1.22\n').read('go 1.22\n', { name: 'svc/go.mod' }).doc.title, 'go.mod');
+});
+
+test('{ } < > in paths, versions and comments stay text', () => {
+  const text = '// Deprecated: <script>alert(1)</script> {{ x }}\nmodule "ex.com/<b>{x}"\nrequire ex.com/a v1<i> // {{ note }} <i>\n';
+  const { doc } = fromGoMod(text);
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.title, 'ex.com/<b>{x}');
+  assert.deepEqual(doc.blocks.map(short), [
+    '[warning: Deprecated] <script>alert(1)</script> {{ x }}',
+    ['Field | Value', 'Module | `ex.com/<b>{x}`'],
+    '# Requires',
+    '## Direct',
+    ['Module | Version | Note', '`ex.com/a` | v1<i> | {{ note }} <i>'],
+  ]);
+  const inline = doc.blocks.flatMap((b) => (b.type === 'table' ? [...b.head, ...b.rows].flat(2) : b.content));
+  assert.ok(inline.every((n) => n.type === 'text' || n.type === 'code'));
+});
+
+test('100,000 require lines, an unclosed ( block of 1 MB and a 5 MB comment end with the budget notice, each under 1 s', () => {
+  const CASES = {
+    requires: 'module ex.com/m\n' + 'require example.com/some/module v1.2.3 // indirect\n'.repeat(100_000),
+    unclosed: `module ex.com/m\nrequire (\n${'\texample.com/m v1.0.0\n'.repeat(50_000)}`,
+    comment: `module ex.com/m\n// ${'x/'.repeat(2_500_000)}\nrequire ex.com/a v1\n`,
+  };
+  assert.ok(CASES.unclosed.length > 1_000_000 && CASES.comment.length > 5_000_000);
+  for (const [name, text] of Object.entries(CASES)) {
+    const { doc, notices } = underBudget(1000, () => fromGoMod(text, { budget: 100_000 }));
+    assert.ok(validate(doc).ok, name);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', name);
+    assert.equal(short(doc.blocks.at(-1)), "The rest of this file was not read: the import's work budget ran out.", name);
+  }
+  // What was read before the cut is kept.
+  assert.ok(fromGoMod(CASES.requires, { budget: 100_000 }).doc.blocks.find((b) => b.type === 'table' && b.head.length === 3).rows.length > 100);
+  // Under the default budget they still end in time.
+  for (const name of Object.keys(CASES)) assert.ok(validate(underBudget(1000, () => fromGoMod(CASES[name])).doc).ok, name);
+});

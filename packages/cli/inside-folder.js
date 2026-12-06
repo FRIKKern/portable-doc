@@ -106,6 +106,12 @@ export const existsInside = (root, p, opts) => {
   return real !== null && fs.existsSync(real);
 };
 
+/** The fs.Stats of `p` inside `root` (by real path, so of what a symlink inside leads to), else null: outside it, or not there. */
+export function statInside(root, p, opts) {
+  const real = insideFolder(root, p, opts);
+  return real === null ? null : (fs.statSync(real, { throwIfNoEntry: false }) ?? null);
+}
+
 /** `p` inside `root` is a plain file (by real path). */
 export const isFileInside = (root, p) => {
   const real = insideFolder(root, p);
@@ -137,13 +143,25 @@ export function mkdirInside(root, p) {
 /**
  * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a file or a folder on the
  * way that leads out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
- * never into a hard link's other name. Missing folders, `root` too, are made.
+ * never into a hard link's other name. Missing folders, `root` too, are made. With { exclusive: true } only a
+ * new file is made: anything at `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created.
  */
-export function writeInside(root, p, data) {
+export function writeInside(root, p, data, { exclusive = false } = {}) {
   const at = path.resolve(root, p);
   mkdirInside(root, path.dirname(at));
   const real = parentInside(root, at);
   const was = fs.lstatSync(real, { throwIfNoEntry: false });
+  if (exclusive) {
+    if (was) throw refused('EEXIST', 'there already, not overwritten', p);
+    // O_EXCL: made here and now or refused, never through a symlink put there meanwhile.
+    const fd = fs.openSync(real, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o666);
+    try {
+      fs.writeFileSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return;
+  }
   if (was?.isSymbolicLink()) throw refused('EOUTSIDE', 'a symlink, not written through', p);
   if (was && !was.isFile()) throw refused('ENOTFILE', 'not a plain file', p);
   // Into a new file beside it, then renamed over it: a hard link to a file elsewhere is replaced, never written
@@ -194,6 +212,14 @@ export function moveInside(fromRoot, from, toRoot, to) {
  */
 export function writeFileGiven(p, data) {
   fs.writeFileSync(p, data);
+}
+
+/**
+ * The bytes of `p`, a file the person named on the command line (book --cover, book --check), not one a doc, a
+ * link or a record names: the only read that does not go through a folder.
+ */
+export function readFileGiven(p) {
+  return fs.readFileSync(p);
 }
 
 // A name Windows keeps for a device, with or without an extension.

@@ -15,6 +15,7 @@ import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { levelHeadings, numberAnchors } from './import-tidy.js';
 import { budgetNotice, meterFor } from './import-work.js';
+import { htmlMedia, IFRAME_NOT_EMBEDDED } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { safeUrl, str } from './util.js';
 
@@ -30,6 +31,8 @@ const HEADING = /^h([1-6])$/;
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const HIDDEN = new Set(['script', 'style', 'template', 'title']);
 const LISTS = new Set(['ul', 'ol']);
+const TERMS = new Set(['dt', 'dd']);
+const DL = new Set(['dl']);
 // Tags that open a block of their own: each closes an open <p>, and its words never glue to the next.
 const BLOCK = new Set([
   'address', 'article', 'aside', 'blockquote', 'body', 'caption', 'center', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
@@ -161,6 +164,8 @@ function tree(list, notices, s) {
     }
     if (BLOCK.has(tok.name)) popTo('p', BLOCK);
     if (tok.name === 'li') popTo('li', LISTS);
+    // A <dt> or <dd> closes the open one of its own <dl>, as a browser does.
+    if (TERMS.has(tok.name)) for (const t of TERMS) popTo(t, DL);
     const el = { name: tok.name, attrs: tok.attrs, children: [], at: tok.at };
     if (VOID.has(tok.name)) {
       stack.at(-1).children.push(el);
@@ -268,9 +273,38 @@ function content(nodes) {
 // calls an empty paragraph.
 const hollow = (nodes) => nodes.every((n) => (n.type === 'text' ? n.value.trim() === '' : n.type !== 'link' && Array.isArray(n.children) && hollow(n.children)));
 
+// A closed <video> or <iframe> as the Markdown import reads it raw (media-import.js), from its
+// source: [video], [embed] or a captioned figure of one. An iframe that is no YouTube or Vimeo
+// player is left out, [] and one IFRAME_NOT_EMBEDDED notice naming its host; nothing is fetched.
+// Anything else (a refused address, an unclosed tag) gives null and reads as before.
+function media(node, ctx) {
+  if (typeof node === 'string' || (node.name !== 'video' && node.name !== 'iframe') || node.end === undefined) return null;
+  const read = htmlMedia(ctx.s.slice(node.at, node.end));
+  if (read?.block) return [read.block];
+  if (!read?.host) return null;
+  const line = ctx.lineAt(node.at);
+  ctx.extra.push({ code: IFRAME_NOT_EMBEDDED, path: '/blocks', line, lines: ctx.lineAt(node.end - 1) - line + 1, host: read.host });
+  return [];
+}
+
 // Words and inline tags between blocks as a paragraph; a run of pictures alone as image blocks.
 // One with no words (<p>&nbsp;</p>, <p><b><br></b></p>) is left out, its offset kept in ctx.emptied.
+// A <video> or player <iframe> among them is a block of its own between the words before and after.
 function paragraph(nodes, ctx, at) {
+  const out = [];
+  let from = 0;
+  for (let k = 0; k < nodes.length; k++) {
+    const read = media(nodes[k], ctx);
+    if (!read) continue;
+    if (k > from) add(out, prose(nodes.slice(from, k), ctx, from ? undefined : at));
+    add(out, read);
+    from = k + 1;
+  }
+  return from ? add(out, from < nodes.length ? prose(nodes.slice(from), ctx) : []) : prose(nodes, ctx, at);
+}
+
+// Words and inline tags with no media among them, as paragraph reads them.
+function prose(nodes, ctx, at) {
   const solid = nodes.filter((n) => typeof n !== 'string' || !blank(n));
   if (solid.length && solid.every((n) => typeof n !== 'string' && n.name === 'img')) {
     const images = solid.flatMap(image);
@@ -365,6 +399,59 @@ function details(node, ctx) {
   if (!summary) return flow(node.children, ctx);
   const blocks = flow(node.children.filter((c) => c !== summary), ctx);
   return [{ type: 'expandable', summary: words(summary), ...(node.attrs.has('open') ? { open: true } : {}), blocks }];
+}
+
+// A <dl> as the Markdown import reads a definition list (pandoc-import.js): one list, each item the
+// term in bold (several <dt> before one <dd> joined with " / "), then the definition's blocks; a
+// second <dd> adds to the same item. A <div> grouping a term and its definitions is read through.
+// A <dd> with no term before it keeps its blocks in place, with one notice for the doc.
+function definitions(node, ctx) {
+  const out = [];
+  let items = [];
+  let terms = [];
+  let item = null;
+  const bold = () => ({ content: [{ type: 'strong', children: terms }], children: [] });
+  const close = () => {
+    if (terms.length) items.push(bold());
+    terms = [];
+    if (items.length) out.push({ type: 'list', ordered: false, items: items.map((it) => (it.children.length ? it : it.content)) });
+    items = [];
+    item = null;
+  };
+  const read = (children) => {
+    for (const child of children) {
+      if (typeof child === 'string' && blank(child)) continue;
+      if (typeof child !== 'string' && child.name === 'div') {
+        read(child.children);
+        continue;
+      }
+      if (typeof child !== 'string' && child.name === 'dt') {
+        const term = content(child.children);
+        if (term.length) terms = terms.length ? merge([...terms, text(' / '), ...term]) : term;
+        continue;
+      }
+      // A <dd>, or words or a tag straight in the list: the definition of the terms before it.
+      const blocks = flow(child.name === 'dd' ? child.children : [child], ctx);
+      if (terms.length) {
+        item = bold();
+        items.push(item);
+        terms = [];
+      }
+      if (item) add(item.children, blocks);
+      else if (blocks.length) {
+        close();
+        add(out, blocks);
+        if (!ctx.loneDefinition) {
+          const line = ctx.lineAt(child.at ?? node.at);
+          ctx.loneDefinition = { code: 'markup_kept_as_text', importer: 'html', path: '/blocks', line, lines: 1, kind: 'dd', fix: 'a <dd> with no <dt> before it keeps its blocks; give it a term to read it as a definition' };
+          ctx.named.push({ block: blocks[0], notice: ctx.loneDefinition });
+        }
+      }
+    }
+  };
+  read(node.children);
+  close();
+  return out;
 }
 
 // The tags a rendered alert box comes in, and the class of its title (GitHub's p.markdown-alert-title,
@@ -463,6 +550,7 @@ function flow(nodes, ctx) {
     else if (name === 'figure') add(out, figure(node, ctx));
     else if (name === 'table') add(out, table(node, ctx));
     else if (name === 'details') add(out, details(node, ctx));
+    else if (name === 'dl') add(out, definitions(node, ctx));
     else add(out, flow(node.children, ctx));
   }
   flush();
@@ -519,12 +607,14 @@ function withPaths(blocks, named) {
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
- * boxes as callouts, with bold, italic, strikethrough, code and links inline. Only the page's
+ * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video or embed block (media-import.js),
+ * with bold, italic, strikethrough, code and links inline. Only the page's
  * article is read (from-html-content.js), what it left out counted in one PAGE_PARTS_LEFT_OUT
  * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
- * adds the Markdown import's notice. A page Word or Google Docs wrote is read by its styles and
+ * adds the Markdown import's notice, and an <iframe> of another host is left out with one
+ * { code: IFRAME_NOT_EMBEDDED, path, line, lines, host } notice. A page Word or Google Docs wrote is read by its styles and
  * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. So lint
  * finds no problem the page's markup made, a paragraph with no words is left out (one
  * EMPTY_PARAGRAPHS_DROPPED notice), headings move up to start at h1 or h2 with no jump (one
