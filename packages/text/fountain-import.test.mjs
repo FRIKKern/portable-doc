@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromFountain: a Fountain screenplay reads as a structured doc, its words stay words, and hostile inputs
+// end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromFountain } from './fountain-import.js';
+import { format } from './formats/fountain.js';
+
+const t = (value) => ({ type: 'text', value });
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+
+const SCRIPT = `Title: **Night Ride**
+Credit: Written by
+Author: Mia Hart
+Draft date: 2 December 2026
+Contact:
+    Example Films
+    Main Street 1
+
+# Act One
+
+= Mia gets a ride she did not ask for.
+
+EXT. ROAD - NIGHT #1#
+
+A car waits. The engine *ticks*, **loud**, ***very*** and _low_.
+
+MIA (V.O.)
+(quietly)
+I should have walked.
+
+DRIVER (CONT'D) ^
+Get in. [[Is this line too blunt?]]
+
+CUT TO:
+
+## The car
+
+.INSIDE THE CAR
+
+/* An old scene
+that never worked. */
+!SHE WAITS.
+
+===
+
+int./ext. car - moving
+
+> SMASH CUT TO:
+`;
+
+test('a Fountain script reads as a title page, sections, a synopsis, scenes, dialogue, transitions, marks and a page break', () => {
+  const { doc, notices } = fromFountain(SCRIPT);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, 'Night Ride');
+  assert.deepEqual(doc.meta, { credit: 'Written by', author: 'Mia Hart', date: '2026-12-02', contact: 'Example Films\nMain Street 1' });
+  assert.deepEqual(doc.blocks.map((b) => [b.type, b.level]), [
+    ['heading', 1], ['callout', undefined], ['heading', 2], ['paragraph', undefined], ['quote', undefined], ['quote', undefined], ['paragraph', undefined],
+    ['heading', 2], ['heading', 3], ['paragraph', undefined], ['divider', undefined], ['heading', 3], ['paragraph', undefined],
+  ]);
+  const [act, synopsis, road, action, mia, driver, cut, , inside, waits, , moving, smash] = doc.blocks;
+  assert.deepEqual(act.content, [t('Act One')]);
+  assert.deepEqual(synopsis, { type: 'callout', tone: 'note', content: [t('Mia gets a ride she did not ask for.')] });
+  assert.deepEqual(road.content, [t('EXT. ROAD - NIGHT')]);
+  assert.deepEqual(action.content, [
+    t('A car waits. The engine '), { type: 'em', children: [t('ticks')] }, t(', '), { type: 'strong', children: [t('loud')] }, t(', '),
+    { type: 'strong', children: [{ type: 'em', children: [t('very')] }] }, t(' and '), { type: 'underline', children: [t('low')] }, t('.'),
+  ]);
+  assert.deepEqual(mia.content, [t('MIA (V.O.)\n'), { type: 'em', children: [t('(quietly)')] }, t('\nI should have walked.')]);
+  assert.deepEqual(driver.content, [t("DRIVER (CONT'D)\nGet in.")]);
+  assert.deepEqual(cut.content, [t('CUT TO:')]);
+  assert.deepEqual(inside.content, [t('INSIDE THE CAR')]);
+  assert.deepEqual(waits.content, [t('SHE WAITS.')]);
+  assert.deepEqual(moving.content, [t('int./ext. car - moving')]);
+  assert.deepEqual(smash.content, [t('SMASH CUT TO:')]);
+  assert.equal(strings(doc).join(' ').includes('blunt'), false, 'the note is left out');
+  assert.equal(strings(doc).join(' ').includes('old scene'), false, 'the boneyard is left out');
+  assert.deepEqual(notices.map((n) => [n.code, n.importer, n.count]), [['fountain_boneyard_dropped', 'fountain', 1], ['fountain_notes_dropped', 'fountain', 1]]);
+});
+
+test('a forced @ cue reads mixed-case names, and a scene with no section is level 1', () => {
+  const { doc } = fromFountain('EXT. BEACH - DAY\n\n@McCoy\nHello.\n\nHELLO THERE\n');
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: [t('EXT. BEACH - DAY')] },
+    { type: 'quote', content: [t('McCoy\nHello.')] },
+    { type: 'paragraph', content: [t('HELLO THERE')] },
+  ]);
+});
+
+test('{ } < > in the script stay text, as written', () => {
+  const { doc } = fromFountain('Title: <b>{x}</b>\n\nINT. <ROOM> {1}\n\nA { brace } and <script>alert(1)</script> and **<i>**.\n\nBOB\n(<aside>)\n{hi} <there>\n');
+  assert.equal(validate(doc).ok, true);
+  assert.equal(doc.title, '<b>{x}</b>');
+  assert.deepEqual(doc.blocks[0].content, [t('INT. <ROOM> {1}')]);
+  assert.deepEqual(doc.blocks[1].content, [t('A { brace } and <script>alert(1)</script> and '), { type: 'strong', children: [t('<i>')] }, t('.')]);
+  assert.deepEqual(doc.blocks[2].content, [t('BOB\n'), { type: 'em', children: [t('(<aside>)')] }, t('\n{hi} <there>')]);
+});
+
+test('the format file reads its sample as import, convert, MCP and the playground do', () => {
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(notices, []);
+  assert.equal(doc.title, 'The Trip');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'quote', 'paragraph']);
+  assert.deepEqual(format.ends, ['fountain', 'spmd']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['100,000 uppercase cues with no dialogue', 'BOB\n\n'.repeat(100_000), { budget: 500_000 }, 'BOB'],
+    ['50,000 unclosed /* boneyards', '/* word\n'.repeat(50_000), { budget: 500_000 }, 'word'],
+    ['100,000 unclosed ** runs', '**word\n'.repeat(100_000), { budget: 1_500_000 }, 'word'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromFountain(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(strings(doc).join(' ').includes(word), what);
+  }
+  // Unclosed openers, each closer searched for once: 300 kB of each reads in under 1 s.
+  for (const unit of ['*a ', '**a ', '***a ', '_a ', '/*a ', '[[a ', 'BOB\n', '#\n', '=\n', '.X\n', '\\*']) {
+    const { doc } = underBudget(1000, () => fromFountain(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  // A long run of spaces before a scene number or a dual-dialogue ^ is one pass, not one per space.
+  const spaces = ' '.repeat(300_000);
+  const { doc } = underBudget(1000, () => fromFountain(`INT. ROOM${spaces}x#\n\nBOB${spaces}x^\nHi.\n`));
+  assert.equal(validate(doc).ok, true);
+});
+
+test('anything at all reads without throwing, as a valid doc', () => {
+  for (const s of [undefined, '', 'Title:', 'Title:\n', '#', '=', '===', '.', '..', '@', '@\nx', '>', '><', '!', '*', '**', '***', '_', '\\', '/*', '*/', '[[', ']]', 'INT.', 'A:\n  b']) {
+    assert.equal(validate(fromFountain(s).doc).ok, true, JSON.stringify(s) ?? 'undefined');
+  }
+});

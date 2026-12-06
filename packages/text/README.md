@@ -108,6 +108,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   keeps its caption), in both writers; a field-image block writes its label
   alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
+  `toMarkdown(doc, { style: { bullet: '*', emphasis: '_', heading: 'setext' } })`
+  writes a repo's own Markdown lint style: bullet `-`, `*` or `+`; emphasis `*`
+  or `_`; strong `**` or `__`; heading `atx` or `setext` (levels 1 and 2
+  underlined); fence three backticks or `~~~`, longer than any run of it in
+  the code; orderedNumbering `increment` or `one` (`1.` for every item). A key left
+  out keeps today's marker, and every style reads back as the same blocks.
   `toMarkdown(doc, { callouts: 'github' })` writes each callout as a GitHub
   alert, `> [!WARNING]` alone on its first line (info, neutral and peace are
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
@@ -306,8 +312,12 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
+| `fountain` | a Fountain screenplay for Highland, Beat or Final Draft | `.fountain` | `writers/fountain.js` | no | yes |
 | `marp` | a Marp slide deck in Markdown, a slide per section, with speaker notes | `.md` | `writers/marp.js` | no | yes |
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
+| `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
+| `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
+| `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
@@ -363,8 +373,10 @@ expandables (a `<details>`, its summary then its body, open when the block is),
 code, dividers, images, tables, links and inline marks; a heatmap as a table
 of its labels and values, with marginals its totals; a task board or task
 list's stored snapshot as a bold label per status over its tasks, ☑ when done,
-else ☐; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+else ☐; agent chat blocks as a transcript (a plan or question a card with its
+status label, Approved or Pending, todos a checklist, an approval one line of
+tool, summary and outcome, a tool diff its rows in a `<pre>`); another block
+reads as a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
@@ -1801,6 +1813,19 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `typst` | Typst document | `.typ` | `formats/typst.js` | yes |
 | `man` | roff man page | `.man`, `.1`, `.2`, `.3`, `.4`, `.5`, `.6`, `.7`, `.8` | `formats/man.js` | yes |
 | `moinmoin` | MoinMoin wiki page | `.moin` | `formats/moinmoin.js` | yes |
+| `djot` | Djot page | `.dj`, `.djot` | `formats/djot.js` | yes |
+| `fountain` | Fountain screenplay | `.fountain`, `.spmd` | `formats/fountain.js` | yes |
+| `muse` | Emacs Muse text | `.muse` | `formats/muse.js` | yes |
+| `vimwiki` | VimWiki page | `.vimwiki` | `formats/vimwiki.js` | yes |
+| `haddock` | Haddock markup | `.haddock` | `formats/haddock.js` | yes |
+| `jats` | JATS journal article | `.nxml`, `.jats` | `formats/jats.js` | yes |
+| `norg` | Neorg note | `.norg` | `formats/norg.js` | yes |
+| `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
+| `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
+| `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
+| `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
+| `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
+| `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |

@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion or starlight> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import or an Astro Starlight content tree: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress, azure-devops-wiki or mdbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source, an Azure DevOps wiki or an mdBook source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -108,12 +108,15 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`inventory <folder or file...> [-o <file>] [--format csv or json] [--columns <list>]`](#inventory) | write a spreadsheet of every doc: size, links, owner, tags, last change and problems, as CSV or JSON |
 | [`badge <folder or file...> --metric <name> [-o <file>] [--label <text>] [--ok <n>] [--warn <n>]`](#badge) | write small SVG badges of a docs folder's docs, words, problems, dead links or accessibility for a README |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`lock <file>#<anchor or /blocks/n> [--section] [--reason <text>] [--date <date>] [--list]`](#lock) | lock a block or a whole section so its approved text cannot change silently, or list the locked blocks |
+| [`unlock <file>#<anchor or /blocks/n> [--section]`](#unlock) | clear the lock and its reason from a block or a whole section |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -899,6 +902,14 @@ $ cat notes.json | npx portable-doc render --format text
   the doc becomes a directive. An expandable titled Notes is the speaker
   notes, a slide past 12 list items or 120 words goes on under its heading
   marked (continued), and an image with a width gets `w:N` in its alt text.
+- `--format markua -o chapter.md` writes the doc as Markua, the manuscript
+  markup Leanpub publishes books from: `#` headings (a level 1 heading is a
+  part, `{class: part}`, when `meta.kind` is `book`), `**` `*` `~~` marks and
+  links, an image or table with its figure's caption in a `{caption: …}` line,
+  code fences with its language and a `{title: …}` line for its file
+  name, callouts as `A>` asides for notes and `W>` `T>` `E>` `I>` blurbs for
+  warnings, tips, errors and info (`B>` for another tone), `>` quotes, lists
+  and `[^n]` footnotes. Doc text Markua would read as markup is escaped.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -1077,7 +1088,13 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  (as `--print` writes them) on screen too. `contrast`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; `auto` turns to it when the reader's system asks for more
+  contrast (`prefers-contrast: more`), and under `forced-colors: active`
+  both use the system's own colours (`Canvas`, `CanvasText`, `LinkText`)
+  with no background images. `--css team.css` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
@@ -1259,6 +1276,10 @@ $ npx portable-doc publish content --to docsify -o site --name Harbour
 $ npx portable-doc publish content --to obsidian -o vault
 $ npx portable-doc publish content --to notion -o notion.zip
 $ npx portable-doc publish content --to starlight -o site
+$ npx portable-doc publish content --to gitbook -o space
+$ npx portable-doc publish content --to vitepress -o site
+$ npx portable-doc publish content --to azure-devops-wiki -o wiki
+$ npx portable-doc publish content --to mdbook -o book
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1343,6 +1364,51 @@ $ npx portable-doc publish content --to starlight -o site
   local image copied beside its page; and `starlight-sidebar.json`, the
   `sidebar` to give `starlight()` in `astro.config.mjs` (the config is
   not written).
+- `--to gitbook` writes a GitBook space to sync from git: each doc as
+  `<name>.md` (a folder's index doc as its `README.md`, the top one the
+  space's), led by its title as a `#` heading; callouts as
+  `{% hint style="info" %}` (`warning`, `danger`, `success`), tabs and
+  code tabs as `{% tabs %}{% tab title="…" %}`, expandables as
+  `<details>`, the rest as `render --format markdown` writes it, each
+  `{%` and `{{` of the doc's words escaped; a link to a doc of the folder
+  as the relative path of its page; each local image under
+  `.gitbook/assets/`; and `SUMMARY.md`, a link per page in the outline's
+  order, a folder's pages nested under its index doc. `import` reads the
+  pages' GitBook blocks back.
+- `--to vitepress` writes a VitePress site source (no package is installed
+  and nothing is built): each doc as `<name>.md` (an index doc as its
+  folder's page, the top one the home page), with front matter holding its
+  title and `meta.description`, led by its title as a `#` heading;
+  callouts as `::: tip`, `info`, `warning` or `danger` containers with
+  the title after, code tabs as `::: code-group` with `[label]` after each
+  fence's language, tabs as sections, expandables as `::: details`, the rest
+  as `render --format markdown` writes it; the body in a `::: v-pre`
+  container so Vue reads no `{{ }}`, each `<` of the words as `&lt;` and
+  code holding an `@include` as HTML, so VitePress imports no file; a link
+  to a doc of the folder as its clean route, `/folder/page#anchor`; each
+  local image under `public/`; and `.vitepress/sidebar.json`, the
+  `sidebar` for `.vitepress/config` in the outline's order, a folder as a
+  group (the config is not written).
+- `--to azure-devops-wiki` writes the git tree of an Azure DevOps wiki:
+  each doc as `<Page-Name>.md`, its title with spaces as hyphens and
+  `-` `%` `#` encoded, a subfolder as its index doc's page with its
+  docs in a folder of that name; contents blocks as `[[_TOC_]]`, diagrams
+  as `::: mermaid`, the rest as `render --format markdown` writes it, each
+  line-leading `:::` and `#<digits>` of the doc's words escaped; a link to
+  a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
+  local image under `.attachments/`; and a `.order` file per folder, its
+  pages in the outline's order.
+- `--to mdbook` writes an mdBook source, ready for `mdbook build` (mdbook
+  is not run): each doc as `src/<name>.md` (a folder's index doc as its
+  `README.md`), led by its title as a `#` heading, as `render --format
+  markdown` writes it, callouts as quotes with a bold tone label (mdBook has
+  no admonitions without plugins), each `{{#` of the doc's words escaped so
+  mdBook includes no file; a link to a doc of the folder as the relative path
+  of its chapter; each local image under `src/` beside its page;
+  `src/SUMMARY.md`, the top index doc as the introduction, then a link per
+  page in the outline's order, a folder's pages nested under its index doc;
+  and `book.toml` with the top index doc's title (else the folder's name),
+  `meta.author` as `authors` and `meta.lang` as `language`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -3763,6 +3829,19 @@ a line per moved file before the rewritten addresses; `--json` adds
 `files: [{ from, to }]`. A new path inside the folder is refused, and so is
 a file already at a new path, unless `--force`.
 
+Docs ordered by name prefixes (`01-intro.json`, `02-setup.json`) need
+every later file renamed, and its links fixed, when one is inserted.
+`rename <folder> --number` renames each doc right in the folder (not
+`index.json`), and each subfolder whose name starts with a number, to
+`01-`, `02-` and on in reading order, keeping the rest of each name:
+first in the order the folder's `index.json` links them, then by their old
+number, then the unnumbered docs by title. `--width 3` gives `001-`. The
+moves are ordered so none lands on a name still in use (two docs swapping
+names go by a spare name), use `git mv` where git tracks the file, and
+rewrite every address and file-name `[[wikilink]]` to a renamed doc as a
+move does. A name it would take that another file holds is refused.
+`--dry-run` prints the renames and rewrites and writes nothing.
+
 Notes linked by title break when the title changes. `--title <title>`,
 with a new path or without one (`rename notes/release.json --title "Launch
 checklist"`), gives the doc that title, and its first h1 too when it read
@@ -4031,6 +4110,36 @@ prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
 doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
+
+## Preflight
+
+```console
+$ npx portable-doc preflight docs
+check          fail 1
+links          fail 1
+accessibility  pass
+drafts         skipped: doc status is not in portable-doc yet
+reviews        skipped: review dates are not in portable-doc yet
+translations   pass
+
+check:
+  broken.json at /blocks/0/type: "nope" is not a PortableDoc block type
+
+links:
+  guide.json at /blocks/2: ./setup.json is not there
+```
+
+Before a docs release, `preflight` runs the checks a docs team would run one by
+one, through each command's own code: `check`'s errors (validate, docs that
+cannot be read, and lint rules `portable-doc.json`'s `lint.severity` makes
+errors), dead relative links and anchors as `links --check` finds them, docs
+scoring under `preflight.minA11y` (default 80) on `accessibility`, and
+source docs with no translation as `translations` finds them. Draft and review
+checks are listed as skipped until doc status and review dates are in
+portable-doc. Each area gets one line, pass, fail with its count, or skipped
+with why, then the first five problems of each area that fails; it exits 1
+when any area fails. `--skip links,translations` leaves areas out, and
+`--json` prints `{ areas: [{ name, status, count, problems, reason? }] }`.
 
 ## Check
 
@@ -4600,6 +4709,39 @@ is the page's file when it was written; `time` is when, in ISO form.
 ```json
 {"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
 ```
+
+## Lock
+
+```console
+$ npx portable-doc lock guide.json#install --section --reason "approved by counsel" --date 2026-12-01
+guide.json: locked install, 2 blocks (approved by counsel, 2026-12-01)
+$ npx portable-doc lock --list guide.json
+guide.json /blocks/2 "Install": approved by counsel (2026-12-01)
+guide.json /blocks/3 "Install the CLI with npm, then run check…": approved by counsel (2026-12-01)
+```
+
+Legal and policy text, once approved, should not change in passing. `lock`
+sets `locked: true` on the block named after the doc by its `#anchor`, its
+id or its block path (`guide.json#/blocks/4`), and with `--section` on the
+heading and every block of its section, cut as `section` cuts it.
+`--reason` keeps why in the doc's `meta.locks`, by block id (by block path
+for a block with no id), as `{ reason, date }` (`--date`, else today), where
+`check --locked-changed` and the editor's hover read it. The doc is written
+back as `format` writes it. A name the doc has not exits 2 and names the
+closest. `lock --list docs` prints each locked block with its doc, path,
+first words and reason. `portable-doc unlock guide.json#install --section`
+clears the locks and their reasons.
+
+## Unlock
+
+```console
+$ npx portable-doc unlock guide.json#install --section
+guide.json: unlocked install, 2 blocks
+```
+
+Clears what `lock` set: `locked: true` on the named block, or with
+`--section` on the heading and every block of its section, and each reason
+`meta.locks` kept for them. The doc is written back as `format` writes it.
 
 ## Lsp
 
