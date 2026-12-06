@@ -1,0 +1,10 @@
+{
+  "info": {
+    "_postman_id": "00000000-0000-0000-0000-000000000001",
+    "name": "Pets",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    { "name": "List pets", "request": { "method": "GET", "url": "{{base}}/pets" } }
+  ]
+}
