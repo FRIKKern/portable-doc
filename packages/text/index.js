@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // @portable-doc/text: a PortableDoc document as Markdown, plain text, or another writer's form.
 
-import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fence, fullUrl, isMap, listOut, mdUrl, str, wrapText } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fence, fullUrl, isMap, listOut, mdTitle, mdUrl, str, wrapText } from './util.js';
 import { renderInline } from './inline.js';
 import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
@@ -32,7 +32,13 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 // (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
 function makeCtx(md, options, depth, state, width = 0) {
   // Reference links (Markdown) and link notes (plain text): each address its number, the first time it is linked (state.refs).
-  const ref = state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
+  // A Markdown reference keeps the first title given its address (state.titles), written in its definition.
+  const ref = state.refs
+    ? (url, title) => {
+        if (title && state.titles && !state.titles.has(url)) state.titles.set(url, title);
+        return state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url);
+      }
+    : null;
   // An excerpt (toExcerpt) writes a link as its words alone.
   const bare = state.excerpt === true;
   // The baseUrl option: each relative address written full against it.
@@ -313,11 +319,11 @@ function render(doc, md, options, width = 0, references = false) {
   // flavor: 'myst': the heading ids written as (id)= targets, which a #link names as {ref}.
   const myst = md && opts.flavor === 'myst' ? { ids: targetIdsOf(all) } : undefined;
   // lang: the doc's meta.lang, for the separators of the numbers a route writes (route-stats.js).
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst, lang: docLang(doc), style: md ? styleOf(opts) : STYLE };
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, titles: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst, lang: docLang(doc), style: md ? styleOf(opts) : STYLE };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
-  const note = ([url, n]) => (md ? `[${n}]: ${mdUrl(url)}` : `[${n}] ${url}`);
+  const note = ([url, n]) => (md ? `[${n}]: ${mdUrl(url)}${mdTitle(state.titles?.get(url))}` : `[${n}] ${url}`);
   const defs = state.refs?.size ? `\n\n${[...state.refs].map(note).join('\n')}` : '';
   // Docusaurus tabs need their components imported at the top of the page.
   return `${state.tabsImport ? `${TABS_IMPORT}\n\n` : ''}${out}${defs}\n`;
