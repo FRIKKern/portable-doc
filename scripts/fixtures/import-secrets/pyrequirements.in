@@ -1,0 +1,6 @@
+# Web
+django>=4.2,<5 # the site
+-e git+https://deploy:@@password@@@git.example.com/acme/lib.git#egg=lib
+private-pkg @ https://deploy:@@dsn-password@@@pkgs.example.com/private-pkg-1.0.tar.gz
+--index-url https://deploy:@@github-token@@@pypi.example.com/simple
+--extra-index-url https://__token__:@@api-key@@@pypi.example.org/simple

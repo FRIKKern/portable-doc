@@ -73,6 +73,13 @@ Never list the format by hand anywhere else:
   table are written on main by the housekeeping job, and their tests let them lag by whole formats. No new
   "From X" README section either; the words go in `help`.
 
+**Secrets.** `scripts/import-secrets.test.mjs` (one of `npm run fences`) runs every registered format over its
+fixture in `scripts/fixtures/import-secrets/`, where tokens, passwords, keys, auth headers, cookies and DSN
+credentials are planted (`@@name@@`, from `planted.mjs`), and fails when a planted value, or a key or token
+`redact` finds, is in the import. A new format brings `<id>.<ending>` there, planting a secret in each place it
+can carry one, or a line in `as-written.json` saying it keeps text as written and promises to hide nothing.
+Hide a secret as the format's other hidden values are, never by a second redaction list of its own.
+
 `packages/cli/import-formats-folder.test.mjs` fails on a format listed by hand, and
 `import-formats-order.test.mjs` on a change to how an older format's ending is told apart. Still shared:
 an importer of an export that is no file ending (a `.json` or `.html` told apart by its content, such as
