@@ -17,6 +17,7 @@
 import { hideSecrets } from './composer-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { numberText } from './number-text.js';
 import { safeUrl } from './util.js';
 
 const ROOT_BYTES = 16_384;
@@ -89,7 +90,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
   const entries = (v) => {
     const out = [];
     if (Array.isArray(v)) {
-      for (let i = 0; i < v.length && meter.spend(CELL_WORK); i++) out.push([String(i), v[i]]);
+      for (let i = 0; i < v.length && meter.spend(CELL_WORK); i++) out.push([numberText(i), v[i]]);
     } else if (isObject(v)) {
       for (const key in v) {
         if (!meter.spend(CELL_WORK)) break;
@@ -113,7 +114,7 @@ export function fromPackageJson(text, limits, { title } = {}) {
     ['type', cell(pkg.type)],
     ['main', code(pkg.main)],
     ['types', code(pkg.types ?? pkg.typings)],
-    ['private', typeof pkg.private === 'boolean' ? t(String(pkg.private)) : []],
+    ['private', typeof pkg.private === 'boolean' ? t(pkg.private ? 'true' : 'false') : []],
     ['workspaces', cell(list(workspaces))],
   ].filter(([, value]) => value.length);
   table(['Field', 'Value'], facts, ([key, value]) => [t(key), value]);
