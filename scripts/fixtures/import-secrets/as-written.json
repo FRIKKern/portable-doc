@@ -75,6 +75,7 @@
   "tsconfig": "a compiler settings file: option names, values and paths kept as written, a format with no place for a secret, and it promises to hide nothing",
   "tsv": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "twiki": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
+  "txt2tags": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "typst": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "vimwiki": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "vtt": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
