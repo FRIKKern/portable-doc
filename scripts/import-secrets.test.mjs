@@ -46,6 +46,11 @@ const KNOWN_LEAKS = {
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
   'composer.json': { jwt: 'a script command keeps a bearer token; found by this guard, no task yet' },
+  'crontab.crontab': {
+    'api-key': 'an inline API_TOKEN=... value is kept in the Command column (task-5fe11f2b8eedbe79)',
+    'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
+  },
+  'brewfile.brewfile': { 'tap-password': "a tap's user:password inside an if or unless block is kept under Evaluated at runtime (task-b85e7f14f6698e2c)" },
   'nginx.nginx': {
     'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
     'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',

@@ -12,6 +12,7 @@ export const PLANTED = {
   jwt: join('eyJ', 'hbGciOiJIUzI1NiJ9', '.', 'eyJ', 'zdWIiOiJwbGFudGVkIn0', '.', 'cGxhbnRlZGd1YXJkc2ln'),
   password: join('Planted', 'Guard', 'Passw0rd1'),
   'plain-password': join('Planted', 'Guard', 'PlainBodyPass1'),
+  'tap-password': join('Planted', 'Guard', 'TapPass1'),
   cookie: join('Planted', 'Guard', 'Cookie1'),
   'dsn-password': join('Planted', 'Guard', 'DsnPass1'),
   // base64 of planted:PlantedGuardBasic1, an Authorization: Basic value.
