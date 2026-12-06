@@ -74,8 +74,8 @@ export function fallbackHtml(examples) {
 }
 
 // Write playground.html and its files into the staging folder; return the build-manifest entry.
-export function writePlayground(staging, { page, stamp }) {
-  const bundle = bundlePlayground();
+export function writePlayground(staging, { page, stamp, bundle: withBundle = true }) {
+  const bundle = withBundle ? bundlePlayground() : '// The playground bundle is left out of this build.\n';
   const css = fs.readFileSync(path.join(root, 'packages', 'react', 'paper-surface.css'));
   const examples = playgroundExamples();
   fs.mkdirSync(path.join(staging, 'playground'));

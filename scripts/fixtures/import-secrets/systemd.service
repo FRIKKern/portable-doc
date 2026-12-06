@@ -12,3 +12,8 @@ EnvironmentFile=/etc/worker.env
 
 [Install]
 WantedBy=multi-user.target
+
+[Socket]
+ListenStream=8080
+ExecStartPre=/usr/bin/prep --access-token @@npm-token@@ --db-password=@@flag-password@@
+ExecStartPost=/usr/bin/mysql -p@@quoted-secret@@ && /usr/bin/curl -u deploy:@@tap-password@@ -H 'Cookie: sid=@@session-id@@' https://example.com

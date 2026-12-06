@@ -3,11 +3,11 @@
 // lines (an optional export, a value in " ' or ` quotes, a " value over more lines), # comments, the # lines right
 // above a key as its description, a # after a value as more of it, and a ### title line as a section. A key is
 // required when its description says "required" or its value is empty. Written: the file name as the title; per
-// section a heading and a table (name and example value as code, required, description); a value is "(hidden)"
-// when the name holds KEY, TOKEN, SECRET, PASSWORD, PASS or PRIVATE, or the value is 20+ characters of base64 or
-// hex, and a URL's password is (hidden) in a value or description (url-secret.js), with one notice counting them.
-// A real .env file (by its name) is refused with a notice and nothing else.
-// Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
+// section a heading and a table (name and example value as code, required, description); a value is "(hidden)" when
+// the name holds KEY, TOKEN, SECRET, PASSWORD, PASS, PRIVATE, SESSION, COOKIE, JWT, CREDENTIAL or AUTH, or the value
+// is a JWT or 20+ characters of base64 or hex, and a URL's password is (hidden) in a value or description
+// (url-secret.js), with one notice counting them. A real .env file (by its name) is refused with a notice and nothing
+// else. Every line is drawn from the import's work meter (import-work.js) before it is read, every table before it is
 // written. Text only: nothing is expanded, exported, fetched or read.
 
 import { importMeta } from './import-meta.js';
@@ -28,8 +28,9 @@ export const SYNTAX = 'dotenv_syntax';
 export const NO_VARIABLES = 'dotenv_no_variables';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 const KEY = /^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=[ \t]*/;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASS|PRIVATE/i;
-const SECRET_VALUE = /^(?:[0-9a-f]{20,}|(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9+/_-]{20,}={0,2})$/i;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASS|PRIVATE|SESSION|COOKIE|JWT|CREDENTIAL|(?:^|_)AUTH(?:$|_)/i;
+// A long hex or base64 value, or a JWT (three base64url parts, the first two starting eyJ), whatever its name.
+const SECRET_VALUE = /^(?:[0-9a-f]{20,}|(?=[^\d]*\d)(?=[^a-z]*[a-z])[a-z0-9+/_-]{20,}={0,2}|eyJ[\w-]{2,}\.eyJ[\w-]{2,}\.[\w-]*)$/i;
 const WORDY = /[\p{L}\p{N}]/u;
 
 const t = (value) => [{ type: 'text', value }];
