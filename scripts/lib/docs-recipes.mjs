@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../../packages/cli/index.js';
 import { cut } from './docs-cli-examples.mjs';
+import { exampleEnv } from './docs-clock.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const RECIPES_DIR = path.join(root, 'docs', 'recipes');
@@ -92,7 +93,7 @@ export function recipesBody(recipes, runs) {
 
 /** Runs every recipe of `dir` in a child, writes recipes.html into `staging` with the site's `page` layout and returns its manifest entry. */
 export function writeRecipes(staging, page, stamp, dir = RECIPES_DIR) {
-  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), dir], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), dir], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: exampleEnv() });
   if (child.status !== 0) throw new Error((child.stderr || child.error?.message || `recipes exited ${child.status}`).trim().split('\n').at(-1));
   const recipes = readRecipes(dir);
   fs.writeFileSync(path.join(staging, 'recipes.html'), page('Recipes', stamp, recipesBody(recipes, JSON.parse(child.stdout))));

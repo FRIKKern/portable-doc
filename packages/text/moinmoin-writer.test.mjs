@@ -1,0 +1,89 @@
+// toMoinMoin writes a doc as MoinMoin 1.9 text: = headings =, ''' '' __ ` ^ ,, --( )-- marks, [[target|words]]
+// links, {{attachment:}} and {{url}} images, lists by a leading space, term:: words, || tables, {{{#!lang }}} code,
+// indented quotes, {{{#!wiki tone}}} callouts, ---- and <<TableOfContents>>. Doc text goes through one
+// escape, so { } < > and MoinMoin's markup in it stay text.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fromMoinMoin } from './moinmoin-import.js';
+import { toMoinMoin, writer } from './writers/moinmoin.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const link = (href) => [{ type: 'link', attrs: { href } }];
+
+const GUIDE = {
+  title: 'Field guide',
+  blocks: [
+    { type: 'heading', level: 2, content: [t('Setup')] },
+    p(t('Bring '), t('water', ['bold']), t(', '), t('cold', ['italic']), t(', '), t('dry', ['underline']), t(', '), t('rake', ['code']), t(', H'), t('2', ['sub']), t('O, x'), t('2', ['sup']), t(', '), t('old', ['strikethrough']), t('; see '), t('the trail', link('./trail.json')), t(' and '), t('the wiki', link('https://example.com/wiki')), t('.')),
+    { type: 'heading', level: 6, content: [t('Packing')] },
+    { type: 'image', src: './map.png', alt: 'The map' },
+    { type: 'image', src: 'https://example.com/sky.png', alt: 'Sky' },
+    { type: 'list', items: [{ content: [t('Food')], children: [{ type: 'list', ordered: true, items: [{ content: [t('bread')], children: [{ type: 'list', items: [[t('rye')]] }] }, [t('cheese')]] }] }, [t('Tent')]] },
+    { type: 'list', items: [{ content: [t('Cairn', ['bold'])], children: [p(t('A pile of stones'))] }, { content: [t('Blaze', ['bold'])], children: [p(t('A painted mark'))] }] },
+    { type: 'table', head: [[t('Item')], [t('Weight')]], rows: [[[t('Tent')], [t('2 kg')]], [[t('Stove')], [t('1 kg')]]] },
+    { type: 'code', lang: 'python', value: 'print("{x}")\n' },
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The ranger' },
+    { type: 'callout', tone: 'caution', title: 'Ice', content: [t('Stay on the path')] },
+    { type: 'divider' },
+    { type: 'toc' },
+  ],
+};
+
+test('a doc with headings, every mark, links, images, nested and term lists, a table, code, a quote, a caution callout, a divider and contents writes the expected MoinMoin', () => {
+  const out = toMoinMoin(GUIDE);
+  assert.equal(
+    out,
+    [
+      "'''Field guide'''",
+      '== Setup ==',
+      "Bring '''water''', ''cold'', __dry__, `rake`, H,,2,,O, x^2^, --(old)--; see [[trail|the trail]] and [[https://example.com/wiki|the wiki]].",
+      // MoinMoin has five heading levels.
+      '===== Packing =====',
+      '{{attachment:map.png|The map}}',
+      '{{https://example.com/sky.png|Sky}}',
+      ' * Food\n  1. bread\n   * rye\n  1. cheese\n * Tent',
+      ' Cairn:: A pile of stones\n Blaze:: A painted mark',
+      "||'''Item'''||'''Weight'''||\n||Tent||2 kg||\n||Stove||1 kg||",
+      '{{{#!python\nprint("{x}")\n}}}',
+      ' Leave no trace.\n — The ranger',
+      "{{{#!wiki caution\n'''Danger — Ice'''\n\nStay on the path\n}}}",
+      '----',
+      '<<TableOfContents>>',
+    ].join('\n\n') + '\n',
+  );
+  // render --format moinmoin writes the same; the registry writes the blocks.
+  assert.equal(writer.format.write(GUIDE), out);
+  assert.equal(writer.registry[0].write(GUIDE.blocks).output, out.split('\n\n').slice(1).join('\n\n'));
+  // The MoinMoin reader takes the headings, marks, links, images, list, table, code, divider and contents back.
+  const back = fromMoinMoin(out).doc.blocks;
+  assert.deepEqual(back.filter((b) => b.type === 'heading').map((b) => b.level), [2, 5]);
+  assert.deepEqual(back[2].content.filter((n) => n.type !== 'text' || n.marks).map((n) => n.marks?.[0] ?? n.type), ['strong', 'em', 'underline', 'code', 'sub', 'sup', 'strikethrough', 'link', 'link']);
+  assert.deepEqual(back[2].content.filter((n) => n.type === 'link').map((n) => n.href), ['./trail.json', 'https://example.com/wiki']);
+  assert.deepEqual(back.filter((b) => b.type === 'image').map((b) => [b.src, b.alt]), [['map.png', 'The map'], ['https://example.com/sky.png', 'Sky']]);
+  assert.equal(back.find((b) => b.type === 'list').items[0].children[0].ordered, true);
+  assert.deepEqual(back.find((b) => b.type === 'code'), { type: 'code', value: 'print("{x}")', lang: 'python' });
+  assert.ok(['table', 'divider', 'toc'].every((type) => back.some((b) => b.type === type)));
+});
+
+test('text holding { } < > and MoinMoin markup stays text, through the one escape', () => {
+  const words = "{{x}} <<Macro>> <b>a</b> {X} :) a''b''c [[no]] ||c|| `t` }}} x^2^ a,,b,, --(s)-- {";
+  const out = toMoinMoin([p(t(words)), p(t('= not a heading =')), p(t('----')), p(t('## not a comment')), p(t('See WikiWord'))]);
+  assert.equal(
+    out,
+    "`{{`x`}}` {{{<<}}}Macro{{{>>}}} <b>a</b> `{`X`}` {{{:)}}} a{{{''}}}b{{{''}}}c {{{[[}}}no{{{]]}}} {{{||}}}c{{{||}}} {{{`}}}t{{{`}}} `}}}` x{{{^}}}2{{{^}}} a{{{,,}}}b{{{,,}}} {{{--(}}}s{{{)--}}} `{`\n\n" +
+      '{{{=}}} not a heading =\n\n{{{-}}}---\n\n{{{#}}}# not a comment\n\nSee !WikiWord\n',
+  );
+  // Read back, each paragraph holds the characters it was written from, and no link, image, macro or heading.
+  const back = fromMoinMoin(out).doc.blocks;
+  assert.ok(back.every((b) => b.type === 'paragraph' && b.content.every((n) => n.type === 'text' || n.type === 'code')));
+  assert.deepEqual(back.slice(0, 4).map((b) => b.content.map((n) => n.value).join('')), [words, '= not a heading =', '----', '## not a comment']);
+  // Link words a | would end put the link after them; an alt MoinMoin would read goes under its image; code holding }}} gets more braces.
+  assert.equal(toMoinMoin([p(t('a|b', link('https://example.com/?q=<x>')))]), 'a{{{|}}}b [[https://example.com/?q=%3Cx%3E]]\n');
+  assert.equal(toMoinMoin([{ type: 'image', src: 'https://example.com/a.png', alt: 'a {b}' }]), '{{https://example.com/a.png}}\n\na `{`b`}`\n');
+  assert.equal(toMoinMoin([{ type: 'code', value: 'x\n}}}\n<script>' }]), '{{{{\nx\n}}}\n<script>\n}}}}\n');
+});
+
+test('the same doc writes the same bytes twice', () => {
+  assert.equal(toMoinMoin(structuredClone(GUIDE)), toMoinMoin(structuredClone(GUIDE)));
+});

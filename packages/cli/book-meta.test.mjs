@@ -100,3 +100,18 @@ test('a cover that is a text file is a usage error, and so is a --lang that is n
   assert.equal(fs.existsSync(out), false);
   assert.equal(run(['book', file, '-o', out, '--lang', 'not a tag']).status, 2);
 });
+
+test('meta.cover outside the doc\'s folder (../, a symlink out) is never read: no cover, and a line says so', { skip: process.platform === 'win32' }, () => {
+  const dir = path.join(tmp, 'cover-out');
+  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'secret.png'), png);
+  fs.symlinkSync(path.join(dir, 'secret.png'), path.join(dir, 'docs', 'link.png'));
+  for (const cover of ['../secret.png', './link.png']) {
+    fs.writeFileSync(path.join(dir, 'docs', 'guide.json'), doc('Guide', { cover }));
+    const out = path.join(tmp, `book-${++made}.epub`);
+    const r = run(['book', path.join(dir, 'docs', 'guide.json'), '-o', out]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /meta\.cover .* is not a file in the doc's folder; no cover/);
+    assert.doesNotMatch(unzip(fs.readFileSync(out))['EPUB/package.opf'], /cover/);
+  }
+});

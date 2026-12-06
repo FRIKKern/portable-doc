@@ -7,13 +7,13 @@
 // docs read, each at most MAX_DOC_BYTES), and [[Doc#heading]] wikilinks and toc items to it too. Two quick fixes:
 // Update links rewrites each one with heading-relink.js, as anchors --rename does, and Keep the old anchor sets it as the heading's id.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { anchors } from './anchors.js';
 import { eachBlock } from './block-walk.js';
 import { jsonFiles } from './check.js';
 import { pointerOffsets } from './check-sarif.js';
+import { readInside } from './inside-folder.js';
 import { readConfig } from './config.js';
 import { anchorsOf, outline } from './doc-anchors.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
@@ -61,8 +61,9 @@ export function headingRenames(roots, openText) {
   const docText = (uri, file) => {
     const open = openText(uri);
     if (open !== undefined) return open;
+    // From disk only inside its workspace folder (its own folder outside one) by real path, at most MAX_DOC_BYTES.
     try {
-      return fs.statSync(file).size <= MAX_DOC_BYTES ? fs.readFileSync(file, 'utf8') : undefined;
+      return readInside(roots().find((r) => under(r, file)) ?? path.dirname(file), file, { encoding: 'utf8', max: MAX_DOC_BYTES });
     } catch {
       return undefined;
     }

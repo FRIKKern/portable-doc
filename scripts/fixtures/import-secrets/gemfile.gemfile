@@ -1,0 +1,8 @@
+source "https://deploy:@@password@@@gems.example.com"
+ruby "3.3.0"
+
+gem "rails", "~> 7.1"
+gem "private_gem", git: "https://deploy:@@github-token@@@git.example.com/private_gem.git"
+source "https://rubygems.org" do
+  gem "other", "1.0"
+end

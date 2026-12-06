@@ -3,10 +3,9 @@
 // files beside the doc, so the doc stays small enough for lint, diff and the readers' caps.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { eachBlock } from './block-walk.js';
 import { imageSize } from './image-size.js';
+import { statInside, writeInside } from './inside-folder.js';
 import { writeWords } from './shared.js';
 
 // The largest picture written out, decoded; a bigger one stays in the doc as written.
@@ -75,14 +74,15 @@ export function dataImages(doc, notices, { stem, allowSvg = false, keep = false 
   return [...files].map(([name, data]) => ({ name, data }));
 }
 
-/** Write `files` from dataImages under `folder`, each one not there already; a failure as { kind: 'write', message }. */
+/**
+ * Write `files` from dataImages under `folder`, each one not there already, never through a symlink out of it
+ * (writeInside); a failure as { kind: 'write', message }.
+ */
 export function writeDataImages(files = [], folder) {
   for (const { name, data } of files) {
-    const file = path.join(folder, name);
     try {
-      if (fs.existsSync(file) && fs.statSync(file).size === data.length) continue;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, data);
+      if (statInside(folder, name)?.size === data.length) continue;
+      writeInside(folder, name, data);
     } catch (error) {
       return { kind: 'write', message: `cannot write ${name}: ${writeWords(error)}` };
     }

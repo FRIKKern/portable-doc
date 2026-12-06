@@ -42,6 +42,22 @@ export interface TextOptions {
    */
   callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
   /**
+   * toMarkdown only: the markers it writes, so the Markdown passes a repo's own linter. bullet
+   * '-' (default), '*' or '+'; emphasis '*' or '_' (a mark inside a word keeps *); strong '**' or
+   * '__'; heading 'atx' or 'setext' (=== and --- under levels 1 and 2); fence '```' or '~~~',
+   * longer than any run of it in the code; orderedNumbering 'increment' (1. 2. 3.) or 'one' (each
+   * item its list's first number). A key left out keeps the default; any other key or value is a
+   * TypeError. Round-trip mode takes it too, and import reads every style back as the same blocks.
+   */
+  style?: {
+    bullet?: '-' | '*' | '+';
+    emphasis?: '*' | '_';
+    strong?: '**' | '__';
+    heading?: 'atx' | 'setext';
+    fence?: '```' | '~~~';
+    orderedNumbering?: 'increment' | 'one';
+  };
+  /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
    * true, false, or 'toml' (Hugo's +++ form) or 'yaml' (---) to pick the form, else a TypeError;
@@ -478,6 +494,12 @@ export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, n
 
 /** The address cleaned when the renderer would link it (http, https, mailto, tel, a root-relative /path, #, ?, ./ or ../), else null. */
 export function safeUrl(href: unknown): string | null;
+
+/** `text` with the password of each URL in it (scheme://user:password@host…, any scheme) shown as (hidden), all else kept as written; a non-string is returned as is. */
+export function hideUrlPassword<T>(text: T): T;
+
+/** Where the passwords of the URLs in `text` sit, in order: the characters between user: and @. A password shown as (hidden) or [redacted …] already is left out. */
+export function urlPasswords(text: unknown): { start: number; end: number }[];
 
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and

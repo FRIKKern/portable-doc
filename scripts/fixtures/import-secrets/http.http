@@ -1,0 +1,17 @@
+@host = https://api.example.com
+@api_key = @@api-key@@
+@password = @@password@@
+
+### Log in
+# Sends the client secret in the body.
+POST {{host}}/login?access_token=@@query-token@@&page=2
+Content-Type: application/json
+Authorization: Bearer @@jwt@@
+Cookie: sid=@@cookie@@
+X-Api-Key: @@aws-key@@
+
+{"user": "ada", "client_secret": "@@client-secret@@"}
+
+### Basic
+GET {{host}}/me
+Authorization: Basic @@basic-auth@@
