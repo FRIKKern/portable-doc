@@ -52,7 +52,8 @@ const AUTHORIZATION = /(\bAuthorization:\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\
 const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n'`]*/gi;
 const BEARER = /(\bBearer\s+)(?!\(hidden\))[\w.~+/-]{8,}=*/gi;
 // A header or YAML key: a name with a - or _ in it (X-Api-Key, PRIVATE-TOKEN, api_key), so `key: done` is words.
-const HEADER = /(^|[\s"'`])([A-Za-z][\w]*[-_][\w-]*)(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
+// Its name's parts are split only at - or _ and bounded, so a long run of letters and _ is tried once, not at every split.
+const HEADER = /(^|[\s"'`])([A-Za-z][A-Za-z0-9]{0,63}(?:[-_][A-Za-z0-9]{1,64}){1,8})(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
 // JSON escaped inside a shell string: \"token\":\"abc\".
 const ESCAPED_JSON_PAIR = /(\\"([\w.-]{0,256})\\"\s*:\s*)\\"((?:[^"\\\n]|\\[^"\n]){0,4096})\\"/g;
 const JSON_PAIR = /("([\w.-]{0,256})"\s*:\s*)"((?:[^"\\\n]|\\.){0,4096})"/g;
