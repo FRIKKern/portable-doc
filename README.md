@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 127 changes · import reads Ruby RDoc markup (.rdoc): = headings, *bold* _italic_ +code+ and their tag forms, nested * - 1. a. lists, [label] and label:: lists, indented code, ---, {words}[url], word[url], bare and link:path links, and directives such as :include: kept as words with a notice ([#2725](https://github.com/FRIKKern/portable-doc/pull/2725))
-- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
+- **Today** · 42 changes · render --format vimwiki writes a doc as a VimWiki page to browse and edit in Vim: %title, %date and :tag: lines, = headings =, *bold* _italic_ ~~strike~~ `code`, [[url|words]], [[slug|words]] and [[#anchor]] links, {{src|alt}} images, nested - and 1. lists with [ ] and [X] boxes, term:: definitions, | tables with a |---| head line, {{{lang code, indented quotes and callouts, and ---- ([#2906](https://github.com/FRIKKern/portable-doc/pull/2906))
+- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
+- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
