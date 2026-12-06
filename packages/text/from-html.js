@@ -30,6 +30,8 @@ const HEADING = /^h([1-6])$/;
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const HIDDEN = new Set(['script', 'style', 'template', 'title']);
 const LISTS = new Set(['ul', 'ol']);
+const TERMS = new Set(['dt', 'dd']);
+const DL = new Set(['dl']);
 // Tags that open a block of their own: each closes an open <p>, and its words never glue to the next.
 const BLOCK = new Set([
   'address', 'article', 'aside', 'blockquote', 'body', 'caption', 'center', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
@@ -161,6 +163,8 @@ function tree(list, notices, s) {
     }
     if (BLOCK.has(tok.name)) popTo('p', BLOCK);
     if (tok.name === 'li') popTo('li', LISTS);
+    // A <dt> or <dd> closes the open one of its own <dl>, as a browser does.
+    if (TERMS.has(tok.name)) for (const t of TERMS) popTo(t, DL);
     const el = { name: tok.name, attrs: tok.attrs, children: [], at: tok.at };
     if (VOID.has(tok.name)) {
       stack.at(-1).children.push(el);
@@ -367,6 +371,59 @@ function details(node, ctx) {
   return [{ type: 'expandable', summary: words(summary), ...(node.attrs.has('open') ? { open: true } : {}), blocks }];
 }
 
+// A <dl> as the Markdown import reads a definition list (pandoc-import.js): one list, each item the
+// term in bold (several <dt> before one <dd> joined with " / "), then the definition's blocks; a
+// second <dd> adds to the same item. A <div> grouping a term and its definitions is read through.
+// A <dd> with no term before it keeps its blocks in place, with one notice for the doc.
+function definitions(node, ctx) {
+  const out = [];
+  let items = [];
+  let terms = [];
+  let item = null;
+  const bold = () => ({ content: [{ type: 'strong', children: terms }], children: [] });
+  const close = () => {
+    if (terms.length) items.push(bold());
+    terms = [];
+    if (items.length) out.push({ type: 'list', ordered: false, items: items.map((it) => (it.children.length ? it : it.content)) });
+    items = [];
+    item = null;
+  };
+  const read = (children) => {
+    for (const child of children) {
+      if (typeof child === 'string' && blank(child)) continue;
+      if (typeof child !== 'string' && child.name === 'div') {
+        read(child.children);
+        continue;
+      }
+      if (typeof child !== 'string' && child.name === 'dt') {
+        const term = content(child.children);
+        if (term.length) terms = terms.length ? merge([...terms, text(' / '), ...term]) : term;
+        continue;
+      }
+      // A <dd>, or words or a tag straight in the list: the definition of the terms before it.
+      const blocks = flow(child.name === 'dd' ? child.children : [child], ctx);
+      if (terms.length) {
+        item = bold();
+        items.push(item);
+        terms = [];
+      }
+      if (item) add(item.children, blocks);
+      else if (blocks.length) {
+        close();
+        add(out, blocks);
+        if (!ctx.loneDefinition) {
+          const line = ctx.lineAt(child.at ?? node.at);
+          ctx.loneDefinition = { code: 'markup_kept_as_text', importer: 'html', path: '/blocks', line, lines: 1, kind: 'dd', fix: 'a <dd> with no <dt> before it keeps its blocks; give it a term to read it as a definition' };
+          ctx.named.push({ block: blocks[0], notice: ctx.loneDefinition });
+        }
+      }
+    }
+  };
+  read(node.children);
+  close();
+  return out;
+}
+
 // The tags a rendered alert box comes in, and the class of its title (GitHub's p.markdown-alert-title,
 // MkDocs' p.admonition-title, Docusaurus' div.admonition-heading or div.admonitionHeading_xyz).
 const ALERT_HOSTS = new Set(['aside', 'blockquote', 'div', 'section']);
@@ -463,6 +520,7 @@ function flow(nodes, ctx) {
     else if (name === 'figure') add(out, figure(node, ctx));
     else if (name === 'table') add(out, table(node, ctx));
     else if (name === 'details') add(out, details(node, ctx));
+    else if (name === 'dl') add(out, definitions(node, ctx));
     else add(out, flow(node.children, ctx));
   }
   flush();
