@@ -134,7 +134,7 @@ export function fromPostman(text, limits, { title } = {}) {
     }
     return out + s.slice(from);
   };
-  const hideUrl = (url) => url.replace(URL_CREDENTIALS, `$1${HIDDEN}@`).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
+  const hideUrl = (url) => (url.includes('//') ? url.replace(URL_CREDENTIALS, `$1${HIDDEN}@`) : url).replace(QUERY_PAIR, (m, sep, name) => (secret(name) ? `${sep}${name}=${HIDDEN}` : m));
   // A raw body: secret JSON keys hidden, URL credentials hidden, and a form-encoded one (not starting { [ or <) read as pairs.
   const hideBody = (s) => {
     const json = hideUrl(hideJson(s));
