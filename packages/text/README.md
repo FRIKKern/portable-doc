@@ -335,6 +335,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
 | `norg` | a Neorg note for Neovim, with @document.meta, * headings, {links}[words], - ( ) tasks and @code blocks | `.norg` | `writers/norg.js` | no | no |
+| `txt2tags` | txt2tags markup (.t2t) that the txt2tags tool turns into man pages, LaTeX and HTML sites | `.t2t` | `writers/txt2tags.js` | no | no |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
 | `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
 | `slack` | Slack mrkdwn chat messages, each under 4000 characters, as a JSON list | `.json` | `writers/slack.js` | no | yes |
@@ -1824,6 +1825,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `openrpc` | OpenRPC document | `.openrpc`, `.json` | `formats/openrpc.js` | yes |
+| `postman` | Postman collection (v2.1) | `.postman_collection`, `.json` | `formats/postman.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
