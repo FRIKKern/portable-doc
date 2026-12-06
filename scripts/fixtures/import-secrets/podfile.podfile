@@ -1,0 +1,16 @@
+platform :ios, '15.0'
+source 'https://ci-bot:@@password@@@specs.example.com/acme/Specs.git'
+source 'https://cdn.cocoapods.org/'
+
+target 'App' do
+  pod 'Alamofire', '~> 5.8'
+  pod 'Private', :git => 'https://deploy:@@github-token@@@git.example.com/acme/Private.git', :branch => 'main'
+  pod 'Vendored', :http => 'https://files.example.com/vendored.zip?token=@@query-token@@'
+  pod 'Signed', '1.0', :api_key => '@@api-key@@'
+end
+
+API_TOKEN = '@@aws-key@@'
+
+post_install do |installer|
+  ENV['CLIENT_SECRET'] = '@@client-secret@@'
+end

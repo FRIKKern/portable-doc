@@ -1,0 +1,8 @@
+platform :ios, '15.0'
+use_frameworks!
+
+target 'App' do
+  # Networking.
+  pod 'Alamofire', '~> 5.8'
+  pod 'Kingfisher', :git => 'https://github.com/onevcat/Kingfisher.git', :branch => 'master'
+end
