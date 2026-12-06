@@ -32,6 +32,9 @@ const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
 const els = (n) => n.kids.filter((k) => typeof k !== 'string');
 /** `text` with the user and password before each URL's host shown as (hidden). */
 export const hideCredentials = (text) => text.replace(/([a-z][\w+.-]*:\/\/)[^/@?#\s;]*@/gi, `$1${HIDDEN}@`);
+
+/** `text` with each connection-string Password= or Pwd= part's value (to its ;, or quoted) shown as (hidden). */
+export const hideConnection = (text) => text.replace(/((?:^|;)\s*(?:password|pwd)\s*=\s*)("[^"]*"|'[^']*'|[^;]*)/gi, (all, head, value) => (value.trim() ? `${head}${HIDDEN}` : all));
 const nameOf = (n) => n.as ?? n.name;
 /** An attribute, or a child element of that name (PackageReference's <Version>), as written. */
 const field = (n, key) => n.attrs.get(key) ?? squash(textOf(els(n).find((k) => k.name === key) ?? ''));
@@ -76,7 +79,7 @@ export function fromCsproj(text, limits, { title } = {}) {
     if (n.name === 'propertygroup') {
       for (const p of els(n)) {
         const value = squash(textOf(p));
-        const shown = SECRET.test(nameOf(p)) && value ? HIDDEN : hideCredentials(value);
+        const shown = SECRET.test(nameOf(p)) && value ? HIDDEN : hideConnection(hideCredentials(value));
         // A URL property is a link when safeUrl takes it and no credential was hidden from it.
         const href = LINKED.test(nameOf(p)) && shown === value && /^https?:\/\//i.test(value) ? safeUrl(value) : null;
         take(props, p, [code(nameOf(p)), href ? [{ type: 'link', href, children: t(shown) }] : t(shown), code(when(cond, p.attrs.get('condition')))]);
