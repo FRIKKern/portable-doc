@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+// F05: a doc rendered in a new app with one npm i and at most 10 lines (examples/ten-lines).
+// render.mjs runs against the workspace @portable-doc/react dist, which the root test run builds first.
+
+const dir = new URL('../examples/ten-lines/', import.meta.url);
+const script = fileURLToPath(new URL('render.mjs', dir));
+const read = (name) => fs.readFileSync(new URL(name, dir), 'utf8');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-ten-lines-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+function render(...args) {
+  const run = spawnSync(process.execPath, [script, ...args], { cwd: tmp, encoding: 'utf8', timeout: 20000 });
+  assert.equal(run.status, 0, run.stderr || run.error?.message);
+  return run.stdout;
+}
+
+test('render.mjs has at most 10 non-blank lines', () => {
+  const lines = read('render.mjs').split('\n').filter((line) => line.trim());
+  assert.ok(lines.length > 0 && lines.length <= 10, `render.mjs has ${lines.length} non-blank lines`);
+});
+
+test('package.json has exactly one dependency, @portable-doc/react, and no build step', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ['@portable-doc/react']);
+  assert.equal(pkg.devDependencies, undefined);
+  assert.equal(pkg.scripts?.build, undefined);
+});
+
+test("the README's code block is render.mjs, beside the one npm i line", () => {
+  const readme = read('README.md');
+  const js = readme.match(/```js\n([^]*?)```/);
+  assert.ok(js, 'README.md has a js code block');
+  assert.equal(js[1], read('render.mjs'));
+  assert.match(readme, /^npm i @portable-doc\/react$/m);
+});
+
+test("running render.mjs prints a page holding doc.json's heading and paragraph", () => {
+  const doc = JSON.parse(read('doc.json'));
+  const heading = doc.blocks.find((b) => b.type === 'heading');
+  const paragraph = doc.blocks.find((b) => b.type === 'paragraph');
+  const html = render();
+  assert.match(html, /^<!doctype html>/);
+  assert.match(html, new RegExp(`<h1[^>]*>${heading.text}</h1>`));
+  assert.ok(html.includes(`>${paragraph.content[0].value}</p>`), 'the paragraph is on the page');
+});
+
+test('< > & { } in doc text stay text', () => {
+  const file = path.join(tmp, 'hostile.json');
+  const value = 'a <script>alert(1)</script> & {b} } {';
+  fs.writeFileSync(file, JSON.stringify({ title: '<i>T</i>', blocks: [{ type: 'paragraph', content: [{ type: 'text', value }] }] }));
+  const html = render(file);
+  assert.ok(!html.includes('<script>alert') && !html.includes('<i>T'), 'no markup from doc text');
+  assert.ok(html.includes('a &lt;script&gt;alert(1)&lt;/script&gt; &amp; {b} } {'), 'the paragraph is escaped text');
+  assert.ok(html.includes('<title>&lt;i&gt;T&lt;/i&gt;</title>'));
+});
