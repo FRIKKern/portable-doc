@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 36 changes · import reads a Homebrew Brewfile (*.brewfile, or --from brewfile) as a machine setup doc: Taps, Formulae, Casks, App Store, VS Code extensions and Whalebrew tables with each name as code, its options and its # note, cask_args as a line, a tap address's user and password hidden, and other Ruby (if OS.mac?, unless, variables) listed as code under "Evaluated at runtime", never run ([#2889](https://github.com/FRIKKern/portable-doc/pull/2889))
+- **Today** · 78 changes, 1 milestone closed · hideSecrets hides a bare JWT anywhere, in a script or in words ([#3010](https://github.com/FRIKKern/portable-doc/pull/3010))
 - **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
 - **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change

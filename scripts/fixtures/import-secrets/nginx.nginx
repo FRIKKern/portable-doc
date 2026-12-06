@@ -1,0 +1,22 @@
+upstream app {
+  server 127.0.0.1:3000;
+}
+
+# The site.
+server {
+  listen 443 ssl;
+  server_name example.com;
+  ssl_certificate_key /etc/ssl/private/site.key;
+  auth_basic_user_file /etc/nginx/.htpasswd;
+  set $secret_token "@@github-token@@";
+  set $db_password "@@password@@";
+  location /api/ {
+    proxy_pass http://app;
+    proxy_set_header Authorization "Bearer @@jwt@@";
+    proxy_set_header Cookie "sid=@@cookie@@";
+    proxy_set_header X-Api-Key "@@api-key@@";
+  }
+  location /db/ {
+    proxy_pass http://app:@@dsn-password@@@db.example.com:5432;
+  }
+}

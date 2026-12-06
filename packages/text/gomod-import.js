@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromGoMod: a Go module file (go.mod) as a module reference doc. Text only: go is never run, no proxy or
+// VCS is contacted and no replaced path is read. Directives come in their one-line and ( ) block forms;
+// a // comment after a line, or a run of them right above it, is its note; "// indirect" marks an indirect
+// requirement and a "Deprecated:" comment on the module line its deprecation. Written:
+//   the module path as the title, its deprecation as a warning callout
+//   a facts table     module, go, toolchain, godebug settings, tools
+//   # Requires        ## Direct and ## Indirect: module (code), version, note, sorted by path
+//   # Replace         module, version, replacement (a module as code, a local path as text), its version, note
+//   # Exclude         module, version, note
+//   # Retract         a list of versions or [low, high] ranges, each with its reason
+// A user or password in any URL, and the value of any name=value whose name holds KEY, TOKEN, SECRET or
+// PASSWORD, is shown as "(hidden)". Every line and cell is drawn from the import's work meter
+// (import-work.js); where it runs out the rest is left out, said in a last paragraph and the notice.
+
+import { importMeta } from './import-meta.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+
+export const HIDDEN = '(hidden)';
+const CUT = "The rest of this file was not read: the import's work budget ran out.";
+// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else.
+const TOKEN = /\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|=(?!>))+/g;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
+
+const t = (value) => (value ? [{ type: 'text', value }] : []);
+const code = (value) => (value ? [{ type: 'code', value }] : []);
+
+/** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
+export function hide(text) {
+  return text
+    .replace(/:\/\/[^\s/@?#]*@/g, `://${HIDDEN}@`)
+    .split(/(\s+)/)
+    .map((word) => {
+      const at = word.search(/[=:]/);
+      return at > 0 && at < word.length - 1 && SECRET_NAME.test(word.slice(0, at)) ? `${word.slice(0, at + 1)}${HIDDEN}` : word;
+    })
+    .join('');
+}
+
+/** A token as written, its quotes taken off. */
+function unquote(token) {
+  if (token.startsWith('`')) return token.replace(/^`|`$/g, '');
+  if (!token.startsWith('"')) return token;
+  try {
+    return JSON.parse(token);
+  } catch {
+    return token.replace(/^"|"$/g, '');
+  }
+}
+
+/**
+ * A go.mod file's text as { doc, notices }, by the rules above; `title` the doc's title when it names no
+ * module (the file name). `limits` are the import's limits or its meter. Never throws, reads no file and
+ * fetches nothing.
+ */
+export function fromGoMod(text, limits, { title } = {}) {
+  const meter = meterFor(limits);
+  const src = (typeof text === 'string' ? text : '').replace(/^﻿/, '');
+  const facts = [];
+  const direct = [];
+  const indirect = [];
+  const replaces = [];
+  const excludes = [];
+  const retracts = [];
+  let module = '';
+  let deprecated = '';
+  let block = ''; // the verb of the ( block open, '' when none is
+  let above = []; // the comment lines right above the next directive
+  let lineNo = 0;
+  let cutAt = 0;
+  let at = 0;
+  while (at < src.length) {
+    let end = src.indexOf('\n', at);
+    if (end < 0) end = src.length;
+    lineNo++;
+    if (!meter.spend(1 + end - at)) {
+      cutAt = lineNo;
+      break;
+    }
+    const tokens = src.slice(at, end).match(TOKEN) ?? [];
+    at = end + 1;
+    const comment = tokens.at(-1)?.startsWith('//') ? tokens.pop().slice(2).trim() : null;
+    const words = tokens.map(unquote);
+    if (!words.length) {
+      if (comment === null) above = [];
+      else above.push(comment);
+      continue;
+    }
+    const notes = [...above, ...(comment === null ? [] : [comment])];
+    above = [];
+    if (block && words[0] === ')') {
+      block = '';
+      continue;
+    }
+    if (!block && words.length === 2 && words[1] === '(') {
+      block = words[0];
+      continue;
+    }
+    const [verb, args] = block ? [block, words] : [words[0], words.slice(1)];
+    const note = (list) => hide(list.filter(Boolean).join(' '));
+    if (verb === 'module') {
+      module = args[0] ?? '';
+      const dep = notes.findIndex((n) => /^Deprecated:/.test(n));
+      if (dep >= 0) deprecated = hide(notes.slice(dep).join(' ').replace(/^Deprecated:\s*/, ''));
+    } else if (verb === 'go') facts.push(['Go', code(args[0] ?? '')]);
+    else if (verb === 'toolchain') facts.push(['Toolchain', code(args[0] ?? '')]);
+    else if (verb === 'godebug') facts.push(['Godebug', code(hide(args.join(' ')))]);
+    else if (verb === 'tool') facts.push(['Tool', code(args[0] ?? '')]);
+    else if (verb === 'require') {
+      const ind = comment !== null && /^indirect(?:;|$)/.test(comment);
+      const own = ind ? [...notes.slice(0, -1), comment.replace(/^indirect;?\s*/, '')] : notes;
+      (ind ? indirect : direct).push({ path: args[0] ?? '', version: args[1] ?? '', note: note(own) });
+    } else if (verb === 'replace') {
+      const arrow = args.indexOf('=>');
+      const from = arrow < 0 ? args : args.slice(0, arrow);
+      const to = arrow < 0 ? [] : args.slice(arrow + 1);
+      replaces.push({ path: from[0] ?? '', version: from[1] ?? '', to: hide(to[0] ?? ''), toVersion: to[1] ?? '', note: note(notes) });
+    } else if (verb === 'exclude') excludes.push({ path: args[0] ?? '', version: args[1] ?? '', note: note(notes) });
+    else if (verb === 'retract') {
+      const range = args[0] === '[' ? `[${args.slice(1).filter((w) => w !== ',' && w !== ']').join(', ')}]` : (args[0] ?? '');
+      retracts.push({ range, note: note(notes) });
+    }
+  }
+
+  const blocks = [];
+  const readOver = meter.over;
+  const spend = (n) => readOver || meter.spend(n);
+  if (deprecated && spend(CELL_WORK)) blocks.push({ type: 'callout', tone: 'warning', title: 'Deprecated', content: t(deprecated) });
+  const factRows = [...(module ? [['Module', code(hide(module))]] : []), ...facts];
+  const table = (name, level, head, rows, cells) => {
+    if (!rows.length || !spend(3 * head.length * CELL_WORK)) return rows.length === 0;
+    if (name) blocks.push({ type: 'heading', level, content: t(name) });
+    const out = [];
+    for (const row of rows) {
+      if (!spend(head.length * CELL_WORK)) break;
+      out.push(cells(row));
+    }
+    blocks.push({ type: 'table', head: head.map((h) => t(h)), rows: out });
+    return out.length === rows.length;
+  };
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const mod = (r) => [code(hide(r.path)), t(r.version), t(r.note)];
+  const requires = direct.length + indirect.length;
+  const whole =
+    table('', 1, ['Field', 'Value'], factRows, ([k, v]) => [t(k), v]) &&
+    (!requires || (spend(CELL_WORK) && blocks.push({ type: 'heading', level: 1, content: t('Requires') }) > 0)) &&
+    table('Direct', 2, ['Module', 'Version', 'Note'], direct.sort(byPath), mod) &&
+    table('Indirect', 2, ['Module', 'Version', 'Note'], indirect.sort(byPath), mod) &&
+    table('Replace', 1, ['Module', 'Version', 'Replacement', 'Replacement version', 'Note'], replaces, (r) => [
+      code(hide(r.path)),
+      t(r.version),
+      LOCAL.test(r.to) ? t(r.to) : code(r.to),
+      t(r.toVersion),
+      t(r.note),
+    ]) &&
+    table('Exclude', 1, ['Module', 'Version', 'Note'], excludes, mod);
+  if (whole && retracts.length && spend((retracts.length + 1) * CELL_WORK)) {
+    blocks.push({ type: 'heading', level: 1, content: t('Retract') });
+    blocks.push({ type: 'list', ordered: false, items: retracts.map((r) => ({ content: [...code(r.range), ...t(r.note ? ` — ${r.note}` : '')] })) });
+  }
+  const notices = [];
+  if (cutAt || meter.over) {
+    blocks.push({ type: 'paragraph', content: t(CUT) });
+    notices.push(budgetNotice(meter, `/blocks/${blocks.length - 1}`, cutAt || lineNo || 1, 1));
+  }
+  const name = module ? hide(module) : title;
+  return { doc: importMeta({ ...(name ? { title: name } : {}), blocks }), notices };
+}

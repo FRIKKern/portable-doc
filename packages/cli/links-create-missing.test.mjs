@@ -100,3 +100,13 @@ test('check ends with a stubs note naming them, --skip stubs silences it, and re
   assert.match((await call(['report', dir])).stdout, /<h2>Stubs<\/h2>[\s\S]*rate-limits\.json/);
   assert.doesNotMatch((await call(['report', folder(DOCS())])).stdout, /<h2>Stubs<\/h2>/);
 });
+
+test('a link through a symlinked folder that leads out of the folder gets no stub there', { skip: process.platform === 'win32' }, async () => {
+  const away = fs.mkdtempSync(path.join(tmp, 'away-'));
+  const dir = folder({ 'a.json': { title: 'A', blocks: [linked('./out/new.json'), linked('./here.json')] } });
+  fs.symlinkSync(away, path.join(dir, 'out'), 'dir');
+  const r = await call(['links', '--create-missing', dir]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(away), []);
+  assert.equal(read(path.join(dir, 'here.json')).meta.stub, true);
+});

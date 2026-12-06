@@ -5,12 +5,12 @@
 // from its file. Only a relative src naming a file under the doc's folder, under MAX_IMAGE_BYTES, is read, and
 // only its header (image-file.js); a web address is shown as is and never fetched.
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { pointerOffsets } from './check-sarif.js';
 import { isRelative, target } from './commands/links.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { fileImageSize } from './image-file.js';
+import { insideFolder, statInside } from './inside-folder.js';
 import { imageRows } from './image-rows.js';
 import { docPointer, lineStarts, offsetAt, parseText, positionAt, valueEnd } from './lsp-text.js';
 import { markdownText as md } from './markdown-text.js';
@@ -38,23 +38,18 @@ function placed(text) {
   return { rows, at: (pointer) => offset(pointer), body, shift };
 }
 
-const inside = (folder, file) => {
-  const rel = path.relative(folder, file);
-  return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
-};
-
 /** The size of the file a src names from the doc at `file`: { width, height }, or { why } when it is not read. */
 export function fileSize(file, src) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) return { why: 'not read: a web address is shown as is' };
   if (!isRelative(src)) return { why: 'not read: only a path relative to the doc is' };
   if (!file) return { why: 'not read: the doc is not saved in a folder' };
   try {
-    const folder = fs.realpathSync(path.dirname(file));
-    const there = path.resolve(folder, target(src));
-    if (!inside(folder, there)) return { why: "not read: it is outside the doc's folder" };
-    const real = fs.realpathSync(there);
-    if (!inside(folder, real)) return { why: "not read: it is outside the doc's folder" };
-    const stat = fs.statSync(real);
+    // Inside the doc's folder by real path: no ../, no absolute path, no symlink (a file or a folder on the way) out.
+    const folder = path.dirname(file);
+    const real = insideFolder(folder, target(src));
+    if (real === null) return { why: "not read: it is outside the doc's folder" };
+    const stat = statInside(folder, target(src));
+    if (!stat) return { why: 'no such file' };
     if (!stat.isFile()) return { why: 'not read: not a file' };
     if (stat.size >= MAX_IMAGE_BYTES) return { why: 'not read: the file is 50 MB or more' };
     return fileImageSize(real) ?? { why: 'not read: not a PNG, JPEG, GIF or WebP file' };
