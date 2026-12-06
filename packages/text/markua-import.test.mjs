@@ -90,7 +90,8 @@ test('a manuscript imports its part heading, blurbs, captioned image, table and 
 test('an image from outside the manuscript folder is its words, never an address', () => {
   const { doc, notices } = fromMarkua('![Far](https://example.com/x.png)\n\n![](../secret.png)\n\n![](javascript:alert(1))\n');
   assert.deepEqual(validate(doc), { ok: true });
-  assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'paragraph', 'paragraph']);
+  // The javascript: image is the Markdown read's, which never shows an unsafe address, not even as text.
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'paragraph']);
   assert.ok(!strings(doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src' || k === 'href'));
   assert.equal(words(doc.blocks[0]), 'Far');
   assert.equal(words(doc.blocks[1]), '../secret.png');
