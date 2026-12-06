@@ -15,6 +15,7 @@ import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { levelHeadings, numberAnchors } from './import-tidy.js';
 import { budgetNotice, meterFor } from './import-work.js';
+import { htmlMedia, IFRAME_NOT_EMBEDDED } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { safeUrl, str } from './util.js';
 
@@ -272,9 +273,38 @@ function content(nodes) {
 // calls an empty paragraph.
 const hollow = (nodes) => nodes.every((n) => (n.type === 'text' ? n.value.trim() === '' : n.type !== 'link' && Array.isArray(n.children) && hollow(n.children)));
 
+// A closed <video> or <iframe> as the Markdown import reads it raw (media-import.js), from its
+// source: [video], [embed] or a captioned figure of one. An iframe that is no YouTube or Vimeo
+// player is left out, [] and one IFRAME_NOT_EMBEDDED notice naming its host; nothing is fetched.
+// Anything else (a refused address, an unclosed tag) gives null and reads as before.
+function media(node, ctx) {
+  if (typeof node === 'string' || (node.name !== 'video' && node.name !== 'iframe') || node.end === undefined) return null;
+  const read = htmlMedia(ctx.s.slice(node.at, node.end));
+  if (read?.block) return [read.block];
+  if (!read?.host) return null;
+  const line = ctx.lineAt(node.at);
+  ctx.extra.push({ code: IFRAME_NOT_EMBEDDED, path: '/blocks', line, lines: ctx.lineAt(node.end - 1) - line + 1, host: read.host });
+  return [];
+}
+
 // Words and inline tags between blocks as a paragraph; a run of pictures alone as image blocks.
 // One with no words (<p>&nbsp;</p>, <p><b><br></b></p>) is left out, its offset kept in ctx.emptied.
+// A <video> or player <iframe> among them is a block of its own between the words before and after.
 function paragraph(nodes, ctx, at) {
+  const out = [];
+  let from = 0;
+  for (let k = 0; k < nodes.length; k++) {
+    const read = media(nodes[k], ctx);
+    if (!read) continue;
+    if (k > from) add(out, prose(nodes.slice(from, k), ctx, from ? undefined : at));
+    add(out, read);
+    from = k + 1;
+  }
+  return from ? add(out, from < nodes.length ? prose(nodes.slice(from), ctx) : []) : prose(nodes, ctx, at);
+}
+
+// Words and inline tags with no media among them, as paragraph reads them.
+function prose(nodes, ctx, at) {
   const solid = nodes.filter((n) => typeof n !== 'string' || !blank(n));
   if (solid.length && solid.every((n) => typeof n !== 'string' && n.name === 'img')) {
     const images = solid.flatMap(image);
@@ -577,12 +607,14 @@ function withPaths(blocks, named) {
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
- * boxes as callouts, with bold, italic, strikethrough, code and links inline. Only the page's
+ * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video or embed block (media-import.js),
+ * with bold, italic, strikethrough, code and links inline. Only the page's
  * article is read (from-html-content.js), what it left out counted in one PAGE_PARTS_LEFT_OUT
  * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
- * adds the Markdown import's notice. A page Word or Google Docs wrote is read by its styles and
+ * adds the Markdown import's notice, and an <iframe> of another host is left out with one
+ * { code: IFRAME_NOT_EMBEDDED, path, line, lines, host } notice. A page Word or Google Docs wrote is read by its styles and
  * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. So lint
  * finds no problem the page's markup made, a paragraph with no words is left out (one
  * EMPTY_PARAGRAPHS_DROPPED notice), headings move up to start at h1 or h2 with no jump (one
