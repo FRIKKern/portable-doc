@@ -8,3 +8,4 @@ require example.com/lib v1.2.3 // GOPROXY_TOKEN=@@github-token@@
 // API_KEY="@@client-secret@@ more"
 
 replace example.com/private => https://deploy:@@tap-password@@@git.example.com/private v1.0.0
+require example.com/other v1.0.0 // TODO: API_KEY=@@npm-token@@ x=1;token=@@query-token@@ deploy:@@plain-password@@@git.example.com

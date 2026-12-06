@@ -21,11 +21,11 @@ const CUT = "The rest of this file was not read: the import's work budget ran ou
 // A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else. A // right
 // after a : is a URL's (https://user:password@host in a replace), never a comment, so it stays in its token.
 const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
-// A NAME=value or NAME: value in one pass: a name (any word start up to = or :, at most 64 characters, so
-// --api-key, ${GITHUB_TOKEN}, {"api_key" and 1PASSWORD count), spaces around the = or : allowed, and its value
-// quoted (to the closing quote, or the end when it is never closed) or up to a space. Each word start is tried once.
-const NAMED_VALUE = /(?<!\S)([^\s=:]{1,64})(\s*[=:]\s*)("[^"]*"?|'[^']*'?|\S+)/g;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+// A NAME=value or NAME: value: a name from a word's start up to = or : (--api-key, ${GITHUB_TOKEN}, {"api_key"),
+// spaces around the = or : allowed, and its value: an Authorization scheme and its credential, a quoted run (to the
+// closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
+const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|(?:^|_)PASS(?:$|_)|(?:^|_)PAT(?:$|_)|AUTH(?!ORS?(?:$|_))|CREDENTIAL/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
 // Every cell the doc shows goes through hide(), so no place a go.mod carries text (a version, go, toolchain, tool,
@@ -36,8 +36,33 @@ const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
   if (text === HIDDEN) return text;
-  return hideUrls(text).replace(NAMED_VALUE, (all, name, sep, value) => (SECRET_NAME.test(name) && value !== HIDDEN ? `${name}${sep}${HIDDEN}` : all));
+  return named(innerPairs(userAtHost(hideUrls(text))), 2);
 }
+
+/** NAMED_VALUE over `text`: a secret name's value hidden; a harmless name's value read again (TODO: API_KEY=X), `depth` times. */
+const named = (text, depth) =>
+  text.replace(NAMED_VALUE, (all, name, sep, value) =>
+    value === HIDDEN ? all : SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : depth > 0 && /[=:]/.test(value) ? `${name}${sep}${named(value.replace(/^["']/, (q) => `${q} `), depth - 1).replace(/^(["']) /, '$1')}` : all,
+  );
+
+/** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
+const innerPairs = (text) =>
+  text.replace(/[^\s;,&?]+/g, (part) => {
+    const last = part.lastIndexOf('=');
+    // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
+    if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
+    const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
+    return SECRET_NAME.test(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
+  });
+
+/** A word user:password@host with no scheme (deploy:S@git.example.com) with the password hidden; no / before the :. */
+const userAtHost = (text) =>
+  text.replace(/\S+/g, (word) => {
+    const at = word.lastIndexOf('@');
+    const colon = word.indexOf(':');
+    if (at <= 0 || colon <= 0 || colon > at || word.includes('//') || word.slice(0, colon).includes('/')) return word;
+    return `${word.slice(0, colon + 1)}${HIDDEN}${word.slice(at)}`;
+  });
 
 /**
  * `text` with each URL's user and password hidden: from each //, the last @ before the host's first / ? or # ends the
