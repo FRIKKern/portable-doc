@@ -167,7 +167,7 @@ test('a URL password holding # ? , or /, a token as the URL user with a later @ 
   assert.ok(json.includes('github.com/org/mod@main') && json.includes('https://h/x@y'));
 });
 
-test('a -p after an interpreter or program is that program's, a quoted Environment value is one value, and camelCase secret flags are hidden', () => {
+test('a -p after an interpreter or program belongs to that program, a quoted Environment value is one value, and camelCase secret flags are hidden', () => {
   const text = `[Service]\nExecStart=/usr/bin/java -jar /opt/a.jar -p U1x\nExecStartPre=/usr/bin/python3 /opt/bot.py -p U2x\nExecStartPost=/usr/bin/docker run img app -p U3x\nEnvironment=DB_PASSWORD="U4x U5x" OPTS="--token U6x" TOKEN='a U7x'\nExecReload=/usr/bin/app --accessToken U10x --apiToken U11x --clientSecret U12x\nExecStop=/bin/mkdir -pv /run/app && ssh -p 2222 h && docker run -p 8080:80 img && nginx -p /etc/nginx\n\n[Socket]\nEnvironment=DB_PASSWORD="U8x U9x"\n`;
   const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) assert.ok(!json.includes(`U${n}x`), `U${n}x`);
