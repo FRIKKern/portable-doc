@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // @portable-doc/text: a PortableDoc document as Markdown, plain text, or another writer's form.
 
-import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fullUrl, isMap, listOut, mdUrl, str, wrapText } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fence, fullUrl, isMap, listOut, mdUrl, str, wrapText } from './util.js';
 import { renderInline } from './inline.js';
 import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
@@ -53,6 +53,9 @@ function makeCtx(md, options, depth, state, width = 0) {
   const gitlab = md && isMap(options) && options.flavor === 'gitlab';
   // flavor: 'notion': the words escaped for Notion's paste (notion-flavor.js).
   const notion = md && isMap(options) && options.flavor === 'notion';
+  // toMarkdown's style: the markers it writes (styleOf); plain text and excerpts take the defaults.
+  const style = (md && state.style) || STYLE;
+  const marks = { strong: style.strong, em: style.emphasis };
   const ctx = {
     md,
     options,
@@ -61,19 +64,22 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
+    style,
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion, marks }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
     list: (items, o) =>
       bare
         ? items.flatMap((i) => [i.head ?? '', i.body ?? '']).join('\n')
-        : listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width, md }),
+        : listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width, md, bullet: style.bullet, one: style.orderedNumbering === 'one' }),
     blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state, width)),
-    bold: (t) => (md && t !== '' ? `**${t}**` : t),
+    bold: (t) => (md && t !== '' ? `${style.strong}${t}${style.strong}` : t),
+    // A fenced code block in the style's fence: ``` or ~~~, longer than any run of it inside.
+    fence: (source, lang) => fence(source, lang, style.fence[0]),
     code: (s) => (md ? codeSpan(s) : s),
     // An address as written in the mode's text, made full against the base.
     url: (u) => (md ? mdUrl(fullUrl(u, base)) : fullUrl(u, base)),
@@ -112,13 +118,13 @@ function renderBlock(b, ctx) {
   }
 }
 
-const LIST_LINE = /^(?:([-*])|\d{1,9}([.)]))(?: |$)/;
+const LIST_LINE = /^(?:([-*+])|\d{1,9}([.)]))(?: |$)/;
 const listKind = (line) => {
   const m = LIST_LINE.exec(line);
   return m ? m[1] ?? m[2] : null;
 };
 const topLevel = (s) => s.split('\n').filter((l) => l !== '' && !/^\s/.test(l));
-const SWAP = { '-': '*', '*': '-', '.': ')', ')': '.' };
+const SWAP = { '-': '*', '*': '-', '+': '-', '.': ')', ')': '.' };
 
 /** Two Markdown lists in a row would merge into one: switch the second's marker. */
 function separateList(prev, cur) {
@@ -249,6 +255,22 @@ function baseUrlOf(options, name) {
 
 const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
 
+// Markdown's `style` option: each key and the markers it takes, the first today's default.
+const STYLES = { bullet: ['-', '*', '+'], emphasis: ['*', '_'], strong: ['**', '__'], heading: ['atx', 'setext'], fence: ['```', '~~~'], orderedNumbering: ['increment', 'one'] };
+const STYLE = Object.freeze(Object.fromEntries(Object.entries(STYLES).map(([k, v]) => [k, v[0]])));
+
+/** Markdown's `style` option: absent, or an object of STYLES keys each one of its markers, else a TypeError. */
+function styleOf(options) {
+  const v = isMap(options) ? options.style : undefined;
+  if (v === undefined) return STYLE;
+  if (!isMap(v)) throw new TypeError('toMarkdown: style must be an object');
+  for (const [k, x] of Object.entries(v)) {
+    if (!Object.hasOwn(STYLES, k)) throw new TypeError(`toMarkdown: style takes ${Object.keys(STYLES).join(', ')}, not ${k}`);
+    if (!STYLES[k].includes(x)) throw new TypeError(`toMarkdown: style.${k} must be one of ${STYLES[k].map((m) => `'${m}'`).join(', ')}`);
+  }
+  return Object.freeze({ ...STYLE, ...v });
+}
+
 /**
  * The Markdown flavours toMarkdown writes, each { name, label, options }: the options that give
  * it (a site's callouts, or a whole flavor). One list, so a new flavour reaches every picker.
@@ -291,7 +313,7 @@ function render(doc, md, options, width = 0, references = false) {
   // flavor: 'myst': the heading ids written as (id)= targets, which a #link names as {ref}.
   const myst = md && opts.flavor === 'myst' ? { ids: targetIdsOf(all) } : undefined;
   // lang: the doc's meta.lang, for the separators of the numbers a route writes (route-stats.js).
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst, lang: docLang(doc) };
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst, lang: docLang(doc), style: md ? styleOf(opts) : STYLE };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -441,6 +463,14 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * > 💡 **Title** (✅ ⚠️ 🛑 by tone), an expandable - ▸ summary with its body indented under it, an
  * equation $$ … $$ or $tex$; checklists, code, tables and headings as Markdown writes them. $ and a
  * line-start ▸ in the words are escaped. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ style: { bullet, emphasis, strong, heading, fence, orderedNumbering } }` the Markdown
+ * takes a repo's own lint style: bullet '-' (the default), '*' or '+'; emphasis '*' or '_';
+ * strong '**' or '__'; heading 'atx' (#) or 'setext' (=== and --- under levels 1 and 2); fence
+ * '```' or '~~~', longer than any run of it in the code; orderedNumbering 'increment' (1. 2. 3.)
+ * or 'one' (each item its list's first number). A mark inside a word keeps * (_ cannot open
+ * there), and two lists in a row still switch the second's marker so they do not merge. Each
+ * key left out keeps today's marker; any other key or value is a TypeError. Round-trip mode
+ * takes it too: import reads every style back as the same blocks.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -452,6 +482,7 @@ export const toMarkdown = (doc, options) => {
   const hugo = flavor === 'hugo';
   const withFront = frontMatterFlagOf(options, flavor);
   const callouts = calloutsOf(options);
+  styleOf(options);
   omitTypesOf(options, 'toMarkdown');
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;

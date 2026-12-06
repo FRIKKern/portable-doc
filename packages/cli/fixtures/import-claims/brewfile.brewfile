@@ -1,0 +1,7 @@
+# Command line tools.
+tap "homebrew/cask-fonts"
+brew "git"
+brew "postgresql@16", restart_service: :changed
+cask "firefox", args: { appdir: "~/Applications" }
+mas "Xcode", id: 497799835
+vscode "esbenp.prettier-vscode"

@@ -119,6 +119,6 @@ test('an image by ../ or through a symlink out of the folder is not copied, nor 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /image \.\.\/away\.png at \/blocks\/0 is not a file in the folder; not copied/);
   assert.match(r.stderr, /image \.\/link\.png at \/blocks\/1 is not a file in the folder; not copied/);
-  assert.match(r.stderr, /image \.\/page\.md at \/blocks\/2 is a file VitePress would build as a page or run; not copied/);
+  assert.match(r.stderr, /image \.\/page\.md at \/blocks\/2 is not an image file \(VitePress could build it as a page or run it\); not copied/);
   assert.equal(fs.existsSync(path.join(dir, 'site/public')), false);
 });

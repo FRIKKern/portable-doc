@@ -108,6 +108,12 @@ other target (a doc's name, javascript:, data:, file:) as its words.
   keeps its caption), in both writers; a field-image block writes its label
   alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
+  `toMarkdown(doc, { style: { bullet: '*', emphasis: '_', heading: 'setext' } })`
+  writes a repo's own Markdown lint style: bullet `-`, `*` or `+`; emphasis `*`
+  or `_`; strong `**` or `__`; heading `atx` or `setext` (levels 1 and 2
+  underlined); fence three backticks or `~~~`, longer than any run of it in
+  the code; orderedNumbering `increment` or `one` (`1.` for every item). A key left
+  out keeps today's marker, and every style reads back as the same blocks.
   `toMarkdown(doc, { callouts: 'github' })` writes each callout as a GitHub
   alert, `> [!WARNING]` alone on its first line (info, neutral and peace are
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
@@ -305,12 +311,23 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `ssml` | SSML for text-to-speech services such as Azure, Google and Polly | `.ssml` | `writers/ssml.js` | no | yes |
 | `mjml` | MJML for newsletters, which mjml and email platforms compile to responsive email | `.mjml` | `writers/mjml.js` | no | yes |
 | `revealjs` | reveal.js slides, a section per top-level section and vertical slides for subsections, with speaker notes | `.html` | `writers/revealjs.js` | no | yes |
+| `rdoc` | RDoc markup for a Ruby gem's README.rdoc | `.rdoc` | `writers/rdoc.js` | no | yes |
 | `gemtext` | Gemini gemtext for Gemini capsules | `.gmi` | `writers/gemtext.js` | no | yes |
+| `fountain` | a Fountain screenplay for Highland, Beat or Final Draft | `.fountain` | `writers/fountain.js` | no | yes |
 | `marp` | a Marp slide deck in Markdown, a slide per section, with speaker notes | `.md` | `writers/marp.js` | no | yes |
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
+| `mindmap` | a Mermaid mindmap of the doc's outline: the title as the root, headings as branches, list items as leaves | `.mmd` | `writers/mindmap.js` | no | yes |
+| `tana` | Tana Paste, to paste into Tana as a tree of nodes | `.txt` | `writers/tana.js` | no | yes |
+| `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
+| `gift` | Moodle GIFT quiz questions: a heading that ends in "?" over a task list, a definition list or one answer paragraph | `.gift` | `writers/gift.js` | no | yes |
+| `kanban` | an Obsidian Kanban board of the doc's task lists: a lane for each heading with tasks, a card for each task | `.md` | `writers/kanban.js` | no | yes |
+| `anki` | Anki flashcards to import as a deck: definition list items, headings that end in "?" and paragraphs with highlights as cloze cards | `.txt` | `writers/anki.js` | no | yes |
+| `texinfo` | a Texinfo manual with a node and a menu for each heading, to build with makeinfo into Info, HTML or PDF | `.texi` | `writers/texinfo.js` | no | yes |
+| `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
+| `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
 | `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
@@ -1796,8 +1813,11 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
 | `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
+| `asyncapi` | AsyncAPI description | `.asyncapi`, `.json` | `formats/asyncapi.js` | yes |
+| `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
+| `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
 | `chat-export` | ChatGPT or Claude conversation export | `.json` | `../cli/import-formats/chat-export.js` | no |
 | `creole` | WikiCreole page | `.creole` | `formats/creole.js` | yes |
@@ -1809,10 +1829,29 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `fountain` | Fountain screenplay | `.fountain`, `.spmd` | `formats/fountain.js` | yes |
 | `muse` | Emacs Muse text | `.muse` | `formats/muse.js` | yes |
 | `vimwiki` | VimWiki page | `.vimwiki` | `formats/vimwiki.js` | yes |
+| `haddock` | Haddock markup | `.haddock` | `formats/haddock.js` | yes |
 | `jats` | JATS journal article | `.nxml`, `.jats` | `formats/jats.js` | yes |
 | `norg` | Neorg note | `.norg` | `formats/norg.js` | yes |
+| `pmwiki` | PmWiki page | `.pmwiki` | `formats/pmwiki.js` | yes |
+| `pod` | Perl POD | `.pod`, `.pm` | `formats/pod.js` | yes |
 | `rdoc` | RDoc markup | `.rdoc` | `formats/rdoc.js` | yes |
+| `twiki` | TWiki or Foswiki topic | `.twiki`, `.foswiki` | `formats/twiki.js` | yes |
+| `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
+| `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
+| `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
+| `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
+| `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
+| `sql` | SQL schema | `.sql` | `formats/sql.js` | yes |
+| `dockerfile` | Dockerfile | `.dockerfile` | `formats/dockerfile.js` | yes |
+| `makefile` | Makefile or justfile | `.mk`, `.just` | `formats/makefile.js` | yes |
+| `terraform` | Terraform module | `.tf` | `formats/terraform.js` | yes |
+| `dotenv` | dotenv example file | `.env` | `formats/dotenv.js` | yes |
+| `http` | HTTP request file | `.http`, `.rest` | `formats/http.js` | yes |
+| `brewfile` | Homebrew Brewfile | `.brewfile` | `formats/brewfile.js` | yes |
+| `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
+| `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
+| `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
 | `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
@@ -1832,6 +1871,9 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `notion` | Notion export folder | a folder | `../cli/import-formats/notion.js` | no |
 | `confluence-html` | Confluence space HTML export folder | a folder | `../cli/import-formats/confluence-html.js` | no |
 | `bundle` | portable-doc bundle (.pdoc.zip) | `.zip` | `../cli/import-formats/bundle.js` | no |
+| `avro` | Avro schema | `.avsc` | `formats/avro.js` | yes |
+| `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
+| `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices

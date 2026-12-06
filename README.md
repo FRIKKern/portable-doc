@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 127 changes · import reads Ruby RDoc markup (.rdoc): = headings, *bold* _italic_ +code+ and their tag forms, nested * - 1. a. lists, [label] and label:: lists, indented code, ---, {words}[url], word[url], bare and link:path links, and directives such as :include: kept as words with a notice ([#2725](https://github.com/FRIKKern/portable-doc/pull/2725))
-- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
+- **Today** · 36 changes · import reads a Homebrew Brewfile (*.brewfile, or --from brewfile) as a machine setup doc: Taps, Formulae, Casks, App Store, VS Code extensions and Whalebrew tables with each name as code, its options and its # note, cask_args as a line, a tap address's user and password hidden, and other Ruby (if OS.mac?, unless, variables) listed as code under "Evaluated at runtime", never run ([#2889](https://github.com/FRIKKern/portable-doc/pull/2889))
+- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
+- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
