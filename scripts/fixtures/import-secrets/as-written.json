@@ -8,6 +8,7 @@
   "bundle": "an export, archive or folder of documents: notes are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
   "canvas": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "chat-export": "an export, archive or folder of documents: notes are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
+  "codeowners": "an ownership file: path patterns and their owners only, a format with no place for a secret, and it promises to hide nothing",
   "confluence": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "confluence-html": "an export, archive or folder of documents: notes are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
   "creole": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",

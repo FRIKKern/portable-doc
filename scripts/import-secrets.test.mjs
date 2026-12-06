@@ -45,6 +45,15 @@ const KNOWN_LEAKS = {
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
+  'composer.json': { jwt: 'a script command keeps a bearer token; found by this guard, no task yet' },
+  'nginx.nginx': {
+    'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
+    'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
+  },
+  'systemd.service': {
+    cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
+    'query-token': 'an Exec line keeps a --token argument; found by this guard, no task yet',
+  },
 };
 
 const ids = new Set(INPUT_FORMATS.map((row) => row.id));
@@ -56,7 +65,9 @@ const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 test('every registered import format has a secrets fixture or says it keeps text as written, and nothing else is listed', () => {
   const fixed = new Set(FIXTURES.map(idOf));
   const missing = INPUT_FORMATS.filter((row) => !fixed.has(row.id) && !Object.hasOwn(AS_WRITTEN, row.id)).map((row) => row.id);
-  assert.deepEqual(missing, [], `Fix: add scripts/fixtures/import-secrets/<id>.<ending> planting @@name@@ secrets (planted.mjs) where the format carries one, or a line in as-written.json saying why it keeps text as written`);
+  const fix = (id) =>
+    `Fix: the import format "${id}" has no secrets fixture. Add scripts/fixtures/import-secrets/${id}.<its ending> (or ${id}-<variant>.<its ending>) that writes @@name@@ (a name from scripts/fixtures/import-secrets/planted.mjs) in each place the format can carry a secret, and mark any leak it shows in KNOWN_LEAKS in scripts/import-secrets.test.mjs; or, when the format has no place for a secret and promises to hide nothing, add "${id}": "<why>" to scripts/fixtures/import-secrets/as-written.json.`;
+  assert.deepEqual(missing, [], missing.map(fix).join('\n'));
   const both = [...fixed].filter((id) => Object.hasOwn(AS_WRITTEN, id));
   assert.deepEqual(both, [], 'Fix: a format with a secrets fixture is not as-written; take it out of as-written.json');
   const stale = [...fixed, ...Object.keys(AS_WRITTEN)].filter((id) => !ids.has(id));

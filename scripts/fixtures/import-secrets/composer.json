@@ -1,0 +1,6 @@
+{"name": "acme/pay", "description": "Takes payments.", "type": "library", "require": {"php": "^8.2"},
+ "autoload": {"psr-4": {"Acme\\Pay\\": "src/"}},
+ "repositories": [{"type": "composer", "url": "https://deploy:@@dsn-password@@@repo.example.com"}],
+ "config": {"github-oauth": {"github.com": "@@github-token@@"}, "http-basic": {"repo.example.com": {"username": "deploy", "password": "@@password@@"}}},
+ "extra": {"api_key": "@@api-key@@"},
+ "scripts": {"deploy": "curl -H 'Authorization: Bearer @@jwt@@' https://example.com/hook"}}
