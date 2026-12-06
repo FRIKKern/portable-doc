@@ -54,7 +54,7 @@ published before `@portable-doc/cli`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress or azure-devops-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source or an Azure DevOps wiki: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo, docsify, obsidian, notion, starlight, gitbook, vitepress, azure-devops-wiki or mdbook> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree, a Docsify site, an Obsidian vault, a Notion import, an Astro Starlight content tree, a GitBook space, a VitePress site source, an Azure DevOps wiki or an mdBook source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -1088,7 +1088,13 @@ $ cat notes.json | npx portable-doc render --format text
   read only those, each text on its background at a contrast of 4.5:1 or
   more. `auto`, the default, follows the reader's light or dark setting;
   `light` and `dark` force one; `print` uses the print rules
-  (as `--print` writes them) on screen too. `--css team.css` inlines a
+  (as `--print` writes them) on screen too. `contrast`, for readers with
+  low vision, is black and white with every text at 7:1 or more, links
+  underlined, callouts and code bordered rather than tinted and thick focus
+  outlines; `auto` turns to it when the reader's system asks for more
+  contrast (`prefers-contrast: more`), and under `forced-colors: active`
+  both use the system's own colours (`Canvas`, `CanvasText`, `LinkText`)
+  with no background images. `--css team.css` inlines a
   stylesheet of your own after the built-in one, so it can set any property;
   it must be inside the doc's folder or the working folder (else exit 2), and
   one holding `</style>` is refused (exit 2), since a page cannot hold it.
@@ -1108,6 +1114,13 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
+  With `site.feedback` in `portable-doc.json`, an `email` such as
+  `"docs@example.com"` or an `issueUrl` (http, https or mailto, `{title}`,
+  `{path}`, `{url}` as above and `{answer}`, each URL-encoded),
+  the page ends, before the footer, with "Was this page helpful?" and Yes and
+  No links that open the reader's own mail client or forge, prefilled; the
+  page sends nothing and runs no script, and print hides it. Its words follow
+  `meta.lang` (en, nb, de, fr, es); `meta.feedback: false` leaves it off a doc.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -1273,6 +1286,7 @@ $ npx portable-doc publish content --to starlight -o site
 $ npx portable-doc publish content --to gitbook -o space
 $ npx portable-doc publish content --to vitepress -o site
 $ npx portable-doc publish content --to azure-devops-wiki -o wiki
+$ npx portable-doc publish content --to mdbook -o book
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -1391,6 +1405,17 @@ $ npx portable-doc publish content --to azure-devops-wiki -o wiki
   a doc of the folder as its wiki path, `/Parent/Child-Page#anchor`; each
   local image under `.attachments/`; and a `.order` file per folder, its
   pages in the outline's order.
+- `--to mdbook` writes an mdBook source, ready for `mdbook build` (mdbook
+  is not run): each doc as `src/<name>.md` (a folder's index doc as its
+  `README.md`), led by its title as a `#` heading, as `render --format
+  markdown` writes it, callouts as quotes with a bold tone label (mdBook has
+  no admonitions without plugins), each `{{#` of the doc's words escaped so
+  mdBook includes no file; a link to a doc of the folder as the relative path
+  of its chapter; each local image under `src/` beside its page;
+  `src/SUMMARY.md`, the top index doc as the introduction, then a link per
+  page in the outline's order, a folder's pages nested under its index doc;
+  and `book.toml` with the top index doc's title (else the folder's name),
+  `meta.author` as `authors` and `meta.lang` as `language`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
