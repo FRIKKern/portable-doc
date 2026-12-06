@@ -68,6 +68,18 @@ test('a secret in an unlabelled raw body, a text-labelled saved response or a va
   assert.match(json, /\\"user\\": \\"ada\\"/);
 });
 
+test('a secret key holding an object, array or literal, an escaped key, a form-encoded raw body, a fragment, any URL credentials and a secret the 4 KB cut falls in are hidden', () => {
+  const item = [
+    { name: 'r', request: { method: 'POST', url: { raw: '{{base}}/x#access_token=frag-s3cret&a=1', query: [{ key: 'db', value: 'jdbc:postgresql://u:query-s3cret@h/db' }] }, header: [{ key: 'X-Up', value: 'DB=postgres://u:header-s3cret@h' }], body: { mode: 'raw', raw: '{"auth": {"user": "a", "pass": "obj-s3cret"}, "api_keys": ["arr-s3cret"], "token": null, "p\\u0061ssword": "esc-s3cret", "name": "ok"}' } }, response: [{ name: 'R', code: 200, _postman_previewlanguage: 'text', body: `${'x'.repeat(4080)}", "token": "cut-s3cret-value"}` }] },
+    { name: 'f', request: { method: 'POST', url: { raw: 'h/y' }, body: { mode: 'urlencoded', urlencoded: [{ key: 'dsn', value: '{{proto}}://u:form-s3cret@h' }] } } },
+    { name: 'u', request: { method: 'POST', url: { raw: 'h/z' }, body: { mode: 'raw', raw: 'user=ada&password=raw-form-s3cret' } } },
+  ];
+  const json = JSON.stringify(fromPostman(collection(item)).doc);
+  for (const secret of ['frag-s3cret', 'query-s3cret', 'header-s3cret', 'obj-s3cret', 'arr-s3cret', 'esc-s3cret', 'cut-s3cret', 'form-s3cret', 'raw-form-s3cret']) assert.ok(!json.includes(secret), secret);
+  assert.match(json, /\\"name\\": \\"ok\\"/);
+  assert.match(json, /user=ada&password=\(hidden\)/);
+});
+
 test('{ } < > in the text stay text, and a long saved response is cut at 4 KB', () => {
   const { doc, notices } = fromPostman(collection([{ name: '<b>{x}</b>', request: { url: 'https://a.example/<i>{y}</i>', header: [{ key: 'X-Note', value: '<script>{z}</script>' }], body: { mode: 'raw', raw: '<p>{{ name }}</p>', options: { raw: { language: 'html' } } } }, response: [{ code: 500, body: 'e'.repeat(5000) }] }], {}, ''));
   assert.deepEqual(notices, []);
