@@ -77,6 +77,16 @@ test('a text body is cut at 4 KB, and { } < > in the text stay text', () => {
   assert.match(cut.blocks.find((b) => b.type === 'code').value, /"token": "\(hidden\)"$/);
 });
 
+test('a JSON body sent as text/plain has its secrets hidden, an object or array value whole', () => {
+  const text = '{"user": "ann", "password":"p1","api_key":{"v": "k1", "n": [1]}, "tokens": ["t1", {"x": "}"}], "count": 2}';
+  const entry = { startedDateTime: at('01'), time: 1, request: { method: 'POST', url: 'https://a.example/login', headers: [], postData: { mimeType: 'text/plain;charset=UTF-8', text } }, response: res(200, 'OK', '') };
+  const { doc } = fromHar(JSON.stringify({ log: { entries: [entry] } }));
+  assert.ok(validate(doc).ok);
+  const json = JSON.stringify(doc);
+  for (const secret of ['p1', 'k1', 't1']) assert.ok(!json.includes(secret), secret);
+  assert.equal(doc.blocks.find((b) => b.type === 'code').value, '{"user": "ann", "password":"(hidden)","api_key":"(hidden)", "tokens": "(hidden)", "count": 2}');
+});
+
 test('the .har ending is HAR, and text that is no HAR is refused', () => {
   assert.equal(formatOf('shop.har', format.sample)?.id, 'har');
   assert.match(fromHar('not json').failure.message, /not JSON/);
