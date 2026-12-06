@@ -1,0 +1,6 @@
+{
+  "name": "lights",
+  "version": "1.2.0",
+  "scripts": { "build": "tsc" },
+  "dependencies": { "zod": "^3.0.0" }
+}
