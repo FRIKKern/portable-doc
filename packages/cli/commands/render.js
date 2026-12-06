@@ -15,7 +15,7 @@ import { pageLang } from '../page-lang.js';
 import { languageParts, versionsOf } from '../page-languages.js';
 import { feedbackFor } from '../page-feedback.js';
 import { footerFor } from '../page-footer.js';
-import { printCover, printStyle, printTemplateError } from '../print-page.js';
+import { markShortCode, printCover, printStyle, printTemplateError } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { rootOf, structuredData } from '../structured-data.js';
@@ -381,6 +381,8 @@ export async function run(args, io) {
       const date = typeof doc?.meta?.date === 'string' ? doc.meta.date.trim() : '';
       const pageParts = { title, date, header: opts.printHeader, footer: opts.printFooter };
       const print = opts.print ? { style: printStyle(breakAt, pageParts), cover: printCover(doc, title) } : undefined;
+      // With --print a short code block is kept on one page; a longer one breaks across pages.
+      if (opts.print) out = markShortCode(out);
       const social = socialTags(doc, { title, base: opts.baseUrl, output });
       // A TechArticle and BreadcrumbList for search engines; data, not a script that runs, so the policy is unchanged.
       const head = opts.noStructuredData ? social : [social, structuredData(doc, files[0] ?? '-', { title, base: opts.baseUrl, output })].filter(Boolean).join('\n');
