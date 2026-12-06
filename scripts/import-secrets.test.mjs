@@ -56,7 +56,6 @@ const KNOWN_LEAKS = {
     'quoted-secret': 'a script keeps a quoted SECRET=value (task-569adab4a505d76c)',
     'flag-password': 'a script keeps a --password <value> (task-569adab4a505d76c)',
   },
-  'csproj.csproj': { 'dsn-password': 'a connection string keeps its Password=; found by this guard, no task yet' },
   'gomod.mod': { password: 'a replace address keeps its user:password; found by this guard, no task yet' },
   'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },

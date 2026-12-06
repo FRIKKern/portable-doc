@@ -84,6 +84,20 @@ test('an SDK-style csproj imports to properties, package and project references,
   assert.match(fromCsproj('<Library/>').failure.message, /root element is <library>/);
 });
 
+test("a connection string's Password= and Pwd= values are hidden, whatever the property's name", () => {
+  const text = '<Project><PropertyGroup><ConnectionString>Server=db;User Id=app;Password=abc123;</ConnectionString><Main>Server=db; PWD = s3cr3t ;Database=shop</Main><Other>Server=db;Password=x;y</Other></PropertyGroup></Project>';
+  const { doc } = fromCsproj(text);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks[1]), [
+    'Property | Value | Condition',
+    '`ConnectionString` | Server=db;User Id=app;Password=(hidden); | ',
+    '`Main` | Server=db; PWD =(hidden);Database=shop | ',
+    '`Other` | Server=db;Password=(hidden);y | ',
+  ]);
+  const all = JSON.stringify(doc);
+  for (const secret of ['abc123', 's3cr3t']) assert.equal(all.includes(secret), false, secret);
+});
+
 test('an .fsproj imports its Compile items in order', () => {
   const fs = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Types.fs" /><Compile Include="Program.fs" /></ItemGroup></Project>';
   const { doc } = formatOf('App.fsproj', fs).read(fs, { name: 'App.fsproj' });

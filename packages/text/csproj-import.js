@@ -9,8 +9,8 @@
 //   # Project references  their paths as text, never read
 //   # Items               other ItemGroup items (Compile, Content, None, EmbeddedResource, …) by kind
 //   # Imports, # Targets  named, never read or run
-// A value whose name holds KEY, TOKEN, SECRET or PASSWORD, and any user or password in a URL, are
-// "(hidden)". The parse and every row are drawn from the import's work meter (import-work.js); where it
+// A value whose name holds KEY, TOKEN, SECRET or PASSWORD, any user or password in a URL, and each
+// Password= or Pwd= part of a connection string (up to its ;) are "(hidden)". The parse and every row are drawn from the import's work meter (import-work.js); where it
 // runs out the rest is left out, said in a last paragraph and the notice. Nodes are built as text and
 // code, never read as Markdown, so { } < > in the file stay text.
 
@@ -30,8 +30,12 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
 const els = (n) => n.kids.filter((k) => typeof k !== 'string');
-/** `text` with the user and password before each URL's host shown as (hidden). */
-export const hideCredentials = (text) => text.replace(/([a-z][\w+.-]*:\/\/)[^/@?#\s;]*@/gi, `$1${HIDDEN}@`);
+/**
+ * `text` with the user and password before each URL's host, and the value of each Password= or Pwd=
+ * part of a connection string (any case, up to its ;), shown as (hidden).
+ */
+export const hideCredentials = (text) =>
+  text.replace(/([a-z][\w+.-]*:\/\/)[^/@?#\s;]*@/gi, `$1${HIDDEN}@`).replace(/((?:^|;)\s*(?:password|pwd)\s*=)[^;]+/gi, `$1${HIDDEN}`);
 const nameOf = (n) => n.as ?? n.name;
 /** An attribute, or a child element of that name (PackageReference's <Version>), as written. */
 const field = (n, key) => n.attrs.get(key) ?? squash(textOf(els(n).find((k) => k.name === key) ?? ''));
