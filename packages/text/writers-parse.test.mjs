@@ -37,6 +37,7 @@ export const PARSE = {
   'render pptx': zip,
   'render gift': none('Moodle GIFT quiz questions, a text format with no parser here; packages/text/gift-writer.test.mjs pins its questions and escapes'),
   'render mindmap': none('Mermaid mindmap text, which no parser in this repo reads: packages/text/mindmap-writer.test.mjs pins its quoting, so no doc text ends a node'),
+  'render kanban': none('an Obsidian Kanban board in Markdown, whose grammar takes any text: packages/text/kanban-writer.test.mjs pins its lanes, cards and escapes, so no doc text opens markup'),
 };
 
 /**
