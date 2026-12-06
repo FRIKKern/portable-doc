@@ -1,0 +1,7 @@
+{
+  // A small app.
+  "compilerOptions": {
+    "strict": true, /* every check */
+    "target": "es2022",
+  },
+}

@@ -20,9 +20,9 @@ export { FEED_ROOT, dokuPage, htmlDoc, markdownDoc } from './import-kit.js';
  *   notebook's with `images`) or { failure }; `browser` says it needs no Node, so the playground opens it;
  * - `module`, `is` and `run`: the file in packages/cli and its two functions, for a file Node must read
  *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
- * `root(text, end)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
- * feed, Confluence or DocBook, .txt for a Zim page) is told apart; a row whose root rule takes the text wins
- * its ending over one with none. A file no row takes imports as Markdown. `help`, when there, is its
+ * `root(text, end, name)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
+ * feed, Confluence or DocBook, .txt for a Zim page, .json for a tsconfig.json by its `name`) is told apart; a
+ * row whose root rule takes the text wins its ending over one with none. A file no row takes imports as Markdown. `help`, when there, is its
  * paragraph in import --help; `sample`, a short text of it, which the MCP import tool's test imports.
  */
 export const INPUT_FORMATS = FORMAT_ROWS;
@@ -37,7 +37,7 @@ export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
   const end = endingOf(name);
   const fits = rows.filter((row) => !row.folder && row.ends.includes(end));
-  return fits.find((row) => row.root && row.root(text, end)) ?? fits.find((row) => !row.root);
+  return fits.find((row) => row.root && row.root(text, end, name)) ?? fits.find((row) => !row.root);
 }
 
 /** The file row --from `name` names, by its id or convert's other name for it (`from`); undefined for none. import and convert both parse --from by it. */
