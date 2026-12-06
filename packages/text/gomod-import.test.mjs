@@ -112,6 +112,8 @@ test('a replace to a URL with user:password keeps the URL whole with the passwor
   const urls = JSON.stringify(fromGoMod('module m\ntool https://m1-s3cret@h/x@y\nrequire c v1 // fetch https://ghp_m2-s3cret@github.com/org/mod@main creds: password: m3-s3cret header: Authorization: Bearer m4-s3cret TODO: API_KEY: m5-s3cret\nreplace a => https://m6-s3cret@host/repo@v1.2.0 v1\n').doc);
   for (let i = 1; i <= 6; i++) assert.ok(!urls.includes(`m${i}-s3cret`), `m${i}`);
   assert.match(urls, /github\.com\/org\/mod@main/);
+  const padded = JSON.stringify(fromGoMod('module m\ngodebug x_token=p3-s3cret==\nrequire c v1 // API_KEY=p1-s3cret== --api-key=p2-s3cret== password: p4-s3cret= Authorization: p5-s3cret==\n').doc);
+  for (let i = 1; i <= 5; i++) assert.ok(!padded.includes(`p${i}-s3cret`), `p${i}`);
   for (let i = 1; i <= 15; i++) assert.ok(!all.includes(`h${i}-s3cret`) && !all.includes(`h${i}@s3cret`) && !all.includes(`h${i}/s3cret`), `h${i}`);
 });
 

@@ -26,6 +26,9 @@ const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[
 // closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
 // A word that itself ends in : or = is a name, not a value (creds: password: S), so the pair after it is matched.
 const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|(?!\S*[:=](?:\s|$))\S+)/g;
+// The same with any word as the value, for a second pass: a secret name's value ending in = or : (base64 padding,
+// API_KEY=c2VjcmV0==) is still its value.
+const NAMED_ANY = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|(?:^|_)PASS(?:$|_)|(?:^|_)PAT(?:$|_)|AUTH(?!ORS?(?:$|_))|CREDENTIAL/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
@@ -37,7 +40,8 @@ const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
   if (text === HIDDEN) return text;
-  return named(innerPairs(userAtHost(hideUrls(text))), 2);
+  const once = named(innerPairs(userAtHost(hideUrls(text))), 2);
+  return once.replace(NAMED_ANY, (all, name, sep, value) => (value !== HIDDEN && SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : all));
 }
 
 /** NAMED_VALUE over `text`: a secret name's value hidden; a harmless name's value read again (TODO: API_KEY=X), `depth` times. */
@@ -49,7 +53,8 @@ const named = (text, depth) =>
 /** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
 const innerPairs = (text) =>
   text.replace(/[^\s;,&?]+/g, (part) => {
-    const last = part.lastIndexOf('=');
+    // Trailing = are a value's base64 padding, not a pair's =.
+    const last = part.replace(/=+$/, '').lastIndexOf('=');
     // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
     if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
