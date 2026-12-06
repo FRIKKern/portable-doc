@@ -161,6 +161,7 @@ test('Markdown fallback image blocks apply the same Markua folder policy everywh
     '![Angle](<../secret.png>)',
     '<img src="../secret.png" alt="Html">',
     '<p><img src="../secret.png" alt="HtmlP"></p>',
+    '<figure><img src="../secret.png" alt="FigAlt"><figcaption>FigCap</figcaption></figure>',
     'A> Lead\nA>\nA> ![Blurb](../secret.png)',
     '![Ref][r]\n\n[r]: ../secret.png',
     "![Http](https://example.com/x.png 't')",
@@ -171,10 +172,10 @@ test('Markdown fallback image blocks apply the same Markua folder policy everywh
   const hasImageBlock = (v) => (Array.isArray(v) ? v.some(hasImageBlock) : v && typeof v === 'object' ? v.type === 'image' || Object.values(v).some(hasImageBlock) : false);
   assert.equal(hasImageBlock(doc.blocks), false);
   const allWords = words(doc);
-  for (const label of ['Indent', 'Title', 'Angle', 'Html', 'HtmlP', 'Blurb', 'Ref', 'Http']) {
+  for (const label of ['Indent', 'Title', 'Angle', 'Html', 'HtmlP', 'FigAlt', 'FigCap', 'Blurb', 'Ref', 'Http']) {
     assert.ok(allWords.includes(label), label);
   }
-  assert.equal(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, 8);
+  assert.equal(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, 9);
 
   // Encoded Markdown-fallback variants also emit zero image blocks.
   const enc = fromMarkua('  ![IndentEnc](%2e%2e/secret.png)\n\n<p><img src="%2e%2e/secret.png" alt="HtmlEnc"></p>\n');

@@ -88,7 +88,10 @@ function sanitizeBlock(node, path, notices) {
   if (node.type === 'figure' && node.child?.type === 'image') {
     if (inFolder(node.child.src)) return node;
     notices.push({ code: MARKUA_IMAGE_DROPPED, path, fix: IMAGE_DROP_FIX });
-    return { type: 'paragraph', content: [{ type: 'text', value: imageWords(node.child) || (typeof node.caption === 'string' ? node.caption : '') }] };
+    const alt = typeof node.child.alt === 'string' ? node.child.alt.trim() : '';
+    const cap = typeof node.caption === 'string' ? node.caption.trim() : '';
+    const text = alt && cap ? (alt === cap ? alt : `${alt} ${cap}`) : alt || cap || imageWords(node.child);
+    return { type: 'paragraph', content: [{ type: 'text', value: text }] };
   }
   let out = null;
   for (const [k, v] of Object.entries(node)) {
