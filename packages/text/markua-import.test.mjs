@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromMarkua: a Leanpub manuscript reads as Markdown plus Markua's blurbs, attribute lines, page breaks and
+// index entries; images come only from the manuscript's folder; { } < > in its text stay text; hostile
+// inputs end on the work meter's budget notice in under 1 s.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { format } from './formats/markua.js';
+import { MARKUA_ATTRIBUTE_DROPPED, MARKUA_IMAGE_DROPPED, MARKUA_INDEX_DROPPED, MARKUA_PART, MARKUA_TONE_NONE, fromMarkua } from './markua-import.js';
+
+/** Every string a value holds but a node's type. */
+const strings = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(strings) : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').flatMap(([, v]) => strings(v)) : []);
+const words = (x) => strings(x).join(' ');
+
+const BOOK = `{class: part}
+# Part One
+
+## Packing
+
+Pack water{i: "water"} before noon.[^1]
+
+A> An aside.
+
+B> A blurb.
+
+W> Leave before dark.
+
+T> Check the stove.
+
+E> Never cook in the tent.
+
+I> The lake is cold.
+
+Q> Who carries the map?
+
+D> Talk it over.
+
+X> Light the stove.
+
+{caption: "The map", alt: "A map of the camp"}
+![Camp](resources/map.png)
+
+{caption: "Gear"}
+| Item | Count |
+|------|-------|
+| tent | 1 |
+
+{title: "pack.rb", format: ruby}
+\`\`\`
+puts "pack"
+\`\`\`
+
+{pagebreak}
+
+{id: last-word, width: 50}
+The end.
+
+[^1]: Two litres.
+`;
+
+test('a manuscript imports its part heading, blurbs, captioned image, table and code, page break, id, footnote and index entry', () => {
+  const { doc, notices } = fromMarkua(BOOK);
+  assert.deepEqual(validate(doc), { ok: true });
+  const [part, h2, para, ...rest] = doc.blocks;
+  assert.deepEqual([part.type, part.level, words(part)], ['heading', 1, 'Part One']);
+  assert.deepEqual([h2.type, h2.level], ['heading', 2]);
+  // The index entry is left out of the words; the footnote marker stays.
+  assert.ok(words(para).includes('Pack water before noon.'), words(para));
+  const callouts = rest.slice(0, 9);
+  assert.deepEqual(callouts.map((b) => b.type), Array(9).fill('callout'));
+  assert.deepEqual(callouts.map((b) => b.tone), ['neutral', 'neutral', 'warning', 'success', 'danger', 'info', 'info', 'info', 'info']);
+  assert.ok(words(callouts[2]).includes('Leave before dark.'));
+  const [image, table, code, divider, end, notes] = rest.slice(9);
+  assert.deepEqual(image, { type: 'figure', caption: 'The map', child: { type: 'image', src: 'resources/map.png', alt: 'A map of the camp' } });
+  assert.deepEqual([table.type, table.caption, table.child.type], ['figure', 'Gear', 'table']);
+  assert.deepEqual(code, { type: 'figure', caption: 'pack.rb', child: { type: 'code', value: 'puts "pack"', lang: 'ruby' } });
+  assert.deepEqual(divider, { type: 'divider' });
+  assert.deepEqual([end.type, end.id, words(end.content)], ['paragraph', 'last-word', 'The end.']);
+  assert.equal(notes.type, 'footnote');
+  assert.ok(words(notes).includes('Two litres.'));
+  assert.deepEqual(rest.length, 15);
+  const codes = notices.map((n) => n.code);
+  assert.deepEqual(codes, [MARKUA_PART, MARKUA_TONE_NONE, MARKUA_INDEX_DROPPED, MARKUA_ATTRIBUTE_DROPPED]);
+  assert.deepEqual(notices[1].kinds, ['Q', 'D', 'X']);
+  assert.deepEqual([notices[3].key, notices[3].line], ['width', 41]);
+  assert.equal(notices[0].line, 1);
+});
+
+test('an image from outside the manuscript folder is its words, never an address', () => {
+  const { doc, notices } = fromMarkua('![Far](https://example.com/x.png)\n\n![](../secret.png)\n\n![](javascript:alert(1))\n');
+  assert.deepEqual(validate(doc), { ok: true });
+  // The javascript: image is the Markdown read's, which never shows an unsafe address, not even as text.
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['paragraph', 'paragraph']);
+  assert.ok(!strings(doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src' || k === 'href'));
+  assert.equal(words(doc.blocks[0]), 'Far');
+  assert.equal(words(doc.blocks[1]), '../secret.png');
+  assert.deepEqual(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, 2);
+});
+
+test('{ } < > in the text stay text, in paragraphs and blurbs alike', () => {
+  const { doc } = fromMarkua('Keep { braces } and 1 < 2 > 0 as written.\n\n{not an attribute}\n\nI> A tip with {x} and a < b > c.\n');
+  assert.deepEqual(validate(doc), { ok: true });
+  const all = words(doc);
+  for (const kept of ['Keep { braces } and 1 < 2 > 0 as written.', '{not an attribute}', 'A tip with {x} and a < b > c.']) assert.ok(all.includes(kept), kept);
+});
+
+test('the format file reads .markua by its ending alone and carries its sample', () => {
+  assert.deepEqual(format.ends, ['markua']);
+  assert.equal(format.root('', 'markua'), true);
+  const { doc, notices } = format.read(format.sample);
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'callout', 'figure', 'footnote']);
+});
+
+test('hostile inputs end with the budget notice in under 1 s, every word kept', () => {
+  const hostile = [
+    ['100,000 attribute lines with no block after them', '{caption: "x", alt: "word"}\n'.repeat(100_000), { budget: 500_000 }, 'word'],
+    ['60,000 nested A> lines', Array.from({ length: 60_000 }, (_, i) => `${'A> '.repeat(1 + (i % 30))}word`).join('\n'), { budget: 2_000_000 }, 'word'],
+    ['an unclosed {caption: of 1 MB', `{caption: "${'word '.repeat(200_000)}`, { budget: 500_000 }, 'word'],
+  ];
+  for (const [what, input, limits, word] of hostile) {
+    const { doc, notices } = underBudget(1000, () => fromMarkua(input, limits));
+    assert.equal(validate(doc).ok, true, what);
+    assert.equal(notices.at(-1)?.code, 'import_work_spent', what);
+    assert.equal(doc.blocks.at(-1).type, 'paragraph', what);
+    assert.ok(words(doc).includes(word), what);
+  }
+  // Unclosed openers on one line of 300 kB each read in under 1 s.
+  for (const unit of ['{i: ', '{caption: "', '{', 'A> ', '![](', '{a, ', 'x{i:"}']) {
+    const { doc } = underBudget(1000, () => fromMarkua(unit.repeat(Math.ceil(300_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+});

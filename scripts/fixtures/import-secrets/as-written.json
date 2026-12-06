@@ -35,6 +35,7 @@
   "latex": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "man": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "markdown": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
+  "markua": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "marp": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "mdx": "a document format: its words are kept as written, and it promises to hide nothing (redact takes keys and tokens out before a doc goes out)",
   "medium": "an export, archive or folder of documents: notes are kept as written, and it promises to hide nothing (redact takes keys and tokens out)",
