@@ -55,6 +55,9 @@ const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n'`]*/gi;
 const BEARER = /(\bBearer\s+)(?!\(hidden\))([\w.~+/-]{8,}=*)/gi;
 // In words, a credential only when it looks like one (a digit and 8 or more characters, or 20 or more), so
 // "Bearer authentication" and "Authorization: required" stay words.
+// A JWT anywhere (three base64url parts, the first two starting eyJ), whatever is around it; each part is bounded so a
+// run of eyJ is not rescanned from each start.
+const BARE_JWT = /\beyJ[\w-]{2,2048}\.eyJ[\w-]{2,4096}\.[\w-]{0,2048}/g;
 const tokenLike = (v) => (v.length >= 8 && /\d/.test(v)) || v.length >= 20;
 // A flag's value in words: hidden unless it is a plain word ("the --token option"), so --password hunter2 is not.
 const plainWord = (v) => /^[A-Za-z]{1,11}$/.test(v);
@@ -88,6 +91,7 @@ export function hideSecrets(s, { code = false } = {}) {
   const out = s
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
+    .replace(BARE_JWT, HIDDEN)
     .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
     .replace(NAME_VALUE, namedValue(2))
     .replace(AUTHORIZATION, (all, head, scheme, value) => (code || tokenLike(value) ? `${head}${scheme}${HIDDEN}` : all))

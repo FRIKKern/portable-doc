@@ -10,6 +10,7 @@ export const PLANTED = {
   'aws-key': join('AK', 'IA', 'PLANTEDGUARD0001'),
   'api-key': join('sk', '-', 'plantedguardapikey', '0'.repeat(11), '1'),
   jwt: join('eyJ', 'hbGciOiJIUzI1NiJ9', '.', 'eyJ', 'zdWIiOiJwbGFudGVkIn0', '.', 'cGxhbnRlZGd1YXJkc2ln'),
+  'bare-jwt': join('eyJ', 'hbGciOiJFUzI1NiJ9', '.', 'eyJ', 'iYXJlIjoicGxhbnRlZCJ9', '.', 'YmFyZWd1YXJkc2lnbmF0dXJl'),
   password: join('Planted', 'Guard', 'Passw0rd1'),
   'plain-password': join('Planted', 'Guard', 'PlainBodyPass1'),
   'tap-password': join('Planted', 'Guard', 'TapPass1'),
