@@ -112,6 +112,10 @@ export const mdUrl = (url) =>
     .replace(/[\s()<>\x00-\x1f\x7f]/g, (c) => (c > '\x7f' ? encodeURIComponent(c) : '%' + hexOf(c.charCodeAt(0))))
     .replace(/[&\\]/g, '\\$&');
 
+/** A link's title after its Markdown destination, ` "title"`, or nothing when it has none: a line
+ * break is a space (a blank line would end the link), and \, ", (, ) and & are backslash-escaped. */
+export const mdTitle = (title) => (typeof title === 'string' && title.trim() !== '' ? ` "${title.replace(/\s*\n\s*/g, ' ').replace(/[\\"()&]/g, '\\$&')}"` : '');
+
 /** The largest of a list of numbers, or `floor`. A loop, so a long list
  * cannot overflow the call stack the way Math.max(...list) does. */
 export function maxOf(list, floor = -Infinity) {

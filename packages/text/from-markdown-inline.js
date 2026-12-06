@@ -508,10 +508,11 @@ export const WORDS_ONLY = Object.freeze({ words: true });
 const imageAlt = (node, count = undefined) => flattenText(node.children, count, WORDS_ONLY);
 const imageSrc = (node) => (safeUrl(attr(node, 'src')) === null ? '' : attr(node, 'src'));
 
-function link(href, children) {
+// A written title ([w](url "title"), or a reference's definition) is the link's title.
+function link(href, children, title = '') {
   const url = safeUrl(href);
   if (url === null) return children;
-  return [{ type: 'link', href: url, children: children.length ? children : [text(url)] }];
+  return [{ type: 'link', href: url, ...(title ? { title } : {}), children: children.length ? children : [text(url)] }];
 }
 
 // A mark, link or image is written as a node over a list of children: its own level, the list's and
@@ -543,7 +544,7 @@ function inlineNode(node, level, past) {
     }
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
-    case 'link': return link(attr(node, 'href'), inner());
+    case 'link': return link(attr(node, 'href'), inner(), attr(node, 'title'));
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
