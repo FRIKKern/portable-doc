@@ -25,7 +25,7 @@ const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[
 // spaces around the = or : allowed, and its value: an Authorization scheme and its credential, a quoted run (to the
 // closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
 // A word that itself ends in : or = is a name, not a value (creds: password: S), so the pair after it is matched.
-const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|(?!\S*[:=](?:\s|$))\S+)/g;
+const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|(?!\S*[:=](?:\s|$|["']))\S+)/g;
 // The same with any word as the value, for a second pass: a secret name's value ending in = or : (base64 padding,
 // API_KEY=c2VjcmV0==) is still its value.
 const NAMED_ANY = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
@@ -75,18 +75,19 @@ const userAtHost = (text) =>
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
 function hideUrls(text) {
-  // From each //, to the end of its word: the first @ before the host's first / ends the user part
-  // (https://TOKEN@host/mod@v1 keeps its path); with none there, the last @ does when a : comes before that first /
-  // (a password holding / # ? or @). Each character is read once per //.
+  // From each //: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path);
+  // with none there, the last @ does when a : comes before that first / (a password holding / # ? or @).
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
+    // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
+    // once whatever the number of URLs.
     let firstSlash = -1;
     let atBeforeSlash = -1;
     let lastAt = -1;
     let colonBeforeSlash = false;
     let j = i + 2;
-    for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n'; j++) {
+    for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n' && !(text[j] === '/' && text[j + 1] === '/'); j++) {
       const c = text[j];
       if (c === '/' && firstSlash === -1) firstSlash = j;
       else if (c === '@') {
@@ -99,7 +100,7 @@ function hideUrls(text) {
       out += text.slice(at, i + 2) + HIDDEN;
       at = end;
     }
-    i = text.indexOf('//', Math.max(j, i + 2));
+    i = text.indexOf('//', Math.max(j, end, i + 2));
   }
   return at ? out + text.slice(at) : text;
 }
