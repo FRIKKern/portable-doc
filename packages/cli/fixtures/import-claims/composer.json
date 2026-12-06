@@ -1,0 +1,5 @@
+{
+  "name": "acme/lights",
+  "require": { "php": "^8.2" },
+  "autoload": { "psr-4": { "Acme\\Lights\\": "src/" } }
+}

@@ -1,0 +1,7 @@
+syntax = "proto3";
+package pets;
+
+// A pet.
+message Pet {
+  string name = 1;
+}
