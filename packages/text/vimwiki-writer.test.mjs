@@ -101,7 +101,7 @@ test('{ } < > and VimWiki markup in doc text stay text: each run in `code`, in e
   assert.ok(out.replace(/`([^`]*)`/g, '$1').includes(odd), out);
   assert.doesNotMatch(out.replace(/`[^`]*`/g, '').replace(/\{\{a\.png\}\}/, ''), /[{}<>]/);
   // A backtick, which VimWiki cannot write outside code, is its look-alike, so no code run opens.
-  assert.equal(toVimwiki([p(t('a `b` c'))]), 'a \u02cbb\u02cb c\n');
+  assert.equal(toVimwiki([p(t('a `b` c'))]), 'a \uff40b\uff40 c\n');
   // A line that would open a heading, a list, a setting or a tag stays a line of words.
   assert.equal(toVimwiki([p(t('= not a heading =')), p(t('- not a list')), p(t('1. not a step')), p(t('%title not one')), p(t(':not:a:tag:')), p(t('term:: not one'))]), `${c('=')} not a heading =\n\n${c('-')} not a list\n\n${c('1.')} not a step\n\n${c('%')}title not one\n\n${c(':')}not:a:tag:\n\nterm${c('::')} not one\n`);
   // In code the source is as written, but for a line that would close the block.

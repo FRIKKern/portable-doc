@@ -20,9 +20,9 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 const MARKUP = /(?:[*_~^$<>{}[\]|]|,,|::)+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
 const TAG_OPEN = /(^|\s)(:+)(?=\S)/g;
 const LINE_MARK = /^([ \t]*)([-#](?=\s|$)|-(?=-)|\d+[.)](?=\s|$)|(?:[a-zA-Z]|[ivxlcdm]+|[IVXLCDM]+)\)(?=\s|$)|=+|%)/gm;
-// VimWiki has no way to write a backtick outside a code block: it is the modifier letter that looks like one.
+// VimWiki has no way to write a backtick outside a code block: it is the full-width grave that looks like one (not a letter, so the words beside it stay apart).
 const TICK = /`/g;
-const LOOK_ALIKE = '\u02cb';
+const LOOK_ALIKE = '\uff40';
 // What a link's or an image's words cannot hold: they end it, part it, or turn to markup in it.
 const LINK_UNSAFE = /[[\]\\|{}<>`]/;
 const code = (s) => `\`${s}\``;
