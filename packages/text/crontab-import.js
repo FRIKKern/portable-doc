@@ -4,7 +4,8 @@
 // hidden), and each job's five-field schedule (lists, ranges, steps, month and day names) or @ shorthand put
 // in plain words ("at 02:30 on Monday to Friday"). `system` reads a /etc/crontab or cron.d file, whose jobs
 // name a user before the command. Written: an Environment table and a Jobs table (schedule as written, in
-// words, user, command cut at 200 characters, description). Every line and list item is drawn from the
+// words, user, command cut at 200 characters with a leading secret-named NAME=value shown as (hidden),
+// description). Every line and list item is drawn from the
 // import's work meter (import-work.js) before it is read, every row before it is written. Nothing is run,
 // scheduled, fetched or read.
 
@@ -50,6 +51,21 @@ const para = (value) => ({ type: 'paragraph', content: t(value) });
 const ord = (n) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
 const and = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const pad = (n) => numberText(n).padStart(2, '0');
+
+const SETTING = /([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)(\s+|$)/y;
+
+/** `command` with each leading NAME=value word whose name holds KEY, TOKEN, SECRET or PASSWORD shown as NAME=(hidden). */
+function hideSettings(command) {
+  let out = '';
+  let at = 0;
+  let m;
+  SETTING.lastIndex = 0;
+  while ((m = SETTING.exec(command)) && m[0]) {
+    out += `${m[1]}=${SECRET.test(m[1]) ? '(hidden)' : m[2]}${m[3]}`;
+    at = SETTING.lastIndex;
+  }
+  return out + command.slice(at);
+}
 
 /** A field's items, each { a, b, step, star }, or { bad } naming what is wrong; each item charged to `meter`, null when it ran out. */
 function field(text, f, meter) {
@@ -151,7 +167,7 @@ export function fromCrontab(source, limits, { title, system = false } = {}) {
       const bad = when.bad;
       if (bad) notices.push({ code: RANGE, path: '', line: line + 1, fix: `this job's schedule is not valid: ${bad}` });
       const [, user, command] = system ? /^(\S+)\s+([\s\S]*)$/.exec(m[2]) : [, '', m[2]];
-      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command, desc: note.join(' ') });
+      jobs.push({ schedule: m[1].replace(/\s+/g, ' '), words: bad ? `not valid: ${bad}` : when.words, user, command: hideSettings(command), desc: note.join(' ') });
       note = [];
     } else {
       notices.push({ code: SYNTAX, path: '', line: line + 1, fix: `this line is no job, setting or comment, so it is left out${system ? '' : ' (a /etc/crontab or cron.d file names a user before each command)'}` });
