@@ -53,7 +53,7 @@ const newlines = (s, from, to) => {
   return n;
 };
 
-// The file as { root, top, cut, deep, entities, doctype }: elements { name, attrs, kids, line }, text as
+// The file as { root, top, cut, deep, entities, doctype }: elements { name, as, attrs, kids, line }, text as
 // strings; `cut` the source line and words where the meter ran out; `deep` the first line past LIMIT.
 // A first element not in `roots` ends the read. fromDita reads its files with this too.
 export function xmlTree(s, meter, roots = ROOTS) {
@@ -128,7 +128,7 @@ export function xmlTree(s, meter, roots = ROOTS) {
       if (!roots.has(name)) break;
     }
     const attrs = new Map([...tag.slice(NAME.lastIndex).matchAll(ATTR)].map((a) => [a[1].toLowerCase(), squash(decode(a[2] ?? a[3] ?? ''))]));
-    const node = { name, attrs, kids: [], line: at };
+    const node = { name, as: m[2].replace(/^.*:/, ''), attrs, kids: [], line: at }; // `as`: its name as written
     here.kids.push(node);
     const deep = stack.length > LIMIT;
     if (deep && !out.deep) out.deep = at;

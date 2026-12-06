@@ -16,7 +16,7 @@ import { similarKey, tagsOf } from './tags-core.js';
 import { scan } from './lsp-complete.js';
 import { MAX_TAG_DOCS, tagAt } from './lsp-rename-tag.js';
 import { lineStarts, offsetAt, parseText, positionAt } from './lsp-text.js';
-import { markdownText } from './markdown-text.js';
+import { markdownText, markdownUrl } from './markdown-text.js';
 
 export const MAX_HOVER_DOCS = 10;
 const KEYWORD = 14;
@@ -151,7 +151,7 @@ export function tagIndex(roots = () => [], openText = () => undefined) {
       if (!t) return null;
       const tags = tagsFor(text, uri);
       const docs = tags.get(t.tag) ?? [];
-      const link = (d) => `- [${markdownText(d.name)}](${d.uri})`;
+      const link = (d) => `- [${markdownText(d.name)}](${markdownUrl(d.uri)})`;
       const lines = [`**#${markdownText(t.tag)}**: used in ${plural(docs.length)}`, '', ...docs.slice(0, MAX_HOVER_DOCS).map(link)];
       if (docs.length > MAX_HOVER_DOCS) lines.push(`- and ${plural(docs.length - MAX_HOVER_DOCS)} more`);
       const key = similarKey(t.tag);

@@ -1114,6 +1114,13 @@ $ cat notes.json | npx portable-doc render --format text
   `--base-url` (empty without), each URL-encoded; it is a plain link, so
   nothing is sent.
   `--no-footer` leaves the footer out.
+  With `site.feedback` in `portable-doc.json`, an `email` such as
+  `"docs@example.com"` or an `issueUrl` (http, https or mailto, `{title}`,
+  `{path}`, `{url}` as above and `{answer}`, each URL-encoded),
+  the page ends, before the footer, with "Was this page helpful?" and Yes and
+  No links that open the reader's own mail client or forge, prefilled; the
+  page sends nothing and runs no script, and print hides it. Its words follow
+  `meta.lang` (en, nb, de, fr, es); `meta.feedback: false` leaves it off a doc.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -2084,10 +2091,12 @@ style is the doc's `title`, `Heading 1` to `Heading 6` (by name, else
 outline level) its headings, numbered and bulleted paragraphs nested lists with
 their start number, tables lists of rows (a row marked to repeat as a header
 row is the head), hyperlinks links, and bold, italic, strikethrough and
-monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
+monospace-font runs marks. Footnotes and endnotes are [n] markers where their
+references stood, the notes, footnotes first, in one footnote block at the end
+with their marks and links. Embedded png, jpeg, gif and webp images are written
 beside the doc as `report-images/<file>`, each an image block with its size
 and its description as alt. Other content keeps its words; what is left out (a
-link within the document, a footnote, a linked image) is one `docx_left_out`
+link within the document, a comment, a linked image) is one `docx_left_out`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
 An Excel workbook imports as one table, `import book.xlsx -o book.json`: its
