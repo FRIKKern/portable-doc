@@ -118,7 +118,11 @@ test('hideSecrets hides a bare JWT anywhere, in code and in words, in linear tim
   assert.equal(hideSecrets(`./run ${jwt} --verbose`, { code: true }), './run (hidden) --verbose');
   assert.equal(hideSecrets(`Paste ${jwt} here`), 'Paste (hidden) here');
   assert.equal(hideSecrets('eyJ is how a JWT starts'), 'eyJ is how a JWT starts');
-  for (const s of ['eyJ'.repeat(100_000), `${'eyJab.'.repeat(60_000)}`]) underBudget(1000, () => hideSecrets(s, { code: true }));
+  const jwe = 'eyJhbGciOiJSU0EtT0FFUCJ9.a2V5.aXY.Y2lwaGVy.dGFn';
+  assert.equal(hideSecrets(`decrypt ${jwe} and ${jwt}==`, { code: true }), 'decrypt (hidden) and (hidden)');
+  const long = `eyJ${'a'.repeat(5000)}.eyJ${'b'.repeat(9000)}.${'c'.repeat(5000)}`;
+  assert.equal(hideSecrets(`x ${long} y`), 'x (hidden) y');
+  for (const s of ['eyJ'.repeat(100_000), 'eyJab.'.repeat(60_000), '-eyJ'.repeat(250_000), '.eyJ'.repeat(250_000), '/eyJa.eyJ'.repeat(100_000)]) underBudget(1000, () => hideSecrets(s, { code: true }));
 });
 
 test('hideSecrets hides a URL user, a secret-named query value and NAME=value word, and leaves the rest', () => {
