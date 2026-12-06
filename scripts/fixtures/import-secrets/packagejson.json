@@ -1,0 +1,4 @@
+{"name": "acme-app", "version": "1.0.0", "description": "The app.",
+ "scripts": {"deploy": "NPM_TOKEN=@@github-token@@ npm publish", "sync": "curl https://deploy:@@password@@@api.example.com/sync"},
+ "dependencies": {"lib": "git+https://deploy:@@dsn-password@@@git.example.com/lib.git"},
+ "config": {"api_key": "@@api-key@@"}}
