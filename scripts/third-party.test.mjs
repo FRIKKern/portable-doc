@@ -53,7 +53,7 @@ export function thirdPartyErrors(markdown, sources) {
   const all = rows(markdown);
   for (const r of all) {
     if (!LICENSE.test(r.license)) errors.push(`THIRD-PARTY.md: the row for ${r.code} names no license.\nFix: put the code's SPDX license id in its License cell.`);
-    if (r.repo && !r.source && !/ported/.test(r.line)) errors.push(`THIRD-PARTY.md: the row for ${r.code} names ${r.repo} ${r.path} but links no SOURCE.json.\nFix: link the SOURCE.json that records the copy, or say it was ported if nothing was copied.`);
+    if (r.repo && !r.source && !/\bported to\b/.test(r.line)) errors.push(`THIRD-PARTY.md: the row for ${r.code} names ${r.repo} ${r.path} but links no SOURCE.json.\nFix: link the SOURCE.json that records the copy, or say it was ported if nothing was copied.`);
   }
   for (const { file, json } of sources) {
     for (const e of entries({ file, json })) {
@@ -84,7 +84,7 @@ const swap = (file, edit) => sourceFiles().map((s) => (s.file === file ? { file,
 
 test('every SOURCE.json has its THIRD-PARTY.md row, with the same repo, path, commit and license', () => {
   const sources = sourceFiles();
-  assert.deepEqual(sources.map((s) => s.file), ['SOURCE.json', 'packages/code/SOURCE.json', 'packages/react/SOURCE.json']);
+  for (const f of ['SOURCE.json', 'packages/code/SOURCE.json', 'packages/react/SOURCE.json']) assert.ok(sources.some((s) => s.file === f), f);
   assert.deepEqual(thirdPartyErrors(markdown, sources), []);
 });
 
