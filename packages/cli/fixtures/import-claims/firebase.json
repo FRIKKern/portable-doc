@@ -1,0 +1,7 @@
+{
+  // The marketing site.
+  "hosting": {"site": "acme-web", "public": "dist", "cleanUrls": true, "redirects": [{"source": "/old", "destination": "/new", "type": 301}], "rewrites": [{"source": "/api/**", "function": "api"}, {"source": "**", "destination": "/index.html"}],},
+  "functions": {"source": "functions", "runtime": "nodejs20", "predeploy": ["npm --prefix functions run build"]},
+  "firestore": {"rules": "firestore.rules"},
+  "emulators": {"hosting": {"port": 5000}, "functions": {"port": 5001}}
+}
