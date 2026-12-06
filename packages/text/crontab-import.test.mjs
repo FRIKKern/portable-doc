@@ -118,3 +118,14 @@ test('100,000 jobs, a field of 50,000 values and a 5 MB command end with the bud
   // Under the default budget each ends in time.
   for (const text of Object.values(CASES)) assert.ok(validate(underBudget(1000, () => fromCrontab(text)).doc).ok);
 });
+
+test("a job's leading secret-named setting has its value hidden, in a user crontab and a system file", () => {
+  const user = fromCrontab('*/5 * * * * API_TOKEN=abc123 DEBUG=1 /usr/bin/sync\n').doc;
+  assert.ok(validate(user).ok);
+  assert.equal(JSON.stringify(user).includes('abc123'), false);
+  assert.equal(user.blocks[1].rows[0][2][0].value, 'API_TOKEN=(hidden) DEBUG=1 /usr/bin/sync');
+  const system = fromCrontab(`0 4 * * * root DB_PASSWORD="s3cr3t pass" LANG=C /usr/bin/dump API_KEY=kept\n`, undefined, { system: true }).doc;
+  assert.ok(validate(system).ok);
+  assert.equal(JSON.stringify(system).includes('s3cr3t'), false);
+  assert.equal(system.blocks[1].rows[0][3][0].value, 'DB_PASSWORD=(hidden) LANG=C /usr/bin/dump API_KEY=kept');
+});
