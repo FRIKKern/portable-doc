@@ -1,10 +1,10 @@
 // A note's raw HTML <table> imports as a table block: its head row, its cells' links and marks, a
-// column's align, and spans spread over empty cells; one holding a list or a table stays as its words.
+// column's align, and body spans kept as the table's spans; one holding a list or a table stays as its words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readMarkdown, toMarkdown } from './index.js';
+import { HTML_TABLE_KEPT_AS_TEXT, fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -35,9 +35,10 @@ test('a th head row, a link, a bold cell, an align=right column and a colspan im
         ],
         [[t('Both')], { content: [], align: 'right' }, [t('last')]],
       ],
+      spans: [{ row: 1, col: 0, colspan: 2 }],
     },
   ]);
-  assert.deepEqual(notices, [{ code: HTML_TABLE_SPANS_SPREAD, path: '/blocks/0', line: 1, lines: 5 }]);
+  assert.deepEqual(notices, []);
 });
 
 test('toMarkdown of the result writes a GFM table that reads back as a table', () => {
@@ -53,7 +54,7 @@ test('toMarkdown of the result writes a GFM table that reads back as a table', (
   assert.equal(back.rows.length, 2);
 });
 
-test('thead comes first and tfoot last, a style text-align sets its column, and a rowspan spreads down', () => {
+test('thead comes first and tfoot last, a style text-align sets its column, and a rowspan is kept as a span', () => {
   const md = [
     '<table>',
     '<tfoot><tr><td>sum</td><td>3</td></tr></tfoot>',
@@ -75,9 +76,10 @@ test('thead comes first and tfoot last, a style text-align sets its column, and 
         [[], center('2')],
         [[t('sum')], center('3')],
       ],
+      spans: [{ row: 0, col: 0, rowspan: 2 }],
     },
   ]);
-  assert.deepEqual(notices.map((n) => n.code), [HTML_TABLE_SPANS_SPREAD]);
+  assert.deepEqual(notices, []);
 });
 
 test('a table with no th row has no head, and a cell keeps its <br> as a line break', () => {

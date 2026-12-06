@@ -4,15 +4,16 @@
 // row, else a first row of only <th> cells, is the head; <tfoot> rows come last, as a browser shows
 // them. Each cell's inline HTML (<a>, <b>, <code>, <br>, ...) is read as inline nodes as any inline
 // HTML is (inline-html.js). A column's first align (align="…" or style text-align) sets it, on each
-// of its cells as { content, align }. A colspan or rowspan cell is spread over empty cells. A table
-// with a nested table, a list, a block element in a cell, or words outside its cells is not read.
+// of its cells as { content, align }. A colspan or rowspan cell is spread over empty cells, and one in
+// the body is kept as the table's spans too. A table with a nested table, a list, a block element in
+// a cell, or words outside its cells is not read.
 
 import { BLOCK_TAGS, inline, merge, parser, text, tree } from './from-markdown-inline.js';
 import { str } from './util.js';
 
 /** The code of the notice that a raw HTML table is kept as its words, and `why`. */
 export const HTML_TABLE_KEPT_AS_TEXT = 'html_table_kept_as_text';
-/** The code of the notice that a raw HTML table's colspan or rowspan cells were spread over empty cells. */
+/** The code of the notice that a raw HTML table's colspan or rowspan cells were spread over empty cells, not kept as spans. */
 export const HTML_TABLE_SPANS_SPREAD = 'html_table_spans_spread';
 
 // A comment, or a tag with its attributes, quoted values skipped (title="a>b").
@@ -36,10 +37,8 @@ function attrsOf(raw) {
   return out;
 }
 
-const span = (v) => {
-  const n = /^\s*\d+\s*$/.test(v ?? '') ? Number(v) : 1;
-  return Math.min(Math.max(n, 1), MAX_SPAN);
-};
+const asked = (v) => (/^\s*\d+\s*$/.test(v ?? '') ? Number(v) : 1);
+const span = (v) => Math.min(Math.max(asked(v), 1), MAX_SPAN);
 
 function alignOf(attrs) {
   const style = /(?:^|;)\s*text-align\s*:\s*([a-z]+)/i.exec(attrs.style ?? '');
@@ -128,9 +127,34 @@ function rowsOf(html) {
   return kept.length ? kept : null;
 }
 
+// The merged cells kept as the table's spans: [{ row, col, rowspan?, colspan? }], row and col from 0
+// over the body rows, as the writers read them; covered cells stay empty. One cut at the table's
+// last row or at MAX_SPAN is kept as cut; one in the head row, or one whose cells another cell or
+// span holds, is only spread. Either way `spread` says so, for the notice. Each cell walked is
+// taken, kept or not, so the walk stays linear.
+function spansOf(merged, grid, top) {
+  const taken = new Set();
+  const spans = [];
+  let spread = false;
+  for (const m of merged) {
+    const rs = Math.min(m.rs, grid.length - m.r);
+    let clear = true;
+    for (let r = m.r; r < m.r + rs && clear; r++) {
+      for (let c = m.c; c < m.c + m.cs && clear; c++) {
+        const key = `${r},${c}`;
+        if (taken.has(key) || ((r !== m.r || c !== m.c) && grid[r][c])) clear = false;
+        else taken.add(key);
+      }
+    }
+    if (m.cut || rs < m.rs || !clear || m.r < top) spread = true;
+    if (clear && m.r >= top) spans.push({ row: m.r - top, col: m.c, ...(rs > 1 ? { rowspan: rs } : {}), ...(m.cs > 1 ? { colspan: m.cs } : {}) });
+  }
+  return { spans, spread };
+}
+
 /**
- * An HTML block's one <table> as { table, spread } (`spread` when a colspan or rowspan cell was
- * spread over empty cells), { why } when it stays as today's words ('too_big' when its grid would
+ * An HTML block's one <table> as { table, spread } (`table.spans` for its body's merged cells,
+ * `spread` when a colspan or rowspan cell was only spread over empty cells), { why } when it stays as today's words ('too_big' when its grid would
  * pass MAX_CELLS), or null when it is no table.
  * `level` is the table's value level (as from-markdown.js table() counts it) and `past` gets
  * `past: true` when marks past MAX_VALUE_DEPTH are kept as text.
@@ -144,7 +168,7 @@ export function htmlTable(html, level, past = undefined) {
   // The grid: each row's cells by column, null where a span spreads.
   const grid = [];
   const pending = []; // per column, the rows a rowspan above still covers
-  let spread = false;
+  const merged = []; // each colspan or rowspan cell: { r, c, rs, cs, cut }
   let cells = 0;
   let width = 0;
   for (const r of ordered) {
@@ -161,7 +185,7 @@ export function htmlTable(html, level, past = undefined) {
       fill();
       const cols = span(cell.attrs.colspan);
       const down = span(cell.attrs.rowspan);
-      if (cols > 1 || down > 1) spread = true;
+      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, cut: Math.max(asked(cell.attrs.colspan), asked(cell.attrs.rowspan)) > MAX_SPAN });
       if (c + cols > MAX_CELLS) return { why: 'too_big' };
       for (let k = 0; k < cols; k++) {
         out.push(k ? null : cell);
@@ -187,6 +211,7 @@ export function htmlTable(html, level, past = undefined) {
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
   const rows = (hasHead ? grid.slice(1) : grid).map((r) => row(r, level + 3));
+  const { spans, spread } = spansOf(merged, grid, hasHead ? 1 : 0);
   const table = hasHead ? { type: 'table', head: row(grid[0], level + 2), rows } : { type: 'table', rows };
-  return { table, spread };
+  return { table: spans.length ? { ...table, spans } : table, spread };
 }
