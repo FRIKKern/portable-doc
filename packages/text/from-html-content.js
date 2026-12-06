@@ -2,7 +2,7 @@
 // The article of a saved web page, found in readHtml's tree before its blocks are read: the one
 // <main>, else the one <article>, else the one [role=main], else the block container whose
 // paragraphs score best by length and commas, less its link share (the readability approach, kept
-// small). Page parts are left out of it: nav, header and footer outside a <main> or <article>,
+// small). Page parts are left out of it: nav, header and footer outside a <main>, <article> or <blockquote>,
 // link-heavy asides, navigation/banner/contentinfo/complementary roles, an id or class naming a
 // cookie, consent, share, social, newsletter, breadcrumb, sidebar or toc part, and hidden elements.
 
@@ -93,7 +93,7 @@ export function keepContent(root) {
   const prune = (node, edges) => {
     node.children = node.children.filter((c) => {
       if (typeof c === 'string') return true;
-      const inner = edges && !(landmark && c === content) && !LANDMARKS.has(c.name);
+      const inner = edges && !(landmark && c === content) && !LANDMARKS.has(c.name) && c.name !== 'blockquote'; // a quote's <footer> is its source
       const kind = holds.has(c) ? null : kindOf(c, edges);
       if (kind) {
         if (said(c)) note(kind, c);
