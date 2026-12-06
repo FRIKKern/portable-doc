@@ -8,6 +8,7 @@
 //          and its [group('…')] (a [private] recipe or one named _x is left out, as just --list does);
 //   both   variable assignments (=, :=, ::=, ?=, +=, != in make; := in just) with a # comment after or above
 //          as their help, and include, -include, import and mod lines, listed as words and never read.
+//          A variable whose name holds KEY, TOKEN, SECRET or PASSWORD has its default shown as "(set)".
 // Written: the file name as the title; a Targets (or Recipes) table, one more under a heading for each group;
 // a Variables table; an Includes list. Recipe bodies (lines led by a tab, or in a justfile any indented line)
 // are never shown. Every line is charged to the import's work meter (import-work.js) before it is read, and
@@ -29,6 +30,8 @@ const MAKE_SET = /^(?:(?:export|override|private)\s+)*([^\s:#=?+!$()]+)\s*(:::=|
 const JUST_SET = /^(?:export\s+)?([A-Za-z_][\w-]*)\s*:=/;
 const MAKE_SKIP = /^(?:ifn?eq|ifn?def|else|endif|vpath|unexport|undefine)\b/;
 const JUST_SKIP = /^(?:set|alias|unexport)\s/;
+// A variable named so holds a secret: its default is shown as (set), as the Dockerfile import does.
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 
 // Where `#` starts a comment in `s` (quotes kept whole in a justfile; \# kept in a Makefile), or -1.
 function commentAt(s, just) {
@@ -228,7 +231,7 @@ export function fromMakefile(text, limits, { title, just = false } = {}) {
   }
   if (vars.size && !meter.over) {
     blocks.push({ type: 'heading', level: 1, content: t('Variables') });
-    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), code(v.value.join(' ')), t(v.help)]));
+    table(['Variable', 'Default', 'Help'], [...vars].map(([name, v]) => [code(name), v.value.length && SECRET_NAME.test(name) ? t('(set)') : code(v.value.join(' ')), t(v.help)]));
   }
   if (includes.length && !meter.over && meter.spend(includes.length * CELL_WORK)) {
     blocks.push({ type: 'heading', level: 1, content: t('Includes') }, { type: 'paragraph', content: t('Listed as written; never read.') });
