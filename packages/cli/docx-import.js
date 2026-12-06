@@ -335,7 +335,7 @@ function readNotes(kind, ids, ctx, text) {
       const pieces = trimmed(got.pieces);
       if (!pieces.length) continue;
       if (content.length) content.push({ type: 'text', value: '\n' });
-      content.push(...inline(pieces));
+      for (const node of inline(pieces)) content.push(node);
       words.push(pieces.map((x) => x.text).join('').replace(/\s+/g, ' '));
     }
     return { text: words.join(' '), content };
@@ -347,10 +347,10 @@ function swapRefs(value, swap) {
   const stack = [value];
   while (stack.length) {
     const v = stack.pop();
-    if (Array.isArray(v)) stack.push(...v);
+    if (Array.isArray(v)) for (const x of v) stack.push(x);
     else if (v && typeof v === 'object') {
       if (v.type === 'text' && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
-      else stack.push(...Object.values(v));
+      else for (const x of Object.values(v)) stack.push(x);
     }
   }
 }
