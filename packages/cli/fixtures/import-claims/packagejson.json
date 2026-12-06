@@ -1,0 +1,6 @@
+{
+  "name": "@acme/lights",
+  "version": "1.2.0",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "zod": "^3.23.0" }
+}

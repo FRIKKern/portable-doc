@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc render --format html --standalone --print`: the page prints (or saves as PDF) as a
 // document, not one long web page. A cover from the doc's title, meta.author and meta.date, a page
-// break before each heading of the break level or higher, no break inside a table, code block or
-// figure, a running header (the title and the current h2) and "page n of m" in the page margins,
+// break before each heading of the break level or higher, no break inside a table, a figure or a code
+// block of 30 lines or fewer (longer ones break across pages), long code lines wrapped, not cut at the
+// margin, a running header (the title and the current h2) and "page n of m" in the page margins,
 // and each web link's address after its words. All of it sits under @media print, and the cover is hidden on screen, so the screen page is as without --print.
 // It is inline CSS like the page's other styles, which the page's policy (style-src) already allows.
 
@@ -16,6 +17,17 @@ const authorOf = (author) => {
   if (Array.isArray(author)) return author.filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim()).join(', ');
   return '';
 };
+
+// A code block this many lines or fewer is kept on one printed page; a longer one breaks across pages.
+export const SHORT_CODE_LINES = 30;
+
+/** The page's code blocks with `pd-code-short` added to each of SHORT_CODE_LINES lines or fewer. */
+export function markShortCode(html) {
+  return html.replace(/<pre class="bp-codeblock"([^>]*)>([\s\S]*?)<\/pre>/g, (whole, rest, body) => {
+    const lines = body.replace(/\n$/, '').split('\n').length;
+    return lines <= SHORT_CODE_LINES ? `<pre class="bp-codeblock pd-code-short"${rest}>${body}</pre>` : whole;
+  });
+}
 
 /** The cover's markup: the title, then meta.author and meta.date when the doc has them. Hidden on screen. */
 export function printCover(doc, title) {
@@ -96,6 +108,10 @@ ${pageBoxes(page)}
   h1, h2, h3, h4, h5, h6 { break-after: avoid; page-break-after: avoid; }
   main h2 { string-set: section content(text); }
   table, pre, figure { break-inside: avoid; page-break-inside: avoid; }
+  main pre:not(.pd-code-short) { break-inside: auto; page-break-inside: auto; }
+  pre, pre code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
+  pre { overflow: visible !important; }
+  p, li { orphans: 3; widows: 3; }
   a[href^="http://"]::after, a[href^="https://"]::after { content: " (" attr(href) ")"; font-size: 0.85em; overflow-wrap: anywhere; }
 }`;
 }

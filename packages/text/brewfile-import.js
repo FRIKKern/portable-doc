@@ -21,7 +21,7 @@ export const RUNTIME = 'brewfile_runtime';
 const CUT = "The rest of this Brewfile was not read: the import's work budget ran out.";
 const KINDS = { tap: 'Taps', brew: 'Formulae', cask: 'Casks', mas: 'App Store', vscode: 'VS Code extensions', whalebrew: 'Whalebrew' };
 const HEAD = { tap: 'Tap', brew: 'Formula', cask: 'Cask', mas: 'App', vscode: 'Extension', whalebrew: 'Image' };
-const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|)?\s*$/;
+export const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|)?\s*$/;
 const ESC = { n: '\n', t: '\t', s: ' ', 0: '\0' };
 const WORD = /[A-Za-z_]\w*[?!]?/y;
 const NUM = /-?\d[\d_]*(?:\.\d+)?/y;
@@ -31,9 +31,9 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
-// `s` as tokens [kind, value]: s string, y symbol, n number, w true/false/nil, k a key (key: or "key":),
+// Exported for the Podfile reader (podfile-import.js). `s` as tokens [kind, value]: s string, y symbol, n number, w true/false/nil, k a key (key: or "key":),
 // p one of , [ ] { } =>, # the comment after. null for anything else: Ruby this does not read. One pass.
-function tokens(s) {
+export function tokens(s) {
   const out = [];
   for (let i = 0; i < s.length; ) {
     const c = s[i];
@@ -107,7 +107,7 @@ function valueAt(tk, i) {
 }
 
 // A call's tokens (after its word) as { name, more, opts }, or null when it is not one this reads.
-function call(tk) {
+export function call(tk) {
   if (!is(tk[0], 's')) return null;
   const more = [];
   const opts = [];
@@ -127,7 +127,7 @@ function call(tk) {
 }
 
 // An address with its user and password left out, and whether there were any.
-function hidden(s) {
+export function hidden(s) {
   const m = /^[a-z][a-z0-9+.-]{0,30}:\/\//i.exec(s);
   if (!m) return [s, false];
   const rest = s.slice(m[0].length);
@@ -135,6 +135,9 @@ function hidden(s) {
   const at = (end === -1 ? rest : rest.slice(0, end)).lastIndexOf('@');
   return at === -1 ? [s, false] : [m[0] + rest.slice(at + 1), true];
 }
+
+// A runtime line with the user and password left out of every scheme://user:pass@ address it holds.
+export const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`/?#]*@/gi, '$1');
 
 /**
  * A Brewfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
@@ -156,7 +159,7 @@ export function fromBrewfile(source, limits, { title } = {}) {
   let runtimeAt = 0;
   const keep = (lines, line) => {
     runtimeAt ||= line;
-    for (const l of lines) runtime.push(l);
+    for (const l of lines) runtime.push(unsecret(l));
   };
   function finish(o) {
     const got = call(o.tk);
