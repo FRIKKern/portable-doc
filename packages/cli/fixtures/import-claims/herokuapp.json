@@ -1,5 +1,0 @@
-{
-  "name": "Lights",
-  "env": { "SECRET_KEY": { "generator": "secret" } },
-  "formation": { "web": { "quantity": 1 } }
-}
