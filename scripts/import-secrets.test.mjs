@@ -45,17 +45,6 @@ const KNOWN_LEAKS = {
     'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'composer.json': {
-    jwt: 'a script keeps an Authorization: Bearer value (task-569adab4a505d76c)',
-    'quoted-secret': 'a script keeps a quoted SECRET=value (task-569adab4a505d76c)',
-    'flag-password': 'a script keeps a --password <value> (task-569adab4a505d76c)',
-  },
-  'packagejson.json': {
-    jwt: 'a script keeps an Authorization: Bearer value (task-569adab4a505d76c)',
-    'npm-token': 'a script keeps an //registry/:_authToken= value (task-569adab4a505d76c)',
-    'quoted-secret': 'a script keeps a quoted SECRET=value (task-569adab4a505d76c)',
-    'flag-password': 'a script keeps a --password <value> (task-569adab4a505d76c)',
-  },
   'postman.postman_collection.json': {
     'raw-body-password': 'a raw body with no language keeps its JSON password (task-9243dd2ec71568f1)',
     'response-password': 'a saved response labelled text keeps its JSON password (task-9243dd2ec71568f1)',
