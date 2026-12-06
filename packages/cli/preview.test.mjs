@@ -504,3 +504,20 @@ test('a save the watch never reports still reaches the page: preview looks at th
     await session.close();
   }
 });
+
+test('with the poll off, the watch alone carries a save: the file name it reports refreshes the page', async () => {
+  let report;
+  const watch = (_folder, listener) => ((report = listener), silentWatch());
+  const file = docFile(heading('Watched only'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch, pollMs: Infinity });
+  try {
+    const { event } = await nextEvent(session.url, 'reload');
+    fs.writeFileSync(file, heading('Seen by the watch'));
+    report('rename', Buffer.from(path.basename(file)));
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>Seen by the watch</p>'));
+  } finally {
+    await session.close();
+  }
+});

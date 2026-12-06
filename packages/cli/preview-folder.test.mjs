@@ -112,3 +112,22 @@ test('a folder preview follows docs added, changed and deleted when the watch ne
     await session.close();
   }
 });
+
+test('with the poll off, the watch alone carries a folder: a reported name syncs that doc, an unnamed event rescans', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'watched-'));
+  fs.writeFileSync(path.join(folder, 'one.json'), heading('One'));
+  let report;
+  const watch = (_folder, listener) => ((report = listener), Object.assign(new EventEmitter(), { close() {} }));
+  const session = await startPreview({ file: folder, port: 0, load, renderHtml, io, watch, pollMs: Infinity });
+  try {
+    fs.writeFileSync(path.join(folder, 'two.json'), heading('Two'));
+    report('rename', 'two.json');
+    await waitFor(async () => /<a href="\/doc\/two\.json">two\.json<\/a> <span>ok<\/span>/.test(await page(session.url)));
+    fs.unlinkSync(path.join(folder, 'one.json'));
+    report('rename', null);
+    await waitFor(async () => !(await page(session.url)).includes('one.json'));
+    assert.equal(await raw(session.url, { target: '/doc/one.json' }), 404);
+  } finally {
+    await session.close();
+  }
+});

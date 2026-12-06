@@ -279,9 +279,9 @@ const isFolder = (file) => {
  * A load may add `notices`, lines shown above the page (a Markdown file's import notices).
  * When `file` is a folder, `/` lists its .json docs, each served at /doc/<name>.
  * Resolves to { url, close({ graceMs }), waiting() } once it listens; `port` undefined tries 4317, then any free port.
- * `watch` is fs.watch, replaceable in tests.
+ * `watch` is fs.watch, replaceable in tests; `pollMs` is how often the files are looked at too, Infinity for never.
  */
-export async function startPreview({ file, port, load, renderHtml, io, watch = fs.watch }) {
+export async function startPreview({ file, port, load, renderHtml, io, watch = fs.watch, pollMs = POLL_MS }) {
   const css = stylesheet();
   const many = isFolder(file);
   const clients = new Set();
@@ -464,9 +464,12 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       changed = new Set();
       // The names about to be read are seen as they are now; the others keep their last stamp,
       // so a change the watch has not reported yet is still the poll's to find.
-      const now = look();
-      if (names) for (const name of names) now.has(name) ? seen.set(name, now.get(name)) : seen.delete(name);
-      else seen = now;
+      if (!names) seen = look();
+      for (const name of names ?? []) {
+        const stamp = stampOf(path.join(folder, name), fs.lstatSync);
+        if (name.endsWith('.json') && stamp !== null) seen.set(name, stamp);
+        else seen.delete(name);
+      }
       if (!many) return void single.refresh();
       // A doc added or gone changes the others' dead links: count them all again.
       const before = [...docs.keys()].join('/');
@@ -484,13 +487,16 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
     throw Object.assign(new Error(watchWords(error)), { watchFolder: folder, cause: error });
   }
-  const poll = setInterval(() => {
-    const now = look();
-    for (const name of new Set([...seen.keys(), ...now.keys()])) {
-      if (seen.get(name) !== now.get(name)) refreshSoon(name);
-    }
-  }, POLL_MS);
-  poll.unref();
+  // A watch error stops the poll as well: the page says changes are no longer followed, and they are not.
+  const poll = Number.isFinite(pollMs)
+    ? setInterval(() => {
+        const now = look();
+        for (const name of new Set([...seen.keys(), ...now.keys()])) {
+          if (seen.get(name) !== now.get(name)) refreshSoon(name);
+        }
+      }, pollMs)
+    : null;
+  poll?.unref();
   // A watch that fails (on Windows, deleting the watched folder) gets a notice on
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
