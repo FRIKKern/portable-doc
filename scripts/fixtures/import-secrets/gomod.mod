@@ -4,3 +4,7 @@ go 1.22
 
 // Mirror: https://deploy:@@password@@@proxy.example.com/go
 require example.com/lib v1.2.3 // GOPROXY_TOKEN=@@github-token@@
+// DB_PASSWORD = @@api-key@@
+// API_KEY="@@client-secret@@ more"
+
+replace example.com/private => https://deploy:@@tap-password@@@git.example.com/private v1.0.0

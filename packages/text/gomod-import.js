@@ -18,8 +18,12 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
-// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else.
-const TOKEN = /\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|=(?!>))+/g;
+// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else. A // right
+// after a : is a URL's (https://user:password@host in a replace), never a comment, so it stays in its token.
+const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
+// A secret-named NAME=value or NAME: value in a comment or a value, spaces around the = or : and a quoted value too.
+// The name is at most 64 characters, so a long run of name characters is not scanned again from each of its starts.
+const NAMED_VALUE = /(?<![\w.-])([A-Za-z_][\w.-]{0,63})(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"']+)/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
@@ -30,12 +34,7 @@ const code = (value) => (value ? [{ type: 'code', value }] : []);
 export function hide(text) {
   return text
     .replace(/:\/\/[^\s/@?#]*@/g, `://${HIDDEN}@`)
-    .split(/(\s+)/)
-    .map((word) => {
-      const at = word.search(/[=:]/);
-      return at > 0 && at < word.length - 1 && SECRET_NAME.test(word.slice(0, at)) ? `${word.slice(0, at + 1)}${HIDDEN}` : word;
-    })
-    .join('');
+    .replace(NAMED_VALUE, (all, name, sep) => (SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : all));
 }
 
 /** A token as written, its quotes taken off. */
