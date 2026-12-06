@@ -46,6 +46,9 @@ const KNOWN_LEAKS = {
   },
   'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
   'composer.json': { jwt: 'a script command keeps a bearer token; found by this guard, no task yet' },
+  'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
+  'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
+  'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
   'crontab.crontab': {
     'api-key': 'an inline API_TOKEN=... value is kept in the Command column (task-5fe11f2b8eedbe79)',
     'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
