@@ -404,7 +404,7 @@ function pageFiles(site, d, byFile, io) {
       const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
       files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
       img.block.src = `./${res}`;
-    } else if ((site.starlight || site.vitepress || site.mdbook) && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is a file ${site.starlight ? 'Astro' : site.mdbook ? 'mdBook' : 'VitePress'} would build as a page or run; not copied\n`);
+    } else if ((site.starlight || site.vitepress || site.mdbook) && !starlightAsset(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not an image file (${site.starlight ? 'Astro' : site.mdbook ? 'mdBook' : 'VitePress'} could build it as a page or run it); not copied\n`);
     else if (site.docsify || site.starlight || site.mdbook) {
       // Beside its page, at its path in the folder; Docsify, Astro and mdBook read an image's src from the page's own folder.
       files.push([`${site.starlight ? 'src/content/docs/' : site.mdbook ? 'src/' : ''}${posix(rel)}`, { from: real }]);
