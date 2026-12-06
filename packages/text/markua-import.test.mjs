@@ -98,6 +98,40 @@ test('an image from outside the manuscript folder is its words, never an address
   assert.deepEqual(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, 2);
 });
 
+test('percent-encoded .. steps and malformed escapes never leave the manuscript folder or throw', () => {
+  const dropped = [
+    ['![Lower](%2e%2e/secret.png)', 'Lower'],
+    ['![](%2E%2E/secret.png)', '%2E%2E/secret.png'],
+    ['![Nested](resources/%2e%2e/secret.png)', 'Nested'],
+    ['![Upper](resources/%2E%2E/secret.png)', 'Upper'],
+    ['![MixedA](resources/%2e./secret.png)', 'MixedA'],
+    ['![MixedB](resources/.%2e/secret.png)', 'MixedB'],
+    ['![Double](%252e%252e/secret.png)', 'Double'],
+    ['![Slash](%2e%2e%2fsecret.png)', 'Slash'],
+    ['![Backslash](%2e%2e%5csecret.png)', 'Backslash'],
+    ['![Root](%2fetc/passwd)', 'Root'],
+    ['![MalformedTrav](%2e%2e/bad%ZZ.png)', 'MalformedTrav'],
+    ['![QueryBypass](resources/%3f/%2e%2e/secret.png)', 'QueryBypass'],
+  ];
+  const { doc, notices } = fromMarkua(dropped.map(([md]) => md).join('\n\n'));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(doc.blocks.map((b) => b.type), dropped.map(() => 'paragraph'));
+  assert.deepEqual(doc.blocks.map((b) => words(b)), dropped.map(([, expected]) => expected));
+  assert.ok(!strings(doc.blocks.map(({ type, ...b }) => Object.keys(b))).some((k) => k === 'src' || k === 'href'));
+  assert.equal(notices.filter((n) => n.code === MARKUA_IMAGE_DROPPED).length, dropped.length);
+
+  // Legitimate percent-encoded and literal-% paths inside the folder stay images without throwing.
+  const kept = fromMarkua('![Spaced](resources/my%20map.png)\n\n![Percent](resources/100%25.png)\n\n![RawPercent](resources/100%.png)\n\n![Dots](resources/a..b.png)\n');
+  assert.deepEqual(validate(kept.doc), { ok: true });
+  assert.deepEqual(kept.notices, []);
+  assert.deepEqual(kept.doc.blocks, [
+    { type: 'image', src: 'resources/my%20map.png', alt: 'Spaced' },
+    { type: 'image', src: 'resources/100%25.png', alt: 'Percent' },
+    { type: 'image', src: 'resources/100%.png', alt: 'RawPercent' },
+    { type: 'image', src: 'resources/a..b.png', alt: 'Dots' },
+  ]);
+});
+
 test('{ } < > in the text stay text, in paragraphs and blurbs alike', () => {
   const { doc } = fromMarkua('Keep { braces } and 1 < 2 > 0 as written.\n\n{not an attribute}\n\nI> A tip with {x} and a < b > c.\n');
   assert.deepEqual(validate(doc), { ok: true });

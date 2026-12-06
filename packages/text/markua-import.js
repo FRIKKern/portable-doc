@@ -52,10 +52,26 @@ function attrsOf(inside) {
   return out.length ? out : null;
 }
 
-/** A path inside the manuscript's folder: no scheme, not rooted, no `..` step. */
+/** Percent-decode valid %XX escapes up to a small cap without throwing; null when still changing. */
+function decodePath(src) {
+  let cur = src;
+  for (let i = 0; i < 8; i++) {
+    const next = cur.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (next === cur) return cur;
+    cur = next;
+  }
+  return null;
+}
+
+/** A path inside the manuscript's folder: no scheme, not rooted, no `..` step (plain or percent-encoded). */
 const inFolder = (src) => {
-  const path = src.replace(/^\.\//, '');
-  return barePath(path) && !path.split(/[\\/]/).includes('..') && safeImageUrl(src) !== null;
+  if (safeImageUrl(src) === null) return false;
+  const cut = src.search(/[?#]/);
+  const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
+  const decoded = decodePath(raw);
+  if (decoded === null) return false;
+  const path = decoded.replace(/^\.\//, '');
+  return barePath(raw) && barePath(path) && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/?#]/).includes('..');
 };
 
 // Index entries {i: "x"} out of a line, scanned once: an entry ends at the first } after it.
