@@ -1,0 +1,16 @@
+datasource db {
+  provider          = "postgresql"
+  url               = "postgresql://app:@@dsn-password@@@db.example.com:5432/app"
+  directUrl         = "postgresql://app:@@password@@@db.example.com:5432/app"
+  shadowDatabaseUrl = "postgresql://app:@@plain-password@@@db.example.com:5432/shadow"
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "https://ci:@@github-token@@@git.example.com/out"
+}
+
+model Account {
+  id    Int    @id
+  email String @unique
+}
