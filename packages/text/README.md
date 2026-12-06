@@ -1850,6 +1850,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
+| `markua` | Markua manuscript | `.markua` | `formats/markua.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
 | `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
@@ -1897,6 +1898,9 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
 | `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
+| `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
+| `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices
