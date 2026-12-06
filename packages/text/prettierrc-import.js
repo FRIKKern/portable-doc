@@ -10,6 +10,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { stringOf } from './number-text.js';
 
 /** The notice for a config this import does not read (code or YAML). */
 export const REFUSED = 'prettierrc_refused';
@@ -101,7 +102,7 @@ export function fromPrettierrc(text, limits, { title = '.prettierrc', name = '' 
   const blocks = [];
   // A value as code, drawn from the meter by its length: a string as written, a list joined, an object not read.
   const value = (v) => {
-    const s = typeof v === 'string' ? v : Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : isObject(v) ? '' : String(v);
+    const s = typeof v === 'string' ? v : Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : isObject(v) ? '' : stringOf(v);
     return isObject(v) ? t('(an object)') : meter.spend(s.length) ? code(s) : [];
   };
   const optionsTable = (options) => {
