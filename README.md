@@ -46,9 +46,9 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 106 changes · lint gains banned-words: each word or phrase of lint.bannedWords is named as an error with its reason in text, headings, alt text, captions, link words and address paths, meta.title and meta.description; code only with inCode true, and a doc under an allowIn glob is left alone ([#2689](https://github.com/FRIKKern/portable-doc/pull/2689))
-- **Yesterday** · 183 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **This week** · 1190 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
+- **Today** · 2 changes · render --format fountain writes a doc as a Fountain screenplay for Highland, Beat or Final Draft: a title page, # sections, scene headings, cues with dialogue and parentheticals, transitions, synopses, notes and page breaks ([#2785](https://github.com/FRIKKern/portable-doc/pull/2785))
+- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
+- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
