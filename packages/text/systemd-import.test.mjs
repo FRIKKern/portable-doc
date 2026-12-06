@@ -146,6 +146,19 @@ test('a secret pair inside a longer word, a flag value or a query, and aws or gi
   underBudget(100, () => fromSystemd(`[Service]\nExecStart=${' '.repeat(1 << 20)}\rx\n`, { budget: 64 << 20 }, { name: 'app.service' }));
 });
 
+test('every word is scrubbed last: a URL password or JWT after any flag or -D, auth and session names, a plain -P and a glued && command', () => {
+  const jwt = (s) => `eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.${s}`;
+  const lines = [
+    '/usr/bin/app --proxy=http://u:S1x@h --db=postgres://u:S2x@h --registry=https://u:S3x@r', '/usr/bin/docker run --env=DATABASE_URL=postgres://u:S4x@h -eDATABASE_URL=postgres://u:S5x@h img',
+    '/usr/bin/curl -xhttp://u:S6x@h https://x', `/usr/bin/java -Dspring.datasource.url=jdbc:postgresql://u:S7x@h -Dhttp.proxy=http://u:S8x@h -Dapp.jwt=${jwt('S9xsig')} -jar a`,
+    `/usr/bin/app --assertion=${jwt('S10xsig')}`, '/usr/bin/app -P S14x', '/bin/mkdir -p /x &&/usr/bin/app -p S15x',
+  ];
+  const text = `[Service]\n${lines.map((l) => `ExecStart=${l}`).join('\n')}\nEnvironment="PROXY_AUTHORIZATION=Basic S11x" PHPSESSID=S12x BASICAUTH=u:S13x AUTHOR=ada\nExecReload=/usr/bin/grep -P x f && xargs -P 4 cmd && wget -P /dir u\n`;
+  const json = JSON.stringify(fromSystemd(text, undefined, { name: 'app.service' }).doc);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) assert.ok(!json.includes(`S${n}x`), `S${n}x`);
+  for (const kept of ['grep -P x f && xargs -P 4 cmd && wget -P /dir u', '`ada`']) assert.ok(json.includes(kept.replace(/`/g, '')), kept);
+});
+
 test('a 1 MB Exec line or Environment value of each hostile shape reads in linear time, under 100 ms', () => {
   const MB = 1 << 20;
   const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);

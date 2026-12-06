@@ -15,12 +15,14 @@ const SECRET_PART = ['password', 'passwd', 'passphrase', 'secret', 'apikey', 'cr
 const NOT_A_VALUE = new Set(['file', 'path', 'dir', 'stdin', 'env', 'name', 'id', 'length', 'type', 'prompt', 'helper', 'command', 'cmd']);
 const PASS_THROUGH = new Set(['pass-through', 'passthrough', 'bypass', 'cache-key', 'sort-key', 'partition-key', 'primary-key', 'routing-key', 'hash-key', 'range-key']);
 // An environment name whose value is a secret.
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|(?:^|_)AUTH(?:$|_)|COOKIE|SESSION|CREDENTIAL|PRIVATE|(?:^|_)SID(?:$|_)/i;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_)PWD(?:$|_)|AUTH(?!ORS?(?:$|_))|COOKIE|SESSION|SESSID|CREDENTIAL|PRIVATE|(?:^|_)SID(?:$|_)|(?:^|_)PAT(?:$|_)/i;
 // A header whose value is a secret.
 const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|passw|auth/i;
 // Commands whose -p is a flag of its own, never a password (mkdir -p, cp -p, ssh -p 2222, docker -p 8080:80), unless a
 // mysql-family command comes later in the same command (docker exec db mysql -pX).
 const P_FLAG = new Set(['nginx', 'mkdir', 'cp', 'mv', 'install', 'ln', 'rsync', 'scp', 'ssh', 'sftp', 'docker', 'podman', 'nerdctl', 'kubectl', 'git', 'tar', 'nc', 'ncat', 'socat', 'nmap', 'ping', 'ps', 'pgrep', 'pkill', 'kill', 'python', 'python3', 'node', 'npm', 'pip', 'pip3', 'uvicorn', 'gunicorn', 'patch', 'diff', 'xargs', 'touch', 'chmod', 'chown', 'mount', 'perl', 'ruby', 'java', 'sed', 'grep', 'nice', 'renice', 'taskset', 'systemd-run', 'journalctl', 'ss', 'netstat', 'lsof', 'top', 'htop', 'watch', 'du', 'df', 'ls', 'find', 'unzip']);
+// Commands whose -P is a flag of its own (a port, parallel jobs, Perl regex, a directory prefix), never a password.
+const P_UPPER_FLAG = new Set(['ssh', 'scp', 'sftp', 'docker', 'podman', 'rsync', 'cp', 'ln', 'find', 'grep', 'egrep', 'xargs', 'ls', 'du', 'tar', 'curl', 'wget', 'nmap', 'mysql', 'mysqldump', 'mysqladmin', 'mariadb', 'psql', 'make', 'parallel', 'ps', 'top', 'pstree', 'iptables', 'ip6tables', 'cut', 'sort', 'uniq', 'nc', 'ncat', 'socat']);
 const MYSQL = new Set(['mysql', 'mysqldump', 'mysqladmin', 'mysqlimport', 'mysqlshow', 'mariadb', 'mariadb-dump', 'mariadb-admin', 'sshpass']);
 // A -p value that is a flag cluster (-pv, -pr) or a port (-p2222, -p 8080:80, -p 53/udp), never a password.
 const P_SAFE_VALUE = /^(?:[A-Za-z]{1,3}|\d+(?::\d+){0,2}(?:\/\w+)?)$/;
@@ -173,6 +175,8 @@ export function hideShellSecrets(line, depth = 0) {
       shell = false;
       continue;
     }
+    // A word that starts with a separator glued on (&&/usr/bin/app, ;app) starts a new command.
+    if (/^(?:&&|\|\||;|\|)/.test(v) && v.length > 2) (command = ''), (seen = new Set()), (shell = false);
     // A word ending in ; (not an escaped \;) ends its command: the next word starts a new one.
     if (raw.length > 1 && raw.endsWith(';') && raw[raw.length - 2] !== '\\') resetNext = true;
     const next = words[k + 1];
@@ -180,7 +184,7 @@ export function hideShellSecrets(line, depth = 0) {
     const eqAt = v.indexOf('=');
     if (v[0] !== '-' && !(eqAt > 0 && /^[A-Za-z_][\w.]*=/.test(v))) {
       let name = v.slice(v.lastIndexOf('/') + 1);
-      while (name && '-@+!:'.includes(name[0])) name = name.slice(1);
+      while (name && '-@+!:&|;'.includes(name[0])) name = name.slice(1);
       if (name) {
         const labels = LABELS.get(name);
         if (labels) for (const label of labels) seen.add(label);
@@ -257,6 +261,7 @@ export function hideShellSecrets(line, depth = 0) {
         const off = v.includes('n') ? 2 : 3;
         if (words[k + off]) set(k + off, HIDDEN), (k += off);
       }
+      else if (flag === '-P' && v === '-P' && !P_UPPER_FLAG.has(command) && nextValue !== undefined && !nextValue.startsWith('-') && !/^\d+$/.test(nextValue)) take(HIDDEN);
       else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(command)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
       else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
@@ -288,6 +293,14 @@ export function hideShellSecrets(line, depth = 0) {
       if (shown !== v) set(k, shown);
     }
   }
+  // Every word, whatever rule judged it, is scrubbed last for what any value can hold: a JWT after a flag's =, a
+  // URL's user and password, and secret pairs inside it (--proxy=http://u:X@h, -Dapp.url=jdbc:x://u:X@h, -Dapp.jwt=eyJ..).
+  for (let k = 0; k < words.length; k++) {
+    const before = replace.has(k) ? replace.get(k) : words[k].value;
+    if (before === HIDDEN || !(before.includes('=') || before.includes('//') || before.includes('eyJ'))) continue;
+    const after = scrub(before);
+    if (after !== before) set(k, after);
+  }
   if (!replace.size) return { text: line, hidden: 0 };
   let out = '';
   let at = 0;
@@ -297,6 +310,16 @@ export function hideShellSecrets(line, depth = 0) {
     at = words[k].end;
   }
   return { text: out + line.slice(at), hidden };
+}
+
+/** `word` with a JWT after its first = (or the whole word when it holds one), URL credentials and secret pairs hidden. */
+function scrub(word) {
+  const eq = word.indexOf('=');
+  if (word.includes('eyJ')) {
+    if (eq > 0 && holdsJwt(word.slice(eq + 1))) return `${word.slice(0, eq)}=${HIDDEN}`;
+    if (holdsJwt(word)) return HIDDEN;
+  }
+  return word.includes('=') ? hidePairs(urlCredentials(word)) : urlCredentials(word);
 }
 
 /** NAME=value with the value hidden when NAME is a secret one. */

@@ -22,3 +22,5 @@ ExecReload=/usr/bin/ssh-keygen -N @@plain-password@@ -f k && /usr/bin/htpasswd -
 ExecStartPre=/bin/mount -o username=u,password=@@quoted-secret@@ //h/s /mnt && /usr/bin/curl "https://h/v1?api_key=@@api-key@@&x=1"
 ExecStartPost=/usr/bin/kubectl create secret generic s --from-literal=password=@@password@@ && /usr/bin/helm upgrade x --set db.token=@@query-token@@
 ExecReload=/usr/bin/aws configure set aws_secret_access_key @@aws-key@@ && /usr/bin/git config user.password @@client-secret@@
+ExecStop=/usr/bin/java -Dspring.datasource.url=jdbc:postgresql://u:@@plain-password@@@h/db -Dapp.jwt=@@jwt@@ -jar a.jar && /usr/bin/app --proxy=http://u:@@tap-password@@@h -P @@session-id@@
+Environment="PROXY_AUTHORIZATION=Basic @@basic-auth@@" PHPSESSID=@@cookie@@
