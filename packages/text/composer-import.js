@@ -47,7 +47,7 @@ const QUOTED_PAIR = /(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\\n])*)\1/g
 const NAME_VALUE = new RegExp(String.raw`(^|[\s"'` + '`' + String.raw`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))(${VALUE})`, 'g');
 // In code only (a script, a command): an Authorization header's credentials (Digest to the end of the line), a
 // Bearer token, a secret-named Header: value or JSON "key": "value", and a --secret-flag's value.
-const AUTHORIZATION = /(\bAuthorization:\s*(?:(?:Bearer|Basic|Token|Digest)\s+)?)(?!\(hidden\))[^\s'"`]+/gi;
+const AUTHORIZATION = /(\bAuthorization:\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\s+)?\(hidden\))((?:(?:Bearer|Basic|Token|Digest)\s+)?)[^\s'"`]+/gi;
 const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n]*/gi;
 const BEARER = /(\bBearer\s+)(?!\(hidden\))[\w.~+/-]{8,}=*/gi;
 const HEADER = /(^|[\s"'`])([A-Za-z][\w-]*)(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
@@ -70,7 +70,7 @@ export function hideSecrets(s, { code = false } = {}) {
   if (!code) return out;
   return out
     .replace(DIGEST, `$1${HIDDEN}`)
-    .replace(AUTHORIZATION, `$1${HIDDEN}`)
+    .replace(AUTHORIZATION, `$1$2${HIDDEN}`)
     .replace(BEARER, `$1${HIDDEN}`)
     .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
     .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
