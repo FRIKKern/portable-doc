@@ -124,6 +124,16 @@ test('a justfile with parameters, [group] and [doc] attributes and comments impo
   for (const gone of ['cargo', 'rm -rf', 'hidden', '_helper', 'shell']) assert.equal(all.includes(gone), false, gone);
 });
 
+test('a variable named for a token, key, secret or password has its default shown as (set), in a Makefile and a justfile', () => {
+  const make = fromMakefile('API_TOKEN ?= abc123 # The API token\nDB_PASSWORD = hunter2\nCC = cc\nEMPTY_KEY =\n', undefined, { title: 'Makefile' }).doc;
+  const just = fromMakefile("api_key := 'k1'\nclient_secret := \"s3cr3t\"\nout := 'dist'\n", undefined, { title: 'justfile', just: true }).doc;
+  for (const doc of [make, just]) assert.ok(validate(doc).ok);
+  assert.deepEqual(short(make.blocks.at(-1)), ['Variable | Default | Help', 'API_TOKEN | (set) | The API token', 'DB_PASSWORD | (set) | ', 'CC | cc | ', 'EMPTY_KEY |  | ']);
+  assert.deepEqual(short(just.blocks.at(-1)), ['Variable | Default | Help', 'api_key | (set) | ', 'client_secret | (set) | ', "out | 'dist' | "]);
+  const all = JSON.stringify([make, just]);
+  for (const gone of ['abc123', 'hunter2', 'k1', 's3cr3t']) assert.equal(all.includes(gone), false, gone);
+});
+
 test('the format takes .mk and .just files, and a file named Makefile or justfile through its reader', () => {
   assert.equal(formatOf('build.mk', MAKEFILE)?.id, 'makefile');
   assert.equal(formatOf('tasks.just', JUSTFILE)?.id, 'makefile');
