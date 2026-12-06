@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 69 changes, 1 milestone closed · render --format djot writes a doc as Djot: # headings with {#id} when not Djot's own, _ * {= {- {+ ^ ~ marks, links and images, nested and task lists, pipe tables with ^ captions, fenced code, ::: tone divs for callouts, > quotes, math, *** and [^n] notes at the end ([#2961](https://github.com/FRIKKern/portable-doc/pull/2961))
+- **Today** · 71 changes, 1 milestone closed · package.json and composer.json import hide a Bearer header, an _authToken setting, a quoted secret setting and a --password value in scripts ([#2982](https://github.com/FRIKKern/portable-doc/pull/2982))
 - **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
 - **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
 - **Last week** · 1 change

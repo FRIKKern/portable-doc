@@ -10,7 +10,9 @@
 //                  the Scripts heading) and its scripts-descriptions words
 //   Repositories   a table of type and url, as text; Extra and Config, their keys by name only
 // Hidden: a URL's user and password, and a value whose name holds KEY, TOKEN, SECRET or PASSWORD (a script
-// so named, a NAME=value in a command, a URL query value), are shown as (hidden).
+// so named, a NAME=value in a command, quoted or not, a URL query value), an Authorization: Bearer or Basic
+// word, an _auth= or _authToken= value and the value after a --password, --token or --secret flag, are
+// shown as (hidden).
 // Text only: composer is never run, no script runs, no repository or path is read or fetched. All the work
 // is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in a
 // last paragraph and the budget notice.
@@ -59,6 +61,11 @@ const ESCAPED_JSON_PAIR = /(\\"([\w.-]{0,256})\\"\s*:\s*)\\"((?:[^"\\\n]|\\[^"\n
 const JSON_PAIR = /("([\w.-]{0,256})"\s*:\s*)"((?:[^"\\\n]|\\.){0,4096})"/g;
 const FLAG_VALUE = new RegExp(String.raw`(^|\s)(--?[A-Za-z][\w-]*)(\s+)(?!\(hidden\))("(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}'|\$\([^()\n]{0,4096}\)|[^\s"'` + '`' + String.raw`;&|)<>-][^\s"'` + '`' + ';&|)<>]*)', 'g');
 
+// NAME=value hidden when its name is secret; else its value is read again (at most `depth` times), so a pair a
+// non-secret quoted value swallowed (KEY='a //h/:_auth=x b') is still found.
+const namedValue = (depth) => (all, before, name, value) =>
+  SECRET_NAME.test(name) ? `${before}${name}=${HIDDEN}` : depth > 0 && value.includes('=') ? `${before}${name}=${value.replace(NAME_VALUE, namedValue(depth - 1))}` : all;
+
 /**
  * `s` with a URL's user and password, a query value whose name holds KEY, TOKEN, SECRET or PASSWORD, and such a
  * NAME=value or --name=value (quoted, escaped or after a colon, as in //registry/:_authToken=) shown as (hidden).
@@ -71,7 +78,7 @@ export function hideSecrets(s, { code = false } = {}) {
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
     .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
-    .replace(NAME_VALUE, (all, before, name) => (SECRET_NAME.test(name) ? `${before}${name}=${HIDDEN}` : all));
+    .replace(NAME_VALUE, namedValue(2));
   if (!code) return out;
   return out
     .replace(DIGEST, `$1${HIDDEN}`)

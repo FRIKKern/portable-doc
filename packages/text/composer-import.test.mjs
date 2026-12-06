@@ -111,6 +111,10 @@ test('hideSecrets reads hostile code in linear time: runs of letters and _, quot
 test('hideSecrets hides a URL user, a secret-named query value and NAME=value word, and leaves the rest', () => {
   assert.equal(hideSecrets('git clone https://u:p@h/x.git --password=hunter2 DB_PASSWORD="x" PORT=80 ?a=1'), 'git clone https://(hidden)@h/x.git --password=(hidden) DB_PASSWORD=(hidden) PORT=80 ?a=1');
   assert.equal(hideSecrets('https://h/x?api_key=1&page=2'), 'https://h/x?api_key=(hidden)&page=2');
+  assert.equal(
+    hideSecrets(`curl -H 'Authorization: Basic dXA6cHc=' //r.example.com/:_auth=b64 "APP_SECRET=s1 x" FOO='API_KEY=s2' --api-token s3 --token --verbose`, { code: true }),
+    `curl -H 'Authorization: Basic (hidden)' //r.example.com/:_auth=(hidden) "APP_SECRET=(hidden)" FOO='API_KEY=(hidden)' --api-token (hidden) --token --verbose`,
+  );
 });
 
 test('a .json is taken only when its root has a vendor/package name and a require or autoload key', () => {
