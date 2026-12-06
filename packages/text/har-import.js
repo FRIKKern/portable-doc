@@ -25,8 +25,9 @@ const ALWAYS = /^\s*(?:cookie|set-cookie|authorization|proxy-authorization)\s*$/
 const TEXT_TYPE = /^text\/|[/+](?:json|xml|javascript|ecmascript|graphql|csv|yaml|x-ndjson)\b/i;
 const FORM = /^application\/x-www-form-urlencoded/i;
 const LANG = [[/json/i, 'json'], [/html/i, 'html'], [/xml/i, 'xml'], [/javascript|ecmascript/i, 'javascript'], [/css/i, 'css']];
-// A JSON key and its string or number value; a string cut at the end of the shown text still counts.
-const JSON_PAIR = /"((?:[^"\\]|\\.)*)"(\s*:\s*)("(?:[^"\\]|\\.)*(?:"|$)|-?\d[\d.eE+-]*)/g;
+const COLON = /\s*:\s*/y;
+const PLAIN_VALUE = /[^,}\]\s]*/y;
+const JSON_START = /^\s*[[{]/;
 const URL_START = /^[a-z][\w+.-]*:\/\//i;
 const CUT = "The rest of this trace was not read: the import's work budget ran out.";
 
@@ -47,6 +48,50 @@ const decode = (s) => {
     return s;
   }
 };
+// The index just past the JSON string opening at q, or the text's end when it is cut short.
+const stringEnd = (s, q) => {
+  for (let i = q + 1; i < s.length; i++) {
+    if (s[i] === '\\') i++;
+    else if (s[i] === '"') return i + 1;
+  }
+  return s.length;
+};
+// The index just past the JSON value starting at v: a string, a whole object or array, or a number or word.
+const valueEnd = (s, v) => {
+  if (s[v] === '"') return stringEnd(s, v);
+  if (s[v] !== '{' && s[v] !== '[') {
+    PLAIN_VALUE.lastIndex = v;
+    return v + PLAIN_VALUE.exec(s)[0].length;
+  }
+  let depth = 0;
+  for (let i = v; i < s.length; i++) {
+    if (s[i] === '"') i = stringEnd(s, i) - 1;
+    else if (s[i] === '{' || s[i] === '[') depth++;
+    else if ((s[i] === '}' || s[i] === ']') && --depth === 0) return i + 1;
+  }
+  return s.length;
+};
+// JSON text with every secret-named key's value (string, number, object or array) shown as HIDDEN, in one pass;
+// a value cut at the end of the shown text is hidden all the same.
+function hideJson(s) {
+  let out = '';
+  let i = 0;
+  for (let q = s.indexOf('"'); q >= 0; q = s.indexOf('"', i)) {
+    const end = stringEnd(s, q);
+    COLON.lastIndex = end;
+    const colon = COLON.exec(s);
+    if (!colon || !secret(s.slice(q + 1, end - 1))) {
+      out += s.slice(i, end);
+      i = end;
+      continue;
+    }
+    const v = end + colon[0].length;
+    const after = valueEnd(s, v);
+    out += s.slice(i, v) + (after > v ? `"${HIDDEN}"` : '');
+    i = after;
+  }
+  return out + s.slice(i);
+}
 const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', message: `not a HAR file: ${message}` } });
 
 /**
@@ -114,7 +159,8 @@ export function fromHar(text, limits, { title } = {}) {
     // Cut first, so the secret scan reads BODY_CUT characters at most; a value cut short is hidden all the same.
     const cut = value.length > BODY_CUT;
     const kept = cut ? value.slice(0, /[\uD800-\uDBFF]/.test(value[BODY_CUT - 1]) ? BODY_CUT - 1 : BODY_CUT) : value;
-    const shown = /json/i.test(mime) ? kept.replace(JSON_PAIR, (m, k, c) => (secret(k) ? `"${k}"${c}"${HIDDEN}"` : m)) : kept;
+    // JSON is scanned by its type or by its look: a fetch with a string body is sent as text/plain.
+    const shown = /json/i.test(mime) || JSON_START.test(kept) ? hideJson(kept) : kept;
     blocks.push(para(`${label} (${mime || 'text'}${cut ? `, the first 4 KB of ${sizeText(bytes)}` : ''}):`));
     const lang = LANG.find(([re]) => re.test(mime))?.[1];
     blocks.push({ type: 'code', value: shown, ...(lang ? { lang } : {}) });
