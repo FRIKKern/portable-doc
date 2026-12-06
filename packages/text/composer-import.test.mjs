@@ -102,6 +102,8 @@ test('hideSecrets hides an _authToken= or _auth= after a colon, a quoted or esca
   assert.equal(hideSecrets('cross-env API_KEY=abc,run TOKEN=abc>out'), 'cross-env API_KEY=(hidden),run TOKEN=(hidden)>out');
   // Words, not code: a description about Bearer or Authorization keeps its words.
   assert.equal(hideSecrets('Supports Bearer authentication; Authorization: required for admin'), 'Supports Bearer authentication; Authorization: required for admin');
+  // Words hold a credential too when it looks like one: a Bearer or Authorization value with a digit, a --password value.
+  assert.equal(hideSecrets('Call it with Authorization: Bearer abc123def456 or --password hunter2'), 'Call it with Authorization: Bearer (hidden) or --password (hidden)');
 });
 
 test('hideSecrets reads hostile code in linear time: runs of letters and _, quotes, escapes and expansions', () => {

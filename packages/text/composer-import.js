@@ -50,9 +50,12 @@ const QUOTED_PAIR = /(?<!\\)(["'])(-{0,2}[A-Za-z_][\w.-]*)=((?:\\.|(?!\1)[^\\]){
 const NAME_VALUE = new RegExp(String.raw`(^|[\s"'` + '`' + String.raw`:;(,/])(-{0,2}[A-Za-z_][\w.-]*)=(?!\(hidden\))(${VALUE})`, 'g');
 // In code only (a script, a command): an Authorization header's credentials (Digest to the end of the line), a
 // Bearer token, a secret-named Header: value or JSON "key": "value", and a --secret-flag's value.
-const AUTHORIZATION = /(\bAuthorization:\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\s+)?\(hidden\))((?:(?:Bearer|Basic|Token|Digest)\s+)?)[^\s'"`]+/gi;
+const AUTHORIZATION = /(\bAuthorization:\s*)(?!(?:(?:Bearer|Basic|Token|Digest)\s+)?\(hidden\))((?:(?:Bearer|Basic|Token|Digest)\s+)?)([^\s'"`]+)/gi;
 const DIGEST = /(\bAuthorization:\s*Digest\s+)[^\n'`]*/gi;
-const BEARER = /(\bBearer\s+)(?!\(hidden\))[\w.~+/-]{8,}=*/gi;
+const BEARER = /(\bBearer\s+)(?!\(hidden\))([\w.~+/-]{8,}=*)/gi;
+// In words, a credential only when it looks like one (a digit and 8 or more characters, or 20 or more), so
+// "Bearer authentication" and "Authorization: required" stay words.
+const tokenLike = (v) => (v.length >= 8 && /\d/.test(v)) || v.length >= 20;
 // A header or YAML key: a name with a - or _ in it (X-Api-Key, PRIVATE-TOKEN, api_key), so `key: done` is words.
 // Its name's parts are split only at - or _ and bounded, so a long run of letters and _ is tried once, not at every split.
 const HEADER = /(^|[\s"'`])([A-Za-z][A-Za-z0-9]{0,63}(?:[-_][A-Za-z0-9]{1,64}){1,8})(:[ \t]*)(?!\(hidden\))([^\s'"`,;]+)/g;
@@ -78,16 +81,16 @@ export function hideSecrets(s, { code = false } = {}) {
     .replace(/\/\/[^\s/@]+@/g, `//${HIDDEN}@`)
     .replace(/([?&][\w.-]+)=([^&#\s]*)/g, (all, name) => (SECRET.test(name) ? `${name}=${HIDDEN}` : all))
     .replace(QUOTED_PAIR, (all, quote, name) => (SECRET_NAME.test(name) ? `${quote}${name}=${HIDDEN}${quote}` : all))
-    .replace(NAME_VALUE, namedValue(2));
+    .replace(NAME_VALUE, namedValue(2))
+    .replace(AUTHORIZATION, (all, head, scheme, value) => (code || tokenLike(value) ? `${head}${scheme}${HIDDEN}` : all))
+    .replace(BEARER, (all, head, value) => (code || tokenLike(value) ? `${head}${HIDDEN}` : all))
+    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
   if (!code) return out;
   return out
     .replace(DIGEST, `$1${HIDDEN}`)
-    .replace(AUTHORIZATION, `$1$2${HIDDEN}`)
-    .replace(BEARER, `$1${HIDDEN}`)
     .replace(HEADER, (all, before, name, colon) => (SECRET_NAME.test(name) ? `${before}${name}${colon}${HIDDEN}` : all))
     .replace(JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}"${HIDDEN}"` : all))
-    .replace(ESCAPED_JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}\\"${HIDDEN}\\"` : all))
-    .replace(FLAG_VALUE, (all, before, flag, gap) => (SECRET_FLAG.test(flag) && !/^--no-/i.test(flag) ? `${before}${flag}${gap}${HIDDEN}` : all));
+    .replace(ESCAPED_JSON_PAIR, (all, head, name) => (SECRET_NAME.test(name) ? `${head}\\"${HIDDEN}\\"` : all));
 }
 
 /** True when the first 16 kB of `text` are a JSON object with a vendor/package name string and a require or autoload key. */
