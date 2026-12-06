@@ -8,11 +8,7 @@ One cell per golden per renderer, drawn from [`conformance/`](conformance/); eve
 
 One document format for every Barkpark app. A Paper, a Barkdown note or a Barkever note is written once and reads and edits the same everywhere: Barkpark Studio, the web, Barkdown, Barkever, barkpark-studio and the phone.
 
-Today the format's rules live inside [Barkpark](https://github.com/FRIKKern/barkpark)
-and are rendered in eight places that drift apart. This repo becomes their one
-home: the spec, the goldens every renderer must pass, the edit ops, the editor and
-the JS renderers. They move here one reward at a time, with no downtime
-([0001](docs/decisions/0001-one-home.md)).
+Today the format's rules live inside [Barkpark](https://github.com/FRIKKern/barkpark) and are rendered in eight places that drift apart. This repo becomes their one home: the spec, the goldens every renderer must pass, the edit ops, the editor and the JS renderers. They move here one reward at a time, with no downtime ([0001](docs/decisions/0001-one-home.md)).
 
 ![Today: eight renderers drift apart inside Barkpark and three apps. Target: portable-doc holds spec, goldens, ops, editor and packages; every app pins a version and passes the goldens](docs/images/today-vs-target.svg)
 
@@ -27,6 +23,15 @@ the JS renderers. They move here one reward at a time, with no downtime
 | The editor is fast to work on, in its own repo | R5 |
 | A new app is one `npm i` | R6 |
 | A public docs site and playground | R7 |
+
+## F05: one `npm i`, 10 lines
+
+In a new folder with a `doc.json`, `npm i @portable-doc/react`, then `node render.mjs` prints the page ([`examples/ten-lines/`](examples/ten-lines/); the F05 GIF will be recorded from it):
+```js
+import { renderPage } from '@portable-doc/react'
+import { readFileSync } from 'node:fs'
+console.log(renderPage(JSON.parse(readFileSync(process.argv[2] ?? 'doc.json', 'utf8'))))
+```
 
 ## News
 
@@ -59,10 +64,8 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 | What | Where |
 |---|---|
 | Why, plan, steps, rules Z1–Z10 | Paper [`portabledoc-plan`](https://guerrilla.barkpark.cloud/papers/portabledoc-plan) |
-| Milestones | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
-| The journeys (the spec of "works") and the quality bar | [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
-| The format spec | [`SPEC.md`](SPEC.md) |
-| The spec, as JSON Schema (synced from Barkpark, never edited here) | [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)) |
+| Milestones; the journeys (the spec of "works") and the quality bar | [`docs/ROADMAP.md`](docs/ROADMAP.md); [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
+| The format spec; the spec as JSON Schema (synced from Barkpark, never edited here) | [`SPEC.md`](SPEC.md); [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)) |
 | The goldens every renderer must pass, stamped (synced the same way) | [`goldens/`](goldens/) |
 | Each renderer's result on the goldens (synced the same way) | [`conformance/`](conformance/), drawn as [`conformance.svg`](docs/images/conformance.svg) ([0005](docs/decisions/0005-conformance-heatmap.md)) |
 | The doc validator and its reason codes, used by the `portable-doc` command and the MCP server; the shared cases every reader and writer is tested against | [`packages/validate/`](packages/validate/CODES.md), [`fixtures/`](fixtures/) ([0004](docs/decisions/0004-validate.md)) |
@@ -72,8 +75,6 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 | The React renderer; code highlighting and accessible reader tabs | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md) |
 | The docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
 | How we work, and the commands to run | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) |
-| Decisions | [`docs/decisions/`](docs/decisions/), one page each |
-| What the move touches, in numbers | [`docs/SCOPE.md`](docs/SCOPE.md) |
+| Decisions; what the move touches, in numbers | [`docs/decisions/`](docs/decisions/), one page each; [`docs/SCOPE.md`](docs/SCOPE.md) |
 | Status, who does what | Barkpark tasks under goal `task-88d88a6e15e5a2eb`, mirrored to [FRIKKern/barkpark#24888](https://github.com/FRIKKern/barkpark/issues/24888) and the [PortableDoc board](https://github.com/users/FRIKKern/projects/3). Never in docs |
-| License (Apache-2.0); ported code | [`LICENSE`](LICENSE); [`THIRD-PARTY.md`](THIRD-PARTY.md) |
-| The old 10-type version | tag [`legacy-v0.4`](https://github.com/FRIKKern/portable-doc/tree/legacy-v0.4) ([0002](docs/decisions/0002-reuse-this-repo.md)) |
+| License (Apache-2.0); ported code; the old 10-type version | [`LICENSE`](LICENSE); [`THIRD-PARTY.md`](THIRD-PARTY.md); tag [`legacy-v0.4`](https://github.com/FRIKKern/portable-doc/tree/legacy-v0.4) ([0002](docs/decisions/0002-reuse-this-repo.md)) |
