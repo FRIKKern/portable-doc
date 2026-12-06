@@ -1808,6 +1808,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `gemtext` | Gemini gemtext page | `.gmi`, `.gemini` | `formats/gemtext.js` | yes |
 | `canvas` | Obsidian JSON Canvas | `.canvas` | `formats/canvas.js` | yes |
 | `slack` | Slack channel export | `.slack`, `.json` | `formats/slack.js` | yes |
+| `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
