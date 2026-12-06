@@ -136,6 +136,9 @@ function hidden(s) {
   return at === -1 ? [s, false] : [m[0] + rest.slice(at + 1), true];
 }
 
+// A runtime line with the user and password left out of every scheme://user:pass@ address it holds.
+const unsecret = (line) => line.replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`/?#]*@/gi, '$1');
+
 /**
  * A Brewfile as { doc, notices }, by the rules above; `title` the doc's title (the file name, else
  * "Brewfile"). `limits` are the import's limits or its meter. Never throws, runs nothing, reads no file
@@ -156,7 +159,7 @@ export function fromBrewfile(source, limits, { title } = {}) {
   let runtimeAt = 0;
   const keep = (lines, line) => {
     runtimeAt ||= line;
-    for (const l of lines) runtime.push(l);
+    for (const l of lines) runtime.push(unsecret(l));
   };
   function finish(o) {
     const got = call(o.tk);
