@@ -33,7 +33,7 @@ const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
 // `s` as tokens [kind, value]: s string, y symbol, n number, w true/false/nil, k a key (key: or "key":),
 // p one of , [ ] { } =>, # the comment after. null for anything else: Ruby this does not read. One pass.
-function tokens(s) {
+export function tokens(s) {
   const out = [];
   for (let i = 0; i < s.length; ) {
     const c = s[i];
@@ -107,7 +107,7 @@ function valueAt(tk, i) {
 }
 
 // A call's tokens (after its word) as { name, more, opts }, or null when it is not one this reads.
-function call(tk) {
+export function call(tk) {
   if (!is(tk[0], 's')) return null;
   const more = [];
   const opts = [];
@@ -127,7 +127,7 @@ function call(tk) {
 }
 
 // An address with its user and password left out, and whether there were any.
-function hidden(s) {
+export function hidden(s) {
   const m = /^[a-z][a-z0-9+.-]{0,30}:\/\//i.exec(s);
   if (!m) return [s, false];
   const rest = s.slice(m[0].length);
