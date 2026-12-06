@@ -15,7 +15,7 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
-import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, urlCredentials } from './shell-secrets.js';
+import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, urlCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -110,7 +110,9 @@ export function calendarWords(value) {
 }
 
 /** The parts of an Environment= value: NAME=value words, each in "" or '' quotes or bare. */
-const envPairs = (value) => (value.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => (/^["']/.test(w) ? w.slice(1, -1) : w));
+// An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
+// pair, and are taken off. One pass (shellWords).
+const envPairs = (value) => shellWords(value).map((w) => w.value);
 
 /**
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's

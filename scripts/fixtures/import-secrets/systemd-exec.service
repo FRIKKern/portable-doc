@@ -25,3 +25,5 @@ ExecReload=/usr/bin/aws configure set aws_secret_access_key @@aws-key@@ && /usr/
 ExecStop=/usr/bin/java -Dspring.datasource.url=jdbc:postgresql://u:@@plain-password@@@h/db -Dapp.jwt=@@jwt@@ -jar a.jar && /usr/bin/app --proxy=http://u:@@tap-password@@@h -P @@session-id@@
 Environment="PROXY_AUTHORIZATION=Basic @@basic-auth@@" PHPSESSID=@@cookie@@
 ExecStopPost=/usr/bin/app --db https://u:@@raw-body-password@@#x@h/db && /usr/bin/go get https://ghp_@@response-password@@@github.com/org/mod@main
+ExecStartPost=/usr/bin/java -jar /opt/a.jar -p @@variable-url-password@@ --accessToken @@github-token@@
+Environment=DB_PASSWORD="@@client-secret@@ @@raw-body-password@@"

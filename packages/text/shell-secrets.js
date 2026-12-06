@@ -20,7 +20,9 @@ const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|PASSPHRASE|(?:^|_)PASS(?:$|_)|(?:^|_
 const SECRET_HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$|key|token|secret|passw|auth/i;
 // Commands whose -p is a flag of its own, never a password (mkdir -p, cp -p, ssh -p 2222, docker -p 8080:80), unless a
 // mysql-family command comes later in the same command (docker exec db mysql -pX).
-const P_FLAG = new Set(['nginx', 'mkdir', 'cp', 'mv', 'install', 'ln', 'rsync', 'scp', 'ssh', 'sftp', 'docker', 'podman', 'nerdctl', 'kubectl', 'git', 'tar', 'nc', 'ncat', 'socat', 'nmap', 'ping', 'ps', 'pgrep', 'pkill', 'kill', 'python', 'python3', 'node', 'npm', 'pip', 'pip3', 'uvicorn', 'gunicorn', 'patch', 'diff', 'xargs', 'touch', 'chmod', 'chown', 'mount', 'perl', 'ruby', 'java', 'sed', 'grep', 'nice', 'renice', 'taskset', 'systemd-run', 'journalctl', 'ss', 'netstat', 'lsof', 'top', 'htop', 'watch', 'du', 'df', 'ls', 'find', 'unzip']);
+// Judged by the name the -p comes right after (mkdir -p, ssh -p), never by the line's first command: java -jar a.jar
+// -p X, python3 bot.py -p X and docker run img app -p X give the -p to the program, whose -p may be a password.
+const P_FLAG = new Set(['nginx', 'mkdir', 'cp', 'mv', 'install', 'ln', 'rsync', 'scp', 'ssh', 'sftp', 'git', 'tar', 'nc', 'ncat', 'socat', 'nmap', 'ping', 'ps', 'pgrep', 'pkill', 'kill', 'uvicorn', 'gunicorn', 'patch', 'diff', 'touch', 'chmod', 'chown', 'mount', 'sed', 'grep', 'renice', 'taskset', 'journalctl', 'ss', 'netstat', 'lsof', 'top', 'htop', 'du', 'df', 'ls', 'find', 'unzip']);
 // Commands whose -P is a flag of its own (a port, parallel jobs, Perl regex, a directory prefix), never a password.
 const P_UPPER_FLAG = new Set(['ssh', 'scp', 'sftp', 'docker', 'podman', 'rsync', 'cp', 'ln', 'find', 'grep', 'egrep', 'xargs', 'ls', 'du', 'tar', 'curl', 'wget', 'nmap', 'mysql', 'mysqldump', 'mysqladmin', 'mariadb', 'psql', 'make', 'parallel', 'ps', 'top', 'pstree', 'iptables', 'ip6tables', 'cut', 'sort', 'uniq', 'nc', 'ncat', 'socat']);
 const MYSQL = new Set(['mysql', 'mysqldump', 'mysqladmin', 'mysqlimport', 'mysqlshow', 'mariadb', 'mariadb-dump', 'mariadb-admin', 'sshpass']);
@@ -48,7 +50,8 @@ export function secretFlag(name) {
   const parts = n.split(/[-_]/);
   const last = parts.at(-1);
   if (NOT_A_VALUE.has(last)) return false;
-  return SECRET_LAST.has(last) || SECRET_PART.some((p) => n.includes(p)) || n.includes('api-key') || n.includes('api_key');
+  // camelCase too: --accessToken, --apiToken, --clientSecret, --dbPassword.
+  return SECRET_LAST.has(last) || SECRET_PART.some((p) => n.includes(p)) || n.includes('api-key') || n.includes('api_key') || /[a-z0-9](?:Token|Password|Passwd|Secret|Key|Pat|Auth)$/.test(name);
 }
 
 /** Whether an environment or option name carries a secret value. */
@@ -198,7 +201,8 @@ export function hideShellSecrets(line, depth = 0) {
     const has = (label) => seen.has(label);
     if (v[0] === '-' && v[1] === '-' && v.length > 2) {
       const eq = v.indexOf('=');
-      const name = (eq === -1 ? v.slice(2) : v.slice(2, eq)).trim().toLowerCase();
+      const rawName = (eq === -1 ? v.slice(2) : v.slice(2, eq)).trim();
+      const name = rawName.toLowerCase();
       const value = eq === -1 ? nextValue : v.slice(eq + 1);
       const take = (shown) => {
         if (value === undefined || shown === value) return;
@@ -212,7 +216,7 @@ export function hideShellSecrets(line, depth = 0) {
       else if (name === 'cookie') take(HIDDEN);
       else if (name === 'header') take(value === undefined ? value : header(value));
       // A --key or --tls-key that names a file (/etc/k, ./k) is a path, not the key.
-      else if (secretFlag(name) && (eq !== -1 || (value !== undefined && !value.startsWith('--'))) && !(last === 'key' && value !== undefined && /^\.{0,2}\//.test(value))) take(HIDDEN);
+      else if (secretFlag(rawName) && (eq !== -1 || (value !== undefined && !value.startsWith('--'))) && !(last === 'key' && value !== undefined && /^\.{0,2}\//.test(value))) take(HIDDEN);
       // A value holding pairs (--from-literal=password=X, --set db.password=X, --config=a,token=X).
       else if (value !== undefined && value.includes('=')) take(hidePairs(value));
       continue;
@@ -264,7 +268,7 @@ export function hideShellSecrets(line, depth = 0) {
         if (words[k + off]) set(k + off, HIDDEN), (k += off);
       }
       else if (flag === '-P' && v === '-P' && !P_UPPER_FLAG.has(command) && nextValue !== undefined && !nextValue.startsWith('-') && !/^\d+$/.test(nextValue)) take(HIDDEN);
-      else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(command)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
+      else if (flag === '-p' && (has('mysql') || has('login') || !P_FLAG.has(lastName)) && value !== undefined && !value.startsWith('-') && !P_SAFE_VALUE.test(value)) take(HIDDEN);
       else if (shell && v.length <= 16 && v.includes('c') && /^-[A-Za-z]+$/.test(v) && next) script(k + 1, nextValue), k++;
       else if (flag === '-S' && lastName === 'env' && next) script(k + 1, nextValue), k++;
       // -o username=u,password=X / -opassword=X: a flag's value holding pairs.
