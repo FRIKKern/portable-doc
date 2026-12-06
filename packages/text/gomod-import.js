@@ -21,9 +21,10 @@ const CUT = "The rest of this file was not read: the import's work budget ran ou
 // A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else. A // right
 // after a : is a URL's (https://user:password@host in a replace), never a comment, so it stays in its token.
 const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
-// A secret-named NAME=value or NAME: value in a comment or a value, spaces around the = or : and a quoted value too.
-// The name is at most 64 characters, so a long run of name characters is not scanned again from each of its starts.
-const NAMED_VALUE = /(?<![\w.-])([A-Za-z_][\w.-]{0,63})(\s*[=:]\s*)("[^"]*"?|'[^']*'?|[^\s"']+)/g;
+// A NAME=value or NAME: value in one pass: a name (any word start up to = or :, at most 64 characters, so
+// --api-key, ${GITHUB_TOKEN}, {"api_key" and 1PASSWORD count), spaces around the = or : allowed, and its value
+// quoted (to the closing quote, or the end when it is never closed) or up to a space. Each word start is tried once.
+const NAMED_VALUE = /(?<!\S)([^\s=:]{1,64})(\s*[=:]\s*)("[^"]*"?|'[^']*'?|\S+)/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
@@ -35,18 +36,7 @@ const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
   if (text === HIDDEN) return text;
-  return (
-    hideUrls(text)
-      // A word holding NAME=value or NAME:value whose name holds a secret word: from the first = or :, as written.
-      .split(/(\s+)/)
-      .map((word) => {
-        const at = word.search(/[=:]/);
-        return at > 0 && at < word.length - 1 && SECRET_NAME.test(word.slice(0, at)) ? `${word.slice(0, at + 1)}${HIDDEN}` : word;
-      })
-      .join('')
-      // NAME = value, NAME: value and NAME="a b" (spaced or quoted, an unclosed quote to the end) whose name is secret.
-      .replace(NAMED_VALUE, (all, name, sep, value) => (SECRET_NAME.test(name) && value !== HIDDEN ? `${name}${sep}${HIDDEN}` : all))
-  );
+  return hideUrls(text).replace(NAMED_VALUE, (all, name, sep, value) => (SECRET_NAME.test(name) && value !== HIDDEN ? `${name}${sep}${HIDDEN}` : all));
 }
 
 /**
@@ -54,13 +44,21 @@ export function hide(text) {
  * user part (so an @ in the password is hidden too). Each character is read once.
  */
 function hideUrls(text) {
+  // From each //, to the end of its word: the last @ in it ends the user part when a : comes before the @ and no /
+  // comes before that : (so a password holding / # ? or @ is hidden whole). Each character is read once.
   let out = '';
   let at = 0;
   for (let i = text.indexOf('//'); i !== -1; ) {
     let j = i + 2;
     let lastAt = -1;
-    for (; j < text.length && !' \t\n/?#'.includes(text[j]); j++) if (text[j] === '@') lastAt = j;
-    if (lastAt > i + 2) {
+    let colon = -1;
+    let slashBeforeColon = false;
+    for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n'; j++) {
+      if (text[j] === '@') lastAt = j;
+      else if (text[j] === ':' && colon === -1) colon = j;
+      else if (text[j] === '/' && colon === -1) slashBeforeColon = true;
+    }
+    if (lastAt > i + 2 && ((colon > -1 && colon < lastAt && !slashBeforeColon) || text.slice(i + 2, lastAt).indexOf('/') === -1)) {
       out += text.slice(at, i + 2) + HIDDEN;
       at = lastAt;
     }
@@ -136,7 +134,8 @@ export function fromGoMod(text, limits, { title } = {}) {
       if (dep >= 0) deprecated = hide(notes.slice(dep).join(' ').replace(/^Deprecated:\s*/, ''));
     } else if (verb === 'go') facts.push(['Go', code(args[0] ?? '')]);
     else if (verb === 'toolchain') facts.push(['Toolchain', code(args[0] ?? '')]);
-    else if (verb === 'godebug') facts.push(['Godebug', code(hide(args.join(' ')))]);
+    // A quoted value keeps its quotes, so hide() reads x_token="a b" as one value.
+    else if (verb === 'godebug') facts.push(['Godebug', code(hide(args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ').replace(/= "/g, '="')))]);
     else if (verb === 'tool') facts.push(['Tool', code(args[0] ?? '')]);
     else if (verb === 'require') {
       const ind = comment !== null && /^indirect(?:;|$)/.test(comment);
