@@ -132,6 +132,8 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
       '![LitDots](%252e%252e/chart.png)',
       '![EncHash](edition%23..%23draft.png)',
       '![EncQuery](edition%3f..%3fdraft.png)',
+      '![LeadHash](%23draft.png)',
+      '![LeadQuery](%3fdraft.png)',
     ].join('\n\n'),
   );
   assert.deepEqual(validate(kept.doc), { ok: true });
@@ -147,6 +149,8 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
     { type: 'image', src: '%252e%252e/chart.png', alt: 'LitDots' },
     { type: 'image', src: 'edition%23..%23draft.png', alt: 'EncHash' },
     { type: 'image', src: 'edition%3f..%3fdraft.png', alt: 'EncQuery' },
+    { type: 'image', src: '%23draft.png', alt: 'LeadHash' },
+    { type: 'image', src: '%3fdraft.png', alt: 'LeadQuery' },
   ]);
 });
 
