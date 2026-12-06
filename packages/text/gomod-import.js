@@ -23,18 +23,50 @@ const CUT = "The rest of this file was not read: the import's work budget ran ou
 const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
 // A secret-named NAME=value or NAME: value in a comment or a value, spaces around the = or : and a quoted value too.
 // The name is at most 64 characters, so a long run of name characters is not scanned again from each of its starts.
-const NAMED_VALUE = /(?<![\w.-])([A-Za-z_][\w.-]{0,63})(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"']+)/g;
+const NAMED_VALUE = /(?<![\w.-])([A-Za-z_][\w.-]{0,63})(\s*[=:]\s*)("[^"]*"?|'[^']*'?|[^\s"']+)/g;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
-const t = (value) => (value ? [{ type: 'text', value }] : []);
-const code = (value) => (value ? [{ type: 'code', value }] : []);
+// Every cell the doc shows goes through hide(), so no place a go.mod carries text (a version, go, toolchain, tool,
+// retract, a note) shows a secret, whatever directive it came from.
+const t = (value) => (value ? [{ type: 'text', value: hide(value) }] : []);
+const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
-  return text
-    .replace(/:\/\/[^\s/@?#]*@/g, `://${HIDDEN}@`)
-    .replace(NAMED_VALUE, (all, name, sep) => (SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : all));
+  if (text === HIDDEN) return text;
+  return (
+    hideUrls(text)
+      // A word holding NAME=value or NAME:value whose name holds a secret word: from the first = or :, as written.
+      .split(/(\s+)/)
+      .map((word) => {
+        const at = word.search(/[=:]/);
+        return at > 0 && at < word.length - 1 && SECRET_NAME.test(word.slice(0, at)) ? `${word.slice(0, at + 1)}${HIDDEN}` : word;
+      })
+      .join('')
+      // NAME = value, NAME: value and NAME="a b" (spaced or quoted, an unclosed quote to the end) whose name is secret.
+      .replace(NAMED_VALUE, (all, name, sep, value) => (SECRET_NAME.test(name) && value !== HIDDEN ? `${name}${sep}${HIDDEN}` : all))
+  );
+}
+
+/**
+ * `text` with each URL's user and password hidden: from each //, the last @ before the host's first / ? or # ends the
+ * user part (so an @ in the password is hidden too). Each character is read once.
+ */
+function hideUrls(text) {
+  let out = '';
+  let at = 0;
+  for (let i = text.indexOf('//'); i !== -1; ) {
+    let j = i + 2;
+    let lastAt = -1;
+    for (; j < text.length && !' \t\n/?#'.includes(text[j]); j++) if (text[j] === '@') lastAt = j;
+    if (lastAt > i + 2) {
+      out += text.slice(at, i + 2) + HIDDEN;
+      at = lastAt;
+    }
+    i = text.indexOf('//', Math.max(j, i + 2));
+  }
+  return at ? out + text.slice(at) : text;
 }
 
 /** A token as written, its quotes taken off. */
