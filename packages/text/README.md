@@ -1850,6 +1850,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
+| `markua` | Markua manuscript | `.markua` | `formats/markua.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
 | `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
@@ -1865,6 +1866,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
 | `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
 | `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
+| `txt2tags` | txt2tags source | `.t2t` | `formats/txt2tags.js` | yes |
 | `editorconfig` | EditorConfig file | `.editorconfig` | `formats/editorconfig.js` | yes |
 | `pyrequirements` | pip requirements file | `.in` | `formats/pyrequirements.js` | yes |
 | `csproj` | .NET project file | `.csproj`, `.fsproj`, `.vbproj` | `formats/csproj.js` | yes |
@@ -1896,7 +1898,12 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
+| `vercel` | Vercel vercel.json | `.vercel`, `.json` | `formats/vercel.js` | yes |
 | `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
+| `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
+| `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |
+| `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices
