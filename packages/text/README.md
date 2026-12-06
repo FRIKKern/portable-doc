@@ -326,6 +326,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `gift` | Moodle GIFT quiz questions: a heading that ends in "?" over a task list, a definition list or one answer paragraph | `.gift` | `writers/gift.js` | no | yes |
 | `kanban` | an Obsidian Kanban board of the doc's task lists: a lane for each heading with tasks, a card for each task | `.md` | `writers/kanban.js` | no | yes |
 | `anki` | Anki flashcards to import as a deck: definition list items, headings that end in "?" and paragraphs with highlights as cloze cards | `.txt` | `writers/anki.js` | no | yes |
+| `canvas` | an Obsidian JSON Canvas board: a card for each section on a grid, edges in reading order and to the sections it links to | `.canvas` | `writers/canvas.js` | no | no |
 | `texinfo` | a Texinfo manual with a node and a menu for each heading, to build with makeinfo into Info, HTML or PDF | `.texi` | `writers/texinfo.js` | no | yes |
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
@@ -333,6 +334,8 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `vimwiki` | a VimWiki page to browse and edit in Vim, with %title, = headings =, [[links]] and {{images}} | `.vimwiki` | `writers/vimwiki.js` | no | no |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
+| `norg` | a Neorg note for Neovim, with @document.meta, * headings, {links}[words], - ( ) tasks and @code blocks | `.norg` | `writers/norg.js` | no | no |
+| `txt2tags` | txt2tags markup (.t2t) that the txt2tags tool turns into man pages, LaTeX and HTML sites | `.t2t` | `writers/txt2tags.js` | no | no |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
 | `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
 | `slack` | Slack mrkdwn chat messages, each under 4000 characters, as a JSON list | `.json` | `writers/slack.js` | no | yes |
@@ -1822,6 +1825,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
 | `openrpc` | OpenRPC document | `.openrpc`, `.json` | `formats/openrpc.js` | yes |
+| `postman` | Postman collection (v2.1) | `.postman_collection`, `.json` | `formats/postman.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
@@ -1864,7 +1868,9 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `pyrequirements` | pip requirements file | `.in` | `formats/pyrequirements.js` | yes |
 | `csproj` | .NET project file | `.csproj`, `.fsproj`, `.vbproj` | `formats/csproj.js` | yes |
 | `gomod` | Go module file | `.mod` | `formats/gomod.js` | yes |
+| `packagejson` | npm package.json | `.packagejson`, `.json` | `formats/packagejson.js` | yes |
 | `securitytxt` | security.txt (RFC 9116) | `.securitytxt` | `formats/securitytxt.js` | yes |
+| `sitemap` | Sitemap (sitemaps.org) | `.sitemap` | `formats/sitemap.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
 | `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
