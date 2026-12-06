@@ -16,6 +16,7 @@
 import { hideSecrets } from './composer-import.js';
 import { describe } from './crontab-import.js';
 import { importMeta } from './import-meta.js';
+import { numberText } from './number-text.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
@@ -114,7 +115,7 @@ export function fromRenovate(text, limits, { title = 'renovate.json' } = {}) {
 
   const blocks = [];
   // A value as words: a string, a number or yes/no, or a list's strings joined; each charged before it is read.
-  const plain = (v) => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'number' ? String(v) : Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : str(v));
+  const plain = (v) => (typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'number' ? numberText(v) : Array.isArray(v) ? (meter.spend(v.length) ? v.filter((x) => typeof x === 'string').join(', ') : '') : str(v));
   const words = (v) => {
     const s = plain(v);
     return s && meter.spend(s.length) ? hideSecrets(s.replace(/\s+/g, ' ').trim()) : '';
@@ -189,7 +190,7 @@ export function fromRenovate(text, limits, { title = 'renovate.json' } = {}) {
         else if (k === 'labels' || k === 'addLabels') effect.push(`${k === 'labels' ? 'labels' : 'adds labels'} ${plain(v)}`);
         else if (k === 'rangeStrategy' && str(v)) effect.push(`range ${v}`);
       }
-      return [t(String(n)), matches, cell(effect.join('; '))];
+      return [t(numberText(n)), matches, cell(effect.join('; '))];
     });
   }
 
