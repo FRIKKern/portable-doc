@@ -71,17 +71,19 @@ const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file
 // The planted secrets shaped as redact's patterns find them: a known leak of one of these also turns the redact check red.
 const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 // Boundary-strict placeholder scanner: valid tokens are @@name@@ (names in PLANTED), with a single trailing @ allowed
-// only as a URL/DSN host separator (@@name@@@host) and a single leading @ only inside a URL password holding @
-// (scheme://u:p@@@name@@@host). Any residual @@ after stripping valid tokens (@@client@secret@@, @@@password@@,
-// @@password@@@, @@client_secret@@, stray @@) fails loudly.
-const URL_PASS_BEFORE_AT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`]+:[^\s@"'`]+$/i;
+// only as a URL/DSN credential-to-host separator (scheme://[user[:pass]]@@name@@@host or user:@@name@@@host) and a
+// single leading @ only inside a URL password holding @ (scheme://user:pass@@@name@@@host). Any residual @@ after
+// stripping valid tokens (@@client@secret@@, @@@password@@, @@password@@@x, @@client_secret@@, stray @@) fails loudly.
+const URL_CRED_BEFORE_AT_RE = /(?:[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]*(?::[^\s/"'`?#@]*\/?)?|(?:^|\s)[A-Za-z0-9._-]+:)$/i;
+const URL_PASS_BEFORE_AT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]+:[^\s/"'`?#@]+$/i;
 const PLACEHOLDER_TOKEN_RE = /(@*)(@@([a-z-]+)@@)(@*)/g;
 function scanPlaceholders(raw) {
   const markers = [];
   const residual = raw.replace(PLACEHOLDER_TOKEN_RE, (full, lead, _token, name, trail, offset) => {
+    const before = raw.slice(0, offset);
     const afterChar = raw[offset + full.length] ?? '';
-    const trailOk = trail === '' || (trail === '@' && /[A-Za-z0-9]/.test(afterChar));
-    const leadOk = lead === '' || (lead === '@' && trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_PASS_BEFORE_AT_RE.test(raw.slice(0, offset)));
+    const trailOk = trail === '' || (trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_CRED_BEFORE_AT_RE.test(before));
+    const leadOk = lead === '' || (lead === '@' && trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_PASS_BEFORE_AT_RE.test(before));
     if (!leadOk || !trailOk) return full;
     markers.push(name);
     return `${lead}X${trail}`;
