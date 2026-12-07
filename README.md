@@ -53,7 +53,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 5 changes · Security: reject percent-encoded .. steps in Markua image addresses ([#3048](https://github.com/FRIKKern/portable-doc/pull/3048))
+- **Today** · 6 changes · HTML and Markdown import keep a table's merged body cells as its spans, instead of only spreading them with a notice ([#3044](https://github.com/FRIKKern/portable-doc/pull/3044))
 - **Yesterday** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
 - **Last week** · 1517 changes
 - **Last month** · 100 changes, 101 milestones closed
