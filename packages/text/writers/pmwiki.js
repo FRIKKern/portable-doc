@@ -97,10 +97,18 @@ function wrapOne(wraps, s, protectInner) {
     const [open, close] = wraps[0];
     if (open.endsWith("'")) inner = escStart(inner, "'^_+-");
     else if (open.endsWith('^') || open.endsWith('_')) inner = escStart(inner, "'");
+    else if (open.endsWith('+') || open.endsWith('-')) inner = escStart(inner, "']");
     if (close.startsWith("'")) inner = escEnd(inner, "'^_+-");
     else if (close.startsWith('^') || close.startsWith('_')) inner = escEnd(inner, "'");
+    else if (close.startsWith('+') || close.startsWith('-')) inner = escEnd(inner, "'[");
   }
-  for (const [open, close] of wraps) inner = `${open}${inner}${close}`;
+  for (const [open, close] of wraps) {
+    const pmOpen = open.endsWith('+') || open.endsWith('-');
+    const pmClose = close.startsWith('+') || close.startsWith('-');
+    const pre = pmOpen && (inner.startsWith("'") || inner.startsWith(']')) ? '[==]' : '';
+    const post = pmClose && (inner.endsWith("'") || inner.endsWith('[')) ? '[==]' : '';
+    inner = `${open}${pre}${inner}${post}${close}`;
+  }
   return `${s.slice(0, lead)}${inner}${s.slice(lead + core.length)}`;
 }
 
@@ -123,8 +131,12 @@ function renderText(text, mask) {
 
 const bold = (s) => (nonblank(s) ? renderText(oneLine(s), M_BOLD) : '');
 const italic = (s) => (nonblank(s) ? renderText(oneLine(s), M_ITALIC) : '');
-// An address as one word PmWiki reads to its end: a space, quote, bracket or bar percent-encoded.
-const addr = (u) => u.replace(/[\s"'<>{}|\\^`()[\]]/gu, (c) => (c.charCodeAt(0) < 128 ? `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}` : encodeURIComponent(c)));
+// An address as one word PmWiki reads to its end: spaces, quotes, brackets, bars, and @@ runs (which
+// PmWiki parses as inline code before links) percent-encoded; a single @ stays readable.
+const addr = (u) =>
+  u
+    .replace(/[\s"'<>{}|\\^`()[\]]/gu, (c) => (c.charCodeAt(0) < 128 ? `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}` : encodeURIComponent(c)))
+    .replace(/@{2,}/g, (m) => '%40'.repeat(m.length));
 // A page name: letters, digits, spaces and . _ / # - only.
 const slug = (s) => oneLine(str(s).replace(/[^\p{L}\p{N} ._/#-]+/gu, ' '));
 
@@ -399,7 +411,10 @@ function callout(b, c) {
 
 // [@ … @], the source as written but for a @] that would end it, spaced; PmWiki's code has no language.
 function code(source) {
-  const src = norm(source).replace(/\n+$/, '');
+  let src = norm(source);
+  let end = src.length;
+  while (end > 0 && src.charCodeAt(end - 1) === 10) end--;
+  if (end !== src.length) src = src.slice(0, end);
   return src.trim() === '' ? '' : `[@\n${src.replace(/@\]/g, '@ ]')}\n@]`;
 }
 function equation(b) {
@@ -473,7 +488,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+|\s+$/g, '');
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+/, '').trimEnd();
   } catch {
     return '';
   }

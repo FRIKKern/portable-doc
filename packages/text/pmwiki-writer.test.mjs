@@ -427,3 +427,128 @@ test('ReDoS bounds: 50k adversarial inputs complete linearly well under budget',
     assert.ok(out.length > 0);
   }
 });
+
+test('P2-1 (v2): underline {+ +} and strike {- -} boundaries never collide with big/small/size markup across nested marks and edge punctuation', () => {
+  const COLLISION = /'[+-]|[+-]'|\[\+|\+\]|\[-|-\]/;
+
+  // Nested marks inside underline/strike insert [==] so {+''x''+} cannot form +' / '+ or -' / '-
+  const nestedCases = [
+    [['em', 'underline'], "{+[==]''x''[==]+}\n"],
+    [['strong', 'underline'], "{+[==]'''x'''[==]+}\n"],
+    [['em', 'strike'], "{-[==]''x''[==]-}\n"],
+    [['sup', 'underline'], "{+[==]'^x^'[==]+}\n"],
+    [['sub', 'strike'], "{-[==]'_x_'[==]-}\n"],
+    [['strong', 'em', 'underline'], "{+[==]'''''x'''''[==]+}\n"],
+    [['code', 'strong', 'underline'], "{+[==]'''@@x@@'''[==]+}\n"],
+  ];
+  for (const [marks, expected] of nestedCases) {
+    const out = toPmWiki([p(t('x', marks))]);
+    assert.equal(out, expected, JSON.stringify(marks));
+    assert.doesNotMatch(out, COLLISION, `${JSON.stringify(marks)} -> ${out}`);
+  }
+
+  // Edge quotes inside underline/strike: {+students'+} and {+'quoted+}
+  const edgeQuotes = toPmWiki([p(t("students'", ['underline']), t(' and '), t("'quoted", ['underline']))]);
+  assert.doesNotMatch(edgeQuotes, COLLISION, edgeQuotes);
+  assert.doesNotMatch(edgeQuotes.replace(/\[=.*?=\]/gs, ''), COLLISION, edgeQuotes);
+  assert.equal(shown(edgeQuotes), "{+students'+} and {+'quoted+}\n");
+  assert.deepEqual(fromPmWiki(edgeQuotes).doc.blocks[0].content, [
+    { type: 'underline', children: [{ type: 'text', value: "students'" }] },
+    { type: 'text', value: ' and ' },
+    { type: 'underline', children: [{ type: 'text', value: "'quoted" }] },
+  ]);
+
+  const edgeQuotesStrike = toPmWiki([p(t("students'", ['strike']), t(' and '), t("'quoted", ['strike']))]);
+  assert.doesNotMatch(edgeQuotesStrike, COLLISION, edgeQuotesStrike);
+  assert.equal(shown(edgeQuotesStrike), "{-students'-} and {-'quoted-}\n");
+  assert.deepEqual(fromPmWiki(edgeQuotesStrike).doc.blocks[0].content, [
+    { type: 'strikethrough', children: [{ type: 'text', value: "students'" }] },
+    { type: 'text', value: ' and ' },
+    { type: 'strikethrough', children: [{ type: 'text', value: "'quoted" }] },
+  ]);
+
+  // Edge brackets inside underline/strike: {+w0[+} x {+]w3+} cannot form [+ ... +] or [- ... -]
+  const edgeBrackets = toPmWiki([p(t('w0[', ['underline']), t(' x '), t(']w3', ['underline']))]);
+  assert.doesNotMatch(edgeBrackets, COLLISION, edgeBrackets);
+  assert.doesNotMatch(edgeBrackets, /\[\[|\]\]/, edgeBrackets);
+  assert.equal(shown(edgeBrackets), '{+w0[+} x {+]w3+}\n');
+  assert.deepEqual(fromPmWiki(edgeBrackets).doc.blocks[0].content, [
+    { type: 'underline', children: [{ type: 'text', value: 'w0[' }] },
+    { type: 'text', value: ' x ' },
+    { type: 'underline', children: [{ type: 'text', value: ']w3' }] },
+  ]);
+
+  const edgeBracketsStrike = toPmWiki([p(t('w0[', ['strike']), t(' x '), t(']w3', ['strike']))]);
+  assert.doesNotMatch(edgeBracketsStrike, COLLISION, edgeBracketsStrike);
+  assert.doesNotMatch(edgeBracketsStrike, /\[\[|\]\]/, edgeBracketsStrike);
+  assert.equal(shown(edgeBracketsStrike), '{-w0[-} x {-]w3-}\n');
+  assert.deepEqual(fromPmWiki(edgeBracketsStrike).doc.blocks[0].content, [
+    { type: 'strikethrough', children: [{ type: 'text', value: 'w0[' }] },
+    { type: 'text', value: ' x ' },
+    { type: 'strikethrough', children: [{ type: 'text', value: ']w3' }] },
+  ]);
+
+  // Exhaustive check across all 127 non-empty mark combinations and edge punctuation strings
+  const ALL_MARKS = ['strong', 'em', 'underline', 'strike', 'sup', 'sub', 'code'];
+  const EDGE_TEXTS = ['x', "'x", "x'", "'x'", '[x', 'x[', ']x', 'x]', ']x[', '[x]', "'[", "]'", "'", '[', ']'];
+  for (let mask = 1; mask < 1 << ALL_MARKS.length; mask++) {
+    const marks = ALL_MARKS.filter((_, idx) => mask & (1 << idx));
+    for (const sample of EDGE_TEXTS) {
+      const out = toPmWiki([p(t(sample, marks))]);
+      assert.doesNotMatch(out, COLLISION, `${JSON.stringify(marks)} on ${JSON.stringify(sample)} -> ${out}`);
+    }
+  }
+});
+
+test('P2-2 (v2): addr() percent-encodes @@ runs in URLs while keeping single @ readable', () => {
+  // Link containing @@ paired with inline @@code@@ on the same line
+  const linkAndCode = toPmWiki([
+    p(
+      t('Search', [{ type: 'link', href: 'https://plone.example/@@search' }]),
+      t(' with '),
+      t('pd go', ['code']),
+    ),
+  ]);
+  assert.equal(linkAndCode, '[[https://plone.example/%40%40search | Search]] with @@pd go@@\n');
+  assert.doesNotMatch(linkAndCode, /https:\/\/[^\s|\]]*@@/, linkAndCode);
+  const parsedLine = fromPmWiki(linkAndCode).doc.blocks[0].content;
+  assert.equal(parsedLine[0].type, 'link');
+  assert.equal(parsedLine[0].href, 'https://plone.example/%40%40search');
+  assert.deepEqual(parsedLine[2], { type: 'code', value: 'pd go' });
+
+  // Bare URL link whose label equals the URL also avoids raw @@
+  const bareUrl = toPmWiki([p(t('https://plone.example/@@search', [{ type: 'link', href: 'https://plone.example/@@search' }]))]);
+  assert.equal(bareUrl, '[[https://plone.example/%40%40search]]\n');
+  assert.doesNotMatch(bareUrl, /@@/, bareUrl);
+
+  // Remote image URL containing @@...@@ cannot trigger inline code
+  const imgOut = toPmWiki([{ type: 'image', src: 'https://e.com/@@a@@.png', alt: 'Logo' }]);
+  assert.equal(imgOut, "https://e.com/%40%40a%40%40.png\\\\\n''Logo''\n");
+  assert.doesNotMatch(imgOut, /@@/, imgOut);
+  const bareImg = toPmWiki([{ type: 'image', src: 'https://e.com/@@a@@.png' }]);
+  assert.equal(bareImg, 'https://e.com/%40%40a%40%40.png\n');
+  assert.doesNotMatch(bareImg, /@@/, bareImg);
+  assert.equal(fromPmWiki(bareImg).doc.blocks[0].type, 'image');
+  assert.equal(fromPmWiki(bareImg).doc.blocks[0].src, 'https://e.com/%40%40a%40%40.png');
+
+  // Single @ stays readable; 3+ @ runs are fully percent-encoded
+  const singleAt = toPmWiki([p(t('profile', [{ type: 'link', href: 'https://user@example.com/a' }]), t(' '), t('triple', [{ type: 'link', href: 'https://e.com/@@@x' }]))]);
+  assert.equal(singleAt, '[[https://user@example.com/a | profile]] [[https://e.com/%40%40%40x | triple]]\n');
+});
+
+test('P2-3 (v2): 50k and 100k interior whitespace runs on code, paragraph, diff and fallback blocks run linearly under budget', () => {
+  for (const N of [50_000, 100_000]) {
+    const gap = `a${' '.repeat(N)}b`;
+    const cases = [
+      { blocks: [{ type: 'code', value: gap }] },
+      { blocks: [{ type: 'code', value: `${'\n'.repeat(N)}x` }] },
+      { blocks: [p(t(gap))] },
+      { blocks: [{ type: 'diff', file: 'a.js', diff: gap }] },
+      { blocks: [{ type: 'custom-unknown', text: gap }] },
+    ];
+    for (const doc of cases) {
+      const out = underBudget(250, () => toPmWiki(doc));
+      assert.ok(out.length > N);
+    }
+  }
+});
