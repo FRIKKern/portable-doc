@@ -272,9 +272,11 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     }
     if (LIST_TYPES.includes(type)) return list(b, depth, level, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
     if (type === 'code') {
+      const source = codeText(b);
+      if (!source) return '';
       const prefix = lastWasCode ? '<w:p/>' : '';
       lastWasCode = true;
-      return `${prefix}${styled(codeStyle(b.lang), run(codeText(b), {}))}`;
+      return `${prefix}${styled(codeStyle(b.lang), run(source, {}))}`;
     }
     if (type === 'callout') {
       const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';

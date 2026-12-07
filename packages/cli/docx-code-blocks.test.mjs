@@ -418,15 +418,13 @@ test('DOCX round-trip keeps adjacent listings separate, preserves languages and 
   };
   assert.deepEqual(readValid(toDocx(repro).data).doc.blocks, repro.blocks);
 
-  // Adjacent same-language blocks, adjacent unlabeled blocks, empty code blocks, and single/multiple trailing newlines.
+  // Adjacent same-language blocks, adjacent unlabeled blocks, whitespace-only blocks, and single/multiple trailing newlines.
   const edges = {
     blocks: [
       { type: 'code', lang: 'python', value: 'a = 1' },
       { type: 'code', lang: 'python', value: 'b = 2\n' },
       { type: 'code', value: 'plain one\n  \n' },
       { type: 'code', value: 'plain two\n\n\n' },
-      { type: 'code', value: '' },
-      { type: 'code', lang: 'python', value: '' },
       { type: 'code', value: '\n' },
       { type: 'code', value: '  ' },
     ],
@@ -436,15 +434,21 @@ test('DOCX round-trip keeps adjacent listings separate, preserves languages and 
   assert.equal('lang' in round.doc.blocks[2], false);
   assert.equal('lang' in round.doc.blocks[4], false);
 
-  // An empty no-op paragraph between two code blocks still does not merge them on export.
-  const withEmptyPara = {
+  // Empty code blocks emit nothing beyond the empty doc (matching writers-empty) and never merge neighbors.
+  const emptyDoc = toDocx({ blocks: [] }).data;
+  assert.deepEqual(toDocx({ blocks: [{ type: 'code', value: '' }] }).data, emptyDoc);
+  assert.deepEqual(toDocx({ blocks: [{ type: 'code', lang: 'python', value: '' }] }).data, emptyDoc);
+
+  // Empty no-op blocks (empty paragraph or empty code block) between two code blocks still keep them separate.
+  const withEmptyBlocks = {
     blocks: [
       { type: 'code', lang: 'python', value: 'first()' },
       { type: 'paragraph', content: [] },
+      { type: 'code', lang: 'python', value: '' },
       { type: 'code', lang: 'python', value: 'second()' },
     ],
   };
-  assert.deepEqual(readValid(toDocx(withEmptyPara).data).doc.blocks, [
+  assert.deepEqual(readValid(toDocx(withEmptyBlocks).data).doc.blocks, [
     { type: 'code', lang: 'python', value: 'first()' },
     { type: 'code', lang: 'python', value: 'second()' },
   ]);
