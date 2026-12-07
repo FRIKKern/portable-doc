@@ -169,13 +169,33 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.match(fromEslintrc('{"rules": {"semi": error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
 
-    // 2 MB whitespace padding after `{` in extensionless flow YAML still emits eslintrc_refused quickly.
+    // 2 MB whitespace padding after `{` in extensionless flow YAML (including path/scoped/plugin plain scalars) still emits eslintrc_refused quickly.
     const pad = ' '.repeat(2_000_000);
-    for (const padded of [`{${pad}rules: {semi: error}}\n`, `{${pad}"rules": {"semi": error}}\n`]) {
+    for (const padded of [
+      `{${pad}rules: {semi: error}}\n`,
+      `{${pad}"rules": {"semi": error}}\n`,
+      `{${pad}extends: ./base, rules: {semi: error}}\n`,
+      `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
+      `{${pad}extends: [../base, @scope/pkg, plugin:foo/bar], rules: {semi: error}}\n`,
+    ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
       assert.deepEqual(out.notices.map((n) => n.code), [REFUSED]);
       assert.match(short(out.doc.blocks[0]), /is YAML, so it was not read/);
+    }
+    // Verify CLI exit 0 + eslintrc_refused on 2 MB whitespace-padded `.eslintrc` with `./base` for both unquoted and quoted keys.
+    for (const padded of [
+      `{${pad}extends: ./base, rules: {semi: error}}\n`,
+      `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
+    ]) {
+      fs.writeFileSync(flowRc, padded);
+      const cliRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
+      assert.equal(cliRes.status, 0, cliRes.stderr);
+      const cliOut = JSON.parse(cliRes.stdout);
+      assert.equal(cliOut.ok, true);
+      assert.ok(validate(cliOut.doc).ok);
+      assert.deepEqual(cliOut.notices.map((n) => n.code), [REFUSED]);
+      assert.match(short(cliOut.doc.blocks[0]), /is YAML, so it was not read/);
     }
 
     // Invalid .eslintrc.json with YAML, JS, or TiddlyWiki-shaped array fails cleanly with exit 2 (never eslintrc_refused or TiddlyWiki).

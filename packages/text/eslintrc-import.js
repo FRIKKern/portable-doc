@@ -140,29 +140,28 @@ const isYamlFlowMapping = (src) => {
       i++;
       continue;
     }
-    if ((ch >= '0' && ch <= '9') || ch === '-') {
+    // Reject JSONC comment openers (`/*`, `//`) inside a failed parse: never valid YAML flow scalars.
+    if (ch === '/' && (src[i + 1] === '*' || src[i + 1] === '/')) return false;
+    // YAML flow plain scalar (number, boolean/null, unquoted key, or unquoted value like `./base`, `../base`, `@scope/pkg`, `plugin:foo/bar`).
+    const start = i;
+    while (i < src.length && !isSpace(src[i]) && !'{},[]'.includes(src[i])) {
+      if (src[i] === ':' && (i + 1 >= src.length || isSpace(src[i + 1]) || '{},[]'.includes(src[i + 1]))) break;
+      if (src[i] === '#' && i > start && isSpace(src[i - 1])) break;
       i++;
-      while (i < src.length && /[0-9eE.+-]/.test(src[i])) i++;
-      prev = 'val';
-      continue;
     }
-    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_') {
-      const start = i;
-      while (i < src.length && !isSpace(src[i]) && !'{},:[]#'.includes(src[i])) i++;
-      const word = src.slice(start, i);
-      if (word !== 'true' && word !== 'false' && word !== 'null') {
-        let j = i;
-        while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
-        const isKey = src[j] === ':';
-        const inArray = stack.at(-1) === '[';
-        const isVal = prev === ':' || (inArray && (prev === '[' || prev === ','));
-        if (!isKey && !isVal) return false;
-        yamlFeature = true;
-      }
-      prev = 'val';
-      continue;
+    if (i === start) return false;
+    const token = src.slice(start, i);
+    const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
+    if (!isJsonPrimitive) {
+      let j = i;
+      while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
+      const isKey = src[j] === ':';
+      const inArray = stack.at(-1) === '[';
+      const isVal = prev === ':' || (inArray && (prev === '[' || prev === ','));
+      if (!isKey && !isVal) return false;
+      yamlFeature = true;
     }
-    return false;
+    prev = 'val';
   }
   if (stack.length > 0) return false;
   const end = skipWsAndComments(src, i);
