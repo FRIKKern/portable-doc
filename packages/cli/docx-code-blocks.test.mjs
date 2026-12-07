@@ -553,3 +553,44 @@ test('DOCX round-trip handles JS replacement-pattern sequences in lang and legac
     { type: 'code', value: 'from text' },
   ]);
 });
+
+test('DOCX round-trip preserves code stored as inline arrays without trailing newlines or dropping whitespace', () => {
+  const input = {
+    blocks: [
+      { type: 'code', value: [{ type: 'text', value: 'echo hello' }] },
+      { type: 'code', value: [{ type: 'text', value: '  ' }] },
+      { type: 'code', value: [{ type: 'text', value: '  ' }], code: 'echo legacy' },
+      { type: 'code', value: [{ type: 'text', value: '' }], code: 'echo legacy' },
+      { type: 'code', value: [], code: 'echo fallback' },
+      { type: 'code', value: [{ type: 'text', value: 'a' }, { type: 'hardBreak' }, { type: 'text', value: 'b' }] },
+      { type: 'code', value: [{ type: 'strong', children: [{ type: 'text', value: 'const x = 1;' }] }] },
+    ],
+  };
+  const expected = [
+    { type: 'code', value: 'echo hello' },
+    { type: 'code', value: '  ' },
+    { type: 'code', value: '  ' },
+    { type: 'code', value: 'echo legacy' },
+    { type: 'code', value: 'echo fallback' },
+    { type: 'code', value: 'a\nb' },
+    { type: 'code', value: 'const x = 1;' },
+  ];
+
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, expected);
+
+  // End-to-end CLI validate -> render --format docx -> import.
+  const srcFile = path.join(tmp, 'inline-array-code.json');
+  const docxFile = path.join(tmp, 'inline-array-code.docx');
+  const outFile = path.join(tmp, 'inline-array-code-out.json');
+  fs.writeFileSync(srcFile, JSON.stringify(input));
+  const checked = run(['validate', srcFile]);
+  assert.equal(checked.status, 0, checked.stderr);
+  const rendered = run(['render', srcFile, '--format', 'docx', '-o', docxFile]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const imported = run(['import', docxFile, '-o', outFile]);
+  assert.equal(imported.status, 0, imported.stderr);
+  const doc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(doc.blocks, expected);
+});

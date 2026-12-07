@@ -104,12 +104,35 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     }
     return id;
   };
+  function inlinePlain(nodes, depth = 0) {
+    if (depth >= MAX_DEPTH) return '';
+    if (typeof nodes === 'string' || typeof nodes === 'number') return str(nodes);
+    if (Array.isArray(nodes)) return nodes.map((n) => inlinePlain(n, depth + 1)).join('');
+    if (!isMap(nodes)) return '';
+    const n = nodes;
+    const type = str(n.type);
+    if (type === 'hardBreak' || type === 'hard_break' || type === 'break' || type === 'lineBreak') return '\n';
+    if (type === 'tag') return `#${str(n.name)}`;
+    if (type === 'text') {
+      let text = str(n.value ?? n.text);
+      for (const mark of asList(n.marks)) {
+        const name = markName(mark);
+        if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+      }
+      return text;
+    }
+    if (type === 'code') return str(n.value ?? n.text);
+    const kids = asList(n.children).length ? n.children : Array.isArray(n.content) ? n.content : null;
+    if (kids) return inlinePlain(kids, depth + 1);
+    return str(n.value ?? n.text);
+  }
   const codeText = (b) => {
     for (const k of ['value', 'code', 'content', 'text']) {
       const s = str(b[k]);
       if (s) return s;
       if (Array.isArray(b[k]) && b[k].length) {
-        const t = toPlainText([b]);
+        const t = inlinePlain(b[k]);
         if (t) return t;
       }
     }
