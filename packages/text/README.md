@@ -318,18 +318,25 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `zim` | a Zim desktop wiki page, header and all, for a Zim notebook | `.txt` | `writers/zim.js` | no | yes |
 | `markua` | Markua, the manuscript markup of a Leanpub book | `.md` | `writers/markua.js` | no | yes |
 | `tid` | a TiddlyWiki .tid tiddler, header and all, to drag into a wiki | `.tid` | `writers/tid.js` | no | yes |
+| `djot` | Djot, the light markup Pandoc and djot.js read | `.dj` | `writers/djot.js` | no | no |
 | `mindmap` | a Mermaid mindmap of the doc's outline: the title as the root, headings as branches, list items as leaves | `.mmd` | `writers/mindmap.js` | no | yes |
+| `pandoc-json` | Pandoc's JSON document tree, for pandoc -f json to turn into Word, LaTeX, EPUB or any Pandoc output | `.json` | `writers/pandoc-json.js` | no | yes |
 | `tana` | Tana Paste, to paste into Tana as a tree of nodes | `.txt` | `writers/tana.js` | no | yes |
 | `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
 | `gift` | Moodle GIFT quiz questions: a heading that ends in "?" over a task list, a definition list or one answer paragraph | `.gift` | `writers/gift.js` | no | yes |
 | `kanban` | an Obsidian Kanban board of the doc's task lists: a lane for each heading with tasks, a card for each task | `.md` | `writers/kanban.js` | no | yes |
 | `anki` | Anki flashcards to import as a deck: definition list items, headings that end in "?" and paragraphs with highlights as cloze cards | `.txt` | `writers/anki.js` | no | yes |
+| `canvas` | an Obsidian JSON Canvas board: a card for each section on a grid, edges in reading order and to the sections it links to | `.canvas` | `writers/canvas.js` | no | no |
 | `texinfo` | a Texinfo manual with a node and a menu for each heading, to build with makeinfo into Info, HTML or PDF | `.texi` | `writers/texinfo.js` | no | yes |
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
+| `moinmoin` | MoinMoin 1.9 wiki text | `.moin` | `writers/moinmoin.js` | no | yes |
 | `vimwiki` | a VimWiki page to browse and edit in Vim, with %title, = headings =, [[links]] and {{images}} | `.vimwiki` | `writers/vimwiki.js` | no | no |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
+| `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
+| `norg` | a Neorg note for Neovim, with @document.meta, * headings, {links}[words], - ( ) tasks and @code blocks | `.norg` | `writers/norg.js` | no | no |
+| `txt2tags` | txt2tags markup (.t2t) that the txt2tags tool turns into man pages, LaTeX and HTML sites | `.t2t` | `writers/txt2tags.js` | no | no |
 | `ipynb` | a Jupyter notebook | `.ipynb` | `../cli/render-formats/ipynb.js` | no | yes |
 | `slack-blocks` | Slack Block Kit messages as JSON, for a bot to send; nothing is sent | `.json` | `writers/slack-blocks.js` | no | yes |
 | `slack` | Slack mrkdwn chat messages, each under 4000 characters, as a JSON list | `.json` | `writers/slack.js` | no | yes |
@@ -1246,8 +1253,11 @@ Where it differs from Barkpark, on purpose:
   `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
-  over empty cells, with one notice `{ code: 'html_table_spans_spread', path,
-  line, lines }` (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
+  over empty cells, and one in the body is kept as the table's `spans`
+  (`{ row, col, rowspan, colspan }`, row 0 the first body row). One in the head
+  row, cut at the last row, or overlapping another is noticed once:
+  `{ code: 'html_table_spans_spread', path, line, lines }`
+  (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
   list, a block element in a cell, or words outside its cells is kept as its
   words, as before, with one notice
   `{ code: 'html_table_kept_as_text', path, line, lines, why }`
@@ -1380,8 +1390,8 @@ its white space; `<hr>` a divider; an `<img>` on its own an image (its alt,
 and a plain number width and height); a `<figure>` of one picture with its
 `<figcaption>` a figure. A `<table>` is a table block, read as
 [`fromMarkdown`](#from-markdown) reads a raw HTML table: its head row, cell
-marks and links, align, and spans spread with an `html_table_spans_spread`
-notice; one holding a list, a block or a nested table keeps its words, as
+marks and links, align, and body spans kept as its `spans` (others spread with
+an `html_table_spans_spread` notice); one holding a list, a block or a nested table keeps its words, as
 before, with an `html_table_kept_as_text` notice naming why. A `<details>`
 with a `<summary>` is an expandable (`open` kept), its body read as blocks. A
 rendered alert box is a callout: GitHub's `div.markdown-alert-note` (`tip`,
@@ -1818,6 +1828,8 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `insomnia` | Insomnia export (v4) | `.insomnia`, `.json` | `formats/insomnia.js` | yes |
 | `jsonschema` | JSON Schema | `.jsonschema`, `.json` | `formats/jsonschema.js` | yes |
 | `openapi` | OpenAPI 3 description | `.openapi`, `.json` | `formats/openapi.js` | yes |
+| `openrpc` | OpenRPC document | `.openrpc`, `.json` | `formats/openrpc.js` | yes |
+| `postman` | Postman collection (v2.1) | `.postman_collection`, `.json` | `formats/postman.js` | yes |
 | `vtt` | WebVTT captions | `.vtt` | `formats/vtt.js` | yes |
 | `composer` | PHP composer.json | `.composer`, `.json` | `formats/composer.js` | yes |
 | `srt` | SubRip captions | `.srt` | `formats/srt.js` | yes |
@@ -1841,6 +1853,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
+| `markua` | Markua manuscript | `.markua` | `formats/markua.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
 | `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
@@ -1856,7 +1869,15 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
 | `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
 | `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
+| `txt2tags` | txt2tags source | `.t2t` | `formats/txt2tags.js` | yes |
+| `editorconfig` | EditorConfig file | `.editorconfig` | `formats/editorconfig.js` | yes |
 | `pyrequirements` | pip requirements file | `.in` | `formats/pyrequirements.js` | yes |
+| `csproj` | .NET project file | `.csproj`, `.fsproj`, `.vbproj` | `formats/csproj.js` | yes |
+| `gomod` | Go module file | `.mod` | `formats/gomod.js` | yes |
+| `packagejson` | npm package.json | `.packagejson`, `.json` | `formats/packagejson.js` | yes |
+| `securitytxt` | security.txt (RFC 9116) | `.securitytxt` | `formats/securitytxt.js` | yes |
+| `pom` | Maven pom.xml | `.pom` | `formats/pom.js` | yes |
+| `sitemap` | Sitemap (sitemaps.org) | `.sitemap` | `formats/sitemap.js` | yes |
 | `epub` | EPUB book | `.epub` | `../cli/import-formats/epub.js` | no |
 | `docx` | Word file | `.docx` | `../cli/import-formats/docx.js` | no |
 | `odt` | OpenDocument text | `.odt` | `../cli/import-formats/odt.js` | no |
@@ -1879,6 +1900,14 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `avro` | Avro schema | `.avsc` | `formats/avro.js` | yes |
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
+| `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
+| `vercel` | Vercel vercel.json | `.vercel`, `.json` | `formats/vercel.js` | yes |
+| `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
+| `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
+| `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |
+| `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
+| `firebase` | Firebase firebase.json | `.firebase`, `.json` | `formats/firebase.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices
@@ -1915,7 +1944,7 @@ is stale or an importer emits a code not in it.
 | `fence_id_used` | a portabledoc fence with an id an earlier fence uses is kept as code | markdown |
 | `fence_place` | a portabledoc fence where no blocks may sit is kept as code or text | markdown |
 | `html_table_kept_as_text` | an HTML table that cannot be read keeps its words (`why`) | markdown, html |
-| `html_table_spans_spread` | colspan and rowspan cells are spread over empty cells | markdown, html |
+| `html_table_spans_spread` | colspan or rowspan cells that could not be kept as body spans are spread over empty cells | markdown, html |
 | `iframe_not_embedded` | an `<iframe>` is kept as before, not embedded (`host`) | markdown |
 | `shortcode_kept_as_text` | a Hugo shortcode with no doc form is kept as written | markdown |
 | `shortcode_options_dropped` | a Hugo shortcode is read without some of its arguments (`options`) | markdown |

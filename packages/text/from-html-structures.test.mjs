@@ -99,11 +99,11 @@ test('MkDocs admonitions read as callouts with their tones, and a title only whe
   ]);
 });
 
-test('an open details holds a table, whose spread span is noticed at its path', () => {
-  const html = '<details open><summary>More</summary><table><tr><th>A</th><th>B</th></tr><tr><td colspan="2">wide</td></tr></table></details>';
+test('an open details holds a table, whose spread head span is noticed at its path', () => {
+  const html = '<details open><summary>More</summary><table><tr><th colspan="2">A</th></tr><tr><td>wide</td><td></td></tr></table></details>';
   const { blocks, notices } = read(html);
   assert.deepEqual(blocks, [
-    { type: 'expandable', summary: 'More', open: true, blocks: [{ type: 'table', head: [[t('A')], [t('B')]], rows: [[[t('wide')], []]] }] },
+    { type: 'expandable', summary: 'More', open: true, blocks: [{ type: 'table', head: [[t('A')], []], rows: [[[t('wide')], []]] }] },
   ]);
   assert.deepEqual(notices, [{ code: HTML_TABLE_SPANS_SPREAD, path: '/blocks/0/blocks/0', line: 1, lines: 1 }]);
 });

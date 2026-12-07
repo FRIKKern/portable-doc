@@ -28,8 +28,9 @@ const t = (value) => [{ type: 'text', value }];
 const code = (value) => [{ type: 'code', value }];
 const value = (name, v) => (SECRET.test(name) ? t(HIDDEN) : v ? code(v) : []);
 const named = (e) => (e.off ? `${e.key} (disabled)` : e.key);
-/** The URL with the value of each secret-named query parameter hidden. */
-const hideUrl = (url) => url.replace(/([?&])([^=&#]*)=([^&#]*)/g, (all, sep, key) => (SECRET.test(key) ? `${sep}${key}=${HIDDEN}` : all));
+/** The URL with a user and password before its host, and the value of each secret-named query parameter, hidden. */
+const hideUrl = (url) =>
+  url.replace(/^([a-z][\w+.-]*:\/\/)[^/?#]*@/i, `$1${HIDDEN}@`).replace(/([?&])([^=&#]*)=([^&#]*)/g, (all, sep, key) => (SECRET.test(key) ? `${sep}${key}=${HIDDEN}` : all));
 
 /**
  * A .bru file's text as { doc, notices }, by the rules above; `title` the doc's title when meta names none (the

@@ -49,6 +49,14 @@ test('an export with nested folders, three requests, two environments and a cook
   ]);
 });
 
+test('a user and password written in a request URL are hidden in its heading and endpoint, as the HAR import does', () => {
+  const { doc } = fromInsomnia(exported([WS, { _id: 'r', _type: 'request', parentId: 'wrk_1', method: 'GET', url: 'https://alice:s3cr3t@api.example.com/users?page=1' }]));
+  assert.ok(validate(doc).ok);
+  assert.equal(JSON.stringify(doc).includes('s3cr3t'), false);
+  assert.equal(doc.blocks.find((b) => b.type === 'api-endpoint').path, 'https://(hidden)@api.example.com/users?page=1');
+  assert.equal(words(doc.blocks.find((b) => b.type === 'heading').content), 'GET https://(hidden)@api.example.com/users?page=1');
+});
+
 test('a parentId cycle is left out with a notice, and { } < > in the text stay text', () => {
   const { doc, notices } = fromInsomnia(exported([WS, { _id: 'a', _type: 'request_group', parentId: 'b', name: 'A' }, { _id: 'b', _type: 'request_group', parentId: 'a', name: 'B' }, { _id: 'r', _type: 'request', parentId: 'a', name: 'R', url: 'x' }, { _id: 'self', _type: 'request_group', parentId: 'self', name: 'Self' }]));
   assert.ok(validate(doc).ok);

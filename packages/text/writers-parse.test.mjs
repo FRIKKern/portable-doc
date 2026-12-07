@@ -33,6 +33,7 @@ export const PARSE = {
   'render odt': zip,
   'render ipynb': json,
   'render slack-blocks': json,
+  'render canvas': json,
   'render slides': none("a page of renderPortableDocument's HTML, a slide per section, built by commands/render.js; the HTML rows above parse that writer"),
   'render pptx': zip,
   'render gift': none('Moodle GIFT quiz questions, a text format with no parser here; packages/text/gift-writer.test.mjs pins its questions and escapes'),

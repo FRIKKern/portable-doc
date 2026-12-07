@@ -1,0 +1,17 @@
+{
+  email admin@example.com
+  acme_dns cloudflare @@github-token@@
+}
+
+# The site.
+example.com {
+  basicauth /admin/* {
+    admin $2a$14$PlantedGuardHashPlantedGuardHashPlantedGuardHash0001
+  }
+  reverse_proxy localhost:8080 {
+    header_up Authorization "Bearer @@jwt@@"
+    header_up Cookie "sid=@@cookie@@"
+    header_up X-Api-Key "@@api-key@@"
+  }
+  reverse_proxy /db/* http://app:@@dsn-password@@@db.example.com:5432
+}

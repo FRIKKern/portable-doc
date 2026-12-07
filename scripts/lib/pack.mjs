@@ -6,6 +6,7 @@ export const MIN_BLOCK_GOLDENS = 80;
 export const PACK_DIRS = ['spec', 'goldens', 'conformance'];
 export const BARKPARK_REPO = 'FRIKKern/barkpark';
 export const BARKPARK_PACK = 'api/priv/portable_doc';
+export const VSCODE_SCHEMA = 'examples/vscode/portable-doc.schema.json';
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 

@@ -1,0 +1,60 @@
+# Builds the docs site (npm run docs:site, scripts/generate-docs-site.mjs into dist/docs-site/) on a pull request or
+# push to main that touches what the site is built from, and fails if the build fails or leaves out the index or
+# the playground page. A build check only: nothing is deployed, uploaded or published, no secret or token is read,
+# and the job holds contents: read and nothing else. Not a required check; that is the owner's call.
+# The playground page imports @portable-doc/react, so React is built first.
+# Runner choice: the same expression as check.yml (see its header); a fork's pull request runs on ubuntu-latest.
+# scripts/docs-site-workflow.test.mjs holds this shape in place.
+name: docs-site
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'SPEC.md'
+      - 'spec/**'
+      - 'goldens/**'
+      - 'packages/*/README.md'
+      - 'scripts/generate-docs-site.mjs'
+      - 'scripts/docs-search.mjs'
+      - 'scripts/lib/docs-*.mjs'
+      - 'scripts/playground/**'
+      - '.github/workflows/docs-site.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'SPEC.md'
+      - 'spec/**'
+      - 'goldens/**'
+      - 'packages/*/README.md'
+      - 'scripts/generate-docs-site.mjs'
+      - 'scripts/docs-search.mjs'
+      - 'scripts/lib/docs-*.mjs'
+      - 'scripts/playground/**'
+      - '.github/workflows/docs-site.yml'
+permissions: {}
+concurrency:
+  group: docs-site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  docs-site:
+    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      # As in check.yml: a plain per-job temp folder (the Studio's default TMPDIR is a symlinked path).
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run react:build
+      - run: npm run docs:site
+      - name: The index and the playground page were written
+        run: |
+          for f in index.html playground.html; do
+            test -s "dist/docs-site/$f" || { echo "::error::dist/docs-site/$f is missing or empty"; exit 1; }
+          done

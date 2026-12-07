@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// render --format djot: the Djot writer (writers/djot.js) pins its page form, its one escape, and its writer
+// file's rows. The Djot reader (djot-import.js) reads escaped text back as written.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fromDjot } from './djot-import.js';
+import { keeps, toDjot, writer } from './writers/djot.js';
+
+const t = (value, ...marks) => ({ type: 'text', value, ...(marks.length ? { marks } : {}) });
+const p = (...content) => ({ type: 'paragraph', content });
+
+const DOC = {
+  title: 'Field guide',
+  blocks: [
+    { type: 'heading', level: 2, content: [t('Getting started')] },
+    { type: 'heading', level: 3, id: 'install', content: [t('Setup')] },
+    p(t('Read '), t('this', 'strong'), t(', '), t('then', 'em'), t(' run '), t('npm test', 'code'), t(', skip '), t('that', 'strike'), t(', mind '), t('this', 'highlight'), t(', x'), t('2', 'sup'), t(' and H'), t('2', 'sub'), t('O, see '), t('the site', { type: 'link', href: 'https://example.com/docs' }), t(' and a note[1].')),
+    { type: 'figure', caption: 'The map', child: { type: 'image', src: 'images/map.png', alt: 'A map of the park' } },
+    { type: 'list', ordered: true, items: [{ content: [t('Pack')], children: [{ type: 'list', task: true, items: [{ content: [t('Water')], checked: true }, { content: [t('Map')] }] }] }, 'Walk'] },
+    { type: 'figure', caption: 'Opening hours', child: { type: 'table', head: ['Day', 'Hours'], rows: [['Monday', '9–5'], ['Sunday', 'closed']] } },
+    { type: 'code', lang: 'js', value: 'console.log(1);\n' },
+    { type: 'callout', tone: 'warning', title: 'Back up first', content: [t('Copy the folder.')] },
+    { type: 'blockquote', content: [t('Leave no trace.')], cite: 'The rangers' },
+    { type: 'equation', tex: 'a^2 + b^2' },
+    { type: 'equation', tex: 'E = mc^2', display: true },
+    { type: 'divider' },
+    { type: 'footnote', notes: [{ text: 'Seen at dawn.' }] },
+  ],
+};
+
+const EXPECTED = `# Field guide
+
+## Getting started
+
+{#install}
+### Setup
+
+Read *this*, _then_ run \`npm test\`, skip {-that-}, mind {=this=}, x^2^ and H~2~O, see [the site](https://example.com/docs) and a note[^1].
+
+![A map of the park](images/map.png)
+
+_The map_
+
+1. Pack
+
+   - [x] Water
+   - [ ] Map
+2. Walk
+
+| Day | Hours |
+|---|---|
+| Monday | 9–5 |
+| Sunday | closed |
+
+^ Opening hours
+
+\`\`\`js
+console.log(1);
+\`\`\`
+
+::: warning
+*Warning — Back up first*
+
+Copy the folder.
+:::
+
+> Leave no trace.
+>
+> — The rangers
+
+$\`a^2 + b^2\`
+
+$$\`E = mc^2\`
+
+***
+
+[^1]: Seen at dawn.
+`;
+
+test('a doc writes the expected Djot: headings, marks, a link, an image, a nested list, a captioned table, code, a warning callout, a quote, math and a footnote', () => {
+  assert.equal(toDjot(DOC), EXPECTED);
+});
+
+test('doc text holding _ * { } < > and other markup is escaped, so it stays text', () => {
+  const s = 'a_b *c* {=x=} {#id} <b>x</b> `y` [z](w) ^s^ ~t~ | :smile: \\ $`x` [^1] {- d -}';
+  const out = toDjot([p(t(s))]);
+  assert.equal(out, 'a\\_b \\*c\\* \\{=x=\\} \\{#id\\} \\<b\\>x\\</b\\> \\`y\\` \\[z\\](w) \\^s\\^ \\~t\\~ \\| \\:smile: \\\\ $\\`x\\` \\[\\^1\\] \\{- d -\\}\n');
+  // The Djot reader reads it back as the same words, one text run: no mark, attribute, raw HTML or link.
+  assert.deepEqual(fromDjot(out).doc.blocks, [p(t(s))]);
+  // A line of text that would open a heading, item, definition, break, quote, caption or div stays text.
+  assert.equal(toDjot([p(t('# no\n- a\n1. b\na) c\n: d\n***\n> q\n^ cap\n::: warning\n(i) e'))]), '\\# no\n\\- a\n1\\. b\na\\) c\n\\: d\n\\*\\*\\*\n\\> q\n\\^ cap\n\\::: warning\n\\(i) e\n');
+  // A heading, a caption and a code file name keep { } < > as text too; a file name is a quoted attribute.
+  assert.equal(toDjot([{ type: 'heading', level: 2, content: [t('{#id} <hr>')] }, { type: 'figure', caption: '{c} <d>', child: { type: 'image', src: 'a.png', alt: '<x>' } }, { type: 'code', filename: 'a "b".js', value: 'x' }]),
+    '## \\{#id\\} \\<hr\\>\n\n![\\<x\\>](a.png)\n\n_\\{c\\} \\<d\\>_\n\n{title="a \\"b\\".js"}\n```\nx\n```\n');
+  // A link to an unsafe address is its words alone.
+  assert.equal(toDjot([p(t('go', { type: 'link', href: 'javascript:alert(1)' }))]), 'go\n');
+});
+
+test('a heading gets an {#id} line only when its id is not the one Djot gives its words; a callout in a callout gets a longer fence', () => {
+  assert.equal(toDjot([{ type: 'heading', level: 2, id: 'Getting-started', content: [t('Getting started')] }]), '## Getting started\n');
+  assert.equal(toDjot([{ type: 'callout', tone: 'note', content: [t('Out')], slots: { body: [{ type: 'callout', tone: 'tip', content: [t('In')] }] } }]), ':::: info\n*Info*\n\nOut\n\n::: success\n*Success*\n\nIn\n:::\n::::\n');
+});
+
+test('an empty doc writes nothing, and a doc writes the same text twice', () => {
+  assert.equal(toDjot([]), '');
+  assert.equal(toDjot([{ type: 'paragraph', content: [] }, { type: 'table', head: [], rows: [] }, { type: 'code', lang: '', value: '' }]), '');
+  assert.equal(toDjot(DOC), toDjot(structuredClone(DOC)));
+});
+
+test('the writer file is render --format djot and the Djot registry writer, with its keeps', () => {
+  assert.equal(writer.format.name, 'djot');
+  assert.equal(writer.format.write(DOC), EXPECTED);
+  assert.deepEqual(writer.registry.map((w) => [w.name, w.writes, w.write(DOC.blocks).output]), [['Djot', 'djot', toDjot(DOC.blocks)]]);
+  assert.deepEqual(Object.keys(keeps), ['Djot']);
+});

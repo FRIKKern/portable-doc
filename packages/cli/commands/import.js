@@ -10,7 +10,7 @@ import { dataImages, writeDataImages } from '../data-images.js';
 import { dryRunImport } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { importSplit, splitLevel } from '../import-split.js';
-import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
+import { INPUT_FORMATS, TEXT_READS, dokuPage, fileRow, formatOf, htmlDoc, markdownDoc, namedRow } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -567,8 +567,9 @@ async function runParsed(files, opts, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
-  // The name the sniffers below tell a file by: none with --from, which skips them all.
-  const sniffed = fromRow ? '' : files[0] ?? '';
+  // Exact-named files (such as .eslintrc.json) resolve before content sniffing; --from also skips sniffers.
+  const exactRow = fromRow ?? (files[0] !== undefined && files[0] !== '-' && !isFolder(files[0]) ? namedRow(files[0], INPUT_FORMATS) : undefined);
+  const sniffed = exactRow ? '' : files[0] ?? '';
   // A Slack export's day is an array of messages, which the TiddlyWiki and Roam checks below would take.
   const slack = fromRow ? fromRow.id === 'slack' : /\.(?:json|slack)$/i.test(sniffed) && !isFolder(files[0]) && formatOf(files[0], head(files[0]), TEXT_READS)?.id === 'slack';
   if (opts.thread !== undefined && !slack) throw new UsageError('--thread goes with a Slack channel export (.json)');
@@ -642,7 +643,7 @@ async function runParsed(files, opts, io) {
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {
-    if (!row.module || (row.folder && (opts.notion || !folderGiven)) || (fromRow && row !== fromRow)) continue;
+    if (!row.module || (row.folder && (opts.notion || !folderGiven)) || (exactRow && row !== exactRow)) continue;
     const loaded = await import(`../${row.module}`);
     if (opts.from === row.id || loaded[row.is](files[0])) {
       picked(row.id);
@@ -880,10 +881,12 @@ style is the doc's \`title\`, \`Heading 1\` to \`Heading 6\` (by name, else
 outline level) its headings, numbered and bulleted paragraphs nested lists with
 their start number, tables lists of rows (a row marked to repeat as a header
 row is the head), hyperlinks links, and bold, italic, strikethrough and
-monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
+monospace-font runs marks. Footnotes and endnotes are [n] markers where their
+references stood, the notes, footnotes first, in one footnote block at the end
+with their marks and links. Embedded png, jpeg, gif and webp images are written
 beside the doc as \`report-images/<file>\`, each an image block with its size
 and its description as alt. Other content keeps its words; what is left out (a
-link within the document, a footnote, a linked image) is one \`docx_left_out\`
+link within the document, a comment, a linked image) is one \`docx_left_out\`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
 An Excel workbook imports as one table, \`import book.xlsx -o book.json\`: its
