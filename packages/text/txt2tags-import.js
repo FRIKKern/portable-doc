@@ -50,6 +50,14 @@ function hasDotDot(url) {
   const decoded = decodeOnce(raw);
   return /[\x00-\x1f\x7f<>]/.test(url) || /[\x00-\x1f\x7f<>]/.test(decoded) || raw.split(/[\\/]/).includes('..') || decoded.split(/[\\/]/).includes('..');
 }
+/** Whether a bare URL candidate (with its trimmed punctuation tail) holds a `..` step or unsafe chars. */
+function badBare(raw, tail) {
+  if (hasDotDot(raw)) return true;
+  const dots = tail.match(/^\.+/)?.[0].length ?? 0;
+  if (!dots || /[?#]/.test(raw)) return false;
+  const last = decodeOnce(raw).split(/[\\/]/).at(-1);
+  return (last === '.' && dots >= 1) || (last === '' && dots >= 2);
+}
 /** A path inside the text's folder: no scheme, not rooted, no `..` step (plain or percent-encoded). */
 function inFolder(src) {
   if (typeof src !== 'string' || src !== src.trim() || /[\x00-\x1f\x7f<>]/.test(src)) return false;
@@ -176,6 +184,7 @@ export function fromTxt2tags(source, limits) {
     };
     const out = [];
     let from = 0;
+    let noWebUntil = 0;
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -218,20 +227,17 @@ export function fromTxt2tags(source, limits) {
         if (href === null) continue;
         const kids = label ? flat(inline(label, true, depth + 1)) : [text(inner.slice(sp + 1))];
         i = put(i, end + 1, href === false ? kids : [{ type: 'link', href, children: kids }]);
-      } else if (!linked && /[a-z]/i.test(c) && !WORD.test(s[i - 1] ?? '')) {
+      } else if (!linked && i >= noWebUntil && /[a-z]/i.test(c) && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
         if (!m) continue;
         let url = m[0];
         while (url && '.,;:!?)'.includes(url.at(-1))) url = url.slice(0, -1);
-        if (!url || url.length <= Math.max(url.indexOf('://') + 3, 4)) {
-          i += m[0].length - 1;
-          continue;
-        }
+        const tail = m[0].slice(url.length);
         const raw = /^www\./i.test(url) ? `https://${url}` : url;
-        const href = hasDotDot(raw) ? null : safeUrl(raw);
+        const href = !url || url.length <= Math.max(url.indexOf('://') + 3, 4) || badBare(raw, tail) ? null : safeUrl(raw);
         if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
-        else i = put(i, i + m[0].length, [text(m[0])]);
+        else noWebUntil = i + m[0].length;
       }
     }
     out.push(text(s.slice(from)));

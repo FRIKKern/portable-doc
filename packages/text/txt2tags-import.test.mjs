@@ -199,6 +199,13 @@ test('percent-encoded .. steps, encoded escapes, and malformed sequences never b
     ...refusedLinks,
     '[[a/%2e%2e/secret.png] a/%2E%2E/x.html]',
     'https://example.com/a/%2e%2e/x.html',
+    'https://example.test/docs/%2e.',
+    'https://example.test/docs/%2e.)',
+    'https://example.test/docs/.%2e',
+    'https://example.test/docs/%2e%2e',
+    'https://example.test/docs/..',
+    'https://example.test/docs/..)',
+    'www.example.test/docs/%2e.',
     '= Heading [a/%2e%2e/secret.png] [hlink a/%2E%2E/x.html] =',
     '- [a/%2e%2e/secret.png] [llink a/%2E%2E/x.html]',
     '| [a/%2e%2e/secret.png] | [tlink a/%2E%2E/x.html] |',
@@ -281,6 +288,20 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
   ]);
 });
 
+test('inline markup immediately following a rejected bare URL stays formatted', () => {
+  const { doc } = fromTxt2tags('\nftp://example.test**bold**\n\nhttps://example.test/a/../b**strong**\n');
+  assert.equal(validate(doc).ok, true);
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.deepEqual(doc.blocks[0].content, [
+    t('ftp://example.test'),
+    { type: 'strong', children: [t('bold')] },
+  ]);
+  assert.deepEqual(doc.blocks[1].content, [
+    t('https://example.test/a/../b'),
+    { type: 'strong', children: [t('strong')] },
+  ]);
+});
+
 test('{ } < > in the text stay text, as written', () => {
   const { doc, notices } = fromTxt2tags('<b>{x}</b>\n\n\n= A <script>{y}</script> =\n\nA { brace } and <i>a < b > c</i> and **<u>**.\n\n| {z} | <w> |\n');
   assert.equal(validate(doc).ok, true);
@@ -318,11 +339,12 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     assert.equal(validate(doc).ok, true, unit);
   }
   // Repeated scheme markers ending in .. stay linear time (no quadratic rescanning on rejected bare URLs).
-  const repeated = `\n${'https://a/'.repeat(20_000)}../x\n`;
-  const { doc: bareDoc, notices: bareNotices } = underBudget(1000, () => fromTxt2tags(repeated));
-  assert.equal(validate(bareDoc).ok, true);
-  assert.deepEqual(bareNotices, []);
-  assert.equal(JSON.stringify(bareDoc).includes('"href"'), false);
+  for (const repeated of [`\n${'https://a/'.repeat(20_000)}../x\n`, `\n${'www.a/'.repeat(20_000)}../x\n`]) {
+    const { doc: bareDoc, notices: bareNotices } = underBudget(1000, () => fromTxt2tags(repeated));
+    assert.equal(validate(bareDoc).ok, true);
+    assert.deepEqual(bareNotices, []);
+    assert.equal(JSON.stringify(bareDoc).includes('"href"'), false);
+  }
 });
 
 test('anything at all reads without throwing, as a valid doc', () => {
