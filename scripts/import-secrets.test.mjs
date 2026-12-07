@@ -74,7 +74,7 @@ const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 // only as a URL/DSN credential-to-host separator (scheme://[user[:pass]]@@name@@@host or user:@@name@@@host) and a
 // single leading @ only inside a URL password holding @ (scheme://user:pass@@@name@@@host). Any residual @@ after
 // stripping valid tokens (@@client@secret@@, @@@password@@, @@password@@@x, @@client_secret@@, stray @@) fails loudly.
-const URL_CRED_BEFORE_AT_RE = /(?:[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]*(?::[^\s/"'`?#@]*\/?)?|(?:^|\s)[A-Za-z0-9._-]+:)$/i;
+const URL_CRED_BEFORE_AT_RE = /(?:[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]*(?::(?:[^\s/"'`?#@]*|[^\s/"'`?#@]*[^\d\s/"'`?#@][^\s/"'`?#@]*\/))?|(?:^|\s)[A-Za-z0-9._-]+:)$/i;
 const URL_PASS_BEFORE_AT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]+:[^\s/"'`?#@]+$/i;
 const PLACEHOLDER_TOKEN_RE = /(@*)(@@([a-z-]+)@@)(@*)/g;
 function scanPlaceholders(raw) {
@@ -259,5 +259,36 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
       `Fix: scripts/fixtures/import-secrets/${file} contains unknown placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
     );
     assert.doesNotThrow(() => plant(raw), `Fix: ${file} names a secret planted.mjs does not plant`);
+  }
+});
+
+test('scanPlaceholders accepts URL/DSN credential separators and rejects malformed @@ placeholders', () => {
+  for (const [sample, expected] of [
+    ['postgres://app:pa/@@npm-token@@@db.example.com:5432/app', ['npm-token']],
+    ['https://u:pa/@@session-id@@@mirror.example.com/x?token=@@cookie@@', ['cookie', 'session-id']],
+    ['postgres://app:p@@@basic-auth@@@db.example.com:5432/app', ['basic-auth']],
+    ['--dsn u:@@variable-url-password@@@tcp(h:3306)/db', ['variable-url-password']],
+    ['deploy:@@plain-password@@@git.example.com', ['plain-password']],
+    ['https://ghp_@@aws-key@@@github.com/org/mod', ['aws-key']],
+  ]) {
+    const res = scanPlaceholders(sample);
+    assert.equal(res.malformed, null, `expected valid placeholder in ${sample}`);
+    assert.deepEqual(res.badNames, []);
+    assert.deepEqual(res.markers, expected);
+  }
+  for (const bad of [
+    '"value": "https://example.com:8080/@@password@@@x"',
+    '"value": "https://example.com:/@@password@@@x"',
+    '"value": "https://example.com/@@password@@@x"',
+    '"value": "https://example.com/path:p@@@password@@@x"',
+    '"value": "https://example.com:8080/path@@password@@@x"',
+    '"value": "@@password@@@x"',
+    '"value": "@@@password@@"',
+    '"value": "@@password@@@"',
+    '"value": "@@client@secret@@"',
+    '"value": "@@client_secret@@"',
+  ]) {
+    const res = scanPlaceholders(bad);
+    assert.notEqual(res.malformed, null, `expected malformed rejection for ${bad}`);
   }
 });
