@@ -44,12 +44,25 @@ const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and',
 const SCHEME_SEP = /^([\x00-\x20]*)(?:(https?:)([/\\]+)|((?:[a-z][a-z0-9+.-]{0,30}:)?[/\\]{2,}))/i;
 const TEXT_URL = /(?:h\t*t\t*t\t*p\t*s?\t*:\t*[/\\][/\\\t]*|[a-z][a-z0-9+.-]{0,30}:\/\t*\/[/\t]*)[^ "'`<>/?#\n\r]*/gi;
 
-// Scan a single-, double-, or backtick-quoted literal from its opening quote at s[i]. Returns end index, or -1 if unterminated.
+// Skip a quoted literal and the nested quotes and braces in its interpolations.
 function scanQuoted(s, i) {
-  const q = s[i];
+  const closes = [s[i]];
   for (let j = i + 1; j < s.length; j++) {
-    if (s[j] === '\\') j++;
-    else if (s[j] === q) return j + 1;
+    const c = s[j];
+    const close = closes.at(-1);
+    if (c === '\\') {
+      j++;
+    } else if (c === close) {
+      closes.pop();
+      if (!closes.length) return j + 1;
+    } else if (close === '}') {
+      if (c === '{') closes.push('}');
+      else if (c === '"' || c === "'" || c === '`') closes.push(c);
+      else if (c === '#') return -1;
+    } else if (close !== "'" && c === '#' && s[j + 1] === '{') {
+      closes.push('}');
+      j++;
+    }
   }
   return -1;
 }

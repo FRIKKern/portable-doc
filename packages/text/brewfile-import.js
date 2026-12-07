@@ -22,7 +22,7 @@ const CUT = "The rest of this Brewfile was not read: the import's work budget ra
 const KINDS = { tap: 'Taps', brew: 'Formulae', cask: 'Casks', mas: 'App Store', vscode: 'VS Code extensions', whalebrew: 'Whalebrew' };
 const HEAD = { tap: 'Tap', brew: 'Formula', cask: 'Cask', mas: 'App', vscode: 'Extension', whalebrew: 'Image' };
 export const OPENS = /^\s*(?:if|unless|case|while|until|begin|def|class|module|for)\b|\bdo\s*(?:\|[^|]*\|)?\s*$/;
-const ESC = { n: '\n', t: '\t', s: ' ', 0: '\0' };
+const ESC = { n: '\n', t: '\t', r: '\r', s: ' ', 0: '\0' };
 const WORD = /[A-Za-z_]\w*[?!]?/y;
 const NUM = /-?\d[\d_]*(?:\.\d+)?/y;
 

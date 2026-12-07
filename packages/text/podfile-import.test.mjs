@@ -439,3 +439,73 @@ test('Ruby percent literals and regex literals containing # do not move pods acr
     ],
   ]);
 });
+
+test('Ruby carriage-return escapes make source and pod addresses plain text', () => {
+  const input = String.raw`source "https://example.invalid/specs\r"
+source "https://bot:fixture_root\r@example.invalid/specs"
+target 'App' do
+  source "https://bot:fixture_target\r@example.invalid/specs"
+  pod 'Git', :git => "https://example.invalid/repo\r"
+  pod 'Spec', :podspec => "https://example.invalid/lib.podspec\r"
+end`;
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.map(short), [
+    ['Field | Value', 'Sources | https://example.invalid/specs, https://(hidden)@example.invalid/specs'],
+    '## Target App',
+    'Settings: source https://(hidden)@example.invalid/specs',
+    [
+      'Pod | Constraint | Source | Subspecs | Note',
+      '`Git` |  | git https://example.invalid/repo |  | ',
+      '`Spec` |  | podspec https://example.invalid/lib.podspec |  | ',
+    ],
+  ]);
+});
+
+test('quoted # inside interpolation does not hide a block opener from a trailing comment', () => {
+  const input = [
+    'post_install do |installer|',
+    '  items.grep("#{ENV.fetch("#example")}") do |item| # don\'t touch # later',
+    '    puts item',
+    '  end',
+    "  pod 'HookOnly'",
+    'end',
+    "pod 'AfterHook'",
+    "if ENV['CI']",
+    '  items.grep("#{ENV.fetch("#example")}") do |item| # don\'t touch # later',
+    '    puts item',
+    '  end',
+    "  pod 'ConditionalOnly'",
+    'end',
+    "pod 'AfterConditional'",
+  ];
+  const { doc } = fromPodfile(input.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), [
+    '`AfterHook`',
+    '`AfterConditional`',
+  ]);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, input.slice(0, 6).join('\n'));
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), input.slice(7, 13).map((line) => '`' + line.trim() + '`'));
+});
+
+test('secret assignments and hash values hide an entire interpolated string', () => {
+  const input = [
+    'API_TOKEN = "#{ENV.fetch("TOKEN", "fixture_assignment")}"; puts "visible"',
+    'post_install do |installer|',
+    '  settings[\'CLIENT_SECRET\'] = "#{ENV.fetch("CLIENT", "fixture_hook")}"',
+    'end',
+    'pod "Net", :headers => { :api_key => "#{values.fetch("key", "fixture_hash")}", :accept => "application/json" }',
+  ].join('\n');
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, [
+    'post_install do |installer|',
+    '  settings[\'CLIENT_SECRET\'] = "(hidden)"',
+    'end',
+  ].join('\n'));
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    '`API_TOKEN = "(hidden)"; puts "visible"`',
+    '`pod "Net", :headers => { :api_key => "(hidden)", :accept => "application/json" }`',
+  ]);
+});
