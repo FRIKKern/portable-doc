@@ -795,19 +795,21 @@ test('P2-v4-3: nested and ~-escaped verbatim spans stay intact inside grouped li
   assert.deepEqual(nestedDoc.blocks[0].items[0], [{ type: 'code', value: 'outer {{{inner}}} ))) kept' }]);
   assert.deepEqual(nestedDoc.blocks[0].items[1], [t('Next')]);
 
-  const escapedVerb = '* (((\n{{{before ~}}} ))) after}}}\n)))\n* Next\n';
-  const { doc: escDoc } = fromXWiki(escapedVerb);
-  assert.equal(validate(escDoc).ok, true);
-  assert.equal(escDoc.blocks.length, 1, `~}}} inside verbatim must not split list: ${JSON.stringify(escDoc.blocks)}`);
-  assert.equal(escDoc.blocks[0].items.length, 2);
-  assert.deepEqual(escDoc.blocks[0].items[0], [{ type: 'code', value: 'before ~}}} ))) after' }]);
-  assert.deepEqual(escDoc.blocks[0].items[1], [t('Next')]);
+  // In XWiki 2.1, verbatim {{{...}}} is literal so ~ does not escape }}} inside verbatim.
+  const trailingTildeVerb = '* (((\n{{{ends~}}}\n)))\n* Next\n';
+  const { doc: tildeDoc } = fromXWiki(trailingTildeVerb);
+  assert.equal(validate(tildeDoc).ok, true);
+  assert.equal(tildeDoc.blocks.length, 1, `{{{ends~}}} inside grouped list must close cleanly: ${JSON.stringify(tildeDoc.blocks)}`);
+  assert.equal(tildeDoc.blocks[0].items.length, 2);
+  assert.deepEqual(tildeDoc.blocks[0].items[0], [{ type: 'code', value: 'ends~' }]);
+  assert.deepEqual(tildeDoc.blocks[0].items[1], [t('Next')]);
 
-  const escapedOpen = '* (((\n{{{before ~{{{ ))) after}}}\n)))\n* Next\n';
+  // Outside verbatim, ~{{{ still escapes opening {{{ so it does not swallow ))).
+  const escapedOpen = '* (((\n~{{{not verbatim\n)))\n* Next\n';
   const { doc: openDoc } = fromXWiki(escapedOpen);
   assert.equal(validate(openDoc).ok, true);
-  assert.equal(openDoc.blocks.length, 1, `~{{{ inside verbatim must not keep depth open: ${JSON.stringify(openDoc.blocks)}`);
-  assert.deepEqual(openDoc.blocks[0].items[0], [{ type: 'code', value: 'before ~{{{ ))) after' }]);
+  assert.equal(openDoc.blocks.length, 1, `~{{{ outside verbatim must not keep group open: ${JSON.stringify(openDoc.blocks)}`);
+  assert.deepEqual(openDoc.blocks[0].items[0], [t('{{{not verbatim')]);
   assert.deepEqual(openDoc.blocks[0].items[1], [t('Next')]);
 
   const evenEscClose = '* (((\n{{{keep~~}}}\n)))\n* Next\n';
@@ -941,4 +943,157 @@ test('P2-v4-7: parameter values support both backslash-escapes and ~-escapes cle
 
   const { doc: winPath } = fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n');
   assert.deepEqual(winPath.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:\\path\\file.png' }]);
+});
+
+test('P2-v5-1: inline code ending in ~ round-trips via {{{...}}} while ~{{{ outside verbatim still escapes opening', () => {
+  for (const val of ['ends~', 'ends~~', '~', 'a~b', 'ends~#']) {
+    const xwiki = toXWiki([p(t(val, ['code']))]);
+    assert.equal(xwiki, `{{{${val}}}}\n`, `writer emits verbatim for ${val}`);
+    const { doc } = fromXWiki(xwiki);
+    assert.equal(validate(doc).ok, true, val);
+    assert.deepEqual(doc.blocks, [p({ type: 'code', value: val })], `round-trip failed for ${val} via ${xwiki}`);
+  }
+
+  // Bold inline code ending in ~ round-trips cleanly.
+  const boldTildeXWiki = toXWiki([p(t('ends~', ['bold', 'code']))]);
+  assert.deepEqual(fromXWiki(boldTildeXWiki).doc.blocks, [
+    p({ type: 'strong', children: [{ type: 'code', value: 'ends~' }] }),
+  ]);
+
+  // Verbatim ending in ~ inside a grouped list item closes cleanly and does not swallow ))).
+  const groupedTilde = '* (((\n{{{ends~}}}\n)))\n* Next\n';
+  const { doc: groupedDoc } = fromXWiki(groupedTilde);
+  assert.equal(validate(groupedDoc).ok, true);
+  assert.equal(groupedDoc.blocks.length, 1);
+  assert.deepEqual(groupedDoc.blocks[0].items, [[{ type: 'code', value: 'ends~' }], [t('Next')]]);
+
+  // Outside verbatim, ~{{{ still escapes opening {{{ so it stays literal text and does not swallow ))).
+  const escOpen = '* (((\n~{{{not verbatim\n)))\n* Next\n';
+  const { doc: escOpenDoc } = fromXWiki(escOpen);
+  assert.equal(validate(escOpenDoc).ok, true);
+  assert.equal(escOpenDoc.blocks.length, 1);
+  assert.deepEqual(escOpenDoc.blocks[0].items, [[t('{{{not verbatim')], [t('Next')]]);
+});
+
+test('P2-v5-2: image alt text with literal backslashes and quotes round-trips cleanly without regressing origin/main escapes', () => {
+  for (const alt of ['ends\\', '\\\\server\\share', 'C:\\path\\file.png', 'say "hi"', 'say \\"hi\\"', 'ends~\\\\', 'a \\\\ b']) {
+    const xwiki = toXWiki([{ type: 'image', src: 'pic.png', alt }]);
+    const { doc } = fromXWiki(xwiki);
+    assert.equal(validate(doc).ok, true, alt);
+    assert.deepEqual(doc.blocks, [{ type: 'image', src: 'pic.png', alt }], `round-trip failed for alt=${JSON.stringify(alt)} via ${xwiki}`);
+  }
+
+  // Escaped quotes and Windows paths parsed directly still work as on origin/main.
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="say \\"hi\\""]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:\\path\\file.png' }]);
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="say ~"hi~""]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
+});
+
+test('P2-v5-3: unfinished quotes in macros and links do not erase text and stay strictly O(N)', () => {
+  const macroDq = fromXWiki('Before {{warning title="keep me }} after\n').doc;
+  assert.equal(validate(macroDq).ok, true);
+  assert.deepEqual(macroDq.blocks, [p(t('Before {{warning title="keep me }} after'))]);
+
+  const macroSq = fromXWiki("Before {{warning title='keep me }} after\n").doc;
+  assert.equal(validate(macroSq).ok, true);
+  assert.deepEqual(macroSq.blocks, [p(t("Before {{warning title='keep me }} after"))]);
+
+  const linkDq = fromXWiki('Before [[a||title="keep me ]] after\n').doc;
+  assert.equal(validate(linkDq).ok, true);
+  assert.deepEqual(linkDq.blocks, [p(t('Before [[a||title="keep me ]] after'))]);
+
+  const linkSq = fromXWiki("Before [[image:pic.png||alt='keep me ]] after\n").doc;
+  assert.equal(validate(linkSq).ok, true);
+  assert.deepEqual(linkSq.blocks, [p(t("Before [[image:pic.png||alt='keep me ]] after"))]);
+
+  // Inside a callout, an unfinished macro quote must not swallow or corrupt the callout.
+  const inCallout = '{{info}}\nBefore {{warning title="keep me }} after\n{{/info}}\n';
+  const inCalloutDoc = fromXWiki(inCallout).doc;
+  assert.equal(validate(inCalloutDoc).ok, true);
+  assert.deepEqual(inCalloutDoc.blocks, [
+    { type: 'callout', tone: 'info', content: [t('Before {{warning title="keep me }} after')] },
+  ]);
+
+  for (const [label, input] of [
+    ['8,001 unfinished {{warning title="keep }}', `${'{{warning title="'.repeat(8_001)}keep }}`],
+    ['8,000 unfinished {{warning title="a" + title="keep }}', `${'{{warning title="a" '.repeat(8_000)}title="keep }}`],
+    ['8,000 unfinished [[a||alt="keep ]]', `${'[[a '.repeat(8_000)}||alt="keep ]]`],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v5-4: multi-line ##...## spans stay inside grouped lists and callouts, reset on block boundaries, and run in O(N)', () => {
+  const twoLineGroup = '* (((\n##first\nliteral ))) text##\n)))\n* Next\n';
+  const { doc: groupDoc } = fromXWiki(twoLineGroup);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.equal(groupDoc.blocks.length, 1, `multi-line ##...## with ))) must not split list: ${JSON.stringify(groupDoc.blocks)}`);
+  assert.equal(groupDoc.blocks[0].type, 'list');
+  assert.deepEqual(groupDoc.blocks[0].items, [[{ type: 'code', value: 'first\nliteral ))) text' }], [t('Next')]]);
+
+  // Multi-line ##...## with ~## escape inside and spanning 3 lines.
+  const threeLineEsc = '* (((\n##first\n~## ))) middle\nend##\n)))\n* Next\n';
+  const { doc: threeDoc } = fromXWiki(threeLineEsc);
+  assert.equal(validate(threeDoc).ok, true);
+  assert.equal(threeDoc.blocks.length, 1);
+  assert.deepEqual(threeDoc.blocks[0].items, [[{ type: 'code', value: 'first\n## ))) middle\nend' }], [t('Next')]]);
+
+  // Multi-line ##...## inside callout containing {{/warning}}.
+  const multiCallout = '{{warning}}\n##first\nliteral {{/warning}} text##\n{{/warning}}\n';
+  const { doc: calloutDoc } = fromXWiki(multiCallout);
+  assert.equal(validate(calloutDoc).ok, true);
+  assert.deepEqual(calloutDoc.blocks, [{ type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'first\nliteral {{/warning}} text' }] }]);
+
+  // Unclosed ## resets on blank line so it does not eat subsequent paragraphs or closing ))).
+  const unclosedBlank = '* (((\n##unclosed\n\nSecond ##later## paragraph\n)))\n* Next\n';
+  const { doc: unclosedBlankDoc } = fromXWiki(unclosedBlank);
+  assert.equal(validate(unclosedBlankDoc).ok, true);
+  assert.equal(unclosedBlankDoc.blocks.length, 1);
+  assert.deepEqual(unclosedBlankDoc.blocks[0].items, [
+    {
+      content: [t('##unclosed')],
+      children: [p(t('Second '), { type: 'code', value: 'later' }, t(' paragraph'))],
+    },
+    [t('Next')],
+  ]);
+
+  // Unclosed ## does not jump across standalone ))) or {{/warning}} into a following paragraph without a blank line.
+  const unclosedGroupClose = '* (((\n##unclosed\n)))\nNext ##code##\n';
+  const { doc: unclosedGroupDoc } = fromXWiki(unclosedGroupClose);
+  assert.equal(validate(unclosedGroupDoc).ok, true);
+  assert.equal(unclosedGroupDoc.blocks.length, 2);
+  assert.equal(unclosedGroupDoc.blocks[0].type, 'list');
+  assert.deepEqual(unclosedGroupDoc.blocks[0].items, [[t('##unclosed')]]);
+  assert.deepEqual(unclosedGroupDoc.blocks[1], p(t('Next '), { type: 'code', value: 'code' }));
+
+  const unclosedMacroClose = '{{warning}}\n##unclosed\n{{/warning}}\nNext ##code##\n';
+  const { doc: unclosedMacroDoc } = fromXWiki(unclosedMacroClose);
+  assert.equal(validate(unclosedMacroDoc).ok, true);
+  assert.equal(unclosedMacroDoc.blocks.length, 2);
+  assert.deepEqual(unclosedMacroDoc.blocks[0], { type: 'callout', tone: 'warning', content: [t('##unclosed')] });
+  assert.deepEqual(unclosedMacroDoc.blocks[1], p(t('Next '), { type: 'code', value: 'code' }));
+
+  // Verbatim {{{##}}} and escaped ~## do not open a multi-line monospace span.
+  const verbNotMono = '* (((\n{{{##}}}\n)))\n* Next\n';
+  const { doc: verbNotMonoDoc } = fromXWiki(verbNotMono);
+  assert.equal(validate(verbNotMonoDoc).ok, true);
+  assert.equal(verbNotMonoDoc.blocks.length, 1);
+  assert.deepEqual(verbNotMonoDoc.blocks[0].items, [[{ type: 'code', value: '##' }], [t('Next')]]);
+
+  const escNotMono = '* (((\n~##not mono\n)))\n* Next\n';
+  const { doc: escNotMonoDoc } = fromXWiki(escNotMono);
+  assert.equal(validate(escNotMonoDoc).ok, true);
+  assert.equal(escNotMonoDoc.blocks.length, 1);
+  assert.deepEqual(escNotMonoDoc.blocks[0].items, [[t('##not mono')], [t('Next')]]);
+
+  // Linear-time O(N) on 16,000 lines with unclosed ##.
+  for (const [label, input] of [
+    ['16,000 unclosed ## lines in grouped list', `* (((\n${'##a\n\n'.repeat(16_000)})))\n* Next\n`],
+    ['16,000 contiguous ## lines in grouped list', `* (((\n${'##a\n'.repeat(16_000)})))\n* Next\n`],
+    ['4,000 #### + 16,000 plain lines in grouped list', `* (((\n${'####'.repeat(4_000)}\n${'plain\n'.repeat(16_000)})))\n* Next\n`],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
 });

@@ -41,6 +41,9 @@ const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const QUOTE = /^>+[ \t]?/;
 const TAG_HEAD = /(\/?)([A-Za-z][\w.-]*)/y;
 const RAW_CLOSE_AT = /\{\{\/([A-Za-z][\w.-]*)[ \t]*\}\}/y;
+const STANDALONE_GROUP_CLOSE = /^[ \t]*\)\)\)[ \t]*$/;
+const STANDALONE_MACRO_CLOSE = /^[ \t]*\{\{\/[A-Za-z][\w.-]*[ \t]*\}\}[ \t]*$/;
+const PLAIN_LINE = { inQuote: false, isHeadingOrRow: false, isItem: false, isBlockMacro: false };
 const PARAM = /([\w-]+)[ \t]*=[ \t]*(?:"((?:[^"~\\]|~[\s\S]|\\["\\]|\\(?![\\"]))*)"|'((?:[^'~\\]|~[\s\S]|\\['\\]|\\(?![\\']))*)')/g;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
@@ -82,14 +85,15 @@ function unescapeParam(s, quote) {
   }
   return out;
 }
-// Build a map of openPos -> closePos for all balanced {{{...}}} verbatim spans in `s`,
-// tracking nesting depth and skipping odd-~-escaped ~{{{ / ~}}} in a single O(N) pass.
+// Build a map of openPos -> closePos for all balanced {{{...}}} verbatim spans in `s`.
+// Outside verbatim, ~ escapes the next character (so ~{{{ does not open verbatim); inside verbatim,
+// content is literal (~ does not escape }}} or {{{) while nested {{{...}}} balances in one O(N) pass.
 function buildVerbatimMap(s) {
   const map = new Map();
   const st = [];
   for (let i = 0; i < s.length; ) {
     const c = s.charCodeAt(i);
-    if (c === 126) i = skipEscape(s, i);
+    if (c === 126 && st.length === 0) i = skipEscape(s, i);
     else if (c === 123 && s.charCodeAt(i + 1) === 123 && s.charCodeAt(i + 2) === 123) {
       st.push(i);
       i += 3;
@@ -190,11 +194,19 @@ function scanLinkPhase2(s, start, cache) {
     } else if (c === 34) {
       if (!cache.dqMemo) cache.dqMemo = new Int32Array(s.length + 1).fill(-2);
       const qEnd = findQuoteEnd(s, p + 1, 34, cache.dqMemo);
-      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+      if (qEnd === -1) {
+        res = -1;
+        break;
+      }
+      p = qEnd + 1;
     } else if (c === 39) {
       if (!cache.sqMemo) cache.sqMemo = new Int32Array(s.length + 1).fill(-2);
       const qEnd = findQuoteEnd(s, p + 1, 39, cache.sqMemo);
-      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+      if (qEnd === -1) {
+        res = -1;
+        break;
+      }
+      p = qEnd + 1;
     } else if (c === 93 && s.charCodeAt(p + 1) === 93) {
       res = p;
       break;
@@ -291,11 +303,19 @@ function scanMacroEnd(s, start, cache = newMacroCache()) {
     } else if (c === 34) {
       if (!cache.dqMemo) cache.dqMemo = new Int32Array(s.length + 1).fill(-2);
       const qEnd = findQuoteEnd(s, p + 1, 34, cache.dqMemo);
-      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+      if (qEnd === -1) {
+        res = -1;
+        break;
+      }
+      p = qEnd + 1;
     } else if (c === 39) {
       if (!cache.sqMemo) cache.sqMemo = new Int32Array(s.length + 1).fill(-2);
       const qEnd = findQuoteEnd(s, p + 1, 39, cache.sqMemo);
-      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+      if (qEnd === -1) {
+        res = -1;
+        break;
+      }
+      p = qEnd + 1;
     } else if (c === 125) {
       res = s.charCodeAt(p + 1) === 125 ? p : -1;
       break;
@@ -597,6 +617,7 @@ export function fromXWiki(xwiki, limits) {
     };
     // Pre-scan macro open/close pairs and ((( ... ))) group boundaries in O(N) time, skipping raw-text spans
     // ({{code}}, {{verbatim}}, script macros, nested {{{...}}}, ##...## monospace, [[...]] spans, and ~-escapes).
+    const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || itemOf(l) !== null || QUOTE.test(l) || leadingMacro(l) !== null;
     let scanned = false;
     let rawCloses = null;
     let macroMatches = null;
@@ -645,9 +666,7 @@ export function fromXWiki(xwiki, limits) {
             continue;
           }
           const c = lrow.charCodeAt(li);
-          if (c === 126) {
-            li = skipEscape(lrow, li);
-          } else if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
+          if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
             st.push({ line: lj, pos: li });
             li += 3;
           } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
@@ -667,19 +686,85 @@ export function fromXWiki(xwiki, limits) {
         }
         return null;
       };
+      let monoPosLine = -1;
+      let monoPosCol = -1;
+      let monoLimit = -1;
+      let monoQuoteMode = null;
       let j = 0;
       let i = 0;
       let row = lines[0] ?? '';
-      let macroCache = newMacroCache();
-      let linkCache = newLinkCache();
-      let monoState = { next: -2 };
+      let macroCache = null;
+      let linkCache = null;
+      const monoState = { next: -2 };
+      let lineInfo = null;
+      let lineOpenMacros = 0;
+      const getLineInfo = () => {
+        if (!lineInfo) {
+          const c0 = row.charCodeAt(0);
+          if (c0 !== 32 && c0 !== 9 && c0 !== 62 && c0 !== 61 && c0 !== 124 && c0 !== 42 && c0 !== 49 && c0 !== 123) {
+            lineInfo = PLAIN_LINE;
+          } else {
+            const inQuote = QUOTE.test(row);
+            const isHeadingOrRow = !inQuote && (HEADING.test(row) || ROW.test(row));
+            const isItem = !inQuote && !isHeadingOrRow && itemOf(row) !== null;
+            const lm = !inQuote && !isHeadingOrRow && !isItem ? leadingMacro(row) : null;
+            lineInfo = { inQuote, isHeadingOrRow, isItem, isBlockMacro: lm !== null && !lm.tail.endsWith('/') };
+          }
+        }
+        return lineInfo;
+      };
+      const findMonoCloseMulti = (startLine, startCol, singleLine, inQuote) => {
+        if (singleLine) {
+          const at = findMonoClose(lines[startLine], startCol, monoState);
+          return at === -1 ? null : { line: startLine, pos: at };
+        }
+        if (monoQuoteMode === inQuote) {
+          if (monoPosLine !== -1) {
+            if (monoPosLine > startLine || (monoPosLine === startLine && monoPosCol >= startCol)) {
+              return { line: monoPosLine, pos: monoPosCol };
+            }
+          } else if (startLine < monoLimit) {
+            return null;
+          }
+        }
+        monoQuoteMode = inQuote;
+        let r = startLine;
+        let c = startCol;
+        while (r < lines.length && !meter.over) {
+          if (r > startLine) {
+            const l = lines[r];
+            if (inQuote ? !QUOTE.test(l) : (BLANK.test(l) || opens(l) || STANDALONE_GROUP_CLOSE.test(l) || STANDALONE_MACRO_CLOSE.test(l))) {
+              monoPosLine = -1;
+              monoPosCol = -1;
+              monoLimit = r;
+              return null;
+            }
+            c = 0;
+          }
+          const rRow = lines[r];
+          let at = rRow.indexOf('##', c);
+          while (at !== -1 && escapedAt(rRow, at)) at = rRow.indexOf('##', at + 1);
+          if (at !== -1) {
+            monoPosLine = r;
+            monoPosCol = at;
+            return { line: r, pos: at };
+          }
+          r++;
+        }
+        monoPosLine = -1;
+        monoPosCol = -1;
+        monoLimit = lines.length;
+        return null;
+      };
       const jumpTo = (lineIdx, colIdx) => {
         if (lineIdx !== j) {
           j = lineIdx;
           row = lines[j] ?? '';
-          macroCache = newMacroCache();
-          linkCache = newLinkCache();
-          monoState = { next: -2 };
+          macroCache = null;
+          linkCache = null;
+          monoState.next = -2;
+          lineInfo = null;
+          lineOpenMacros = 0;
         }
         i = colIdx;
       };
@@ -718,12 +803,14 @@ export function fromXWiki(xwiki, limits) {
                 const st = macroStacks.get(lower);
                 if (st?.length) {
                   const open = st.pop();
+                  if (open.line === j && lineOpenMacros > 0) lineOpenMacros--;
                   macroMatches.set(`${open.line}:${open.pos}`, { line: j, pos: i, len });
                 }
                 i = p + 2;
                 continue;
               }
             } else {
+              if (!macroCache) macroCache = newMacroCache();
               const end = scanMacroEnd(row, afterName, macroCache);
               if (end !== -1) {
                 const selfClosing = end > afterName && row.charCodeAt(end - 1) === 47;
@@ -741,6 +828,7 @@ export function fromXWiki(xwiki, limits) {
                 } else if (!selfClosing) {
                   const st = macroStacks.get(lower) ?? macroStacks.set(lower, []).get(lower);
                   st.push({ line: j, pos: i });
+                  lineOpenMacros++;
                 }
                 i = tagEnd;
                 continue;
@@ -751,6 +839,7 @@ export function fromXWiki(xwiki, limits) {
           continue;
         }
         if (ch === 91 && row.charCodeAt(i + 1) === 91) {
+          if (!linkCache) linkCache = newLinkCache();
           const span = scanLinkSpan(row, i + 2, linkCache);
           if (span) {
             i = span.end + 2;
@@ -760,13 +849,17 @@ export function fromXWiki(xwiki, limits) {
           continue;
         }
         if (ch === 35 && row.charCodeAt(i + 1) === 35) {
-          const mEnd = findMonoClose(row, i + 2, monoState);
-          if (mEnd > i + 2) {
-            i = mEnd + 2;
-            continue;
-          }
-          if (mEnd === i + 2) {
-            i++;
+          const info = getLineInfo();
+          const singleLine = info.isHeadingOrRow
+            || (info.isItem && groupStack.at(-1)?.line !== j)
+            || (info.isBlockMacro && lineOpenMacros === 0);
+          const mEnd = findMonoCloseMulti(j, i + 2, singleLine, info.inQuote);
+          if (mEnd) {
+            if (mEnd.line === j && mEnd.pos === i + 2) {
+              i++;
+              continue;
+            }
+            jumpTo(mEnd.line, mEnd.pos + 2);
             continue;
           }
           i += 2;
@@ -800,7 +893,6 @@ export function fromXWiki(xwiki, limits) {
       const m = depth < MOST_MACROS ? leadingMacro(l) : null;
       return m && !m.tail.endsWith('/') ? m : null;
     };
-    const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || itemOf(l) !== null || QUOTE.test(l) || leadingMacro(l) !== null;
 
     for (let k = 0; k < lines.length;) {
       line = base + k + 1;

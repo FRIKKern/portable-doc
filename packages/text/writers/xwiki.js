@@ -38,11 +38,11 @@ const esc = (s, inHeading = false) => {
 const atStart = (l) => l.replace(/^(?:[=*;:]|(?=[*1]*(?:\*\.?|\.)(?:[ \t]|$))1)/, '~$&');
 const oneLine = (s) => norm(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
-// A parameter's value between quotes in [[...||k="v"]]: ~, ", ], { and } escaped with ~ as XWiki 2.1 reads them,
-// so no parameter value (such as image alt or anchor) can close an enclosing macro like {{/warning}}.
-const param = (s) => `"${oneLine(s).replace(/[~"\]{}]/g, '~$&')}"`;
-// A macro parameter's value between quotes in {{macro k="v"/}}: ~, ", { and } escaped with ~.
-const macroParam = (s) => `"${oneLine(s).replace(/[~"{}]/g, '~$&')}"`;
+// A parameter's value between quotes in [[...||k="v"]]: ~, \, ", ], { and } escaped with ~ as XWiki 2.1 reads them,
+// so no parameter value (such as image alt or anchor) can close an enclosing macro like {{/warning}} or interact with \-escapes.
+const param = (s) => `"${oneLine(s).replace(/[~\\"\]{}]/g, '~$&')}"`;
+// A macro parameter's value between quotes in {{macro k="v"/}}: ~, \, ", { and } escaped with ~.
+const macroParam = (s) => `"${oneLine(s).replace(/[~\\"{}]/g, '~$&')}"`;
 
 /* ── inline segments: raw text stays apart from emitted markup until line rendering ── */
 
