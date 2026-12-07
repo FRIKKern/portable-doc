@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, isTagName, safeUrl, str } from './util.js';
+import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -508,10 +508,11 @@ export const WORDS_ONLY = Object.freeze({ words: true });
 const imageAlt = (node, count = undefined) => flattenText(node.children, count, WORDS_ONLY);
 const imageSrc = (node) => (safeUrl(attr(node, 'src')) === null ? '' : attr(node, 'src'));
 
-function link(href, children) {
+function link(href, children, rawTitle = undefined) {
   const url = safeUrl(href);
   if (url === null) return children;
-  return [{ type: 'link', href: url, children: children.length ? children : [text(url)] }];
+  const title = linkTitle(rawTitle);
+  return [{ type: 'link', href: url, ...(title ? { title } : {}), children: children.length ? children : [text(url)] }];
 }
 
 // A mark, link or image is written as a node over a list of children: its own level, the list's and
@@ -543,7 +544,7 @@ function inlineNode(node, level, past) {
     }
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
-    case 'link': return link(attr(node, 'href'), inner());
+    case 'link': return link(attr(node, 'href'), inner(), attr(node, 'title'));
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
@@ -576,7 +577,7 @@ export function inline(nodes, level, past = undefined) {
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
-  for (const n of pairTags(asList(nodes), rawTag, parser.utils.unescapeAll)) {
+  for (const n of pairTags(asList(nodes), rawTag, (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref)))) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;

@@ -17,12 +17,11 @@ import { levelHeadings, numberAnchors } from './import-tidy.js';
 import { budgetNotice, meterFor } from './import-work.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
-import { safeUrl, str } from './util.js';
+import { linkTitle, safeUrl, str } from './util.js';
 
 // The deepest element kept: past it a tag is dropped and its words stay in the element above,
 // so a doc stays within validate's block and value depths.
 const LIMIT = 64;
-const LINK_TITLE_LIMIT = 300;
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
 const NAME = /^<(\/?)([a-z][a-z0-9-]*)/i;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -253,7 +252,7 @@ function inlineNode(node, state) {
   if (name === 'a') {
     const href = state.link ? null : safeUrl(node.attrs.get('href'));
     if (href === null) return inline(node.children, state);
-    const title = (node.attrs.get('title') ?? '').replace(/\s+/g, ' ').trim().slice(0, LINK_TITLE_LIMIT);
+    const title = linkTitle(node.attrs.get('title'));
     state.link = true;
     const children = inline(node.children, state);
     state.link = false;

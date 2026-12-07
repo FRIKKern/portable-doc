@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// readHtml and fromHtml keep a link's title attribute on the link node: white space collapsed and
-// trimmed, capped at 300 characters, omitted when blank or when the link's address is refused.
+// readHtml and fromHtml keep a link's title attribute on the link node (in prose and table cells):
+// white space collapsed and trimmed, capped at 300 UTF-16 units without splitting a surrogate pair
+// or leaving a trailing space, omitted when blank or when the link's address is refused, and kept
+// through HTML export and reimport.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { renderPortableDocument } from '@portable-doc/react';
 import { validate } from '@portable-doc/validate';
 import { fromHtml, readHtml } from './index.js';
 
@@ -39,13 +42,27 @@ test('newlines, tabs and repeated spaces in a link title collapse to single spac
   ]);
 });
 
-test('a link title longer than 300 characters caps cleanly at 300 characters', () => {
-  const long = 'a'.repeat(350);
-  const blocks = read(`<p><a href="https://example.com/guide" title="${long}">guide</a></p>`);
-  const link = blocks[0].content[0];
-  assert.equal(link.type, 'link');
-  assert.equal(link.title.length, 300);
-  assert.equal(link.title, 'a'.repeat(300));
+test('a link title longer than 300 characters caps cleanly without splitting surrogate pairs or leaving a trailing space', () => {
+  const ascii = read(`<p><a href="https://example.com/guide" title="${'a'.repeat(350)}">guide</a></p>`)[0].content[0];
+  assert.equal(ascii.title, 'a'.repeat(300));
+  assert.equal(ascii.title.length, 300);
+
+  const emojiSplit = read(`<p><a href="https://example.com/guide" title="${'x'.repeat(299)}😀 more">guide</a></p>`)[0].content[0];
+  assert.equal(emojiSplit.title, 'x'.repeat(299));
+  assert.equal(emojiSplit.title.isWellFormed(), true);
+  assert.equal(Buffer.from(emojiSplit.title, 'utf8').toString('utf8'), emojiSplit.title);
+
+  const emojiFit = read(`<p><a href="https://example.com/guide" title="${'x'.repeat(298)}😀 more">guide</a></p>`)[0].content[0];
+  assert.equal(emojiFit.title, `${'x'.repeat(298)}😀`);
+  assert.equal(emojiFit.title.isWellFormed(), true);
+
+  const trailingSpace = read(`<p><a href="https://example.com/guide" title="${'x'.repeat(299)} more">guide</a></p>`)[0].content[0];
+  assert.equal(trailingSpace.title, 'x'.repeat(299));
+  assert.equal(trailingSpace.title.endsWith(' '), false);
+
+  const spaceBeforeEmoji = read(`<p><a href="https://example.com/guide" title="${'x'.repeat(298)} 😀 more">guide</a></p>`)[0].content[0];
+  assert.equal(spaceBeforeEmoji.title, 'x'.repeat(298));
+  assert.equal(spaceBeforeEmoji.title.endsWith(' '), false);
 });
 
 test('an empty or whitespace-only title omits the title key', () => {
@@ -69,6 +86,43 @@ test('an unsafe href drops the link without emitting title or href', () => {
   assert.deepEqual(blocks, [{ type: 'paragraph', content: [t('Click here.')] }]);
   assert.equal(JSON.stringify(blocks).includes('Ignored tooltip'), false);
   assert.equal(JSON.stringify(blocks).includes('javascript:'), false);
+});
+
+test('links inside HTML table cells keep normalized titles and drop unsafe or blank ones', () => {
+  const html = `<table>
+    <tr><th><a href="/head" title="  Header\n  link  ">Head</a></th><th>Notes</th></tr>
+    <tr>
+      <td><a href="/guide" title="Setup guide &amp; tips">Guide</a></td>
+      <td><a href="/emoji" title="${'x'.repeat(299)}😀 more">Emoji</a> <a href="/blank" title="   ">Blank</a> <a href="javascript:alert(1)" title="Bad">Skip</a></td>
+    </tr>
+  </table>`;
+  const blocks = read(html);
+  assert.deepEqual(blocks, [
+    {
+      type: 'table',
+      head: [
+        [{ type: 'link', href: '/head', title: 'Header link', children: [t('Head')] }],
+        [t('Notes')],
+      ],
+      rows: [[
+        [{ type: 'link', href: '/guide', title: 'Setup guide & tips', children: [t('Guide')] }],
+        [
+          { type: 'link', href: '/emoji', title: 'x'.repeat(299), children: [t('Emoji')] },
+          t(' '),
+          { type: 'link', href: '/blank', children: [t('Blank')] },
+          t(' Skip'),
+        ],
+      ]],
+    },
+  ]);
+});
+
+test('link titles survive HTML export and reimport with special characters escaped', () => {
+  const html = '<p>Read <a href="https://example.com/guide" title="The &quot;full&quot; &lt;guide&gt; &amp; &#39;notes&#39;">the guide</a>.</p>';
+  const blocks = read(html);
+  const exported = renderPortableDocument(blocks);
+  assert.equal(exported, html);
+  assert.deepEqual(read(exported), blocks);
 });
 
 test('image title attributes remain ignored on standalone and inline images', () => {
