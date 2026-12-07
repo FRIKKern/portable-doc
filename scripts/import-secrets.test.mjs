@@ -71,19 +71,30 @@ const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file
 // The planted secrets shaped as redact's patterns find them: a known leak of one of these also turns the redact check red.
 const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 // Boundary-strict placeholder scanner: valid tokens are @@name@@ (names in PLANTED), with a single trailing @ allowed
-// only as a URL/DSN credential-to-host separator (scheme://[user[:pass]]@@name@@@host or user:@@name@@@host) and a
-// single leading @ only inside a URL password holding @ (scheme://user:pass@@@name@@@host). Any residual @@ after
-// stripping valid tokens (@@client@secret@@, @@@password@@, @@password@@@x, @@client_secret@@, stray @@) fails loudly.
-const URL_CRED_BEFORE_AT_RE = /(?:[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]*(?::(?:[^\s/"'`?#@]*|[^\s/"'`?#@]*[^\d\s/"'`?#@][^\s/"'`?#@]*\/))?|(?:^|\s)[A-Za-z0-9._-]+:)$/i;
-const URL_PASS_BEFORE_AT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:]+:[^\s/"'`?#@]+$/i;
+// only as a URL/DSN credential-to-host separator (scheme://[user[:pass]]@@name@@@host or user:@@name@@@host, including
+// bracketed IPv6 hosts) anchored to the enclosing token, and a single leading @ only inside a URL password holding @
+// (scheme://user:pass@@@name@@@host). Any residual @@ after stripping valid tokens (@@client@secret@@, @@@password@@,
+// @@password@@@x, @@client_secret@@, stray @@) fails loudly.
+const TOKEN_BOUNDARY_RE = /[\s"'`<>|,]/;
+const LEADING_ASSIGNMENT_RE = /^(?:(?:--?)?[A-Za-z0-9_.-]+=){1,2}/;
+const URL_CRED_PREFIX_RE = /^(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:[\]]*(?::(?:[^\s/"'`?#@[\]]*|\d*[^\d\s/"'`?#@[\]][^\s/"'`?#@[\]]*\/))?$/i;
+const URL_PASS_PREFIX_RE = /^(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:[\]]+:[^\s/"'`?#@[\]]+$/i;
+const BARE_DSN_PREFIX_RE = /^[A-Za-z0-9._-]+:$/;
+const HOST_AFTER_AT_RE = /^(?:[A-Za-z0-9]|\[[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\])/;
 const PLACEHOLDER_TOKEN_RE = /(@*)(@@([a-z-]+)@@)(@*)/g;
 function scanPlaceholders(raw) {
   const markers = [];
   const residual = raw.replace(PLACEHOLDER_TOKEN_RE, (full, lead, _token, name, trail, offset) => {
-    const before = raw.slice(0, offset);
-    const afterChar = raw[offset + full.length] ?? '';
-    const trailOk = trail === '' || (trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_CRED_BEFORE_AT_RE.test(before));
-    const leadOk = lead === '' || (lead === '@' && trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_PASS_BEFORE_AT_RE.test(before));
+    let tokStart = offset;
+    while (tokStart > 0 && !TOKEN_BOUNDARY_RE.test(raw[tokStart - 1])) tokStart--;
+    const boundaryBefore = tokStart === 0 ? '' : raw[tokStart - 1];
+    const rawTok = raw.slice(tokStart, offset);
+    const urlPrefix = rawTok.replace(LEADING_ASSIGNMENT_RE, '');
+    const after = raw.slice(offset + full.length);
+    const hostOk = HOST_AFTER_AT_RE.test(after);
+    const bareDsnOk = (tokStart === 0 || /\s/.test(boundaryBefore)) && BARE_DSN_PREFIX_RE.test(rawTok);
+    const trailOk = trail === '' || (trail === '@' && hostOk && (URL_CRED_PREFIX_RE.test(urlPrefix) || bareDsnOk));
+    const leadOk = lead === '' || (lead === '@' && trail === '@' && hostOk && URL_PASS_PREFIX_RE.test(urlPrefix));
     if (!leadOk || !trailOk) return full;
     markers.push(name);
     return `${lead}X${trail}`;
@@ -264,9 +275,15 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
 
 test('scanPlaceholders accepts URL/DSN credential separators and rejects malformed @@ placeholders', () => {
   for (const [sample, expected] of [
+    ['https://u:@@password@@@[::1]/', ['password']],
+    ['https://u:p@@@password@@@[::1]/', ['password']],
     ['postgres://app:pa/@@npm-token@@@db.example.com:5432/app', ['npm-token']],
     ['https://u:pa/@@session-id@@@mirror.example.com/x?token=@@cookie@@', ['cookie', 'session-id']],
     ['postgres://app:p@@@basic-auth@@@db.example.com:5432/app', ['basic-auth']],
+    ['jdbc:postgresql://app:@@dsn-password@@@db.example.com:5432/app', ['dsn-password']],
+    ['-Dspring.datasource.url=jdbc:postgresql://u:@@plain-password@@@h/db', ['plain-password']],
+    ['Environment=DATABASE_URL=postgres://app:@@dsn-password@@@db.example.com:5432/app', ['dsn-password']],
+    ['GOPROXY=https://u:@@response-password@@@p1,https://u:@@raw-body-password@@@p2|direct', ['raw-body-password', 'response-password']],
     ['--dsn u:@@variable-url-password@@@tcp(h:3306)/db', ['variable-url-password']],
     ['deploy:@@plain-password@@@git.example.com', ['plain-password']],
     ['https://ghp_@@aws-key@@@github.com/org/mod', ['aws-key']],
@@ -277,6 +294,16 @@ test('scanPlaceholders accepts URL/DSN credential separators and rejects malform
     assert.deepEqual(res.markers, expected);
   }
   for (const bad of [
+    'https://[::1]:8080/@@password@@@x',
+    'https://[::1]/@@password@@@x',
+    'https://[::1]:p@@@password@@@x',
+    'https://u:@@password@@@[bad',
+    'https://u:@@password@@@[bad]/',
+    'https://u:@@password@@@',
+    'https://example.com/https://u:@@password@@@x',
+    'https://example.com/https://u:p@@@password@@@x',
+    'https://example.com/?u=https://u:@@password@@@x',
+    'https://example.com#https://u:@@password@@@x',
     '"value": "https://example.com:8080/@@password@@@x"',
     '"value": "https://example.com:/@@password@@@x"',
     '"value": "https://example.com/@@password@@@x"',
@@ -285,6 +312,7 @@ test('scanPlaceholders accepts URL/DSN credential separators and rejects malform
     '"value": "@@password@@@x"',
     '"value": "@@@password@@"',
     '"value": "@@password@@@"',
+    '"foo:@@password@@@x"',
     '"value": "@@client@secret@@"',
     '"value": "@@client_secret@@"',
   ]) {
