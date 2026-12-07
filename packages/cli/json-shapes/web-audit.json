@@ -1,0 +1,79 @@
+{
+  "description": "web-audit --json: the Web checkpoint, responsive findings and translation hints",
+  "type": "object",
+  "required": ["stage1", "stage2"],
+  "additionalProperties": false,
+  "properties": {
+    "stage1": {
+      "type": "object",
+      "required": ["ok", "headings", "landmarks", "issues", "viewports"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "type": "boolean" },
+        "headings": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "level"], "additionalProperties": false,
+            "properties": { "path": { "type": "string" }, "level": { "type": "integer" } }
+          }
+        },
+        "landmarks": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "role"], "additionalProperties": false,
+            "properties": { "path": { "type": "string" }, "role": { "type": "string" } }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "rule", "message"], "additionalProperties": false,
+            "properties": { "path": { "type": "string" }, "rule": { "type": "string" }, "message": { "type": "string" } }
+          }
+        },
+        "viewports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["width", "ok", "issues"],
+            "additionalProperties": false,
+            "properties": {
+              "width": { "enum": [1280, 768, 375] },
+              "ok": { "type": "boolean" },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["path", "rule", "requiredPx", "availablePx"], "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string" },
+                    "rule": { "enum": ["code-overflow", "table-overflow"] },
+                    "requiredPx": { "type": "integer" },
+                    "availablePx": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "stage2": {
+      "type": "object", "required": ["hints"], "additionalProperties": false,
+      "properties": {
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "feature", "action", "treatment", "preserve"], "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "feature": { "type": "string" },
+              "action": { "enum": ["omit", "reinterpret"] },
+              "treatment": { "type": "string" },
+              "preserve": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

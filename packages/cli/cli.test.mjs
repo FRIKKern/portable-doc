@@ -368,7 +368,7 @@ test('surface checkpoints are discoverable and report success from files and std
     blocks: [{ type: 'section', blocks: [{ type: 'h1', text: 'Harbour notes' }, { type: 'divider' }] }],
   };
   const file = write('surface-checkpoints.json', doc);
-  for (const command of ['email-audit', 'tui-surface']) {
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
     assert.match((await call(['--help'])).stdout, new RegExp(`^  ${command} \\[file\\] \\[--json\\]`, 'm'));
     const help = await call(['help', command]);
     assert.equal(help.status, 0);
@@ -385,7 +385,8 @@ test('surface checkpoints are discoverable and report success from files and std
     if (command === 'email-audit') assert.deepEqual(report, { ok: true, surface: 'email', stage: 'safe-checkpoint', issues: [] });
     else {
       assert.equal(report.stage1.ok, true);
-      assert.deepEqual(report.stage1.viewports.map(({ columns }) => columns), [80, 100, 160]);
+      assert.deepEqual(report.stage1.viewports.map(({ columns, width }) => columns ?? width),
+        command === 'tui-surface' ? [80, 100, 160] : [1280, 768, 375]);
       assert.deepEqual(report.stage2.hints.map(({ path }) => path), ['/blocks/0/blocks/1']);
     }
   }
@@ -399,7 +400,12 @@ test('surface checkpoint findings and input failures have distinct exit codes', 
   assert.match(tui.stdout, /80×24: overflows\n    code-overflow at \/blocks\/0 \(needs 77 cells, has 76\)\n  100×32: fits/);
   assert.equal(tui.stderr, '');
 
-  for (const command of ['email-audit', 'tui-surface']) {
+  const web = await call(['web-audit'], JSON.stringify([{ type: 'code', value: 'x'.repeat(39) }]));
+  assert.equal(web.status, 1);
+  assert.match(web.stdout, /768px: fits\n  375px: overflow risk\n    code-overflow at \/0 \(needs 348px, has 343px\)/);
+  assert.equal(web.stderr, '');
+
+  for (const command of ['email-audit', 'tui-surface', 'web-audit']) {
     for (const [args, input, diagnostic] of [
       [['--json'], '{}', /not a doc/],
       [[], '{', /bad JSON/],

@@ -97,6 +97,14 @@ const RUNS = {
   translations: { args: (d) => (fs.writeFileSync(`${d}/b.nb.json`, '{"blocks":[]}'), ['translations', d, '--json']) },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   'tui-surface': { args: (d) => ['tui-surface', `${d}/a.json`, '--json'] },
+  'web-audit': {
+    args: () => ['web-audit', '--json'],
+    stdin: JSON.stringify({ blocks: [
+      { type: 'heading', role: 'main', level: 1, text: 'Harbour notes' },
+      { type: 'image', src: 'boat.png', alt: 'A boat' },
+      { type: 'code', value: 'x'.repeat(80) },
+    ] }),
+  },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },

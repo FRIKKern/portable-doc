@@ -9,7 +9,7 @@
   "directories": { "man": "man" },
   "files": ["*.js", "bin", "commands", "import-formats", "ops", "render-formats", "templates", "json-shapes", "man"],
   "bin": { "portable-doc": "./bin/portable-doc.mjs" },
-  "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js", "./tui-surface": "./tui-surface.js", "./email-audit": "./email-audit.js" },
+  "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js", "./tui-surface": "./tui-surface.js", "./email-audit": "./email-audit.js", "./web-audit": "./web-audit.js" },
   "imports": { "#import-format-files": "./import-format-files.js", "#text-writer-files": "./text-writer-files.js", "#writer-files": "./writer-files.js" },
   "dependencies": {
     "@portable-doc/react": "0.1.0-alpha.1",

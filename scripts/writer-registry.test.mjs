@@ -84,6 +84,7 @@ test('every function a package exports is a writer in the registry, or named wit
 const NOT_A_WRITER_PINNED = [
   ['@portable-doc/cli analyzeTuiSurface', 'reports reading order, terminal fit and translation hints'],
   ['@portable-doc/cli auditEmail', 'reports whether a document passes the email checkpoint'],
+  ['@portable-doc/cli auditWebSurface', 'reports Web checkpoint findings, viewport risks and translation hints'],
   ['@portable-doc/cli bm25', "scores one word's BM25 share of a section for search; writes no text"],
   ['@portable-doc/cli closestCommand', 'names the command closest to a mistyped one'],
   ['@portable-doc/cli deck', "writes a slide deck page by running renderPortableDocument, the HTML writer above, on each slide's blocks"],
