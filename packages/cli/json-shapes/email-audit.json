@@ -1,0 +1,24 @@
+{
+  "description": "email-audit --json: the email checkpoint and its findings",
+  "type": "object",
+  "required": ["ok", "surface", "stage", "issues"],
+  "additionalProperties": false,
+  "properties": {
+    "ok": { "type": "boolean" },
+    "surface": { "enum": ["email"] },
+    "stage": { "enum": ["safe-checkpoint"] },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "path", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "path": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}

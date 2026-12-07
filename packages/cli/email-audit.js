@@ -12,6 +12,7 @@ const ADDRESS_FIELDS = new Set(['href', 'src', 'poster', 'url']);
 const PROSE_FIELDS = new Set(['text', 'value', 'label', 'title', 'summary', 'description', 'alt', 'caption',
   'children', 'content', 'head', 'header', 'rows', 'cells', 'items']);
 const STYLED_INLINE = /^(?:bold|strong|italic|em|underline|strike|s|strikethrough)$/;
+const LIST_TYPES = new Set(['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list']);
 
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = (value) => Array.isArray(value) ? value : [];
@@ -56,19 +57,40 @@ function tableColumns(table) {
   return count;
 }
 
-function emailAddress(value, field) {
+function emailAddress(value, allowMailto) {
   // Match the email writer's control-character cleanup and scheme restrictions.
   const address = value.replace(/[\x00-\x1f\x7f]/g, '').trim();
-  return (/^https?:\/\//i.test(address) || ((field === 'href' || field === 'url') && /^mailto:/i.test(address)))
-    && URL.canParse(address);
+  if (/^https?:\/\//i.test(address)) return URL.canParse(address);
+  if (!allowMailto || !/^mailto:/i.test(address)) return false;
+  const url = URL.parse(address);
+  return url !== null && url.pathname.split(',').every((recipient) => /^[^\s@/]+@[^\s@/]+$/.test(recipient));
+}
+
+function firstHeading(blocks) {
+  const pending = blocks.slice().reverse();
+  while (pending.length) {
+    const block = pending.pop();
+    if (!isMap(block) || typeof block.type !== 'string') continue;
+    if (/^(?:heading|h[1-6])$/.test(block.type)) return block;
+    if (block.type === 'section') {
+      const children = list(block.blocks);
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    }
+  }
 }
 
 function childKind(node, key, kind) {
   if (key === 'marks' || kind === 'marks') return 'marks';
   if (key === 'slots') return 'slots';
-  if (kind === 'slots' || key === 'blocks' || key === 'child' ||
-      (key === 'children' && (kind === 'blocks' || !node.type)) ||
-      (key === 'columns' && node.type === 'columns')) return 'blocks';
+  if (kind === 'slots' || key === 'blocks' || key === 'child') return 'blocks';
+  if (kind === 'blocks') {
+    if (key === 'items' && LIST_TYPES.has(node.type)) return 'list-items';
+    if (key === 'steps' && node.type === 'steps') return 'steps';
+    if (key === 'tabs' && node.type === 'code-tabs') return 'code-tabs';
+    if (key === 'columns' && node.type === 'columns') return 'blocks';
+    if (key === 'children' && (node.type === 'expandable' || node.type === 'terminal')) return 'blocks';
+  }
+  if (key === 'children' && (kind === 'list-items' || kind === 'steps')) return 'blocks';
   if (PROSE_FIELDS.has(key)) return 'prose';
 }
 
@@ -84,36 +106,45 @@ export function auditEmail(doc) {
     return { ok: false, surface: 'email', stage: 'safe-checkpoint', issues };
   }
 
-  const heading = blocks.find((block) => /^(?:heading|h[1-6])$/.test(block?.type));
-  if (!visible(doc.title) && !hasInlineLabel(list(heading?.content).length ? heading.content : heading?.text)) {
-    add('missing_title', '/title', 'Add a title or give the first heading visible text for the email subject.');
+  if (!visible(doc.title)) {
+    const heading = firstHeading(blocks);
+    if (!hasInlineLabel(list(heading?.content).length ? heading.content : heading?.text)) {
+      add('missing_title', '/title', 'Add a title or give the first heading visible text for the email subject.');
+    }
   }
   if (![doc.preheader, doc.meta?.preheader, doc.meta?.description].some(visible)) {
     add('missing_preheader', '/preheader', 'Write a preheader or a document description for the inbox preview.');
   }
-  if (!blocks.length) add('empty_body', '/blocks', 'Add content to the email body.');
+  if (!blocks.some((block) => isMap(block) && visible(block.type))) add('empty_body', '/blocks', 'Add content to the email body.');
 
   // Walk in array order and sort object fields so equivalent JSON key orders give the same issues.
   const pending = [{ value: blocks, path: '/blocks', depth: 0, kind: 'blocks' }];
   while (pending.length) {
-    const { value, path, depth, kind, key } = pending.pop();
+    const { value, path, depth, kind } = pending.pop();
     if (Array.isArray(value)) {
-      for (let i = value.length - 1; i >= 0; i--) pending.push({ value: value[i], path: `${path}/${i}`, depth, kind });
+      for (let i = value.length - 1; i >= 0; i--) {
+        const item = value[i];
+        const itemKind = kind === 'list-items' && Array.isArray(item) ? 'prose' : kind;
+        pending.push({ value: item, path: `${path}/${i}`, depth, kind: itemKind });
+      }
       continue;
     }
     if (!isMap(value)) {
       if (typeof value === 'string') {
-        if (kind === 'address' && value.trim() !== '' && !emailAddress(value, key)) {
-          add('unsafe_url', path, 'Use an absolute HTTP or HTTPS URL, or a mailto address for links.');
-        } else if ((kind === 'prose' && HTML_MARKUP.test(value)) || (kind === 'html' && value.trim() !== '')) {
+        if (kind === 'link-address' || kind === 'web-address') {
+          if (value.trim() !== '' && !emailAddress(value, kind === 'link-address')) {
+            const allowed = kind === 'link-address' ? 'an absolute HTTP or HTTPS URL, or a mailto address with a recipient' : 'an absolute HTTP or HTTPS URL';
+            add('unsafe_url', path, `Use ${allowed}.`);
+          }
+        } else if (((kind === 'prose' || kind === 'list-items') && HTML_MARKUP.test(value)) || (kind === 'html' && value.trim() !== '')) {
           add('raw_html', path, 'Replace raw HTML with PortableDoc blocks or mark it as code.');
         }
       }
       continue;
     }
 
-    const { type } = value;
-    const blockDepth = depth + Number(kind === 'blocks' && typeof type === 'string');
+    const type = typeof value.type === 'string' ? value.type : '';
+    const blockDepth = depth + Number(kind === 'blocks' && type !== '');
     if (blockDepth === MAX_BLOCK_DEPTH + 1 && depth === MAX_BLOCK_DEPTH) {
       add('nesting_too_deep', path, `Keep email content within ${MAX_BLOCK_DEPTH} levels of blocks.`);
     }
@@ -122,6 +153,7 @@ export function auditEmail(doc) {
 
     if (type === 'image' || (kind === 'blocks' && !type && Object.hasOwn(value, 'src'))) {
       if (!visible(value.alt)) add('missing_image_alt', `${path}/alt`, 'Give the image visible alternative text.');
+      if (!visible(value.src)) add('missing_image_src', `${path}/src`, 'Give the image an absolute HTTP or HTTPS URL.');
       for (const field of ['width', 'height']) {
         if (!Number.isSafeInteger(value[field]) || value[field] <= 0) {
           add('missing_image_dimensions', `${path}/${field}`, `Give the image a positive integer ${field} in pixels.`);
@@ -145,15 +177,19 @@ export function auditEmail(doc) {
       });
     }
 
-    const literal = type === 'code' || marks.some((mark) => markIs(mark, 'code'));
+    const literal = type === 'code' || type === 'code-tabs' || marks.some((mark) => markIs(mark, 'code'));
     for (const name of Object.keys(value).sort().reverse()) {
       if (name === 'meta') continue;
       const field = value[name];
       let child = childKind(value, name, kind);
-      if (typeof field === 'string' && ADDRESS_FIELDS.has(name)) child = 'address';
+      if (typeof field === 'string' && ADDRESS_FIELDS.has(name)) {
+        const allowMailto = name === 'href' || (name === 'url' && type !== 'embed');
+        child = allowMailto ? 'link-address' : 'web-address';
+      }
       if (typeof field === 'string' && (name === 'html' || name === 'rawHtml')) child = 'html';
       if ((literal || raw) && (child === 'prose' || child === 'html')) continue;
-      pending.push({ value: field, path: pointer(path, name), depth: blockDepth, kind: child, key: name });
+      if (kind === 'code-tabs' && (name === 'value' || name === 'code' || name === 'content' || name === 'text')) continue;
+      pending.push({ value: field, path: pointer(path, name), depth: blockDepth, kind: child });
     }
   }
   return { ok: issues.length === 0, surface: 'email', stage: 'safe-checkpoint', issues };

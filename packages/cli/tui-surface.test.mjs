@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_DEPTH } from '@portable-doc/validate';
-import { analyzeTuiSurface } from './tui-surface.js';
+import { analyzeTuiSurface } from '@portable-doc/cli/tui-surface';
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, title) => ({ type: 'heading', level, content: [text(title)] });
@@ -95,6 +95,19 @@ test('checks heading levels across containers and allows a fragment to start bel
   ]);
 });
 
+test('reads leaf substitutions in mark order and honors authored line breaks', () => {
+  const tagged = { type: 'text', text: 'original', marks: ['strong', { type: 'tag', attrs: { name: 'tides' } }] };
+  const aliased = { type: 'text', value: 'original', marks: [{ type: 'wikilink', alias: 'Weather' }, { type: 'tag', name: 'ignored' }] };
+  const unaliased = { type: 'text', value: 'Map', marks: [{ type: 'wikilink' }, { type: 'tag', name: 'ignored' }] };
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'heading', content: [tagged, { type: 'break' }, aliased, ' ', unaliased] },
+    { type: 'callout', content: [text('x'.repeat(70)), { type: 'break' }, text('y'.repeat(70))] },
+  ]);
+  assert.equal(stage1.headings[0].text, '#tides Weather Map');
+  assert.equal(find(stage1.viewports[0], '/blocks/1').naturalCells, 70);
+  assert.equal(stage1.ok, true);
+});
+
 test('budgets tables, literal code, callout prose and nested callout insets at each width', () => {
   const { stage1 } = analyzeTuiSurface([
     { type: 'table', head: ['Name', 'Details'], rows: [['Item', 'word '.repeat(20)]] },
@@ -128,13 +141,18 @@ test('counts terminal cells for wide and combining graphemes, code tabs and esca
   const { stage1 } = analyzeTuiSurface([
     { type: 'code', code: `界e\u0301👨‍👩‍👧‍👦\t${'a'.repeat(68)}` },
     { type: 'code', content: [text(`${'a'.repeat(71)}\x1b`)] },
-    { type: 'code-tabs', tabs: [{ value: '🇳🇴' }, { code: '1️⃣' }] },
+    { type: 'code-tabs', tabs: [
+      { value: '🇳🇴', content: 'ignored' }, { code: '1️⃣' },
+      { value: '', content: [text('🏔️'), { type: 'break' }, text('map')] },
+      { code: '', text: 'x'.repeat(77) },
+    ] },
     { type: 'callout', content: [text('漢'.repeat(40))] },
   ]);
   const compact = stage1.viewports[0];
   assert.deepEqual(compact.checks.map(({ path, naturalCells, minimumCells, status }) => [path, naturalCells, minimumCells, status]), [
     ['/blocks/0', 76, 76, 'fits'], ['/blocks/1', 77, 77, 'overflows'],
     ['/blocks/2/tabs/0', 2, 2, 'fits'], ['/blocks/2/tabs/1', 2, 2, 'fits'],
+    ['/blocks/2/tabs/2', 3, 3, 'fits'], ['/blocks/2/tabs/3', 77, 77, 'overflows'],
     ['/blocks/3', 80, 4, 'wraps'],
   ]);
 });
@@ -144,9 +162,10 @@ test('measures legacy table headers, sparse keyed rows and ragged rows', () => {
     { type: 'table', header: ['Key', 'Value'], rows: [[1, 'yes'], ['solo']] },
     { type: 'table', columns: [{ key: 'a', label: 'A' }, { key: 'b', text: 'B' }, { key: 'c' }], rows: [{ b: 'large', c: 'end', ignored: 'x'.repeat(200) }] },
     { type: 'table', header: true, rows: [['Col', 'Label'], { cells: ['x', 'y', 'extra'] }] },
+    { type: 'table', columns: ['Col A', 'Col B'], rows: [['a']] },
   ]);
   assert.equal(stage1.ok, true);
-  assert.deepEqual(stage1.viewports[0].checks.map(({ columnCount, naturalCells }) => [columnCount, naturalCells]), [[2, 16], [3, 19], [3, 23]]);
+  assert.deepEqual(stage1.viewports[0].checks.map(({ columnCount, naturalCells }) => [columnCount, naturalCells]), [[2, 16], [3, 19], [3, 23], [2, 17]]);
 });
 
 test('keeps image alt available and distinguishes missing alt, decoration and overflow', () => {
