@@ -161,7 +161,7 @@ test('empty or over-budget ignore, predeploy and header lists emit no dangling s
   ]);
 
   const cutPredeploy = JSON.stringify({ functions: [{ source: 'fn', predeploy: Array.from({ length: 50 }, (_, i) => `cmd-${i}`) }] });
-  const preRes = fromFirebase(cutPredeploy, { budget: cutPredeploy.length + 700 });
+  const preRes = fromFirebase(cutPredeploy, { budget: cutPredeploy.length + 2500 });
   assert.ok(validate(preRes.doc).ok);
   assert.equal(preRes.notices.at(-1)?.code, 'import_work_spent');
   const preTable = preRes.doc.blocks.find((b) => b.type === 'table');
@@ -176,7 +176,7 @@ test('empty or over-budget ignore, predeploy and header lists emit no dangling s
       headers: [{ source: '**', headers: Array.from({ length: 50 }, (_, i) => ({ key: `X-H-${i}`, value: `v${i}` })) }],
     },
   });
-  const hdrRes = fromFirebase(cutHeaders, { budget: cutHeaders.length + 700 });
+  const hdrRes = fromFirebase(cutHeaders, { budget: cutHeaders.length + 3400 });
   assert.ok(validate(hdrRes.doc).ok);
   assert.equal(hdrRes.notices.at(-1)?.code, 'import_work_spent');
   const hdrTable = hdrRes.doc.blocks.find((b) => b.type === 'table');
@@ -258,7 +258,7 @@ test('function and Cloud Run rewrites preserve top-level region and never emit e
   const tight = JSON.stringify({
     hosting: { rewrites: [{ source: '/a', function: 'api', region: 'r'.repeat(400) }] },
   });
-  const over = fromFirebase(tight, { budget: tight.length + 340 });
+  const over = fromFirebase(tight, { budget: tight.length + 2300 });
   assert.ok(validate(over.doc).ok);
   assert.equal(over.notices.at(-1)?.code, 'import_work_spent');
   const overTable = over.doc.blocks.find((b) => b.type === 'table');
@@ -288,4 +288,95 @@ test('the format file reads its sample as import, convert, MCP and the playgroun
     ['Service | Port', 'hosting | 5000'],
   ]);
   assert.equal(formatOf('firebase.json', format.sample)?.id, 'firebase');
+});
+
+test('root detection rejects truncated JSON and block comments containing firebase keys', () => {
+  const truncatedKey = JSON.stringify({ hosting: { ignore: ['x'.repeat(16_384)] }, name: 'unrelated' });
+  const truncatedBetween = JSON.stringify({ hosting: { rewrites: Array(500).fill({ source: '/a', destination: '/b' }) }, name: 'unrelated' });
+  const truncatedBlockComment = `{ /* "hosting": {} ${'a'.repeat(16_384)} */ }`;
+  const hiddenKeyComment = `{"hosting": {}, /* ${'a'.repeat(16_384)} */ "name": "unrelated"}`;
+  const NOT = [
+    truncatedKey,
+    truncatedBetween,
+    truncatedBlockComment,
+    hiddenKeyComment,
+    '/* { "hosting": {}',
+    '{ /* "hosting": {}',
+    '{ /* "hosting": {} */ }',
+    '{"hosting": {}} {"name": "unrelated"}',
+    '{"hosting": {}]',
+  ];
+  for (const text of NOT) {
+    assert.equal(firebaseRoot(text), false, text.slice(0, 80));
+    assert.notEqual(formatOf('other.json', text)?.id, 'firebase', text.slice(0, 80));
+  }
+  const okWithComments = '{ /* note */ "hosting": { "public": "dist" } } // end\n';
+  assert.equal(firebaseRoot(okWithComments), true);
+  assert.equal(formatOf('firebase.json', okWithComments)?.id, 'firebase');
+});
+
+test('default budget cuts 110,000 hosting sites, firestore rules, rewrites or ignores well below six figures while passing normal configs', () => {
+  const sitesRes = underBudget(1000, () => fromFirebase(JSON.stringify({ hosting: Array(110_000).fill({}) })));
+  assert.ok(validate(sitesRes.doc).ok);
+  assert.equal(sitesRes.notices.at(-1)?.code, 'import_work_spent');
+  assert.ok(sitesRes.doc.blocks.length < 50_000, `expected < 50,000 blocks, got ${sitesRes.doc.blocks.length}`);
+
+  const rulesRes = underBudget(1000, () => fromFirebase(JSON.stringify({ firestore: Array(110_000).fill({ rules: 'a' }) })));
+  assert.ok(validate(rulesRes.doc).ok);
+  assert.equal(rulesRes.notices.at(-1)?.code, 'import_work_spent');
+  const rulesList = rulesRes.doc.blocks.find((b) => b.type === 'list');
+  assert.ok(rulesList);
+  assert.ok(rulesList.items.length < 50_000, `expected < 50,000 list items, got ${rulesList.items.length}`);
+
+  const rewritesRes = underBudget(1000, () => fromFirebase(JSON.stringify({ hosting: { rewrites: Array(110_000).fill({}) } })));
+  assert.ok(validate(rewritesRes.doc).ok);
+  assert.equal(rewritesRes.notices.at(-1)?.code, 'import_work_spent');
+  const rewritesTable = rewritesRes.doc.blocks.find((b) => b.type === 'table');
+  assert.ok(rewritesTable);
+  assert.ok(rewritesTable.rows.length < 50_000, `expected < 50,000 rewrite rows, got ${rewritesTable.rows.length}`);
+
+  const ignoreRes = underBudget(1000, () => fromFirebase(JSON.stringify({ hosting: { ignore: Array(110_000).fill('a') } })));
+  assert.ok(validate(ignoreRes.doc).ok);
+  assert.equal(ignoreRes.notices.at(-1)?.code, 'import_work_spent');
+  const ignoreTable = ignoreRes.doc.blocks.find((b) => b.type === 'table');
+  const ignoreCodes = ignoreTable ? ignoreTable.rows[0][1].filter((n) => n.type === 'code').length : 0;
+  assert.ok(ignoreCodes < 50_000, `expected < 50,000 ignore entries, got ${ignoreCodes}`);
+
+  const headersRes = underBudget(1000, () => fromFirebase(JSON.stringify({ hosting: { headers: [{ source: '**', headers: Array(110_000).fill({ key: 'X', value: '1' }) }] } })));
+  assert.ok(validate(headersRes.doc).ok);
+  assert.equal(headersRes.notices.at(-1)?.code, 'import_work_spent');
+  const headersTable = headersRes.doc.blocks.find((b) => b.type === 'table');
+  const headerCodes = headersTable ? headersTable.rows[0][1].filter((n) => n.type === 'code').length : 0;
+  assert.ok(headerCodes < 50_000, `expected < 50,000 header entries, got ${headerCodes}`);
+
+  // A large but realistic Firebase config still imports completely without notices.
+  const realistic = JSON.stringify({
+    hosting: Array.from({ length: 10 }, (_, s) => ({
+      target: `site-${s}`,
+      public: `dist/site-${s}`,
+      cleanUrls: true,
+      ignore: ['firebase.json', '**/.*', '**/node_modules/**'],
+      redirects: Array.from({ length: 10 }, (_, i) => ({ source: `/old-${i}`, destination: `/new-${i}`, type: 301 })),
+      rewrites: Array.from({ length: 20 }, (_, i) => ({ source: `/api/${i}/**`, function: `fn${i}` })),
+      headers: [{ source: '**/*.js', headers: [{ key: 'Cache-Control', value: 'max-age=3600' }] }],
+    })),
+    functions: Array.from({ length: 10 }, (_, i) => ({ source: `fn-${i}`, codebase: `cb-${i}`, runtime: 'nodejs20', predeploy: ['npm run lint', 'npm run build'] })),
+    firestore: Array.from({ length: 10 }, (_, i) => ({ database: `db-${i}`, rules: `firestore-${i}.rules`, indexes: `firestore-${i}.indexes.json` })),
+    emulators: { auth: { port: 9099 }, firestore: { port: 8080 }, hosting: { port: 5000 }, functions: { port: 5001 } },
+  });
+  const normalRes = fromFirebase(realistic);
+  assert.deepEqual(normalRes.notices, []);
+  assert.ok(validate(normalRes.doc).ok);
+});
+
+test('pre-parse budget rejection counts newlines in O(1) extra memory without splitting the input', () => {
+  const huge = `{"hosting":[\n${'{},\n'.repeat(4_100_000)}{}]}`;
+  const before = process.memoryUsage().heapUsed;
+  const { doc, notices } = underBudget(1000, () => fromFirebase(huge));
+  const delta = process.memoryUsage().heapUsed - before;
+  assert.ok(validate(doc).ok);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].code, 'import_work_spent');
+  assert.equal(notices[0].lines, 4_100_002);
+  assert.ok(delta < 20 * 1024 * 1024, `expected < 20 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
 });
