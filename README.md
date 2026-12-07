@@ -6,9 +6,9 @@ One cell per golden per renderer, drawn from [`conformance/`](conformance/); eve
 
 ## Vision
 
-One document format for every Barkpark app. A Paper, a Barkdown note or a Barkever note is written once and reads and edits the same everywhere: Barkpark Studio, the web, Barkdown, Barkever, barkpark-studio and the phone.
+One Universal Block format for every Barkpark surface — authored natively as **Web** in [Agility Editor](https://github.com/FRIKKern/agility-editor), and transcending gracefully across **Tier 1 (Web · Email · TUI)** and **Tier 2 (Markdown with selective SVGs · PDF / Print · Word · EPUB)** via a **Safe Checkpoint → Creative Endeavour** translation contract with zero esoteric format bloat ([0016](docs/decisions/0016-surface-focus-and-graceful-translation.md)).
 
-Today the format's rules live inside [Barkpark](https://github.com/FRIKKern/barkpark) and are rendered in eight places that drift apart. This repo becomes their one home: the spec, the goldens every renderer must pass, the edit ops, the editor and the JS renderers. They move here one reward at a time, with no downtime ([0001](docs/decisions/0001-one-home.md)).
+This repo is the format's one home: spec, stamped goldens, edit ops, editor, and JS renderers moving out of [Barkpark](https://github.com/FRIKKern/barkpark) one reward at a time with zero downtime ([0001](docs/decisions/0001-one-home.md)).
 
 ![Today: eight renderers drift apart inside Barkpark and three apps. Target: portable-doc holds spec, goldens, ops, editor and packages; every app pins a version and passes the goldens](docs/images/today-vs-target.svg)
 
