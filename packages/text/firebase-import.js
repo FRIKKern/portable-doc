@@ -15,19 +15,19 @@
 
 import { hideSecrets } from './composer-import.js';
 import { importMeta } from './import-meta.js';
-import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { CELL_WORK, IMPORT_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
 import { stripJsonc } from './renovate-import.js';
 import { safeUrl } from './util.js';
 
-const ROOT_BYTES = 16_384;
 // Work charged per emitted block or list/rule item (8 table cells, matching sibling importers).
 const BLOCK_WORK = 8 * CELL_WORK;
 const ITEM_WORK = 8 * CELL_WORK;
-const SPACE = new Set([' ', '\t', '\n', '\r']);
 // The top-level keys of a firebase.json; a .json is one only when every top key is one of these and a service is there.
 const KEYS = new Set(['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig', 'extensions', 'dataconnect', 'apphosting']);
-const SERVICES = ['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators'];
+let MAX_KEY_LEN = 0;
+for (const k of KEYS) MAX_KEY_LEN = Math.max(MAX_KEY_LEN, k.length);
+const SERVICES = new Set(['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators']);
 const SHOWN = ['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig'];
 const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])/i;
 const HIDDEN = '(hidden)';
@@ -45,44 +45,166 @@ function countLines(s) {
   return n;
 }
 
-/** True when the first 16 kB of `text` hold a complete JSON(C) object whose top keys are all firebase.json keys, hosting, functions, firestore, database, storage or emulators among them. */
-export function firebaseRoot(text) {
-  const s = stripJsonc(str(text).slice(0, ROOT_BYTES));
-  if (s === null || !/^\uFEFF?\s*\{/.test(s)) return false;
-  const stack = [];
-  let closed = false;
-  let service = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (closed) {
-      if (!SPACE.has(c)) return false;
-      continue;
-    }
-    if (c === '"') {
-      let j = i + 1;
-      while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1;
-      if (j >= s.length) return false;
-      if (stack.length === 1) {
-        let k = j + 1;
-        while (k < s.length && SPACE.has(s[k])) k++;
-        if (s[k] === ':') {
-          const key = s.slice(i + 1, j);
-          if (!KEYS.has(key)) return false;
-          service ||= SERVICES.includes(key);
-        }
+// Skip JSON whitespace and JSONC // or /* ... */ comments inline without copying; -1 on an unclosed /* comment.
+function skipSpaceAndComments(s, i, len) {
+  while (i < len) {
+    const ch = s.charCodeAt(i);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
+      i++;
+    } else if (ch === 47) {
+      const next = s.charCodeAt(i + 1);
+      if (next === 47) {
+        const nl = s.indexOf('\n', i + 2);
+        i = nl === -1 ? len : nl + 1;
+      } else if (next === 42) {
+        const end = s.indexOf('*/', i + 2);
+        if (end === -1) return -1;
+        i = end + 2;
+      } else {
+        return i;
       }
-      i = j;
-    } else if (c === '{') {
-      stack.push('}');
-    } else if (c === '[') {
-      if (!stack.length) return false;
-      stack.push(']');
-    } else if (c === '}' || c === ']') {
-      if (stack.pop() !== c) return false;
-      if (!stack.length) closed = true;
+    } else {
+      return i;
     }
   }
-  return closed && service;
+  return i;
+}
+
+// End index of a JSON string starting at opening quote `i`, or -1 when unterminated or containing raw control chars.
+function scanString(s, i, len) {
+  for (let j = i + 1; j < len; ) {
+    const ch = s.charCodeAt(j);
+    if (ch === 34) return j;
+    if (ch === 92) {
+      if (j + 1 >= len || s.charCodeAt(j + 1) < 32) return -1;
+      j += 2;
+    } else if (ch < 32) {
+      return -1;
+    } else {
+      j += 1;
+    }
+  }
+  return -1;
+}
+
+// Skip a nested JSONC object or array starting at `i` ({ or [), checking bracket balance and comments inline; -1 on error.
+function scanNested(s, i, len) {
+  let low = 0;
+  let high = null;
+  let depth = 0;
+  const push = (isArray) => {
+    if (depth + 3 > len - i) return false;
+    if (depth < 32) {
+      if (isArray) low |= 1 << depth;
+      else low &= ~(1 << depth);
+    } else {
+      high ??= [];
+      const idx = (depth - 32) >>> 5;
+      const bit = 1 << ((depth - 32) & 31);
+      if (isArray) high[idx] = (high[idx] ?? 0) | bit;
+      else high[idx] = (high[idx] ?? 0) & ~bit;
+    }
+    depth++;
+    return true;
+  };
+  const pop = (isArray) => {
+    if (depth === 0) return false;
+    depth--;
+    const got = depth < 32
+      ? Boolean(low & (1 << depth))
+      : Boolean((high[(depth - 32) >>> 5] ?? 0) & (1 << ((depth - 32) & 31)));
+    return got === isArray;
+  };
+  while (i < len) {
+    const ch = s.charCodeAt(i);
+    if (ch === 34) {
+      const end = scanString(s, i, len);
+      if (end === -1) return -1;
+      i = end + 1;
+    } else if (ch === 47) {
+      const next = s.charCodeAt(i + 1);
+      if (next === 47) {
+        const nl = s.indexOf('\n', i + 2);
+        i = nl === -1 ? len : nl + 1;
+      } else if (next === 42) {
+        const end = s.indexOf('*/', i + 2);
+        if (end === -1) return -1;
+        i = end + 2;
+      } else {
+        return -1;
+      }
+    } else if (ch === 123 || ch === 91) {
+      if (!push(ch === 91)) return -1;
+      i++;
+    } else if (ch === 125 || ch === 93) {
+      if (!pop(ch === 93)) return -1;
+      i++;
+      if (depth === 0) return i;
+    } else {
+      i++;
+    }
+  }
+  return -1;
+}
+
+/** True when `text` (within the import budget) holds a complete JSON(C) object whose top keys are all firebase.json keys, hosting, functions, firestore, database, storage or emulators among them. */
+export function firebaseRoot(text) {
+  const s = str(text);
+  const len = s.length;
+  let i = s.charCodeAt(0) === 0xfeff ? 1 : 0;
+  if (len - i === 0 || len - i > IMPORT_WORK.budget) return false;
+  i = skipSpaceAndComments(s, i, len);
+  if (i < 0 || i >= len || s.charCodeAt(i) !== 123) return false;
+  i++;
+  let service = false;
+  for (;;) {
+    i = skipSpaceAndComments(s, i, len);
+    if (i < 0 || i >= len) return false;
+    const ch = s.charCodeAt(i);
+    if (ch === 125) {
+      i = skipSpaceAndComments(s, i + 1, len);
+      return i === len && service;
+    }
+    if (ch !== 34) return false;
+    const end = scanString(s, i, len);
+    if (end === -1 || end - i - 1 > MAX_KEY_LEN) return false;
+    const key = s.slice(i + 1, end);
+    if (!KEYS.has(key)) return false;
+    service ||= SERVICES.has(key);
+    i = skipSpaceAndComments(s, end + 1, len);
+    if (i < 0 || i >= len || s.charCodeAt(i) !== 58) return false;
+    i = skipSpaceAndComments(s, i + 1, len);
+    if (i < 0 || i >= len) return false;
+    const v = s.charCodeAt(i);
+    if (v === 123 || v === 91) {
+      i = scanNested(s, i, len);
+      if (i === -1) return false;
+    } else if (v === 34) {
+      const strEnd = scanString(s, i, len);
+      if (strEnd === -1) return false;
+      i = strEnd + 1;
+    } else if (v === 116 && s.startsWith('true', i)) {
+      i += 4;
+    } else if (v === 102 && s.startsWith('false', i)) {
+      i += 5;
+    } else if (v === 110 && s.startsWith('null', i)) {
+      i += 4;
+    } else if (v === 45 || (v >= 48 && v <= 57)) {
+      i++;
+      while (i < len) {
+        const d = s.charCodeAt(i);
+        if ((d >= 48 && d <= 57) || d === 46 || d === 101 || d === 69 || d === 43 || d === 45) i++;
+        else break;
+      }
+    } else {
+      return false;
+    }
+    i = skipSpaceAndComments(s, i, len);
+    if (i < 0 || i >= len) return false;
+    const sep = s.charCodeAt(i);
+    if (sep === 44) i++;
+    else if (sep !== 125) return false;
+  }
 }
 
 /**

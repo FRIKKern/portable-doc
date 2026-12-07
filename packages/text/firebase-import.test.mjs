@@ -315,6 +315,57 @@ test('root detection rejects truncated JSON and block comments containing fireba
   assert.equal(formatOf('firebase.json', okWithComments)?.id, 'firebase');
 });
 
+test('large (>16 KiB) valid firebase.json detects and imports cleanly as firebase.json or other.json, while multi-MB non-firebase and over-budget inputs stay rejected in O(1) extra memory', () => {
+  const largeConfig = JSON.stringify({
+    hosting: Array.from({ length: 4 }, (_, t) => ({
+      target: `site-${t + 1}`,
+      public: `dist/site-${t + 1}`,
+      rewrites: Array.from({ length: 100 }, (_, r) => ({
+        source: `/api/v1/target-${t + 1}/route-${String(r).padStart(3, '0')}`,
+        destination: `/app/target-${t + 1}/index.html`,
+      })),
+    })),
+  }, null, 2);
+  assert.ok(largeConfig.length > 37_000, `expected >37 KiB, got ${largeConfig.length}`);
+  assert.equal(firebaseRoot(largeConfig), true);
+
+  for (const name of ['firebase.json', 'other.json']) {
+    assert.equal(formatOf(name, largeConfig)?.id, 'firebase', name);
+    const { doc, notices } = importText(name, largeConfig);
+    assert.deepEqual(notices, [], name);
+    assert.ok(validate(doc).ok, name);
+    assert.equal(doc.title, name);
+    assert.equal(doc.blocks.filter((b) => b.type === 'heading').length, 8, name);
+  }
+
+  // Large (>16 KiB) JSONC with inline comments and trailing commas also detects cleanly.
+  const largeJsonc = `// large firebase config\n{\n  /* four targets */\n  "hosting" /* key comment */ : ${largeConfig.slice(largeConfig.indexOf('['), largeConfig.lastIndexOf(']') + 1)},\n} // trailing\n`;
+  assert.ok(largeJsonc.length > 37_000, `expected >37 KiB, got ${largeJsonc.length}`);
+  assert.equal(firebaseRoot(largeJsonc), true);
+  assert.equal(formatOf('other.json', largeJsonc)?.id, 'firebase');
+
+  // Deep nesting (>32 levels) checks bracket matching accurately.
+  const deepValid = `{"hosting":${'[{"a":'.repeat(20)}1${'}]'.repeat(20)}}`;
+  const deepMismatch = `{"hosting":${'[{"a":'.repeat(20)}1${']}'.repeat(20)}}`;
+  assert.equal(firebaseRoot(deepValid), true);
+  assert.equal(firebaseRoot(deepMismatch), false);
+  assert.equal(firebaseRoot('{"hosting": {/*/*/}}'), true);
+  assert.equal(firebaseRoot('{"hosting": {/*/}}'), false);
+  assert.equal(firebaseRoot('{"hosting": {}} /* open'), false);
+
+  // Multi-MB non-firebase config (disallowed key after >8 MB value) and over-budget (>16 MB) inputs stay fast and O(1) extra memory.
+  const multiMbInvalid = `{"hosting":{"ignore":["${'x'.repeat(8_000_000)}"]},"name":"unrelated"}`;
+  const overBudget = `{"hosting":{"ignore":["${'x'.repeat(16_000_050)}"]}}`;
+  // Flatten V8 ConsStrings before measuring so heap delta reflects only firebaseRoot's own allocations.
+  assert.equal(multiMbInvalid.charCodeAt(0), 123);
+  assert.equal(overBudget.charCodeAt(0), 123);
+  const before = process.memoryUsage().heapUsed;
+  assert.equal(underBudget(500, () => firebaseRoot(multiMbInvalid)), false);
+  assert.equal(underBudget(100, () => firebaseRoot(overBudget)), false);
+  const delta = process.memoryUsage().heapUsed - before;
+  assert.ok(delta < 4 * 1024 * 1024, `expected < 4 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
+});
+
 test('default budget cuts 110,000 hosting sites, firestore rules, rewrites or ignores well below six figures while passing normal configs', () => {
   const sitesRes = underBudget(1000, () => fromFirebase(JSON.stringify({ hosting: Array(110_000).fill({}) })));
   assert.ok(validate(sitesRes.doc).ok);
