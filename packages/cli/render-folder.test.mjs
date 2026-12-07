@@ -535,22 +535,22 @@ test('render of a folder refuses overwriting --css stylesheet or loaded portable
   assert.equal(fs.readFileSync(cssFile, 'utf8'), 'body { color: navy; }\n', 'must not overwrite --css file');
   assert.equal(fs.existsSync(path.join(work, 'out', 'b.html')), false, 'must write zero files before rejecting');
 
-  // Loaded portable-doc.json config in working directory is also protected against overwrite on case-folding disks.
+  // Loaded portable-doc.json config in working directory is also protected against overwrite before writing.
   const workCfg = path.join(tmp, 'p2-config-overwrite');
+  fs.mkdirSync(path.join(workCfg, '.git'), { recursive: true });
   fs.mkdirSync(path.join(workCfg, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(workCfg, 'out'), { recursive: true });
   const cfgText = JSON.stringify({ exclude: [] });
   fs.writeFileSync(path.join(workCfg, 'portable-doc.json'), cfgText);
+  fs.linkSync(path.join(workCfg, 'portable-doc.json'), path.join(workCfg, 'out', 'b.md'));
   fs.writeFileSync(path.join(workCfg, 'docs', 'a.json'), doc('Doc A', 'First.'));
-  const diskFoldsCase = fs.existsSync(path.join(workCfg, 'PORTABLE-DOC.JSON')) && fs.statSync(path.join(workCfg, 'PORTABLE-DOC.JSON')).ino === fs.statSync(path.join(workCfg, 'portable-doc.json')).ino;
-  if (diskFoldsCase) {
-    fs.writeFileSync(path.join(workCfg, 'docs', 'Portable-Doc.json'), doc('Config Twin', 'Should not overwrite config.'));
-    const rCfg = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', '.', '--format', 'pandoc-json'], { cwd: workCfg, encoding: 'utf8' });
-    assert.equal(rCfg.status, 2, rCfg.stderr);
-    assert.match(rCfg.stderr, /-o would overwrite an input file/);
-    assert.equal(rCfg.stdout, '');
-    assert.equal(fs.readFileSync(path.join(workCfg, 'portable-doc.json'), 'utf8'), cfgText);
-    assert.equal(fs.existsSync(path.join(workCfg, 'a.json')), false);
-  }
+  fs.writeFileSync(path.join(workCfg, 'docs', 'b.json'), doc('Doc B', 'Second.'));
+  const rCfg = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: workCfg, encoding: 'utf8' });
+  assert.equal(rCfg.status, 2, rCfg.stderr);
+  assert.match(rCfg.stderr, /-o would overwrite an input file/);
+  assert.equal(rCfg.stdout, '');
+  assert.equal(fs.readFileSync(path.join(workCfg, 'portable-doc.json'), 'utf8'), cfgText);
+  assert.equal(fs.existsSync(path.join(workCfg, 'out', 'a.md')), false);
 });
 
 test('render of a folder refuses overwriting shared config files loaded via extends before writing', () => {
@@ -615,4 +615,138 @@ test('render of a folder allows distinct non-ASCII names (ı.json and i.json) wi
   assert.equal(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(path.join(work, 'out', '\u0131.md'), 'utf8'), /Dotless content\./);
   assert.match(fs.readFileSync(path.join(work, 'out', 'i.md'), 'utf8'), /ASCII i content\./);
+});
+
+test('render of a folder protects lint.terms (local, layered, extended), lint.dictionaries, and extended references', () => {
+  // Exact repro: portable-doc.json extends settings/shared.json whose lint.terms points to ../out/z.md.
+  const extWork = path.join(tmp, 'p2-terms-extends');
+  fs.mkdirSync(path.join(extWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(extWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(extWork, 'settings'), { recursive: true });
+  fs.mkdirSync(path.join(extWork, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(extWork, 'portable-doc.json'), JSON.stringify({ extends: 'settings/shared.json' }));
+  fs.writeFileSync(path.join(extWork, 'settings', 'shared.json'), JSON.stringify({ lint: { terms: '../out/z.md' } }));
+  fs.writeFileSync(path.join(extWork, 'out', 'z.md'), '{"e-mail":"email"}\n');
+  fs.writeFileSync(path.join(extWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(extWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+  const rExt = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: extWork, encoding: 'utf8' });
+  assert.equal(rExt.status, 2, rExt.stderr);
+  assert.match(rExt.stderr, /-o would overwrite an input file/);
+  assert.equal(rExt.stdout, '');
+  assert.equal(fs.readFileSync(path.join(extWork, 'out', 'z.md'), 'utf8'), '{"e-mail":"email"}\n');
+  assert.equal(fs.existsSync(path.join(extWork, 'out', '0.md')), false);
+
+  // Local lint.terms in portable-doc.json.
+  const localWork = path.join(tmp, 'p2-terms-local');
+  fs.mkdirSync(path.join(localWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(localWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(localWork, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(localWork, 'portable-doc.json'), JSON.stringify({ lint: { terms: 'out/z.md' } }));
+  fs.writeFileSync(path.join(localWork, 'out', 'z.md'), '{"e-mail":"email"}\n');
+  fs.writeFileSync(path.join(localWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(localWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+  const rLocal = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: localWork, encoding: 'utf8' });
+  assert.equal(rLocal.status, 2, rLocal.stderr);
+  assert.match(rLocal.stderr, /-o would overwrite an input file/);
+  assert.equal(rLocal.stdout, '');
+  assert.equal(fs.readFileSync(path.join(localWork, 'out', 'z.md'), 'utf8'), '{"e-mail":"email"}\n');
+  assert.equal(fs.existsSync(path.join(localWork, 'out', '0.md')), false);
+
+  // Layered parent config lint.terms with a child portable-doc.json in docs/.
+  const layerWork = path.join(tmp, 'p2-terms-layered');
+  fs.mkdirSync(path.join(layerWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(layerWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(layerWork, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(layerWork, 'portable-doc.json'), JSON.stringify({ lint: { terms: 'out/z.md' } }));
+  fs.writeFileSync(path.join(layerWork, 'docs', 'portable-doc.json'), '{}\n');
+  fs.writeFileSync(path.join(layerWork, 'out', 'z.md'), '{"e-mail":"email"}\n');
+  fs.writeFileSync(path.join(layerWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(layerWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+  const rLayer = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: layerWork, encoding: 'utf8' });
+  assert.equal(rLayer.status, 2, rLayer.stderr);
+  assert.match(rLayer.stderr, /-o would overwrite an input file/);
+  assert.equal(rLayer.stdout, '');
+  assert.equal(fs.readFileSync(path.join(layerWork, 'out', 'z.md'), 'utf8'), '{"e-mail":"email"}\n');
+  assert.equal(fs.existsSync(path.join(layerWork, 'out', '0.md')), false);
+
+  // Sibling config sweep: lint.dictionaries file protected before any write.
+  const dictWork = path.join(tmp, 'p2-dict-config');
+  fs.mkdirSync(path.join(dictWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(dictWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(dictWork, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(dictWork, 'portable-doc.json'), JSON.stringify({ lint: { dictionaries: ['out/z.md'] } }));
+  fs.writeFileSync(path.join(dictWork, 'out', 'z.md'), 'harbour\ntide\n');
+  fs.writeFileSync(path.join(dictWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(dictWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+  const rDict = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: dictWork, encoding: 'utf8' });
+  assert.equal(rDict.status, 2, rDict.stderr);
+  assert.match(rDict.stderr, /-o would overwrite an input file/);
+  assert.equal(rDict.stdout, '');
+  assert.equal(fs.readFileSync(path.join(dictWork, 'out', 'z.md'), 'utf8'), 'harbour\ntide\n');
+  assert.equal(fs.existsSync(path.join(dictWork, 'out', '0.md')), false);
+
+  // Sibling config sweep: references file declared in extended config protected before any write.
+  const refWork = path.join(tmp, 'p2-refs-extends');
+  fs.mkdirSync(path.join(refWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(refWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(refWork, 'settings'), { recursive: true });
+  fs.mkdirSync(path.join(refWork, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(refWork, 'portable-doc.json'), JSON.stringify({ extends: 'settings/shared.json' }));
+  fs.writeFileSync(path.join(refWork, 'settings', 'shared.json'), JSON.stringify({ references: '../out/z.md' }));
+  fs.writeFileSync(path.join(refWork, 'out', 'z.md'), '[]\n');
+  fs.writeFileSync(path.join(refWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(refWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+  const rRef = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: refWork, encoding: 'utf8' });
+  assert.equal(rRef.status, 2, rRef.stderr);
+  assert.match(rRef.stderr, /-o would overwrite an input file/);
+  assert.equal(rRef.stdout, '');
+  assert.equal(fs.readFileSync(path.join(refWork, 'out', 'z.md'), 'utf8'), '[]\n');
+  assert.equal(fs.existsSync(path.join(refWork, 'out', '0.md')), false);
+});
+
+test('render of a folder fails in preflight with zero writes on broken nested configs (extends, JSON, cycles, lint.terms)', () => {
+  // Exact repro: docs/zz-topic/portable-doc.json extends ../../out/z.md which extends missing.json.
+  const work = path.join(tmp, 'p2-broken-nested-extends');
+  fs.mkdirSync(path.join(work, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'docs', 'zz-topic'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+  fs.writeFileSync(path.join(work, 'docs', 'zz-topic', 'late.json'), doc('Late', 'Late.'));
+  fs.writeFileSync(path.join(work, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ extends: '../../out/z.md' }));
+  fs.writeFileSync(path.join(work, 'out', 'z.md'), '{"extends":"missing.json"}\n');
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /missing\.json/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(work, 'out', 'z.md'), 'utf8'), '{"extends":"missing.json"}\n', 'must not overwrite out/z.md before failing');
+  assert.equal(fs.existsSync(path.join(work, 'out', 'zz-topic')), false);
+
+  // Invalid JSON, cyclic extends, and missing lint.terms in nested portable-doc.json all fail before writing 0.md.
+  const brokenCases = [
+    ['invalid-json', (dir) => fs.writeFileSync(path.join(dir, 'docs', 'zz-topic', 'portable-doc.json'), '{ broken')],
+    ['cyclic-extends', (dir) => {
+      fs.writeFileSync(path.join(dir, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ extends: 'loop.json' }));
+      fs.writeFileSync(path.join(dir, 'docs', 'zz-topic', 'loop.json'), JSON.stringify({ extends: 'portable-doc.json' }));
+    }],
+    ['missing-terms', (dir) => fs.writeFileSync(path.join(dir, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ lint: { terms: 'missing-terms.json' } }))],
+  ];
+  for (const [label, setup] of brokenCases) {
+    const dir = path.join(tmp, `p2-broken-${label}`);
+    fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs', 'zz-topic'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'docs', '0.json'), doc('Zero', 'Zero.'));
+    fs.writeFileSync(path.join(dir, 'docs', 'zz-topic', 'late.json'), doc('Late', 'Late.'));
+    setup(dir);
+
+    const res = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(res.status, 2, `${label}: ${res.stderr}`);
+    assert.equal(res.stdout, '', `${label}: must write nothing`);
+    assert.equal(fs.existsSync(path.join(dir, 'out')), false, `${label}: must not create out/ before rejecting`);
+  }
 });

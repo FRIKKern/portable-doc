@@ -435,9 +435,7 @@ async function renderFolder(folder, opts, io) {
   if (opts.css !== undefined) recordFileIdentity(opts.css, inputPaths, inputIds);
   if (opts.references !== undefined) recordFileIdentity(opts.references, inputPaths, inputIds);
   if (opts.wikilinks !== undefined) {
-    try {
-      for (const file of jsonFiles(opts.wikilinks)) recordFileIdentity(file, inputPaths, inputIds);
-    } catch {}
+    for (const file of jsonFiles(opts.wikilinks)) recordFileIdentity(file, inputPaths, inputIds);
   }
   const checkedConfigDirs = new Set();
   const recordConfigsFrom = (dir) => {
@@ -445,14 +443,12 @@ async function renderFolder(folder, opts, io) {
     if (checkedConfigDirs.has(abs)) return;
     checkedConfigDirs.add(abs);
     for (const cfgFile of findConfigs(abs)) recordFileIdentity(cfgFile, inputPaths, inputIds);
-    try {
-      const loaded = readConfigSources(abs);
-      if (loaded) {
-        for (const cfgFile of loaded.files) recordFileIdentity(cfgFile, inputPaths, inputIds);
-        if (loaded.config?.file) recordFileIdentity(loaded.config.file, inputPaths, inputIds);
-        if (loaded.config?.references) recordFileIdentity(loaded.config.references, inputPaths, inputIds);
-      }
-    } catch {}
+    const loaded = readConfigSources(abs);
+    if (loaded) {
+      for (const cfgFile of loaded.files) recordFileIdentity(cfgFile, inputPaths, inputIds);
+      if (loaded.config?.file) recordFileIdentity(loaded.config.file, inputPaths, inputIds);
+      if (loaded.config?.references) recordFileIdentity(loaded.config.references, inputPaths, inputIds);
+    }
   };
   recordConfigsFrom(process.cwd());
   recordConfigsFrom(folder);

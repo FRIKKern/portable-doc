@@ -120,13 +120,16 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   // With no file, a --config-profile alone is the config, its paths from the folder it is read from.
   const real = file ? fs.realpathSync(file) : null;
   const dir = real ? path.dirname(real) : fs.existsSync(from) ? fs.realpathSync(from) : path.resolve(from);
-  const load = sharedConfig(repoRoot(dir), dir);
+  const files = new Set();
+  if (file) files.add(file);
+  if (real) files.add(real);
+  const load = sharedConfig(repoRoot(dir), dir, files);
   const base = profile === undefined ? null : Object.hasOwn(PROFILES, profile) ? { file: `profile:${profile}`, name: profile, data: PROFILES[profile].config } : load.read(givenFile('--config-profile', profile, ` is neither ${Object.keys(PROFILES).join(' nor ')} nor a file it can read`));
   // The files above the nearest layer under it, up to the git root or one saying "root": true; not under --config.
   const above = data?.root === true ? [] : found.slice(1);
   const merged = above.length ? layered(real, above, dir, load, base) : withSources(data, real, name, load, base);
   const layers = merged.layers ?? [];
-  const parsed = parseConfig(merged.data, name, file);
+  const parsed = parseConfig(merged.data, name, file, files);
   const sources = new Map([...merged.sources].map(([key, from]) => [key, from === real ? file : from]));
   const at = (p) => (p === null ? null : path.resolve(file ? path.dirname(file) : dir, p));
   for (const folder of parsed.versions?.folders ?? []) {
@@ -139,11 +142,11 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
     if (!stat?.isDirectory()) throw Object.assign(new UsageError(`${name}: versions.folders names ${shown(folder)}, which is not a folder`), { at: ['versions', 'folders'] });
   }
   const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }), layers };
-  const files = new Set();
-  if (file) files.add(file);
-  if (real) files.add(real);
-  for (const loadedFile of load.files) files.add(loadedFile);
   for (const src of sources.values()) if (typeof src === 'string' && !src.startsWith('profile:')) files.add(src);
+  if (config.references) files.add(config.references);
+  if (Array.isArray(config.lint?.dictionaries)) {
+    for (const d of config.lint.dictionaries) if (typeof d === 'string') files.add(path.resolve(config.dir, d));
+  }
   return { config, sources, files: [...files] };
 }
 
@@ -262,9 +265,8 @@ const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal'];
  * `root`, read and checked strictly. Nothing is fetched. Its paths come back from `dir` (the repo config's folder)
  * and its lint.terms as the words.
  */
-function sharedConfig(root, dir) {
+function sharedConfig(root, dir, files = new Set()) {
   const nameOf = (file) => shown(path.relative(process.cwd(), file) || file);
-  const files = new Set();
   const load = (value, from) => {
     const refuse = (why) => new UsageError(`${nameOf(from)}: extends ${shown(value)} ${why}`);
     if (path.isAbsolute(value) || /^[a-z][a-z\d+.-]*:/i.test(value)) throw refuse('must be "strict", "relaxed" or a path from this file\'s folder; nothing is fetched');
@@ -290,8 +292,13 @@ function sharedConfig(root, dir) {
     } catch (error) {
       throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
     }
-    const { lint } = parseConfig(data, name, real);
-    const moved = (p) => path.relative(dir, path.resolve(path.dirname(real), p)) || '.';
+    const { lint } = parseConfig(data, name, real, files);
+    const realDir = path.dirname(real);
+    if (typeof data.references === 'string') files.add(path.resolve(realDir, data.references));
+    if (Array.isArray(data.lint?.dictionaries)) {
+      for (const d of data.lint.dictionaries) if (typeof d === 'string') files.add(path.resolve(realDir, d));
+    }
+    const moved = (p) => path.relative(dir, path.resolve(realDir, p)) || '.';
     const out = { ...data };
     for (const key of PATH_KEYS) if (typeof out[key] === 'string') out[key] = moved(out[key]);
     if (out.lint?.terms !== undefined || out.lint?.dictionaries !== undefined) {
@@ -314,14 +321,20 @@ const UNREAD = { EOUTSIDE: 'it is not under the repo', ENOTFILE: 'it is not a pl
  * the repo by real path (no absolute path or ../ out of it, no symlink out, no FIFO or device), under MAX_TERMS_BYTES.
  * Throws an Error whose message says why in words; a file that is not JSON is named so without echoing it.
  */
-function termsFrom(file) {
+function termsFrom(file, seen = null) {
   const dir = realPath(path.dirname(file)) ?? path.dirname(file);
   return (terms) => {
+    const resolved = path.resolve(dir, terms);
     let text;
     try {
-      text = readInside(repoRoot(dir), path.resolve(dir, terms), { encoding: 'utf8', max: MAX_TERMS_BYTES });
+      text = readInside(repoRoot(dir), resolved, { encoding: 'utf8', max: MAX_TERMS_BYTES });
     } catch (error) {
       throw new Error(UNREAD[error.code] ?? `${error.code ?? 'error'}`);
+    }
+    if (seen) {
+      seen.add(resolved);
+      const real = realPath(resolved);
+      if (real !== null) seen.add(real);
     }
     try {
       return JSON.parse(text.replace(/^\uFEFF/, ''));
@@ -336,8 +349,8 @@ function termsFrom(file) {
  * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal, translations }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
-export function parseConfig(data, name = 'config', file = null) {
-  return parseWith(data, name, file ? termsFrom(file) : null);
+export function parseConfig(data, name = 'config', file = null, files = null) {
+  return parseWith(data, name, file ? termsFrom(file, files) : null);
 }
 
 /**
