@@ -689,3 +689,38 @@ test('DOCX round-trip matches inline:text alias fallback and flat literal childr
     { type: 'code', value: '#marked' },
   ]);
 });
+
+test('DOCX round-trip follows string and object legacy children on inline code and wikilink nodes', () => {
+  const input = {
+    blocks: [
+      { type: 'code', value: [{ type: 'text', value: 'before ' }, { type: 'code', children: 'echo string' }, { type: 'text', value: ' after' }] },
+      { type: 'code', value: [{ type: 'text', value: 'before ' }, { type: 'code', children: { type: 'text', value: 'echo object' } }, { type: 'text', value: ' after' }] },
+      { type: 'code', value: [{ type: 'text', value: 'before ' }, { type: 'wikilink', target: 'Target', children: { type: 'code', children: 'echo nested' } }, { type: 'text', value: ' after' }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: 'echo wiki string' }] },
+    ],
+  };
+  const expected = [
+    { type: 'code', value: 'before echo string after' },
+    { type: 'code', value: 'before echo object after' },
+    { type: 'code', value: 'before echo nested after' },
+    { type: 'code', value: 'echo wiki string' },
+  ];
+
+  // Direct round-trip + end-to-end CLI validate -> render --format docx -> import.
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, expected);
+
+  const srcFile = path.join(tmp, 'non-array-children.json');
+  const docxFile = path.join(tmp, 'non-array-children.docx');
+  const outFile = path.join(tmp, 'non-array-children-out.json');
+  fs.writeFileSync(srcFile, JSON.stringify(input));
+  const checked = run(['validate', srcFile]);
+  assert.equal(checked.status, 0, checked.stderr);
+  const rendered = run(['render', srcFile, '--format', 'docx', '-o', docxFile]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const imported = run(['import', docxFile, '-o', outFile]);
+  assert.equal(imported.status, 0, imported.stderr);
+  const doc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(doc.blocks, expected);
+});

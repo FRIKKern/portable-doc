@@ -107,6 +107,11 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   const FALLBACK = Symbol('fallback');
   // inline:text alias precedence (currentWhitespaceWins: true): first non-empty own string/number across value, text.
   const leafText = (n) => str(Object.hasOwn(n, 'value') ? n.value : undefined) || str(Object.hasOwn(n, 'text') ? n.text : undefined);
+  const hasNode = (v) =>
+    (typeof v === 'string' && v !== '') ||
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    (Array.isArray(v) ? v.length > 0 : isMap(v));
+  const kidsOf = (n) => (hasNode(n.children) ? n.children : hasNode(n.content) ? n.content : null);
   function inlinePlain(nodes) {
     let out = '';
     const stack = [[nodes, 0, false, false]];
@@ -128,11 +133,11 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         continue;
       }
       if (!isMap(cur)) continue;
-      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
+      const kids = kidsOf(cur);
       if (flat) {
         const v = leafText(cur);
         if (v) out += v;
-        else if (kids) stack.push([kids, depth + 1, false, true]);
+        else if (kids !== null) stack.push([kids, depth + 1, false, true]);
         continue;
       }
       const type = str(cur.type);
@@ -173,14 +178,14 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       if (type === 'code') {
         const v = leafText(cur);
         if (v) out += v;
-        else if (kids) stack.push([kids, depth + 1, false, true]);
+        else if (kids !== null) stack.push([kids, depth + 1, false, true]);
         continue;
       }
       if (type === 'wikilink') {
         const alias = str(cur.alias);
         if (alias) {
           out += alias;
-        } else if (kids) {
+        } else if (kids !== null) {
           const target = str(cur.target);
           if (target) stack.push([FALLBACK, out.length, target]);
           stack.push([kids, depth + 1, false, true]);
@@ -189,7 +194,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         }
         continue;
       }
-      if (kids) stack.push([kids, depth + 1, false, false]);
+      if (kids !== null) stack.push([kids, depth + 1, false, false]);
       else out += leafText(cur);
     }
     return out;
@@ -198,7 +203,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     for (const k of ['value', 'code', 'content', 'text']) {
       const s = str(b[k]);
       if (s) return s;
-      if (Array.isArray(b[k]) && b[k].length) {
+      if (hasNode(b[k])) {
         const t = inlinePlain(b[k]);
         if (t) return t;
       }
