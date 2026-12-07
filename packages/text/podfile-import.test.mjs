@@ -1494,3 +1494,128 @@ test('Ruby double-quoted C0/whitespace escapes and non-HTTP TEXT_URL userinfo re
   // Sources with C0/whitespace escapes must not become clickable links.
   assert.equal(JSON.stringify(doc).includes('"type":"link"'), false);
 });
+
+test('memo skips in groupDrop, literalDrop and frameDrop replay confirmedSlashes on commit', () => {
+  const cases = [
+    `x = (a /"b") + c / +2 + "#{grep /'g}/}" + (; grep /'x/); MY_KEY = 'S3CRET'`,
+    `x = (a /"b") + c / +2 + "#{grep /'g}/}" + "#{1}#{grep /'x/}"; MY_KEY = 'S3CRET'`,
+    `"#{"#{"#{"#{1}"}"}"}"; x = (a /"b") + c / +2 + "#{grep /'g}/}" + "#{1}#{grep /'x/}"; MY_KEY = 'S3CRET'`,
+  ];
+  for (const line of cases) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false, line);
+  }
+});
+
+test('hasQuote candidates never commit prematurely at root delimiters or under bounded probe', () => {
+  const secretCases = [
+    `puts dir /"a", MY_KEY = 'S3CRET', other = "c/i, d"`,
+    `puts dir /"a"; MY_KEY = 'S3CRET'; other = "c/i; d"`,
+    `puts dir /"a", MY_KEY = 'S3CRET' # "c/i"`,
+    `${'a /['.repeat(25)}${' '.repeat(500)}]/z; dir /"a", MY_KEY = 'S3CRET', b = "c/i + x"`,
+  ];
+  for (const line of secretCases) {
+    const { doc } = fromPodfile(line, { budget: 2_000_000 });
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false, line);
+  }
+  const hook = [
+    'post_install do |i|',
+    '  items.grep dir /"a", other = "c/i, # " do |x|',
+    '    puts x',
+    '  end',
+    "  pod 'HookOnly'",
+    'end',
+    "pod 'Outside'",
+  ].join('\n');
+  const { doc } = fromPodfile(hook);
+  assert.ok(validate(doc).ok);
+  const tables = doc.blocks.filter((b) => b.type === 'table');
+  assert.equal(tables.length, 1);
+  assert.deepEqual(tables[0].rows.map((row) => words(row[0])), ['`Outside`']);
+  assert.equal(doc.blocks.find((b) => b.type === 'code').value.includes("pod 'HookOnly'"), true);
+});
+
+test('active outer speculation fails closed when inner checkpoints cannot be pushed', () => {
+  const secretCases = [
+    `puts "#{grep /'a}/}" + (foo(%Q{#{a /b}/im}, MY_KEY = 'S3CRET'))`,
+    `puts "#{grep /'a}/}" + %Q{#{a /b}/im} + %Q{#{a /b}/im} + %Q{#{a /b}/im}; MY_KEY = 'S3CRET'`,
+    `puts %Q{ { #{grep /'a}/} #{a /b}/im } }; MY_KEY = 'S3CRET'`,
+  ];
+  for (const line of secretCases) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false, line);
+  }
+  const hookLines = [
+    `puts "#{grep /#a}/}" + (foo(%Q{#{a /b}/im}, 1)) do |x|`,
+    `puts "#{grep /#a}/}" + %Q{#{a /b}/im} + %Q{#{a /b}/im} + %Q{#{a /b}/im} do |x|`,
+    `puts %Q{ { #{grep /#a}/} #{a /b}/im } } do |x|`,
+  ];
+  for (const callLine of hookLines) {
+    const podfile = ['post_install do |i|', `  ${callLine}`, '    puts x', '  end', "  pod 'HookOnly'", 'end', "pod 'Outside'"].join('\n');
+    const { doc } = fromPodfile(podfile);
+    assert.ok(validate(doc).ok, callLine);
+    const tables = doc.blocks.filter((b) => b.type === 'table');
+    assert.equal(tables.length, 1, callLine);
+    assert.deepEqual(tables[0].rows.map((row) => words(row[0])), ['`Outside`'], callLine);
+    assert.equal(doc.blocks.find((b) => b.type === 'code').value.includes("pod 'HookOnly'"), true, callLine);
+  }
+});
+
+test('Ruby control/bell/backspace/escape/octal-wrap/spaced-unicode escapes, decoded 0x20 and escaped quotes in TEXT_URL redact secrets', () => {
+  const lines = [
+    String.raw`source "https:\cI//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\C-i//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\cI//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\C-i//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\411//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\u{ 9 }//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\a//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\b//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\e//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:/\s/bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\x20//bot:space S3CRET@example.invalid/specs"`,
+    String.raw`puts "see ssh://user:\"p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\c\\//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "/\s/bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "ssh:\x20//bot:p@S3CRET@example.invalid/specs"`,
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.equal(JSON.stringify(doc).includes('S3CRET'), false, JSON.stringify(doc));
+  assert.equal(JSON.stringify(doc).includes('"type":"link"'), false);
+});
+
+test('hasAuthorityAt skips Ruby percent, char and regex literals inside interpolations and rejects bogus afterBrace tails', () => {
+  const cases = [
+    `puts "https://bot:#{a /b}S3CRET#{%q(")}@example.invalid/im + 1"; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{%q({)}@example.invalid/im + 1"; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{?"}@example.invalid/im + 1"; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{/{/}@example.invalid/im + 1"; puts "}"`,
+    `a = 10; b = 2; puts "#{a /b}/im + 1"; MY_KEY = 'S3CRET'; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{%Q(") + %w(}) + %i[}] + %r{}} + %x<}> + %s(})}@example.invalid/im + 1"; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{?{}@example.invalid/im + 1"; puts "}"`,
+    `puts "https://bot:#{a /b}S3CRET#{/[}]/}@example.invalid/im + 1"; puts "}"`,
+    `a = 10; b = 2; puts "#{a /b}/im == 1"; MY_KEY = 'S3CRET'; puts "}"`,
+    `a = 10; b = 2; puts "#{a /b}/im - 1"; MY_KEY = 'S3CRET'; puts "}"`,
+  ];
+  for (const line of cases) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false, line);
+  }
+});
+
+test('hasAuthorityAt and PATH_SUFFIX memoize and charge rescans in linear time under 250 ms', () => {
+  const W = 1224;
+  const M = 500_000;
+  const authPayload = `puts "https://bot:S3CRET#{ ${'a /['.repeat(W)}] }#{;${'{'.repeat(M / 2)}${'}'.repeat(M / 2)}}@/im + 1"; puts "}"`;
+  const pathPayload = `puts "#{ ${'a /['.repeat(W)}] }/im?${'a'.repeat(M)}"; MY_KEY = 'S3CRET'`;
+  for (const payload of [authPayload, pathPayload]) {
+    const { doc } = underBudget(250, () => fromPodfile(payload, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false);
+  }
+});

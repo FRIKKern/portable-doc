@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fileRow, formatOf } from '../cli/import-formats.js';
-import { RUNTIME, fromBrewfile } from './brewfile-import.js';
+import { RUNTIME, fromBrewfile, tokens } from './brewfile-import.js';
 
 const words = (nodes) => nodes.map((n) => (n.type === 'link' ? `[${words(n.children)}](${n.href})` : n.type === 'code' ? `\`${n.value}\`` : n.children ? words(n.children) : n.value)).join('');
 const short = (b) =>
@@ -92,5 +92,21 @@ test('100,000 entries, a 5 MB string and an args array of 50,000 items end with 
     assert.equal(short(doc.blocks.at(-1)), "The rest of this Brewfile was not read: the import's work budget ran out.", name);
     // Under the default budget each is read to its end, still under 1 s.
     underBudget(1000, () => fromBrewfile(text));
+  }
+});
+
+test('Ruby control, bell, backspace, escape, octal and spaced unicode escapes decode linearly in double-quoted strings', () => {
+  const cases = [
+    [String.raw`"\cI"`, '\t'],
+    [String.raw`"\C-i"`, '\t'],
+    [String.raw`"\c\\"`, '\x1c'],
+    [String.raw`"\C-\\"`, '\x1c'],
+    [String.raw`"\c?"`, '\x7f'],
+    [String.raw`"\a\b\e\f\n\r\s\t\v"`, '\x07\b\x1b\f\n\r \t\v'],
+    [String.raw`"\411\400\440"`, '\t\x00 '],
+    [String.raw`"\u{ 9 20 }"`, '\t '],
+  ];
+  for (const [literal, expected] of cases) {
+    assert.deepEqual(tokens(literal), [['s', expected]], literal);
   }
 });

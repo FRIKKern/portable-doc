@@ -29,6 +29,21 @@ const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= '
 function rubyEscape(s, j) {
   const e = s[j];
   if (Object.hasOwn(ESC, e)) return [ESC[e], j];
+  if ((e === 'c' && j + 1 < s.length) || (e === 'C' && s[j + 1] === '-' && j + 2 < s.length)) {
+    const at = e === 'c' ? j + 1 : j + 2;
+    let code;
+    let end = at;
+    if (s[at] === '\\' && at + 1 < s.length) {
+      const inner = s[at + 1];
+      if (inner === 'c' || (inner === 'C' && s[at + 2] === '-')) return [e, j];
+      const [rep, nextEnd] = rubyEscape(s, at + 1);
+      code = rep.charCodeAt(0);
+      end = nextEnd;
+    } else {
+      code = s.charCodeAt(at);
+    }
+    if (code < 0x80) return [String.fromCharCode(code === 0x3f ? 0x7f : code & 0x1f), end];
+  }
   if (isOct(e)) {
     let k = j + 1;
     while (k < j + 3 && k < s.length && isOct(s[k])) k++;
