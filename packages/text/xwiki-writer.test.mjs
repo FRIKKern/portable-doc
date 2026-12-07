@@ -1344,11 +1344,11 @@ test('P2-v8-1: closed ##...## containing closer + opener keeps one code run insi
     { type: 'list', ordered: false, items: [[{ type: 'code', value: '))) (((' }]] },
   ]);
 
-  const multiLineMacro = '{{warning}}\n##first {{/warning}}\n{{warning}}##\n{{/warning}}';
+  const multiLineMacro = '{{warning}}\n##first {{/warning}}\ntext {{warning}}##\n{{/warning}}';
   const { doc: multiDoc } = fromXWiki(multiLineMacro);
   assert.equal(validate(multiDoc).ok, true);
   assert.deepEqual(multiDoc.blocks, [
-    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'first {{/warning}}\n{{warning}}' }] },
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'first {{/warning}}\ntext {{warning}}' }] },
   ]);
 
   // Unclosed ## still stops before a real closer followed by another container.
@@ -1421,4 +1421,87 @@ test('P2-v8-4: grouped lists and macros with 128,000 leading blank lines trim in
   const { doc: macroDoc } = underBudget(200, () => fromXWiki(bigMacro));
   assert.equal(validate(macroDoc).ok, true);
   assert.deepEqual(macroDoc.blocks, [{ type: 'callout', tone: 'warning', content: [t('item')] }]);
+});
+
+test('P2-v9-1: unclosed ## stops at a following leading block macro so the next callout and its ##code## stay intact', () => {
+  const input = '{{warning}}\n##unclosed {{/warning}}\n{{warning}}Inner ##code##\n{{/warning}}';
+  const { doc } = fromXWiki(input);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    { type: 'callout', tone: 'warning', content: [t('Inner '), { type: 'code', value: 'code' }] },
+  ]);
+});
+
+test('P2-v9-2: literal openers inside later closed ##...## code spans do not cancel the real container closer', () => {
+  const macroWithOpener = '{{warning}}\n##literal {{/warning}}##\n##literal {{warning}}##\n{{/warning}}';
+  const { doc: macroDoc } = fromXWiki(macroWithOpener);
+  assert.equal(validate(macroDoc).ok, true);
+  assert.deepEqual(macroDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [
+        { type: 'code', value: 'literal {{/warning}}' },
+        t('\n'),
+        { type: 'code', value: 'literal {{warning}}' },
+      ],
+    },
+  ]);
+
+  const groupWithOpener = '* (((\n##literal )))##\n##literal (((##\n)))';
+  const { doc: groupDoc } = fromXWiki(groupWithOpener);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.deepEqual(groupDoc.blocks, [
+    {
+      type: 'list',
+      ordered: false,
+      items: [[
+        { type: 'code', value: 'literal )))' },
+        t('\n'),
+        { type: 'code', value: 'literal (((' },
+      ]],
+    },
+  ]);
+
+  const macroWithMixedOpeners = '{{warning}}\n##literal {{/warning}}##\n##literal {{info}} {{/info}} {{warning}}##\n{{/warning}}';
+  const { doc: mixedDoc } = fromXWiki(macroWithMixedOpeners);
+  assert.equal(validate(mixedDoc).ok, true);
+  assert.deepEqual(mixedDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [
+        { type: 'code', value: 'literal {{/warning}}' },
+        t('\n'),
+        { type: 'code', value: 'literal {{info}} {{/info}} {{warning}}' },
+      ],
+    },
+  ]);
+});
+
+test('P2-v9-3: bare URL containing ))) escapes in toXWiki so grouped list items round-trip while normal bare URLs stay unescaped', () => {
+  const doc = {
+    blocks: [
+      {
+        type: 'list',
+        ordered: false,
+        items: [
+          {
+            content: [t('https://example.com/a)))b')],
+            children: [p(t('Keep me in the item'))],
+          },
+          [t('Second item')],
+        ],
+      },
+    ],
+  };
+  const xwiki = toXWiki(doc);
+  const { doc: roundTripped } = fromXWiki(xwiki);
+  assert.equal(validate(roundTripped).ok, true);
+  assert.deepEqual(roundTripped.blocks, doc.blocks);
+
+  const normalUrlDoc = { blocks: [p(t('Visit https://example.com/wiki?a=1&b=2 today'))] };
+  const normalOut = toXWiki(normalUrlDoc);
+  assert.ok(normalOut.includes('https://example.com/wiki?a=1&b=2'), `expected normal bare URL unescaped: ${normalOut}`);
 });

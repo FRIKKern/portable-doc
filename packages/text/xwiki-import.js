@@ -626,43 +626,33 @@ export function fromXWiki(xwiki, limits) {
     };
     // Pre-scan macro open/close pairs and ((( ... ))) group boundaries in O(N) time, skipping raw-text spans
     // ({{code}}, {{verbatim}}, script macros, nested {{{...}}}, ##...## monospace, [[...]] spans, and ~-escapes).
-    const opensNonMacro = (l) => {
+    const opens = (l) => {
       const c0 = l.charCodeAt(0);
-      if (c0 !== 32 && c0 !== 9 && c0 !== 61 && c0 !== 124 && c0 !== 45 && c0 !== 42 && c0 !== 49 && c0 !== 62) return false;
-      return HEADING.test(l) || ROW.test(l) || RULE.test(l) || itemOf(l) !== null || QUOTE.test(l);
+      if (c0 !== 32 && c0 !== 9 && c0 !== 61 && c0 !== 124 && c0 !== 45 && c0 !== 42 && c0 !== 49 && c0 !== 62 && c0 !== 123) return false;
+      return HEADING.test(l) || ROW.test(l) || RULE.test(l) || itemOf(l) !== null || QUOTE.test(l) || leadingMacro(l) !== null;
     };
     const isMonoBoundary = (inner) => {
       if (inner.length === 0) return true;
       const c0 = inner.charCodeAt(0);
-      if (c0 !== 32 && c0 !== 9 && c0 !== 61 && c0 !== 124 && c0 !== 45 && c0 !== 42 && c0 !== 49 && c0 !== 62) return false;
-      return BLANK.test(inner) || opensNonMacro(inner);
+      if (c0 !== 32 && c0 !== 9 && c0 !== 61 && c0 !== 124 && c0 !== 45 && c0 !== 42 && c0 !== 49 && c0 !== 62 && c0 !== 123) return false;
+      return BLANK.test(inner) || opens(inner);
+    };
+    const computeLineInfo = (l) => {
+      const c0 = l.charCodeAt(0);
+      if (c0 !== 32 && c0 !== 9 && c0 !== 62 && c0 !== 61 && c0 !== 124 && c0 !== 42 && c0 !== 49 && c0 !== 123) {
+        return PLAIN_LINE;
+      }
+      const inQuote = QUOTE.test(l);
+      const isHeadingOrRow = !inQuote && (HEADING.test(l) || ROW.test(l));
+      const isItem = !inQuote && !isHeadingOrRow && itemOf(l) !== null;
+      const lm = !inQuote && !isHeadingOrRow && !isItem ? leadingMacro(l) : null;
+      return { inQuote, isHeadingOrRow, isItem, isBlockMacro: lm !== null && !lm.tail.endsWith('/') };
     };
     let scanned = false;
     let rawCloses = null;
     let macroMatches = null;
     let groupMatches = null;
     const next = new Map();
-    const hasRawClose = (lower, fromLine, fromPos) => {
-      scanStructure();
-      const at = rawCloses.get(lower);
-      if (!at?.length) return false;
-      const last = at[at.length - 1];
-      return last.line > fromLine || (last.line === fromLine && last.pos >= fromPos);
-    };
-    const opensBlock = (idx) => {
-      const l = lines[idx];
-      if (opensNonMacro(l)) return true;
-      const c0 = l.charCodeAt(0);
-      if (c0 !== 123 && c0 !== 32 && c0 !== 9) return false;
-      const lm = leadingMacro(l);
-      if (!lm) return false;
-      if (lm.tail.endsWith('/')) return true;
-      if (depth >= MOST_MACROS) return false;
-      const lower = lm.name.toLowerCase();
-      if (RAW_MACROS.has(lower)) return hasRawClose(lower, idx, lm.fullLen);
-      scanStructure();
-      return macroMatches.has(`${idx}:${lm.openPos}`);
-    };
     const scanStructure = () => {
       if (scanned) return;
       scanned = true;
@@ -729,18 +719,167 @@ export function fromXWiki(xwiki, limits) {
       };
       // Pre-pass: index real non-verbatim, non-escaped, non-raw macro and group tokens in document order
       // and compute suffix unmatched closer counts (`availFromHere`) for any position after a closed span.
+      // Closed ##...## spans that contain no closer for a currently open container are skipped so literal
+      // openers inside code spans never enter macroTokens/groupTokens or cancel a real closer.
       let pj = 0;
       let pi = 0;
       let prow = lines[0] ?? '';
       let preMacroCache = null;
       let preLinkCache = null;
       const preRawCursor = new Map();
+      const preMacroDepth = new Map();
+      const preGroupLines = [];
+      let preGroupDepth = 0;
+      let preLineInfo = null;
+      let preLineOpenMacros = 0;
+      let preLineMacros = null;
+      const preMonoState = { next: -2 };
+      let preMonoPosLine = -1;
+      let preMonoPosCol = -1;
+      let preMonoLimitLine = -1;
+      let preMonoQuoteMode = null;
+      let preMonoCloseLine = -1;
+      let preMonoCloseCol = -1;
+      let preSpanLinkLine = -1;
+      let preSpanLinkCache = null;
+      const getPreLineInfo = () => {
+        if (!preLineInfo) preLineInfo = computeLineInfo(prow);
+        return preLineInfo;
+      };
+      const preFindMonoClose = (startLine, startCol, singleLine, inQuote) => {
+        if (singleLine) {
+          const at = findMonoClose(lines[startLine], startCol, preMonoState);
+          return at === -1 ? null : { line: startLine, pos: at };
+        }
+        if (preMonoQuoteMode === inQuote) {
+          if (preMonoPosLine !== -1) {
+            if (preMonoPosLine > startLine || (preMonoPosLine === startLine && preMonoPosCol >= startCol)) {
+              return { line: preMonoPosLine, pos: preMonoPosCol };
+            }
+          } else if (startLine < preMonoLimitLine) {
+            return null;
+          }
+        }
+        preMonoQuoteMode = inQuote;
+        let r = startLine;
+        let c = startCol;
+        while (r < lines.length && !meter.over) {
+          const rRow = lines[r];
+          if (r > startLine) {
+            if (!meter.spend(1)) break;
+            if (inQuote && !QUOTE.test(rRow)) {
+              preMonoPosLine = -1;
+              preMonoPosCol = -1;
+              preMonoLimitLine = r;
+              return null;
+            }
+            const inner = inQuote ? rRow.replace(QUOTE, '') : rRow;
+            if (isMonoBoundary(inner)) {
+              preMonoPosLine = -1;
+              preMonoPosCol = -1;
+              preMonoLimitLine = r;
+              return null;
+            }
+            c = 0;
+          }
+          let at = rRow.indexOf('##', c);
+          while (at !== -1 && escapedAt(rRow, at)) at = rRow.indexOf('##', at + 1);
+          if (at !== -1) {
+            preMonoPosLine = r;
+            preMonoPosCol = at;
+            return { line: r, pos: at };
+          }
+          r++;
+        }
+        preMonoPosLine = -1;
+        preMonoPosCol = -1;
+        preMonoLimitLine = lines.length;
+        return null;
+      };
+      const preHasActiveCloser = (startLine, startCol, endLine, endCol) => {
+        if (preMacroDepth.size === 0 && preGroupDepth === 0) return false;
+        if (!meter.spend(1)) return false;
+        let sj = startLine;
+        let si = startCol;
+        let srow = lines[sj] ?? '';
+        while (sj < endLine || (sj === endLine && si < endCol)) {
+          const lim = sj === endLine ? endCol : srow.length;
+          if (si >= lim) {
+            if (sj >= endLine) break;
+            sj++;
+            si = 0;
+            srow = lines[sj] ?? '';
+            if (!meter.spend(srow.length + 1)) return false;
+            continue;
+          }
+          const c = srow.charCodeAt(si);
+          if (c === 126) {
+            si = skipEscape(srow, si);
+            continue;
+          }
+          if (c === 123 && srow.charCodeAt(si + 1) === 123) {
+            if (srow.charCodeAt(si + 2) === 123) {
+              const end = matchVerbatimFrom(sj, si);
+              if (end) {
+                if (end.line !== sj) {
+                  sj = end.line;
+                  srow = lines[sj] ?? '';
+                }
+                si = end.pos + 3;
+                continue;
+              }
+              si += 3;
+              continue;
+            }
+            if (preMacroDepth.size > 0 && srow.charCodeAt(si + 2) === 47) {
+              TAG_HEAD.lastIndex = si + 2;
+              const hm = TAG_HEAD.exec(srow);
+              if (hm) {
+                const lower = hm[2].toLowerCase();
+                let p = TAG_HEAD.lastIndex;
+                while (p < srow.length && (srow.charCodeAt(p) === 32 || srow.charCodeAt(p) === 9)) p++;
+                if (srow.charCodeAt(p) === 125 && srow.charCodeAt(p + 1) === 125) {
+                  if (!RAW_MACROS.has(lower) && (preMacroDepth.get(lower) ?? 0) > 0) return true;
+                  si = p + 2;
+                  continue;
+                }
+              }
+            }
+            si += 2;
+            continue;
+          }
+          if (c === 91 && srow.charCodeAt(si + 1) === 91) {
+            if (preSpanLinkLine !== sj) {
+              preSpanLinkLine = sj;
+              preSpanLinkCache = newLinkCache();
+            }
+            const span = scanLinkSpan(srow, si + 2, preSpanLinkCache);
+            if (span) {
+              si = span.end + 2;
+              continue;
+            }
+            si += 2;
+            continue;
+          }
+          if (c === 41 && srow.charCodeAt(si + 1) === 41 && srow.charCodeAt(si + 2) === 41) {
+            if (preGroupDepth > 0) return true;
+            si += 3;
+            continue;
+          }
+          si++;
+        }
+        return false;
+      };
       const preJumpTo = (lineIdx, colIdx) => {
         if (lineIdx !== pj) {
           pj = lineIdx;
           prow = lines[pj] ?? '';
           preMacroCache = null;
           preLinkCache = null;
+          preLineInfo = null;
+          preLineOpenMacros = 0;
+          preLineMacros?.clear();
+          preMonoState.next = -2;
         }
         pi = colIdx;
       };
@@ -779,6 +918,17 @@ export function fromXWiki(xwiki, limits) {
                   allMacroCloses.push({ line: pj, pos: pi, lower });
                   const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
                   toks.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
+                  const d = preMacroDepth.get(lower) ?? 0;
+                  if (d > 0) {
+                    if (d === 1) preMacroDepth.delete(lower);
+                    else preMacroDepth.set(lower, d - 1);
+                    const ld = preLineMacros?.get(lower) ?? 0;
+                    if (ld > 0) {
+                      if (ld === 1) preLineMacros.delete(lower);
+                      else preLineMacros.set(lower, ld - 1);
+                      preLineOpenMacros--;
+                    }
+                  }
                 }
                 pi = p + 2;
                 continue;
@@ -802,6 +952,10 @@ export function fromXWiki(xwiki, limits) {
                 } else if (!selfClosing) {
                   const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
                   toks.push({ line: pj, pos: pi, isClose: false, availFromHere: 0 });
+                  preMacroDepth.set(lower, (preMacroDepth.get(lower) ?? 0) + 1);
+                  preLineOpenMacros++;
+                  if (!preLineMacros) preLineMacros = new Map();
+                  preLineMacros.set(lower, (preLineMacros.get(lower) ?? 0) + 1);
                 }
                 pi = tagEnd;
                 continue;
@@ -821,14 +975,53 @@ export function fromXWiki(xwiki, limits) {
           pi += 2;
           continue;
         }
+        if (ch === 35 && prow.charCodeAt(pi + 1) === 35) {
+          if (preMonoCloseLine !== -1) {
+            if (pj === preMonoCloseLine && pi === preMonoCloseCol) {
+              preMonoCloseLine = -1;
+              preMonoCloseCol = -1;
+              pi += 2;
+              continue;
+            }
+            if (pj > preMonoCloseLine || (pj === preMonoCloseLine && pi > preMonoCloseCol)) {
+              preMonoCloseLine = -1;
+              preMonoCloseCol = -1;
+            }
+          }
+          const info = getPreLineInfo();
+          const singleLine = info.isHeadingOrRow
+            || (info.isItem && preGroupLines.at(-1) !== pj)
+            || (info.isBlockMacro && preLineOpenMacros === 0);
+          const mEnd = preFindMonoClose(pj, pi + 2, singleLine, info.inQuote);
+          if (mEnd) {
+            if (mEnd.line === pj && mEnd.pos === pi + 2) {
+              pi++;
+              continue;
+            }
+            if (!preHasActiveCloser(pj, pi + 2, mEnd.line, mEnd.pos)) {
+              preJumpTo(mEnd.line, mEnd.pos + 2);
+              continue;
+            }
+            preMonoCloseLine = mEnd.line;
+            preMonoCloseCol = mEnd.pos;
+          }
+          pi += 2;
+          continue;
+        }
         if (ch === 40 && prow.charCodeAt(pi + 1) === 40 && prow.charCodeAt(pi + 2) === 40) {
           groupTokens.push({ line: pj, pos: pi, isClose: false, availFromHere: 0 });
+          preGroupLines.push(pj);
+          preGroupDepth++;
           pi += 3;
           continue;
         }
         if (ch === 41 && prow.charCodeAt(pi + 1) === 41 && prow.charCodeAt(pi + 2) === 41) {
           allGroupCloses.push({ line: pj, pos: pi });
           groupTokens.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
+          if (preGroupDepth > 0) {
+            preGroupLines.pop();
+            preGroupDepth--;
+          }
           pi += 3;
           continue;
         }
@@ -872,18 +1065,7 @@ export function fromXWiki(xwiki, limits) {
       let lineInfo = null;
       let lineOpenMacros = 0;
       const getLineInfo = () => {
-        if (!lineInfo) {
-          const c0 = row.charCodeAt(0);
-          if (c0 !== 32 && c0 !== 9 && c0 !== 62 && c0 !== 61 && c0 !== 124 && c0 !== 42 && c0 !== 49 && c0 !== 123) {
-            lineInfo = PLAIN_LINE;
-          } else {
-            const inQuote = QUOTE.test(row);
-            const isHeadingOrRow = !inQuote && (HEADING.test(row) || ROW.test(row));
-            const isItem = !inQuote && !isHeadingOrRow && itemOf(row) !== null;
-            const lm = !inQuote && !isHeadingOrRow && !isItem ? leadingMacro(row) : null;
-            lineInfo = { inQuote, isHeadingOrRow, isItem, isBlockMacro: lm !== null && !lm.tail.endsWith('/') };
-          }
-        }
+        if (!lineInfo) lineInfo = computeLineInfo(row);
         return lineInfo;
       };
       const lowerBoundPos = (arr, line, col) => {
@@ -950,7 +1132,6 @@ export function fromXWiki(xwiki, limits) {
         let c = startCol;
         while (r < lines.length && !meter.over) {
           const rRow = lines[r];
-          let inner = rRow;
           if (r > startLine) {
             if (!meter.spend(1)) break;
             if (inQuote && !QUOTE.test(rRow)) {
@@ -960,7 +1141,7 @@ export function fromXWiki(xwiki, limits) {
               monoLimitCol = 0;
               return null;
             }
-            inner = inQuote ? rRow.replace(QUOTE, '') : rRow;
+            const inner = inQuote ? rRow.replace(QUOTE, '') : rRow;
             if (isMonoBoundary(inner)) {
               monoPosLine = -1;
               monoPosCol = -1;
@@ -972,28 +1153,6 @@ export function fromXWiki(xwiki, limits) {
           }
           let at = rRow.indexOf('##', c);
           while (at !== -1 && escapedAt(rRow, at)) at = rRow.indexOf('##', at + 1);
-          if (r > startLine) {
-            const c0 = inner.charCodeAt(0);
-            if (c0 === 123 || c0 === 32 || c0 === 9) {
-              const lm = leadingMacro(inner);
-              if (lm) {
-                const lower = lm.name.toLowerCase();
-                const colOffset = rRow.length - inner.length;
-                const isBoundary = lm.tail.endsWith('/')
-                  || at === -1
-                  || (RAW_MACROS.has(lower)
-                    ? hasRawClose(lower, r, colOffset + lm.fullLen)
-                    : availAfterPos(macroTokens.get(lower), r, colOffset + lm.fullLen) >= (macroStacks.get(lower)?.length ?? 0) + 1);
-                if (isBoundary) {
-                  monoPosLine = -1;
-                  monoPosCol = -1;
-                  monoLimitLine = r;
-                  monoLimitCol = 0;
-                  return null;
-                }
-              }
-            }
-          }
           if (at !== -1) {
             const blocker = blockingCloserInSpan(startLine, startCol, r, at);
             if (blocker) {
@@ -1293,7 +1452,7 @@ export function fromXWiki(xwiki, limits) {
         }
       } else {
         const words = [l];
-        for (k++; k < lines.length && pay(k) && !BLANK.test(lines[k]) && !opensBlock(k); k++) words.push(lines[k]);
+        for (k++; k < lines.length && pay(k) && !BLANK.test(lines[k]) && !opens(lines[k]); k++) words.push(lines[k]);
         paragraph(words.join('\n'), out);
       }
     }

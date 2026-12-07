@@ -21,6 +21,7 @@ const MARKUP = /[~[\]{}|\\<>]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
 const MARKUP_HEADING = /[~[\]{}|\\<>=]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
 // A web address in text stays as written, so XWiki links it; it ends where XWiki's would.
 const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|\\~]+/gu;
+const URL_HAZARD = /\({3,}|\){3,}|\(%|%\)|([*/_#^,-])\1+/;
 const tilde = (run) => run.replace(/[^]/g, '~$&');
 /** Text as XWiki shows it as written: the one escape every word of the doc outside code goes through. */
 const esc = (s, inHeading = false) => {
@@ -29,7 +30,11 @@ const esc = (s, inHeading = false) => {
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
-    out += t.slice(at, m.index).replace(re, tilde) + m[0];
+    const body = m[0].slice(m[0].indexOf('://') + 3);
+    const run = URL_HAZARD.test(body) || (inHeading && body.includes('='))
+      ? `~${m[0][0]}${m[0].slice(1).replace(re, tilde)}`
+      : m[0];
+    out += t.slice(at, m.index).replace(re, tilde) + run;
     at = m.index + m[0].length;
   }
   return out + t.slice(at).replace(re, tilde);
