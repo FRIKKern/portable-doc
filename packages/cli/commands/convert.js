@@ -102,17 +102,28 @@ function passed(opts, from, to) {
   return out;
 }
 
-/** Convert one file: import into a doc in a temporary folder (passing --from when the input's ending differs), render that doc. */
+/** Convert one file: import into a doc in a temporary folder (with --from, symlinked into an isolated folder under its own name), render that doc. */
 async function one(input, output, from, to, args, io) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-convert-'));
   try {
     const stem = path.basename(output === '-' ? input : output, path.extname(output === '-' ? input : output)) || 'doc';
     let doc = input;
     if (from !== 'json') {
-      const fromId = fileRow(from)?.id;
-      const fromArgs = formatOf(FROM, input) !== from && fromId ? ['--from', fromId] : [];
+      let source = input;
+      const fromArgs = [];
+      if (formatOf(FROM, input) !== from) {
+        // In an isolated folder of the input's folder name (which a Slack export titles by) under the input's real name,
+        // so sibling files beside the input are not seen while filename suffixes (.eslintrc.cjs) stay intact.
+        const folder = path.join(tmp, 'in', path.basename(path.dirname(path.resolve(input))));
+        fs.mkdirSync(folder, { recursive: true });
+        fs.symlinkSync(path.resolve(input), (source = path.join(folder, path.basename(input))));
+        const fromId = fileRow(from)?.id;
+        if (fromId) fromArgs.push('--from', fromId);
+      }
       doc = path.join(tmp, `${stem}.json`);
-      const code = await importCommand.run([...args.import, ...fromArgs, '-o', to === 'json' ? output : doc, '--', input], io);
+      // Names under the temporary folder are said as the input, so each line on stderr names the file given.
+      const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
+      const code = await importCommand.run([...args.import, ...fromArgs, '-o', to === 'json' ? output : doc, '--', source], named);
       if (code !== 0 || to === 'json') return code;
     }
     const named = { ...io, varsFrom: input, stderr: (t) => io.stderr(t.split(shown(doc)).join(shown(input))) };

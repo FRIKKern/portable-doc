@@ -116,21 +116,38 @@ test('a .json is taken only by its root: never a doc, a package.json or a rules 
   assert.equal(formatOf('doc.json', JSON.stringify({ title: 'Doc', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'rules extends' }] }] })), undefined);
   assert.notEqual(formatOf('package.json', JSON.stringify({ name: 'x', version: '1.0.0', eslintConfig: { extends: 'x', rules: {} } }))?.id, 'eslintrc');
   assert.equal(formatOf('.eslintrc.json', CONFIG)?.id, 'eslintrc');
-  assert.equal(formatOf('.eslintrc.json', '{"r\\u0075les":{"semi":2},"extends":"x"}')?.id, 'eslintrc');
-  assert.equal(formatOf('.eslintrc.json', '{"rules":{},"r\\u0075les":[],"extends":"x"}'), undefined);
+  assert.equal(formatOf('.eslintrc.json', '{"rules": {"semi": 2}}')?.id, 'eslintrc');
+  assert.equal(formatOf('config.json', '{"r\\u0075les":{"semi":2},"extends":"x"}')?.id, 'eslintrc');
+  assert.equal(formatOf('config.json', '{"rules":{},"r\\u0075les":[],"extends":"x"}'), undefined);
   assert.equal(formatOf('.eslintrc', '{"rules": {}}')?.id, 'eslintrc');
   assert.equal(formatOf('.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n')?.id, 'eslintrc');
   assert.equal(formatOf('sub/.eslintrc.cjs', '{ "rules": {} }')?.id, 'eslintrc');
+  assert.equal(formatOf('.eslintrc.yaml', 'rules:\n  semi: error\n')?.id, 'eslintrc');
+  assert.equal(formatOf('sub/.eslintrc.yml', 'rules:\n  semi: error\n')?.id, 'eslintrc');
   assert.equal(formatOf('app.js', 'module.exports = { rules: { semi: 2 } };\n'), undefined);
+  assert.equal(formatOf('config.yaml', 'rules:\n  semi: error\n'), undefined);
 });
 
-test('portable-doc import routes .eslintrc.js and .eslintrc.cjs by filename to eslintrc_refused', () => {
+test('portable-doc import and convert route named ESLint configs (.eslintrc.json, .js, .cjs, .yaml, .yml)', () => {
   const bin = fileURLToPath(new URL('../cli/bin/portable-doc.mjs', import.meta.url));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-eslintrc-cli-'));
   try {
-    for (const [name, body] of [
-      ['.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n'],
-      ['.eslintrc.cjs', '{ "rules": { "semi": 2 } }\n'],
+    // Rules-only .eslintrc.json imports as a lint rules doc (not Markdown).
+    const rulesOnly = path.join(tmp, '.eslintrc.json');
+    fs.writeFileSync(rulesOnly, '{ "rules": { "semi": 2 } }\n');
+    const jsonRes = spawnSync(process.execPath, [bin, 'import', rulesOnly, '--json'], { encoding: 'utf8' });
+    assert.equal(jsonRes.status, 0, jsonRes.stderr);
+    const jsonOut = JSON.parse(jsonRes.stdout);
+    assert.equal(jsonOut.ok, true);
+    assert.deepEqual(jsonOut.notices, []);
+    assert.ok(validate(jsonOut.doc).ok);
+    assert.deepEqual(jsonOut.doc.blocks.map(short), ['# Rules', ['Rule | Level | Options', `[\`semi\`](${RULE}semi) | error | `]]);
+
+    for (const [name, body, why] of [
+      ['.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n', /is code, so it was not read/],
+      ['.eslintrc.cjs', '{ "rules": { "semi": 2 } }\n', /is code, so it was not read/],
+      ['.eslintrc.yaml', 'rules:\n  semi: error\n', /is YAML, so it was not read/],
+      ['.eslintrc.yml', '# Lint config\nrules:\n  semi: error\n', /is YAML, so it was not read/],
     ]) {
       const file = path.join(tmp, name);
       fs.writeFileSync(file, body);
@@ -140,14 +157,14 @@ test('portable-doc import routes .eslintrc.js and .eslintrc.cjs by filename to e
       assert.equal(out.ok, true, name);
       assert.ok(validate(out.doc).ok, name);
       assert.deepEqual(out.notices.map((n) => n.code), [REFUSED], name);
-      assert.match(short(out.doc.blocks[0]), /is code, so it was not read/, name);
+      assert.match(short(out.doc.blocks[0]), why, name);
       const outFile = path.join(tmp, `${name}.out.json`);
       const conv = spawnSync(process.execPath, [bin, 'convert', file, outFile, '--from', 'eslintrc'], { encoding: 'utf8' });
       assert.equal(conv.status, 0, `convert ${name}: ${conv.stderr}`);
       assert.match(conv.stderr, new RegExp(REFUSED), `convert ${name}`);
       const convDoc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
       assert.ok(validate(convDoc).ok, `convert ${name}`);
-      assert.match(short(convDoc.blocks[0]), /is code, so it was not read/, `convert ${name}`);
+      assert.match(short(convDoc.blocks[0]), why, `convert ${name}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

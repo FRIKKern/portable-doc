@@ -115,14 +115,23 @@ test('a .txt is a Zim page only when it opens with its Content-Type line; any ot
   assert.equal(fileTypeOf('Home.txt').read(ROOTED.zim, 'Home.txt').from, 'the Zim wiki page');
 });
 
-test('a row with exact file names (.eslintrc.js, .eslintrc.cjs) dispatches by filename without claiming other .js files', () => {
-  for (const name of ['.eslintrc.js', 'config/.eslintrc.cjs', 'config/.ESLINTRC.MJS']) {
-    assert.equal(formatOf(name, 'module.exports = { rules: {} };\n')?.id, 'eslintrc', name);
-    const out = importText(name, 'module.exports = { rules: {} };\n');
+test('a row with exact file names (.eslintrc.json, .eslintrc.js, .eslintrc.cjs, .eslintrc.yaml, .eslintrc.yml) dispatches by filename without claiming generic files', () => {
+  for (const [name, body] of [
+    ['.eslintrc.js', 'module.exports = { rules: {} };\n'],
+    ['config/.eslintrc.cjs', 'module.exports = { rules: {} };\n'],
+    ['config/.ESLINTRC.MJS', 'export default { rules: {} };\n'],
+    ['.eslintrc.yaml', 'rules:\n  semi: error\n'],
+    ['config/.eslintrc.yml', 'rules:\n  semi: error\n'],
+  ]) {
+    assert.equal(formatOf(name, body)?.id, 'eslintrc', name);
+    const out = importText(name, body);
     assert.deepEqual(out.notices.map((n) => n.code), ['eslintrc_refused'], name);
   }
+  assert.equal(formatOf('.eslintrc.json', '{"rules": {"semi": 2}}')?.id, 'eslintrc');
+  assert.deepEqual(importText('.eslintrc.json', '{"rules": {"semi": 2}}').notices, []);
   assert.equal(formatOf('app.js', 'module.exports = { rules: {} };\n'), undefined);
   assert.equal(formatOf('index.cjs', 'module.exports = { rules: {} };\n'), undefined);
+  assert.equal(formatOf('config.yaml', 'rules:\n  semi: error\n'), undefined);
   assert.equal(underBudget(1000, () => formatOf(`${'a'.repeat(50_000)}//`, '')), undefined);
 });
 

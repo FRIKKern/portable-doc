@@ -112,6 +112,25 @@ test('--from reads a file under another ending, and .1 writes a man page in sect
   assert.match(text(at('seven/tool.1')), /^\.TH "TOOL" "1"/m);
 });
 
+test('convert --from isolates sibling files while preserving the input filename suffix', async () => {
+  const reader = put('man-src/reader.note', '.TH READER 1\n.SH NAME\nreader \\- read notes\n.SH SEE ALSO\n.BR writer (1)\n');
+  put('man-src/writer.1', '.TH WRITER 1\n.SH NAME\nwriter \\- write notes\n');
+  fs.mkdirSync(at('man-out'), { recursive: true });
+  const outMd = at('man-out/reader.md');
+  const r = await call(['convert', reader, outMd, '--from', 'man']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(text(outMd), /writer\(1\)/);
+  assert.doesNotMatch(text(outMd), /\.\/writer\.1/);
+
+  const cjs = put('lint/.eslintrc.cjs', '{ "rules": { "semi": 2 } }\n');
+  fs.mkdirSync(at('lint-out'), { recursive: true });
+  const outJson = at('lint-out/out.json');
+  const c = await call(['convert', cjs, outJson, '--from', 'eslintrc']);
+  assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stderr, /eslintrc_refused/);
+  assert.match(text(outJson), /is code, so it was not read/);
+});
+
 const ORG = '#+TITLE: Trip\n\n* Plan\n\nPack *light*.\n\n- train\n- boat\n';
 
 test('convert a.org a.md writes what import then render markdown writes, and a folder converts its .org notes with its .md ones', async () => {

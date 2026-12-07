@@ -96,6 +96,9 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!/^\s*(?:\{|\/\*)/.test(head) && /^[ \t]*(?:module\.exports\b|export[ \t]+default\b|(?:import|const|let|var)\s)/m.test(head))) {
     return refuse('code', 'ESLint runs such a config, and an import runs nothing', 'ESLint configs in JavaScript run as code and are not read; save it as .eslintrc.json to import it');
   }
+  if (/\.ya?ml$/i.test(str(name))) {
+    return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
+  }
   const cut = (blocks) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, 1, lines())] });
   // Two passes over the text to drop comments, then JSON.parse: three times its length, drawn before any of it.
   if (!meter.spend(src.length * 3)) return cut([]);

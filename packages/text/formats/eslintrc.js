@@ -8,9 +8,9 @@ export const format = {
   order: 496,
   id: 'eslintrc',
   name: 'ESLint config',
-  // Its own ending first, which a file named .eslintrc has and convert --from eslintrc names its input by; a .json file only by its root; JS config filenames route here so they emit eslintrc_refused.
+  // Its own ending first, which a file named .eslintrc has and convert --from eslintrc names its input by; a generic .json file only by its root; exact legacy ESLint filenames route here so rules-only .eslintrc.json imports and JS/YAML configs emit eslintrc_refused.
   ends: ['eslintrc', 'json'],
-  names: ['.eslintrc.js', '.eslintrc.cjs', '.eslintrc.mjs'],
+  names: ['.eslintrc.json', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.mjs', '.eslintrc.yaml', '.eslintrc.yml'],
   root: eslintrcRoot,
   browser: true,
   read: (text, { name, limits } = {}) => {
