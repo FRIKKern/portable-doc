@@ -207,20 +207,144 @@ function cellWords(node, ctx, content, depth = 0) {
   }
 }
 
+// Direct `target` children (`tr` in `tbl`, `tc` in `tr`) plus those wrapped in content controls (w:sdt/w:sdtContent,
+// w:customXml), in document order with a stack so deep wrappers cost no call stack and nested tables are never entered.
+function tableChildren(parent, target) {
+  const found = [];
+  const stack = [...(parent?.children ?? [])].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
+    const name = localName(n.name);
+    if (name === target) found.push(n);
+    else if (name === 'sdt') push(kids(n, 'sdtContent'));
+    else if (name === 'sdtContent' || name === 'customXml') push(n.children);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+  }
+  return found;
+}
+
+// A table keeps horizontal (w:gridSpan) and vertical (w:vMerge) merges as spans over body rows and grid
+// columns. Any content in absorbed continuations moves to the anchor cell because covered cells are hidden.
 function table(tbl, ctx) {
-  const rows = kids(tbl, 'tr').map((tr) => ({
-    head: on(child(child(tr, 'trPr'), 'tblHeader')),
-    cells: kids(tr, 'tc').flatMap((tc) => {
+  const MAX_SPAN = 64;
+  const MAX_TABLE_COLS = 1_000;
+  const MAX_TABLE_CELLS = 100_000;
+  const trNodes = tableChildren(tbl, 'tr');
+  if (!trNodes.length) return null;
+  const parseDecimal = (node, min) => {
+    const raw = (attr(node, 'val') ?? '').trim();
+    if (!/^\+?\d+$/.test(raw)) return BigInt(min);
+    const n = BigInt(raw.startsWith('+') ? raw.slice(1) : raw);
+    return n >= BigInt(min) ? n : BigInt(min);
+  };
+  const gridCols = BigInt(kids(child(tbl, 'tblGrid'), 'gridCol').length);
+  const gridVal = (tr, trPr, name) => parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
+  const gridCount = (n) => (gridCols > 0n ? Number(n) : n > BigInt(MAX_SPAN) ? MAX_SPAN : Number(n));
+  // Check projected table width and expanded cell budget before allocating or padding any cell arrays.
+  let width = 0;
+  const specs = trNodes.map((tr) => {
+    const trPr = child(tr, 'trPr');
+    const beforeVal = gridVal(tr, trPr, 'gridBefore');
+    const rawBefore = gridCols > 0n && beforeVal >= gridCols ? 0n : beforeVal;
+    const before = gridCount(rawBefore);
+    let rowWidth = before;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    let srcCol = rawBefore;
+    const tcSpecs = [];
+    for (const tc of tableChildren(tr, 'tc')) {
+      const tcPr = child(tc, 'tcPr');
+      const srcSpan = parseDecimal(child(tcPr, 'gridSpan'), 1);
+      const span = srcSpan > BigInt(MAX_SPAN) ? MAX_SPAN : Number(srcSpan);
+      rowWidth += span;
+      if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+      tcSpecs.push([tc, tcPr, span, srcCol, srcSpan]);
+      srcCol += srcSpan;
+    }
+    const afterVal = gridVal(tr, trPr, 'gridAfter');
+    const rawAfter = gridCols > 0n && (afterVal >= gridCols || srcCol + afterVal > gridCols) ? 0n : afterVal;
+    const after = gridCount(rawAfter);
+    rowWidth += after;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    if (rowWidth > width) {
+      width = rowWidth;
+      const projected = trNodes.length * width;
+      if (projected > MAX_TABLE_CELLS || ctx.tableCells + projected > MAX_TABLE_CELLS) {
+        throw new Error(`table has too many cells (over ${MAX_TABLE_CELLS} expanded cells)`);
+      }
+    }
+    return { trPr, before, after, tcSpecs };
+  });
+  if (!width) return null;
+  ctx.tableCells += specs.length * width;
+  const rows = specs.map(({ trPr, before, after, tcSpecs }) => {
+    const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
+    const cells = Array.from({ length: before }, () => []);
+    for (const [tc, tcPr, span, srcCol, srcSpan] of tcSpecs) {
       const content = [];
       cellWords(tc, ctx, content);
-      const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
-      return [content, ...Array.from({ length: span - 1 }, () => [])];
-    }),
-  }));
-  const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
-  if (!width) return null;
+      const vNode = child(tcPr, 'vMerge');
+      const vVal = attr(vNode, 'val');
+      const vMerge = !vNode ? undefined : vVal === 'restart' ? 'restart' : vVal === undefined || vVal === 'continue' ? 'continue' : undefined;
+      merges.push([cells.length, span, srcCol, srcSpan, vMerge]);
+      cells.push(content);
+      for (let i = 1; i < span; i++) cells.push([]);
+    }
+    for (let i = 0; i < after; i++) cells.push([]);
+    return { head: on(child(trPr, 'tblHeader')), cells, merges };
+  });
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
-  return rows[0].head ? { type: 'table', head: pad(rows[0]), rows: rows.slice(1).map(pad) } : { type: 'table', rows: rows.map(pad) };
+  const body = rows[0].head ? rows.slice(1) : rows;
+  const continues = body.map((r) => new Map(r.merges.filter((m) => m[4] === 'continue').map((m) => [m[2], [m[0], m[1], m[3]]])));
+  const absorbed = body.map(() => new Set());
+  const spans = [];
+  body.forEach((r, row) => {
+    for (const [col, colspan, srcCol, srcSpan, v] of r.merges) {
+      if (v === 'continue') {
+        if (!absorbed[row].has(srcCol) && colspan > 1) spans.push({ row, col, colspan });
+        continue;
+      }
+      let rowspan = 1;
+      if (v === 'restart') {
+        const end = col + colspan;
+        const srcEnd = srcCol + srcSpan;
+        const anchor = r.cells[col];
+        while (row + rowspan < body.length) {
+          const nextRow = row + rowspan;
+          const next = continues[nextRow];
+          const covered = absorbed[nextRow];
+          const cells = body[nextRow].cells;
+          const matched = [];
+          let cur = col;
+          let curSrc = srcCol;
+          while (curSrc < srcEnd) {
+            const hit = next.get(curSrc);
+            if (!hit || covered.has(curSrc)) break;
+            const [cCol, cSpan, cSrcSpan] = hit;
+            if (cCol !== cur || cur + cSpan > end || curSrc + cSrcSpan > srcEnd) break;
+            matched.push([curSrc, cCol]);
+            cur += cSpan;
+            curSrc += cSrcSpan;
+          }
+          if (cur !== end || curSrc !== srcEnd) break;
+          for (const [sourceCol, cellCol] of matched) {
+            covered.add(sourceCol);
+            const content = cells[cellCol];
+            if (!content.length) continue;
+            if (anchor.length) anchor.push({ type: 'text', value: '\n' });
+            for (const node of content) anchor.push(node);
+            cells[cellCol] = [];
+          }
+          rowspan++;
+        }
+      }
+      if (rowspan > 1 || colspan > 1) spans.push({ row, col, ...(rowspan > 1 ? { rowspan } : {}), ...(colspan > 1 ? { colspan } : {}) });
+    }
+  });
+  const block = rows[0].head ? { type: 'table', head: pad(rows[0]), rows: body.map(pad) } : { type: 'table', rows: body.map(pad) };
+  return spans.length ? { ...block, spans } : block;
 }
 
 // A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
@@ -440,7 +564,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
     return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
   };
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };

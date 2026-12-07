@@ -1,0 +1,11 @@
+{
+  // CI token: GITHUB_TOKEN=@@github-token@@
+  "$schema": "https://deploy:@@dsn-password@@@turbo.example.com/schema.json",
+  "globalEnv": ["CI", "NPM_TOKEN=@@npm-token@@"],
+  "globalPassThroughEnv": ["AWS_ACCESS_KEY_ID=@@aws-key@@"],
+  "globalDependencies": [".env", "https://cache.example.com/seed.json?token=@@query-token@@"],
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"], "env": ["OPENAI_API_KEY=@@api-key@@"] },
+    "deploy": { "dependsOn": ["build"], "cache": false, "passThroughEnv": ["DB_PASSWORD=@@password@@"], "token": "@@jwt@@" },
+  },
+}

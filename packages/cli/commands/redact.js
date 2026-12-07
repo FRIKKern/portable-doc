@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { urlPasswords } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isHeading, levelOf } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -24,8 +25,9 @@ export const usage = `Usage: portable-doc redact <file or folder> [-o <out>] [--
 
 Finds, in a doc's words, code and link addresses: email addresses, phone numbers (+47 912 34 567,
 (555) 123-4567), keys and tokens by their shapes (AKIA..., ghp_..., xoxb-..., sk_live_..., a private
-key block), long hex or base64 strings in code that look random, and addresses only the writer's
-network reaches, as lint's link-local reads them (localhost, private IPs, .internal, .local, file:).
+key block), the password in a URL (postgres://user:password@host), long hex or base64 strings in
+code that look random, and addresses only the writer's network reaches, as lint's link-local reads
+them (localhost, private IPs, .internal, .local, file:).
 Each becomes [redacted <kind>], its marks kept; a link to such an address becomes its words. A block
 with role "private" or meta.private true is taken out (a heading so marked with the blocks under it),
 and links to it become their words. Prints file: path: kind (N characters) for each finding, never
@@ -168,6 +170,8 @@ export function redactDoc(input, { keep = [], allow = [], allowHosts = [] } = {}
       SECRET.lastIndex = end;
       add(m.index, end, 'secret');
     });
+    // A URL's password (scheme://user:password@host), found by the masker the importers hide it with.
+    for (const p of urlPasswords(text)) add(p.start, p.end, 'secret');
     each(URL_IN_TEXT, (m) => {
       const url = m[0].replace(/[).,;:!?\]]+$/, '');
       if (internal(url, hosts)) add(m.index, m.index + url.length, 'host');

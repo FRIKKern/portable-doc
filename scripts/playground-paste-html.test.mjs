@@ -130,6 +130,6 @@ test('an empty editor or the Markdown box starts a new doc through the html way,
   const doc = JSON.parse(made.text);
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(doc.blocks.map((b) => b.id), ['pasted-1', 'pasted-2', 'pasted-3']);
-  const spread = enter('html', '<table><tr><td colspan="2">wide</td></tr><tr><td>a</td><td>b</td></tr></table>', '');
+  const spread = enter('html', '<table><tr><th colspan="2">wide</th></tr><tr><td>a</td><td>b</td></tr></table>', '');
   assert.match(spread.status, /^Made a doc of 1 block from the pasted page\. 1 notice, the first \S+ at line 1\.$/);
 });

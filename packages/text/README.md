@@ -1253,8 +1253,11 @@ Where it differs from Barkpark, on purpose:
   `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
-  over empty cells, with one notice `{ code: 'html_table_spans_spread', path,
-  line, lines }` (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
+  over empty cells, and one in the body is kept as the table's `spans`
+  (`{ row, col, rowspan, colspan }`, row 0 the first body row). One in the head
+  row, cut at the last row, or overlapping another is noticed once:
+  `{ code: 'html_table_spans_spread', path, line, lines }`
+  (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
   list, a block element in a cell, or words outside its cells is kept as its
   words, as before, with one notice
   `{ code: 'html_table_kept_as_text', path, line, lines, why }`
@@ -1387,8 +1390,8 @@ its white space; `<hr>` a divider; an `<img>` on its own an image (its alt,
 and a plain number width and height); a `<figure>` of one picture with its
 `<figcaption>` a figure. A `<table>` is a table block, read as
 [`fromMarkdown`](#from-markdown) reads a raw HTML table: its head row, cell
-marks and links, align, and spans spread with an `html_table_spans_spread`
-notice; one holding a list, a block or a nested table keeps its words, as
+marks and links, align, and body spans kept as its `spans` (others spread with
+an `html_table_spans_spread` notice); one holding a list, a block or a nested table keeps its words, as
 before, with an `html_table_kept_as_text` notice naming why. A `<details>`
 with a `<summary>` is an expandable (`open` kept), its body read as blocks. A
 rendered alert box is a callout: GitHub's `div.markdown-alert-note` (`tip`,
@@ -1850,6 +1853,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `xwiki` | XWiki page | `.xwiki` | `formats/xwiki.js` | yes |
 | `pandoc-json` | Pandoc JSON AST | `.pandoc`, `.json` | `formats/pandoc-json.js` | yes |
 | `tei` | TEI P5 XML | `.tei` | `formats/tei.js` | yes |
+| `markua` | Markua manuscript | `.markua` | `formats/markua.js` | yes |
 | `dita` | DITA topic | `.dita` | `formats/dita.js` | yes |
 | `graphql` | GraphQL schema | `.graphql`, `.graphqls`, `.gql` | `formats/graphql.js` | yes |
 | `proto` | Protocol Buffers | `.proto` | `formats/proto.js` | yes |
@@ -1865,6 +1869,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `codeowners` | CODEOWNERS file | `.codeowners` | `formats/codeowners.js` | yes |
 | `nginx` | nginx config | `.nginx` | `formats/nginx.js` | yes |
 | `systemd` | systemd unit file | `.service`, `.timer`, `.socket`, `.path` | `formats/systemd.js` | yes |
+| `txt2tags` | txt2tags source | `.t2t` | `formats/txt2tags.js` | yes |
 | `editorconfig` | EditorConfig file | `.editorconfig` | `formats/editorconfig.js` | yes |
 | `pyrequirements` | pip requirements file | `.in` | `formats/pyrequirements.js` | yes |
 | `csproj` | .NET project file | `.csproj`, `.fsproj`, `.vbproj` | `formats/csproj.js` | yes |
@@ -1896,7 +1901,13 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `har` | HAR (HTTP Archive) | `.har` | `formats/har.js` | yes |
 | `crontab` | crontab | `.crontab`, `.cron` | `formats/crontab.js` | yes |
 | `redirects` | _redirects file | `.redirects` | `formats/redirects.js` | yes |
+| `vercel` | Vercel vercel.json | `.vercel`, `.json` | `formats/vercel.js` | yes |
 | `gemfile` | Ruby Gemfile | `.gemfile` | `formats/gemfile.js` | yes |
+| `renovate` | Renovate config | `.renovaterc`, `.json` | `formats/renovate.js` | yes |
+| `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
+| `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |
+| `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
+| `firebase` | Firebase firebase.json | `.firebase`, `.json` | `formats/firebase.js` | yes |
 <!-- import-formats:end -->
 
 ## Import notices
@@ -1933,7 +1944,7 @@ is stale or an importer emits a code not in it.
 | `fence_id_used` | a portabledoc fence with an id an earlier fence uses is kept as code | markdown |
 | `fence_place` | a portabledoc fence where no blocks may sit is kept as code or text | markdown |
 | `html_table_kept_as_text` | an HTML table that cannot be read keeps its words (`why`) | markdown, html |
-| `html_table_spans_spread` | colspan and rowspan cells are spread over empty cells | markdown, html |
+| `html_table_spans_spread` | colspan or rowspan cells that could not be kept as body spans are spread over empty cells | markdown, html |
 | `iframe_not_embedded` | an `<iframe>` is kept as before, not embedded (`host`) | markdown |
 | `shortcode_kept_as_text` | a Hugo shortcode with no doc form is kept as written | markdown |
 | `shortcode_options_dropped` | a Hugo shortcode is read without some of its arguments (`options`) | markdown |

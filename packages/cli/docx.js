@@ -245,8 +245,12 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     switch (type) {
       case 'paragraph': out = text() && para(text()); break;
       case 'quote': case 'blockquote': case 'pullquote': {
-        const cite = str(b.cite).trim();
-        const words = text() + (cite ? run(`\n— ${cite}`, {}) : '');
+        // A line under the quote: "— " and its speaker, linked to its source when that is a web address; with no
+        // speaker, the address itself; a source that is no web address is written after the speaker as words.
+        const [cite, by] = [str(b.cite).trim(), str(b.attribution).trim()];
+        const href = /^https?:\/\//i.test(cite) ? safeHref(cite) : null;
+        const name = href ? by || cite : [by, cite].filter(Boolean).join(', ');
+        const words = text() + (name ? run('\n— ', {}) + run(name, href ? { href } : {}) : '');
         out = words && styled('Quote', words);
         break;
       }
