@@ -120,6 +120,8 @@ function regexContext(s, i, literalEnd) {
 }
 
 const charLiteral = (s, i) => (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
+const closeCode = (c) => (c === ')' ? 1 : c === ']' ? 2 : 3);
+const FAIL_DROP = { fail: true };
 const litKey = (frame) =>
   ((frame.open ? frame.open.charCodeAt(0) : 0) << 11)
   | (frame.close.charCodeAt(0) << 3)
@@ -139,12 +141,69 @@ function scanRuby(s, scopes) {
   let retrySteps = 0;
   let lastClassEnd;
   let comment = false;
-  let failedRootGroup;
-  let failedRootAfterLit;
-  let failedLiteral;
+  let groupDrop;
+  let literalDrop;
   let failedSlash;
+  let nextPairId = 4;
+  let pairIds;
   let confirmedUntil = 0;
   let i = 0;
+  const pairId = (a, b) => {
+    const k = a * 67108864 + b;
+    let id = (pairIds ??= new Map()).get(k);
+    if (id === undefined) pairIds.set(k, (id = nextPairId++));
+    return id;
+  };
+  const ensureGroupLift = (node, k) => {
+    if (node.depth < (1 << k)) return false;
+    if (!node.up) {
+      node.up = [node.parent];
+      node.sig = [node.code];
+    }
+    if (node.sig.length > k) return true;
+    ensureGroupLift(node, k - 1);
+    const mid = node.up[k - 1];
+    ensureGroupLift(mid, k - 1);
+    node.up[k] = mid.up[k - 1];
+    node.sig[k] = pairId(node.sig[k - 1], mid.sig[k - 1]);
+    return true;
+  };
+  const dropNext = (node, k) => (node.up[k] ??= groupDrop?.get(node.endPos[k] * 2));
+  const ensureDropLift = (node, k) => {
+    if (node.fail) return false;
+    if (!node.sig) {
+      node.sig = [node.code];
+      node.endPos = [node.nextPos];
+      node.up = [];
+    }
+    if (k === 0) return true;
+    if (node.sig.length > k) return true;
+    if (!ensureDropLift(node, k - 1)) return false;
+    const mid = dropNext(node, k - 1);
+    if (!mid || mid.fail || !ensureDropLift(mid, k - 1)) return false;
+    node.sig[k] = pairId(node.sig[k - 1], mid.sig[k - 1]);
+    node.endPos[k] = mid.endPos[k - 1];
+    node.up[k] = dropNext(mid, k - 1);
+    return true;
+  };
+  const ensureLitLift = (map, node, k) => {
+    if (node.fail) return false;
+    if (k === 0) return true;
+    if (node.endPos.length > k) return true;
+    if (!ensureLitLift(map, node, k - 1)) return false;
+    const mid = (node.up[k - 1] ??= map.get(node.endPos[k - 1]));
+    if (!mid || mid.fail || !ensureLitLift(map, mid, k - 1)) return false;
+    node.endPos[k] = mid.endPos[k - 1];
+    node.up[k] = (mid.up[k - 1] ??= map.get(mid.endPos[k - 1]));
+    return true;
+  };
+  const advanceBudget = (span, hops) => {
+    const saved = span - hops;
+    if (saved > 0) {
+      regex.skipped += saved;
+      regex.limit = Math.min(s.length, regex.limit + saved);
+    }
+  };
   const pushLiteral = (frame, start, kind, literal) => {
     literal.at = start;
     if (!regex && frame.tokens) {
@@ -153,15 +212,16 @@ function scanRuby(s, scopes) {
     }
     stack.push(literal);
   };
-  const checkpoint = (frame) => ({ frame, depth: frame.depth, group: frame.group, literalEnd: frame.literalEnd });
+  const checkpoint = (frame) => ({ frame, depth: frame.depth, group: frame.group, literalEnd: frame.literalEnd, inClass: frame.inClass });
   const restoreFrames = () => {
     const { level, frames } = regex;
     stack.length = level - frames.length;
     for (let n = frames.length - 1; n >= 0; n--) {
-      const { frame, depth, group, literalEnd } = frames[n];
+      const { frame, depth, group, literalEnd, inClass } = frames[n];
       frame.depth = depth;
       frame.group = group;
       frame.literalEnd = literalEnd;
+      frame.inClass = inClass;
       stack.push(frame);
     }
   };
@@ -175,28 +235,85 @@ function scanRuby(s, scopes) {
     regex = null;
     return Boolean(scopes);
   };
+  const recordGroupDrops = (level, depth, close, closePos, existing) => {
+    const { groupTrail } = regex;
+    let g = groupTrail.length;
+    if (g === 0 || groupTrail[g - 2] !== level || groupTrail[g - 1] !== depth) return;
+    const node = existing ?? { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined };
+    const map = (groupDrop ??= new Map());
+    while (g > 0 && groupTrail[g - 2] === level && groupTrail[g - 1] === depth) {
+      map.set(groupTrail[g - 3], node);
+      g -= 3;
+    }
+    groupTrail.length = g;
+  };
+  const recordLitDrops = (level, depth, closePos, existing) => {
+    const { litTrail } = regex;
+    let l = litTrail.length;
+    if (l === 0 || litTrail[l - 2] !== level || litTrail[l - 1] !== depth) return;
+    const node = existing ?? { closePos, nextPos: closePos + 1, endPos: [closePos + 1], up: [] };
+    const maps = (literalDrop ??= new Map());
+    while (l > 0 && litTrail[l - 2] === level && litTrail[l - 1] === depth) {
+      const key = litTrail[l - 4];
+      let map = maps.get(key);
+      if (!map) maps.set(key, (map = new Map()));
+      map.set(litTrail[l - 3], node);
+      l -= 4;
+    }
+    litTrail.length = l;
+  };
+  const pruneLitTrails = (level, maxDepth) => {
+    const { litTrail, slashTrail } = regex;
+    let l = litTrail.length;
+    while (l > 0 && (litTrail[l - 2] > level || (litTrail[l - 2] === level && litTrail[l - 1] > maxDepth))) l -= 4;
+    litTrail.length = l;
+    let k = slashTrail.length;
+    while (k > 0 && slashTrail[k - 1] < 0
+        && (slashTrail[k - 3] > level || (slashTrail[k - 3] === level && slashTrail[k - 2] > maxDepth))) {
+      k -= 5;
+    }
+    slashTrail.length = k;
+  };
+  const pruneGroupTrails = (level, minDepth, inclusive = false) => {
+    const { groupTrail, slashTrail } = regex;
+    let g = groupTrail.length;
+    while (g > 0 && (groupTrail[g - 2] > level
+        || (groupTrail[g - 2] === level && (inclusive ? groupTrail[g - 1] >= minDepth : groupTrail[g - 1] > minDepth)))) {
+      g -= 3;
+    }
+    groupTrail.length = g;
+    let k = slashTrail.length;
+    while (k > 0 && (slashTrail[k - 3] > level
+        || (slashTrail[k - 3] === level && slashTrail[k - 1] >= 0
+          && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)))) {
+      k -= 5;
+    }
+    slashTrail.length = k;
+  };
   const retryAsDivision = (memoize = false) => {
-    const { start, limit, rootTrail, litTrail, slashTrail } = regex;
+    const { start, limit, skipped, groupTrail, litTrail, slashTrail } = regex;
     if (memoize) {
-      for (let n = 0; n < rootTrail.length; n += 3) {
-        const pos = rootTrail[n];
-        if (rootTrail[n + 2]) (failedRootAfterLit ??= new Set()).add(pos);
-        else (failedRootGroup ??= new Set()).add(pos);
+      if (groupTrail.length) {
+        const map = (groupDrop ??= new Map());
+        for (let n = 0; n < groupTrail.length; n += 3) map.set(groupTrail[n], FAIL_DROP);
       }
-      for (let n = 0; n < litTrail.length; n += 4) {
-        const key = litTrail[n];
-        let set = (failedLiteral ??= new Map()).get(key);
-        if (!set) failedLiteral.set(key, (set = new Set()));
-        set.add(litTrail[n + 1]);
+      if (litTrail.length) {
+        const maps = (literalDrop ??= new Map());
+        for (let n = 0; n < litTrail.length; n += 4) {
+          const key = litTrail[n];
+          let map = maps.get(key);
+          if (!map) maps.set(key, (map = new Map()));
+          map.set(litTrail[n + 1], FAIL_DROP);
+        }
       }
       for (let n = 0; n < slashTrail.length; n += 5) {
         const key = slashTrail[n + 1];
-        (failedSlash ??= new Map()).set(slashTrail[n], slashTrail[n + 4] > 0 ? -key : key);
+        (failedSlash ??= new Map()).set(slashTrail[n], slashTrail[n + 4] >= 0 ? -key : key);
       }
     }
-    // Only one slash is speculative at a time. Charge the replay to the line's budget
+    // Only one slash is speculative at a time. Charge the real replay work to the line's budget
     // and restore just the existing frames it reached.
-    retrySteps += Math.min(i, limit) - start;
+    retrySteps += Math.max(1, Math.min(i, limit) - start - skipped);
     restoreFrames();
     stack.at(-1).tokens?.push({ kind: '/', start, end: start + 1 });
     // Resume after this slash. Later command slashes may still open regexes.
@@ -204,33 +321,114 @@ function scanRuby(s, scopes) {
     regex = null;
   };
   const checkLiteralMemo = (lit) => {
-    if (!regex || comment || lit.expression || lit === regex.literal) return false;
+    if (!regex || comment || lit.expression || lit === regex.literal || lit.slashMemo) return false;
     const key = litKey(lit);
-    if (failedLiteral?.get(key)?.has(i)) {
+    const depth = lit.depth ?? 1;
+    const map = literalDrop?.get(key);
+    let node = map?.get(i);
+    if (!node) {
+      regex.litTrail.push(key, i, stack.length, depth);
+      return false;
+    }
+    if (node.fail) {
       retryAsDivision(true);
       return true;
     }
-    regex.litTrail.push(key, i, stack.length, lit.depth);
-    return false;
+    recordLitDrops(stack.length, depth, node.closePos, node);
+    const startPos = i;
+    let hops = 0;
+    if (lit.open) {
+      while (node && !node.fail && lit.depth > 1) {
+        let k = 0;
+        while ((1 << (k + 1)) <= lit.depth - 1 && ensureLitLift(map, node, k + 1)) k++;
+        lit.depth -= 1 << k;
+        i = node.endPos[k];
+        hops++;
+        pruneLitTrails(stack.length, lit.depth);
+        node = (node.up[k] ??= map.get(i));
+      }
+      if (node?.fail) {
+        if (i > startPos) advanceBudget(i - startPos, hops);
+        retryAsDivision(true);
+        return true;
+      }
+    }
+    if (node && !node.fail && (!lit.open || lit.depth === 1)) {
+      if (lit.slash) lit.inClass = false;
+      if (node.closePos > startPos) advanceBudget(node.closePos - startPos, hops + 1);
+      i = node.closePos;
+      return true;
+    }
+    if (i > startPos) advanceBudget(i - startPos, hops);
+    regex.litTrail.push(key, i, stack.length, lit.depth ?? 1);
+    return true;
   };
-  const checkRootMemo = (afterLit) => {
-    if (!regex || comment || stack.length !== 1 || !root.group) return false;
-    const set = afterLit ? failedRootAfterLit : failedRootGroup;
-    if (set?.has(i)) {
+  const checkGroupMemo = (frame, afterLit) => {
+    if (!regex || comment || (!frame.group && frame === root)) return false;
+    const gDepth = frame.group?.depth ?? 0;
+    const key = i * 2 + (afterLit ? 1 : 0);
+    let cur = groupDrop?.get(key);
+    if (!cur) {
+      const { groupTrail } = regex;
+      if (groupTrail[groupTrail.length - 3] !== key || groupTrail[groupTrail.length - 2] !== stack.length) {
+        groupTrail.push(key, stack.length, gDepth);
+      }
+      return false;
+    }
+    if (cur.fail) {
       retryAsDivision(true);
       return true;
     }
-    regex.rootTrail.push(i, root.group.depth, afterLit ? 1 : 0);
-    return false;
-  };
-  const pruneRootTrails = (minDepth, inclusive = false) => {
-    const { rootTrail, slashTrail } = regex;
-    let r = rootTrail.length;
-    while (r > 0 && (inclusive ? rootTrail[r - 2] >= minDepth : rootTrail[r - 2] > minDepth)) r -= 3;
-    rootTrail.length = r;
-    let k = slashTrail.length;
-    while (k > 0 && slashTrail[k - 1] > 0 && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)) k -= 5;
-    slashTrail.length = k;
+    recordGroupDrops(stack.length, gDepth, cur.close, cur.closePos, cur);
+    const startPos = i;
+    let hops = 0;
+    while (cur) {
+      if (cur.fail) {
+        if (i > startPos) advanceBudget(i - startPos, hops);
+        retryAsDivision(true);
+        return true;
+      }
+      if (!frame.group) {
+        if (cur.close === '}' && frame.depth === 1) {
+          if (cur.closePos > startPos) advanceBudget(cur.closePos - startPos, hops + 1);
+          i = cur.closePos;
+          return true;
+        }
+        if (i > startPos) advanceBudget(i - startPos, hops);
+        pruneGroupTrails(stack.length, 0, true);
+        retryAsDivision(true);
+        return true;
+      }
+      if (cur.code !== frame.group.code) {
+        if (i > startPos) advanceBudget(i - startPos, hops);
+        pruneGroupTrails(stack.length, frame.group.depth, true);
+        retryAsDivision(true);
+        return true;
+      }
+      let k = 0;
+      while (ensureDropLift(cur, k + 1) && ensureGroupLift(frame.group, k + 1) && cur.sig[k + 1] === frame.group.sig[k + 1]) {
+        k++;
+      }
+      ensureDropLift(cur, 0);
+      ensureGroupLift(frame.group, 0);
+      const oldBraces = frame.group.braces;
+      const nextGroup = frame.group.up[k];
+      if (frame !== root) frame.depth -= oldBraces - (nextGroup?.braces ?? 0);
+      frame.group = nextGroup;
+      i = cur.endPos[k];
+      hops++;
+      pruneGroupTrails(stack.length, frame.group?.depth ?? 0, false);
+      if (!frame.group && frame === root) {
+        if (i > startPos) advanceBudget(i - startPos, hops);
+        return true;
+      }
+      cur = dropNext(cur, k);
+    }
+    if (i > startPos) advanceBudget(i - startPos, hops);
+    if (frame.group || frame !== root) {
+      regex.groupTrail.push(i * 2, stack.length, frame.group?.depth ?? 0);
+    }
+    return true;
   };
   while (i < s.length || regex) {
     const c = s[i];
@@ -260,42 +458,55 @@ function scanRuby(s, scopes) {
       i++;
     } else if (c === frame.close && !frame.inClass && (!frame.open || frame.depth === 1)) {
       if (regex && frame.expression && frame.group) {
+        if (!comment) recordGroupDrops(stack.length, frame.group.depth, c, i);
+        pruneGroupTrails(stack.length, frame.group.depth, true);
         retryAsDivision(true);
         continue;
+      }
+      if (regex && !comment) {
+        if (frame.expression) recordGroupDrops(stack.length, 0, c, i);
+        else if (frame !== candidate) recordLitDrops(stack.length, 1, i);
       }
       if (frame.open) frame.depth = 0;
       stack.pop();
       if (regex) {
-        const { litTrail, slashTrail } = regex;
+        const { groupTrail, litTrail, slashTrail } = regex;
+        let g = groupTrail.length;
+        while (g > 0 && groupTrail[g - 2] > stack.length) g -= 3;
+        groupTrail.length = g;
         let l = litTrail.length;
         while (l > 0 && litTrail[l - 2] > stack.length) l -= 4;
         litTrail.length = l;
         let k = slashTrail.length;
-        while (k > 0 && slashTrail[k - 1] === 0 && slashTrail[k - 3] > stack.length) k -= 5;
+        while (k > 0 && slashTrail[k - 3] > stack.length) k -= 5;
         if (k < slashTrail.length) {
           let keep = k;
-          for (let n = k; n < slashTrail.length; n += 5) {
-            if (slashTrail[n + 3] === 1 && stack.length === 1 && root.group) {
-              slashTrail[keep] = slashTrail[n];
-              slashTrail[keep + 1] = slashTrail[n + 1];
-              slashTrail[keep + 2] = slashTrail[n + 2];
-              slashTrail[keep + 3] = slashTrail[n + 3];
-              slashTrail[keep + 4] = root.group.depth;
-              keep += 5;
+          const parentFrame = stack.at(-1);
+          if (!frame.expression && (parentFrame.group || parentFrame !== root)) {
+            const pDepth = parentFrame.group?.depth ?? 0;
+            for (let n = k; n < slashTrail.length; n += 5) {
+              if (slashTrail[n + 4] < 0 && slashTrail[n + 2] === stack.length + 1 && slashTrail[n + 3] === 1) {
+                slashTrail[keep] = slashTrail[n];
+                slashTrail[keep + 1] = slashTrail[n + 1];
+                slashTrail[keep + 2] = stack.length;
+                slashTrail[keep + 3] = 1;
+                slashTrail[keep + 4] = pDepth;
+                keep += 5;
+              }
             }
           }
           slashTrail.length = keep;
         }
         if (frame.slashMemo && frame.afterBrace) {
-          slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, 0);
+          slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, -1);
         }
       }
       if (!regex && frame.token) frame.token.bodyEnd = i;
       i++;
-      const input = regex?.input ?? s;
+      const limit = regex ? regex.limit : s.length;
       if (frame.flags) {
         const flag = frame === candidate ? REGEX_FLAG : /[a-z]/i;
-        while (i < input.length && flag.test(input[i])) i++;
+        while (i < limit && flag.test(s[i])) i++;
       }
       if (!regex && frame.token) frame.token.end = i;
       if (frame === candidate) {
@@ -308,8 +519,8 @@ function scanRuby(s, scopes) {
         // A URL or other path can look like regex flags followed by a method or
         // subtraction. When that suffix runs into the original quote, use division.
         PATH_SUFFIX.lastIndex = i;
-        if (frame.afterBrace && /["'`]/.test(frame.stringClose) && PATH_SUFFIX.test(input)
-            && s[PATH_SUFFIX.lastIndex - 1] === frame.stringClose) {
+        if (frame.afterBrace && /["'`]/.test(frame.stringClose) && PATH_SUFFIX.test(s)
+            && PATH_SUFFIX.lastIndex <= regex.limit && s[PATH_SUFFIX.lastIndex - 1] === frame.stringClose) {
           retryAsDivision();
           continue;
         }
@@ -329,7 +540,7 @@ function scanRuby(s, scopes) {
         if (checkLiteralMemo(parent)) continue;
       } else {
         parent.literalEnd = i;
-        if (checkRootMemo(true)) continue;
+        if (checkGroupMemo(parent, true)) continue;
       }
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
       if (!regex && frame.token) {
@@ -347,19 +558,11 @@ function scanRuby(s, scopes) {
         frame.depth++;
         i++;
       } else if (c === frame.close && !frame.inClass && frame.open) {
+        if (regex && !comment && frame !== candidate) recordLitDrops(stack.length, frame.depth, i);
         frame.depth--;
         i++;
         if (regex) {
-          const { litTrail, slashTrail } = regex;
-          let l = litTrail.length;
-          while (l > 0 && (litTrail[l - 2] > stack.length || (litTrail[l - 2] === stack.length && litTrail[l - 1] > frame.depth))) l -= 4;
-          litTrail.length = l;
-          let k = slashTrail.length;
-          while (k > 0 && slashTrail[k - 1] === 0
-              && (slashTrail[k - 3] > stack.length || (slashTrail[k - 3] === stack.length && slashTrail[k - 2] > frame.depth))) {
-            k -= 5;
-          }
-          slashTrail.length = k;
+          pruneLitTrails(stack.length, frame.depth);
           if (checkLiteralMemo(frame)) continue;
         }
       } else {
@@ -368,7 +571,7 @@ function scanRuby(s, scopes) {
           frame.bracesLeft--;
         }
         LITERAL_TEXT.lastIndex = i;
-        i = LITERAL_TEXT.test(regex?.input ?? s) ? LITERAL_TEXT.lastIndex : i + 1;
+        i = LITERAL_TEXT.test(s) ? Math.min(LITERAL_TEXT.lastIndex, regex ? regex.limit : s.length) : i + 1;
       }
     } else if (c === '"' || c === "'" || c === '`') {
       pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
@@ -382,7 +585,8 @@ function scanRuby(s, scopes) {
         const parent = memo !== undefined && stack[stack.length - 2];
         if (parent && !parent.expression) {
           const key = litKey(parent);
-          if (memo === key || (memo === -key && stack.length === 3 && root.group && parent.depth === 1)) {
+          const grand = stack[stack.length - 3];
+          if (memo === key || (memo === -key && (parent.depth ?? 1) === 1 && grand && (grand.group || grand !== root))) {
             frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
             i++;
             continue;
@@ -412,7 +616,7 @@ function scanRuby(s, scopes) {
         const limit = Math.min(s.length, i + retryBudget - retrySteps);
         regex = {
           literal, start: i, level: stack.length, frames: [checkpoint(frame)],
-          limit, input: limit === s.length ? s : s.slice(0, limit), rootTrail: [], litTrail: [], slashTrail: [],
+          limit, skipped: 0, groupTrail: [], litTrail: [], slashTrail: [],
         };
         if (stringClose) {
           literal.stringClose = stringClose;
@@ -425,7 +629,7 @@ function scanRuby(s, scopes) {
           literal.slashPos = i;
           literal.slashKey = litKey(parent);
           literal.slashLevel = stack.length - 1;
-          literal.slashDepth = parent.depth;
+          literal.slashDepth = parent.depth ?? 1;
           literal.bracesLeft = 1;
         }
       }
@@ -456,20 +660,33 @@ function scanRuby(s, scopes) {
       if (lastSlash !== -1 && !comment) {
         // Each checkpoint can restore the group stack even after several pops.
         if (isOpenGroup(c)) {
-          frame.group = { at: i, close: PAIRS[c], depth: (frame.group?.depth ?? 0) + 1, parent: frame.group };
+          const close = PAIRS[c];
+          const parent = frame.group;
+          frame.group = {
+            at: i, close, code: closeCode(close),
+            depth: (parent?.depth ?? 0) + 1,
+            braces: (parent?.braces ?? 0) + (close === '}' ? 1 : 0),
+            parent, up: undefined, sig: undefined,
+          };
         } else if (c === frame.group?.close) {
+          const oldDepth = frame.group.depth;
           frame.group = frame.group.parent;
-          if (regex && frame === root) {
-            pruneRootTrails(root.group?.depth ?? 0);
-            if (checkRootMemo(false)) continue;
+          if (regex) {
+            recordGroupDrops(stack.length, oldDepth, c, i);
+            pruneGroupTrails(stack.length, frame.group?.depth ?? 0, false);
+            i++;
+            checkGroupMemo(frame, false);
+            continue;
           }
         } else if (regex && isCloseGroup(c)) {
-          if (frame === root) pruneRootTrails(root.group?.depth ?? 0, true);
+          const gDepth = frame.group?.depth ?? 0;
+          if (frame.group || frame !== root) recordGroupDrops(stack.length, gDepth, c, i);
+          pruneGroupTrails(stack.length, gDepth, true);
           retryAsDivision(true);
           continue;
         }
       }
-      if (regex && frame === root && root.group && (c === ';' || c === ',') && checkRootMemo(false)) continue;
+      if (regex && (c === ';' || c === ',') && checkGroupMemo(frame, false)) continue;
       if (regex || !frame.tokens || c === ' ' || c === '\t') {
         i++;
         continue;

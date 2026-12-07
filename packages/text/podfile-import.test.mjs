@@ -1209,3 +1209,43 @@ test('mismatched closing delimiters inside interpolation frames disprove specula
   assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value),
     lines.map((line) => line.replace('val_x', '(hidden)')));
 });
+
+test('nested hashes, mixed containers and interpolation frames memoize speculative failures in linear time', () => {
+  const suffix = "; grep /'#name/; MY_KEY = 'S3CRETVALZZ'";
+  const nestedHash = (depth, wrappers) =>
+    'a = b = 1; h = ' + '{ a: '.repeat(depth) + '{ ' + 'p: %Q{#{a /b}/im}, '.repeat(wrappers) + '}' + ' }'.repeat(depth) + suffix;
+  const cases = [
+    nestedHash(11, 13),
+    nestedHash(20, 13),
+    nestedHash(50, 13),
+    nestedHash(50, 100),
+    nestedHash(100, 100),
+    nestedHash(20, 4_500),
+    nestedHash(100, 4_500),
+    'a = b = 1; x = ' + '[ '.repeat(50) + '%Q[#{a /b}/im}], '.repeat(50) + ' ]'.repeat(50) + suffix,
+    'a = b = 1; x = ' + 'f('.repeat(50) + '%Q(#{a /b}/im}), '.repeat(50) + ')'.repeat(50) + suffix,
+    'a = b = 1; x = ' + '{ a: [ f('.repeat(17) + 'p: %Q{#{a /b}/im}, '.repeat(50) + ') ] }'.repeat(17) + suffix,
+    'a = b = 1; s = "#{ ' + '{ a: '.repeat(20) + '{ ' + 'p: %Q{#{a /b}/im}, '.repeat(13) + '}' + ' }'.repeat(20) + ' }"' + suffix,
+    'a = b = 1; s = "#{ ' + 'h = { p: %Q{#{a /b}/im} }; '.repeat(100) + ' }"' + suffix,
+    'a = b = 1; x = ' + '%Q{#{a /b}/im; '.repeat(100) + '}'.repeat(100) + suffix,
+  ];
+  for (const input of cases) {
+    const { doc, notices } = underBudget(200, () => fromPodfile(input, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.deepEqual(notices.map(({ code }) => code), [RUNTIME]);
+    const [line] = short(doc.blocks.find((block) => block.type === 'list'));
+    assert.equal(line.includes('S3CRETVALZZ'), false);
+    assert.equal(line.endsWith(suffix.replace('S3CRETVALZZ', '(hidden)') + '`'), true);
+  }
+  // Valid command regexes inside nested containers must not be dropped by memoization.
+  const valid = [
+    `a = b = 1; h = { a: { p: %Q{#{a /b}/im}, q: %Q{#{grep /'b}/im}} } }; MY_KEY = 'val_x'`,
+    `a = b = 1; h = { a: { b: [f(%Q{#{a /b}/im}, %Q{#{grep /'b}/im}})] } }; MY_KEY = 'val_x'`,
+    `a = b = 1; s = "#{ { a: { p: %Q{#{a /b}/im}, q: %Q{#{grep /'b}/im}} } } }"; MY_KEY = 'val_x'`,
+    'a = b = 1; h = ' + '{ a: '.repeat(20) + '{ ' + 'p: %Q{#{a /b}/im}, '.repeat(13) + "q: %Q{#{grep /'b}/im}} }" + ' }'.repeat(20) + "; MY_KEY = 'val_x'",
+  ];
+  const { doc } = fromPodfile(valid.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    valid.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
+});
