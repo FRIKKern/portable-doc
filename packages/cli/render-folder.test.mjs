@@ -903,3 +903,82 @@ test('render of a folder fails in preflight with zero writes on malformed or mis
   assert.match(fs.readFileSync(path.join(okWork, 'out', '0.md'), 'utf8'), /Knuth 1984\./);
   assert.match(fs.readFileSync(path.join(okWork, 'out', 'zz-topic', 'late.md'), 'utf8'), /Lamport 1994\./);
 });
+
+test('render of a folder rejects non-doc references JSON in preflight with zero writes', () => {
+  const citeDocJson = (title, key) => JSON.stringify({
+    title,
+    blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See ' }, { type: 'code', value: `[@${key}]` }, { type: 'text', value: '.' }] }],
+  });
+
+  // CLI --references pointing to valid JSON lacking document structure.
+  const cliWork = path.join(tmp, 'p2-cite-nondoc-cli');
+  fs.mkdirSync(path.join(cliWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(cliWork, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(cliWork, 'docs', '0.json'), citeDocJson('Zero', 'knuth1984'));
+  fs.writeFileSync(path.join(cliWork, 'docs', 'bad-refs.pd'), '{"unexpected":"field"}\n');
+
+  const rCli = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--cite', 'numeric', '--references', 'docs/bad-refs.pd'], { cwd: cliWork, encoding: 'utf8' });
+  assert.equal(rCli.status, 2, rCli.stderr);
+  assert.equal(rCli.stdout, '');
+  assert.match(rCli.stderr, /bad-refs\.pd: not read as the references doc: not a doc/);
+  assert.equal(fs.existsSync(path.join(cliWork, 'out')), false, 'must write nothing when --references is not a doc');
+
+  // Nested portable-doc.json pointing to valid JSON lacking document structure.
+  const nestedWork = path.join(tmp, 'p2-cite-nondoc-nested');
+  fs.mkdirSync(path.join(nestedWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(nestedWork, 'docs', 'zz-topic'), { recursive: true });
+  fs.writeFileSync(path.join(nestedWork, 'portable-doc.json'), JSON.stringify({ references: 'refs.json' }));
+  fs.writeFileSync(path.join(nestedWork, 'refs.json'), JSON.stringify([{ id: 'knuth1984', type: 'paragraph', text: 'Knuth 1984.' }]));
+  fs.writeFileSync(path.join(nestedWork, 'docs', '0.json'), citeDocJson('Zero', 'knuth1984'));
+  fs.writeFileSync(path.join(nestedWork, 'docs', 'zz-topic', 'late.json'), citeDocJson('Late', 'knuth1984'));
+  fs.writeFileSync(path.join(nestedWork, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ references: 'bad-refs.pd' }));
+  fs.writeFileSync(path.join(nestedWork, 'docs', 'zz-topic', 'bad-refs.pd'), '{"unexpected":"field"}\n');
+
+  const rNested = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--cite', 'numeric'], { cwd: nestedWork, encoding: 'utf8' });
+  assert.equal(rNested.status, 2, rNested.stderr);
+  assert.equal(rNested.stdout, '');
+  assert.match(rNested.stderr, /bad-refs\.pd: not read as the references doc: not a doc/);
+  assert.equal(fs.existsSync(path.join(nestedWork, 'out')), false, 'must not write out/0.md when nested references is not a doc');
+});
+
+test('render of a folder resolves nested --wikilinks targets relative to each output page directory', () => {
+  const work = path.join(tmp, 'p2-wikilinks-nested-rel');
+  fs.mkdirSync(path.join(work, 'docs', 'guide'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'extra'), { recursive: true });
+  const pageWith = (title, targets) => JSON.stringify({
+    title,
+    blocks: [{
+      type: 'paragraph',
+      content: targets.flatMap((t, i) => [
+        ...(i > 0 ? [{ type: 'text', value: ' and ' }] : [{ type: 'text', value: 'See ' }]),
+        { type: 'wikilink', target: t, children: [] },
+      ]),
+    }],
+  });
+  fs.writeFileSync(path.join(work, 'docs', 'index.json'), pageWith('Index', ['Setup', 'Glossary']));
+  fs.writeFileSync(path.join(work, 'docs', 'guide', 'setup.json'), pageWith('Setup', ['Index']));
+  fs.writeFileSync(path.join(work, 'extra', 'glossary.json'), doc('Glossary', 'Terms.'));
+
+  // Run HTML twice with --wikilinks . to verify nested relative paths and repeat-run stability.
+  for (const pass of ['first', 'second']) {
+    const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--format', 'html', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+    assert.equal(r.status, 0, `${pass}: ${r.stderr}`);
+    const indexHtml = fs.readFileSync(path.join(work, 'out', 'index.html'), 'utf8');
+    const setupHtml = fs.readFileSync(path.join(work, 'out', 'guide', 'setup.html'), 'utf8');
+    assert.match(indexHtml, /href="guide\/setup\.html"/, `${pass}: index must link to guide/setup.html`);
+    assert.doesNotMatch(indexHtml, /href="docs\/guide\/setup\.html"/, `${pass}: index must not include docs/ prefix`);
+    assert.match(indexHtml, /href="extra\/glossary\.html"/, `${pass}: corpus doc outside folder keeps relative path`);
+    assert.match(setupHtml, /href="\.\.\/index\.html"/, `${pass}: nested guide/setup must link to ../index.html`);
+    assert.doesNotMatch(setupHtml, /href="docs\/index\.html"/, `${pass}: nested guide/setup must not include docs/ prefix`);
+  }
+
+  // Markdown format resolves relative to each output page directory too.
+  const md = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out-md', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+  assert.equal(md.status, 0, md.stderr);
+  const indexMd = fs.readFileSync(path.join(work, 'out-md', 'index.md'), 'utf8');
+  const setupMd = fs.readFileSync(path.join(work, 'out-md', 'guide', 'setup.md'), 'utf8');
+  assert.match(indexMd, /\[Setup\]\(guide\/setup\.md\)/);
+  assert.doesNotMatch(indexMd, /docs\/guide\/setup\.md/);
+  assert.match(setupMd, /\[Index\]\(\.\.\/index\.md\)/);
+  assert.doesNotMatch(setupMd, /docs\/index\.md/);
+});

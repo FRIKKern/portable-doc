@@ -466,6 +466,7 @@ async function renderFolder(folder, opts, io) {
   const problem = checkFolderPlans(out, plans);
   if (problem !== null) return io.stderr(`${problem}\n`), 2;
   let preloadedWikiPages = null;
+  let plannedOutputOf = null;
   if (wikiFiles !== null) {
     const docs = [];
     for (const file of wikiFiles) {
@@ -474,6 +475,28 @@ async function renderFolder(folder, opts, io) {
       docs.push({ file, doc: d.doc });
     }
     preloadedWikiPages = wikiPages(docs);
+    const plannedOutputs = new Map();
+    for (const { file, target } of plans) {
+      plannedOutputs.set(path.resolve(file), path.resolve(target));
+    }
+    for (const { file, target } of plans) {
+      const outPath = path.resolve(target);
+      const abs = path.resolve(file);
+      const real = realPath(abs);
+      if (real !== null && !plannedOutputs.has(real)) plannedOutputs.set(real, outPath);
+      const nat = nativeRealPath(abs);
+      if (nat !== null && !plannedOutputs.has(nat)) plannedOutputs.set(nat, outPath);
+    }
+    plannedOutputOf = (pFile) => {
+      if (pFile === '-') return null;
+      const abs = path.resolve(pFile);
+      if (plannedOutputs.has(abs)) return plannedOutputs.get(abs);
+      const real = realPath(abs);
+      if (real !== null && plannedOutputs.has(real)) return plannedOutputs.get(real);
+      const nat = nativeRealPath(abs);
+      if (nat !== null && plannedOutputs.has(nat)) return plannedOutputs.get(nat);
+      return null;
+    };
   }
   let referencesCache = null;
   if (opts.cite !== undefined) {
@@ -483,14 +506,14 @@ async function renderFolder(folder, opts, io) {
       const key = path.resolve(target);
       if (referencesCache.has(key)) continue;
       const name = shown(path.relative(process.cwd(), target) || target);
-      const loaded = await load(target, io);
+      const loaded = await loadDoc(target, io);
       if (loaded.failure) return io.stderr(`${name}: not read as the references doc: ${loaded.failure.message}\n`), 2;
       referencesCache.set(key, { target, name, doc: loaded.doc });
     }
   }
   let worst = 0;
   for (const { file, rel, target } of plans) {
-    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel, wikiPages: preloadedWikiPages, referencesCache });
+    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel, outPath: path.resolve(target), wikiPages: preloadedWikiPages, plannedOutputOf, referencesCache });
     if (code === 0 || code === 3) io.stdout(`wrote ${shown(target)}\n`);
     if (SEVERITY.indexOf(code) > SEVERITY.indexOf(worst)) worst = code;
   }
@@ -645,7 +668,15 @@ async function renderFile(files, opts, io, parsed, folderOut) {
     let here = pages.find((p) => sameFile(p.file, file));
     if (here === undefined) pages.push((here = wikiPages([{ file, doc: input.doc }])[0]));
     const ext = format === 'html' ? '.html' : '.md';
-    const hrefOf = (p) => (p.file === '-' ? null : pathHref(path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext).split(path.sep)));
+    const currentOut = folderOut?.outPath ?? null;
+    const hrefOf = (p) => {
+      if (p.file === '-') return null;
+      if (currentOut !== null && folderOut?.plannedOutputOf) {
+        const targetOut = folderOut.plannedOutputOf(p.file);
+        if (targetOut !== null) return pathHref(path.relative(path.dirname(currentOut), targetOut).split(path.sep));
+      }
+      return pathHref(path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext).split(path.sep));
+    };
     resolve = wikiResolver(pages, here, hrefOf);
     for (const line of unmatchedLines(input.name, here.file, doc, pages)) io.stderr(line);
   }
