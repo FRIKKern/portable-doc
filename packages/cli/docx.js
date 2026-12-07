@@ -106,9 +106,12 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   };
   const codeText = (b) => {
     for (const k of ['value', 'code', 'content', 'text']) {
-      if (typeof b[k] === 'string') return b[k];
-      if (typeof b[k] === 'number' && Number.isFinite(b[k])) return String(b[k]);
-      if (Array.isArray(b[k])) return toPlainText([b]);
+      const s = str(b[k]);
+      if (s) return s;
+      if (Array.isArray(b[k]) && b[k].length) {
+        const t = toPlainText([b]);
+        if (t) return t;
+      }
     }
     return '';
   };
@@ -362,11 +365,11 @@ ${[1, 2, 3, 4, 5, 6].map(heading).join('')}\
 const INLINE_CODE_STYLE = '<w:style w:type="character" w:styleId="InlineCode"><w:name w:val="Inline Code"/><w:uiPriority w:val="99"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>';
 const codeLangStyle = (id, lang) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="Code ${esc(lang)}"/><w:basedOn w:val="Code"/><w:qFormat/></w:style>`;
 function stylesXml(lang, inlineCode, codeLangs) {
-  let xml = lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES;
+  let xml = lang ? STYLES.replace(SIZE_DEFAULT, () => `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES;
   const extra = [
     ...(codeLangs ? [...codeLangs].map(([name, id]) => codeLangStyle(id, name)) : []),
     ...(inlineCode ? [INLINE_CODE_STYLE] : []),
   ].join('');
-  if (extra) xml = xml.replace('</w:styles>', `${extra}</w:styles>`);
+  if (extra) xml = xml.replace('</w:styles>', () => `${extra}</w:styles>`);
   return xml;
 }

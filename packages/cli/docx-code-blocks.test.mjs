@@ -529,3 +529,27 @@ test('Word import preserves trailing blank and whitespace-only styled Code parag
   const secondImport = readValid(toDocx(firstImport.doc).data);
   assert.deepEqual(secondImport.doc.blocks, expected);
 });
+
+test('DOCX round-trip handles JS replacement-pattern sequences in lang and legacy code aliases when value is empty', () => {
+  // P2 #1 repro: $&, $$, $', $` in lang must never be expanded by String.prototype.replace into word/styles.xml.
+  const dollarLangs = ['r$&', 'r$$', "r$'", 'r$`'];
+  const dollarInput = {
+    blocks: dollarLangs.map((lang) => ({ type: 'code', lang, value: 'x' })),
+  };
+  assert.deepEqual(validate(dollarInput), { ok: true });
+  assert.deepEqual(readValid(toDocx(dollarInput).data).doc.blocks, dollarInput.blocks);
+
+  // P2 #2 repro: empty value falls through to populated legacy aliases (code, content, text).
+  const legacy = {
+    blocks: [
+      { type: 'code', value: '', code: 'echo legacy' },
+      { type: 'code', value: '', content: 'from content' },
+      { type: 'code', value: '', text: 'from text' },
+    ],
+  };
+  assert.deepEqual(readValid(toDocx(legacy).data).doc.blocks, [
+    { type: 'code', value: 'echo legacy' },
+    { type: 'code', value: 'from content' },
+    { type: 'code', value: 'from text' },
+  ]);
+});
