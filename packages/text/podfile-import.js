@@ -46,6 +46,7 @@ const TEXT_SCHEME = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:
 // Start a relative URL at a text or Ruby delimiter, never at the inner slashes of a path.
 const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\w\s]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
+const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`, 'i');
 const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
 const URL_SEPARATORS = /[/\\][\t\n\r]*[/\\]/;
 const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
@@ -135,9 +136,16 @@ function scanRuby(s, scopes) {
     }
     const c = s[i];
     const frame = stack.at(-1);
+    const candidate = regex?.literal;
     let literal;
     let context;
-    if (c === '\\') {
+    if (candidate?.afterBrace && candidate.bracesLeft === 0 && (frame === candidate || stack.length === regex.level)
+        && (c === candidate.stringClose && c !== frame.close || c === '#' && s[i + 1] === '{'
+          || i === regex.end && (c === '"' || c === "'" || c === '`'))) {
+      // After the interpolation's brace, an outer delimiter or another interpolation can
+      // disprove the regex even if a slash in the string tentatively closed it.
+      retryAsDivision(i + 1);
+    } else if (c === '\\') {
       const end = Math.min(i + 2, s.length);
       frame.tokens?.push({ kind: 'escape', start: i, end });
       i = end;
@@ -156,11 +164,8 @@ function scanRuby(s, scopes) {
       if (frame.expression && stack.at(-1).token) stack.at(-1).token.bodyStart = i;
       // A slash after the interpolation braces may belong to the outer string. Commit only
       // when the interpolation actually closes, or when the regex closes before those braces.
-      if (regex && (stack.length < regex.level || regex.literal === frame && !frame.afterBrace)) regex = null;
-    } else if (frame.afterBrace && frame.bracesLeft === 0 && !frame.inClass && c === frame.stringClose && regex?.literal === frame) {
-      // A command slash may be division. Once both enclosing delimiters have passed, a slash in
-      // the surrounding code cannot terminate the candidate regex.
-      retryAsDivision(i + 1);
+      if (regex && (stack.length < regex.level || candidate === frame && !frame.afterBrace)) regex = null;
+      else if (candidate === frame) regex.end = i;
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
       if (frame.token) {
         const token = frame.token;
@@ -344,18 +349,103 @@ function secretValueAt(line, tokens, i) {
 }
 
 function maskUrlSpan(line, start, end, edits) {
-  if (start === undefined || start === end) return;
+  if (start === undefined || start >= end) return;
   const inner = line.slice(start, end);
   if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
     edits.set(start, { end, text: scrubUrl(inner)[0] });
   }
 }
 
+// Find a URL whose authority reaches the end of a static span. A leading URL can
+// contain spaces in userinfo, as in a literal without interpolation.
+function trailingAuthority(text) {
+  if (!text.includes('/') && !text.includes('\\')) return null;
+  const compact = text.replace(/[\t\n\r]/g, '');
+  const head = SCHEME_SEP.exec(compact)?.[0];
+  if (head && !/[/?#]/.test(compact.slice(head.length))) {
+    let start = 0;
+    for (let n = 0; n < head.length; start++) if (!'\t\n\r'.includes(text[start])) n++;
+    return { start, leading: true };
+  }
+  for (const match of text.matchAll(TEXT_URL)) {
+    if (match.index + match[0].length === text.length) {
+      return { start: match.index + TEXT_URL_HEAD.exec(match[0])[0].length, leading: false };
+    }
+  }
+  return null;
+}
+
+// Cache the last @ reachable from each span before the authority ends. Even a literal
+// with many false URL starts only scans its static text once per delimiter rule.
+function authorityTails(line, spans, stop) {
+  const tails = [];
+  let tail;
+  for (let i = spans.length - 1; i > 0; i--) {
+    const [start, end] = spans[i];
+    const text = line.slice(start, end);
+    const boundary = text.search(stop);
+    if (boundary >= 0) tail = undefined;
+    if (!tail) {
+      const at = (boundary < 0 ? text : text.slice(0, boundary)).lastIndexOf('@');
+      if (at >= 0) tail = { span: i, at: start + at };
+    }
+    tails[i - 1] = tail;
+  }
+  return tails;
+}
+
+function maskLiteralUrls(line, token, edits, cuts) {
+  const end = token.bodyEnd ?? token.end;
+  const spans = token.staticSpans;
+  if (!spans) {
+    maskUrlSpan(line, token.bodyStart, end, edits);
+    return;
+  }
+  if (token.bodyStart < end) spans.push([token.bodyStart, end]);
+  let leadingTails;
+  let embeddedTails;
+  let start = spans[0]?.[0];
+  for (let i = 0; i < spans.length; i++) {
+    const spanEnd = spans[i][1];
+    const authority = i + 1 < spans.length && trailingAuthority(line.slice(start, spanEnd));
+    const tail = authority && (authority.leading
+      ? (leadingTails ??= authorityTails(line, spans, /[/?#]/))[i]
+      : (embeddedTails ??= authorityTails(line, spans, /[ "'`<>/?#]/))[i]);
+    if (tail) {
+      const { span: lastSpan, at } = tail;
+      const userinfo = start + authority.start;
+      maskUrlSpan(line, start, userinfo, edits);
+      let replacement = HIDDEN;
+      for (let j = i; j <= lastSpan; j++) {
+        const [from, to] = spans[j];
+        const first = j === i ? userinfo : from;
+        const last = j === lastSpan ? at : to;
+        if (first < last) {
+          edits.set(first, { end: last, text: replacement });
+          replacement = '';
+        }
+        // Keep the generic URL pass from treating the Ruby expression as userinfo.
+        if (j < lastSpan) cuts.add(to);
+        if (j > i) cuts.add(from);
+      }
+      // The rest of this span may lead into another interpolated authority.
+      i = lastSpan - 1;
+      start = at + 1;
+      continue;
+    }
+    maskUrlSpan(line, start, spanEnd, edits);
+    start = spans[i + 1]?.[0];
+  }
+}
+
+const hideCodeText = (s) => hideText(s, { code: true });
+
 // Match secret assignments in each Ruby expression, including interpolations, before generic redaction.
-function maskCodeSecrets(line, state) {
+function quiet(line, state) {
   const scopes = [];
   scanRuby(line, scopes);
   const edits = new Map();
+  const cuts = new Set();
   for (const tokens of scopes) {
     pairGroups(tokens);
     const root = tokens === scopes[0];
@@ -365,10 +455,7 @@ function maskCodeSecrets(line, state) {
       const at = secretValueAt(line, tokens, i);
       if (at === null) {
         const token = tokens[i];
-        if (quoted(token) || token.kind === '%') {
-          if (token.staticSpans) for (const [start, end] of token.staticSpans) maskUrlSpan(line, start, end, edits);
-          maskUrlSpan(line, token.bodyStart, token.bodyEnd ?? token.end, edits);
-        }
+        if (quoted(token) || token.kind === '%' || token.kind === '`') maskLiteralUrls(line, token, edits, cuts);
         i++;
         continue;
       }
@@ -383,20 +470,28 @@ function maskCodeSecrets(line, state) {
       }
     }
   }
-  if (!edits.size) return line;
+  if (!edits.size && !cuts.size) return hideCodeText(line);
   let out = '';
+  let chunk = '';
   let start = 0;
   for (let i = 0; i < line.length; i++) {
     const edit = edits.get(i);
-    if (!edit) continue;
-    out += line.slice(start, i) + edit.text;
-    start = edit.end;
-    i = start - 1;
+    const cut = cuts.has(i);
+    if (!edit && !cut) continue;
+    chunk += line.slice(start, i);
+    start = i;
+    if (cut) {
+      out += hideCodeText(chunk);
+      chunk = '';
+    }
+    if (edit) {
+      chunk += edit.text;
+      start = edit.end;
+      i = start - 1;
+    }
   }
-  return out + line.slice(start);
+  return out + hideCodeText(chunk + line.slice(start));
 }
-
-const quiet = (line, state) => hideText(maskCodeSecrets(line, state), { code: true });
 const codeOf = (bare) => bare.slice(0, scanRuby(bare)).trimEnd();
 // Where a trailing do (with optional |args|) starts on an already comment-stripped, right-trimmed line, else null.
 function doIn(s) {

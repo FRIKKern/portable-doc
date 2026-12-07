@@ -761,6 +761,37 @@ test('a slash after an interpolation brace leaves division and later literal reg
   assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
 });
 
+test('a slash in outer string text preserves the hook and ignores its trailing comment', () => {
+  const hook = [
+    'post_install do |installer|',
+    '  items.grep("#{a /b}/path") do |x| # " }',
+    '    puts x',
+    '  end',
+    `  items.grep("#{a /b}/mix's") do |x| # ' }`,
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile(`${hook}\npod "Outside"`);
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('division recovery leaves later command regexes enabled on the same line', () => {
+  const lines = [
+    `puts "#{a /b}/path"; grep /'#name/`,
+    `puts "#{a /b} [text"; grep /[}#']/`,
+    `puts "#{a /b} #{grep /[}'#]#{pattern}/}"`,
+    `puts "#{a /b} #{grep /} items/im}"`,
+  ];
+  const suffix = "; MY_KEY = ['synth_a', 'synth_b']";
+  const { doc } = fromPodfile(lines.map((line) => line + suffix).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), lines.map((line) => "`" + line + "; MY_KEY = ['(hidden)', '(hidden)']`"));
+});
+
 test('multiline secret arrays stay masked across blank and comment lines', () => {
   const array = [
     'API_TOKENS = [',
@@ -820,6 +851,23 @@ test('static URL chunks in interpolated and multiline Ruby literals hide the ent
   assert.ok(validate(doc).ok);
   assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), expected);
   assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), 'See %Q^//(hidden)@example.invalid/#{repo}^');
+});
+
+test('URL userinfo across Ruby interpolations and in backticks is hidden without changing interpolation syntax', () => {
+  const literals = [
+    ['"https://bot:#{part}synth_tail@example.invalid/specs"', '"https://(hidden)#{part}@example.invalid/specs"'],
+    ['"https://#{user}:synth_tail@example.invalid/#{repo}"', '"https://#{user}(hidden)@example.invalid/#{repo}"'],
+    ['"https://#{user}@example.invalid/specs"', '"https://#{user}@example.invalid/specs"'],
+    ['%Q~//bot:space #{part}synth_middle@#{suffix}synth_last@example.invalid~', '%Q~//(hidden)#{part}#{suffix}@example.invalid~'],
+    ["%Q(see https://bot:#{MY_KEY = ['synth_inner']}synth_tail@example.invalid/#{repo})", "%Q(see https://(hidden)#{MY_KEY = ['(hidden)']}@example.invalid/#{repo})"],
+    ['`curl https://bot:#{part}synth_tail@example.invalid/specs`', '`curl https://(hidden)#{part}@example.invalid/specs`'],
+    ['`//bot:space synth_static@example.invalid`', '`//(hidden)@example.invalid`'],
+    ['"https://example.invalid/#{path}/synth_visible@elsewhere.invalid"', '"https://example.invalid/#{path}/synth_visible@elsewhere.invalid"'],
+  ];
+  const { doc } = fromPodfile(literals.map(([literal]) => `puts ${literal}`).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value),
+    literals.map(([, expected]) => `puts ${expected}`));
 });
 
 test('long interpolation retries, array trivia and percent literal credentials stay within the CPU budget', () => {
