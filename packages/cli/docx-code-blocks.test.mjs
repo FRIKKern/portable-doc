@@ -639,3 +639,27 @@ test('DOCX round-trip preserves standalone wikilinks, deep nested inline code wr
   assert.deepEqual(validate(lineSepInput), { ok: true });
   assert.deepEqual(readValid(toDocx(lineSepInput).data).doc.blocks, lineSepInput.blocks);
 });
+
+test('DOCX round-trip matches inline.js precedence for wikilink, legacy inline code children, blockref, chip, and valueref', () => {
+  const input = {
+    blocks: [
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', alias: 'Display', children: [{ type: 'text', value: 'Custom' }] }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: '' }] }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: 'Custom' }] }] },
+      { type: 'code', value: [{ type: 'code', children: [{ type: 'text', value: 'inner' }] }] },
+      { type: 'code', value: [{ type: 'blockref', anchor: 'sec-1' }] },
+      { type: 'code', value: [{ type: 'chip', text: 'Status', note: 'OK' }] },
+      { type: 'code', value: [{ type: 'valueref', resolved: '42', fallback: '0' }, { type: 'text', value: '/' }, { type: 'valueref', resolved: '', fallback: '0' }] },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'code', value: 'Display' },
+    { type: 'code', value: 'Target' },
+    { type: 'code', value: 'Custom' },
+    { type: 'code', value: 'inner' },
+    { type: 'code', value: '^sec-1' },
+    { type: 'code', value: 'Status — OK' },
+    { type: 'code', value: '42/0' },
+  ]);
+});

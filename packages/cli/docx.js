@@ -104,11 +104,17 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     }
     return id;
   };
+  const FALLBACK = Symbol('fallback');
   function inlinePlain(nodes) {
     let out = '';
     const stack = [[nodes, 0, false]];
     while (stack.length) {
-      const [cur, depth, fromArray] = stack.pop();
+      const frame = stack.pop();
+      if (frame[0] === FALLBACK) {
+        if (out.length === frame[1]) out += frame[2];
+        continue;
+      }
+      const [cur, depth, fromArray] = frame;
       if (depth >= MAX_VALUE_DEPTH) continue;
       if (typeof cur === 'string' || typeof cur === 'number') {
         out += str(cur);
@@ -129,24 +135,50 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         out += `#${str(cur.name)}`;
         continue;
       }
+      if (type === 'blockref') {
+        out += `^${str(cur.anchor)}`;
+        continue;
+      }
+      if (type === 'chip') {
+        out += [str(cur.text), str(cur.note)].filter(Boolean).join(' — ');
+        continue;
+      }
+      if (type === 'valueref') {
+        out += typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback);
+        continue;
+      }
       if (type === 'text') {
         let text = str(cur.value ?? cur.text);
-        for (const mark of asList(cur.marks)) {
-          const name = markName(mark);
-          if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-          else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        const marks = asList(cur.marks);
+        for (let i = marks.length - 1; i >= 0; i--) {
+          const m = marks[i];
+          const name = markName(m);
+          if (name === 'tag') text = `#${markAttr(m, 'name')}`;
+          else if (name === 'wikilink') text = markAttr(m, 'alias') || text;
+          else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
+          else if (name === 'valueref') text = markAttr(m, 'fallback');
         }
         out += text;
         continue;
       }
+      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
       if (type === 'code') {
-        out += str(cur.value ?? cur.text);
+        const v = str(cur.value ?? cur.text);
+        if (v) out += v;
+        else if (kids) stack.push([kids, depth + 1, false]);
         continue;
       }
-      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
       if (type === 'wikilink') {
-        if (kids) stack.push([kids, depth + 1, false]);
-        else out += str(cur.alias || cur.target);
+        const alias = str(cur.alias);
+        if (alias) {
+          out += alias;
+        } else if (kids) {
+          const target = str(cur.target);
+          if (target) stack.push([FALLBACK, out.length, target]);
+          stack.push([kids, depth + 1, false]);
+        } else {
+          out += str(cur.target);
+        }
         continue;
       }
       if (kids) stack.push([kids, depth + 1, false]);
