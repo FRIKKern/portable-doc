@@ -55,9 +55,8 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 24 changes · Email Safe Checkpoint: audit PortableDoc readiness ([#3063](https://github.com/FRIKKern/portable-doc/pull/3063))
-- **Yesterday** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
-- **Last week** · 1517 changes
+- **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
+- **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
