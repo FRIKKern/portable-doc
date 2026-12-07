@@ -365,3 +365,19 @@ test('DOCX round-trip preserves an inline-code-only paragraph followed by a code
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(doc.blocks, input.blocks);
 });
+
+test('older DOCX exports (without InlineCode character style) keep font-inferred paragraphs separate from adjacent Code-styled blocks', () => {
+  // Previous writer XML shape: plain <w:p> with Consolas <w:rFonts> (no <w:rStyle>) adjacent to <w:pStyle w:val="Code"/>.
+  const codeStyle = styleDef('Code', 'Code', `<w:rPr>${font('Consolas')}</w:rPr>`);
+  const before = readValid(word(p(r('npm test', font('Consolas'))) + styled('Code', r('echo done')), codeStyle));
+  assert.deepEqual(before.doc.blocks, [
+    { type: 'code', value: 'npm test' },
+    { type: 'code', value: 'echo done' },
+  ]);
+
+  const after = readValid(word(styled('Code', r('echo done')) + p(r('npm test', font('Consolas'))), codeStyle));
+  assert.deepEqual(after.doc.blocks, [
+    { type: 'code', value: 'echo done' },
+    { type: 'code', value: 'npm test' },
+  ]);
+});

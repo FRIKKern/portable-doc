@@ -352,7 +352,8 @@ function paragraph(p, ctx) {
   } else if (!hasLink && (codeStyle || allMono(got.pieces, paraMono))) {
     ctx.lists = [];
     const lang = codeStyle?.lang;
-    if (ctx.code && ctx.code.block.lang === lang) {
+    const styled = Boolean(codeStyle);
+    if (ctx.code && ctx.code.styled === styled && ctx.code.block.lang === lang) {
       for (const blank of ctx.code.gap) {
         ctx.code.parts.push(`\n${blank}`);
         ctx.code.block.value += `\n${blank}`;
@@ -366,7 +367,7 @@ function paragraph(p, ctx) {
       const block = { type: 'code', ...(lang ? { lang } : {}), value: raw };
       const codeParts = [...parts];
       ctx.blocks.push(block);
-      ctx.code = { block, parts: codeParts, gap: [] };
+      ctx.code = { block, parts: codeParts, gap: [], styled };
       if (hasRef) ctx.refTargets.set(block, codeParts);
     }
   } else add({ type: 'paragraph', content: inline(got.pieces, ctx.refTargets) });
