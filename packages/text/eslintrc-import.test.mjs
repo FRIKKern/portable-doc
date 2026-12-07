@@ -162,7 +162,10 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       '{ignorePatterns: [dist/**], rules: {semi: error}}\n',
       '{ignorePatterns: [/**], rules: {semi: error}}\n',
       '{ignorePatterns: [/**/], rules: {semi: error}}\n',
+      '{ignorePatterns: [/**/dist/**/], rules: {semi: error}}\n',
+      '{ignorePatterns: [/**/foo], rules: {semi: error}}\n',
       '{ignorePatterns: [a/**/b], rules: {semi: error}}\n',
+      '{"ignorePatterns": [/**/dist/**/]}\n',
       '{extends: //server/share, rules: {semi: error}}\n',
       '{extends: ./base,#comment\nrules: {semi: error}}\n',
       '{#comment\nextends: ./base, rules: {semi: error}}\n',
@@ -184,6 +187,21 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       `{${'🌲'.repeat(1024)}: test, rules: {semi: error}}\n`,
       `{"${'🌲'.repeat(1022)}": test, rules: {semi: error}}\n`,
       '{"extends": ./base, "rules": {"semi": "\\U0010FFFF"}}\n',
+      '"extends": "eslint:recommended"\n"rules": {"semi": 2}\n',
+      '"extends": "eslint:recommended" # comment\n"rules": {"semi": 2}\n',
+      '"extends": "eslint:recommended"#comment\n"rules": {"semi": 2}\n',
+      '"extends": \'eslint:recommended\' # comment\n"rules": {"semi": 2}\n',
+      '"extends": "line1\n  line2" # ok\n"rules": {"semi": 2}\n',
+      '"extends": \'line1\n  line2\' # ok\n"rules": {"semi": 2}\n',
+      '"rules": {\n  "semi": 2\n}\n"extends": "a"\n',
+      'extends:\n  "eslint:recommended" # ok\nrules:\n  semi: error\n',
+      'extends:\n  ["a", "b"] # ok\nrules:\n  semi: error\n',
+      'extends:\n  - "a" # ok\n  - {"b": 1} # ok\n',
+      'extends:\n- a\n- b\nrules:\n  semi: error\n',
+      'overrides:\n  - files: ["*.test.js"]\n    rules:\n      semi: off\n',
+      'extends: |\n  "a": "b",\nrules:\n  semi: 2\n',
+      'extends: >-\n  "a": "b",\nrules:\n  semi: 2\n',
+      'rules:\n  "semi": "error"\n  "eqeqeq": "warn"\n',
     ]) {
       fs.writeFileSync(flowRc, flow);
       const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
@@ -227,6 +245,36 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       '---\n{extends: ./base,, rules: {semi: error}}\n',
       '{"rules":{"semi":[2/*x*/,,]}}\n',
       '{"rules":{"semi":[2//x\n,,]}}\n',
+      '{"rules": {"semi": [/**/, ]}}\n',
+      '{"rules": {"semi": [/* c */, ]}}\n',
+      '{"rules": {"semi": [/**/, 2]}}\n',
+      '{"rules": {"semi": [2, /* c */,]}}\n',
+      '{"rules": {/* c */: 2}}\n',
+      '{"rules": {"semi": /**/ , "a": 1}}\n',
+      '"extends": "eslint:recommended",\n"rules": {"semi": 2}\n',
+      '"extends": \'eslint:recommended\',\n"rules": {"semi": 2}\n',
+      '"extends": "eslint:recommended" trailing\n',
+      '"extends": "eslint:recommended" // comment\n',
+      '"extends": "eslint:recommended" /* comment */\n',
+      '"extends": "line1\n  line2",\n"rules": {"semi": 2}\n',
+      '"extends": \'line1\n  line2\',\n"rules": {"semi": 2}\n',
+      '"extends": "unterminated\n"rules": {"semi": 2}\n',
+      '"extends": "bad\\q"\n',
+      '"extends": ["a", "b"],\n"rules": {"semi": 2}\n',
+      '"rules": {"semi": 2},\n"extends": "a"\n',
+      '"rules": {\n  "semi": 2\n},\n"extends": "a"\n',
+      '"rules": {"semi": 2\n',
+      'extends:\n  "eslint:recommended",\nrules:\n  semi: error\n',
+      'extends:\n  ["a", "b"],\nrules:\n  semi: error\n',
+      'extends:\n  - "a",\n',
+      'extends:\n  - {"a": 1},\n',
+      'overrides:\n  - "files": "*.test.js",\n',
+      'overrides:\n  - files: ["*.test.js"],\n    rules:\n      semi: off\n',
+      'rules:\n  "semi": "error",\n  "eqeqeq": "warn"\n',
+      '"extends": "eslint:recommended"\n  "rules": {"semi": 2}\n',
+      'rules:\n\tsemi: error\n',
+      'extends: a: b\n',
+      '"extends":"eslint:recommended",\n"rules":{"semi":2}\n',
       '{"extends": ./base,, "rules": {"semi": error}}\n',
       '{"extends": ./base, "rules": {"semi": "bad\\q"}}\n',
       '{"extends": ./base, "rules": {"semi": "\\u123"}}\n',
@@ -247,7 +295,7 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       assert.match(badOut.error?.message ?? '', /not JSON/, bad);
     }
 
-    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML still emits eslintrc_refused quickly.
+    // 2 MB whitespace/quoted padding in extensionless flow & block YAML and 1000/1001 depth boundary stay linear and bounded.
     const pad = ' '.repeat(2_000_000);
     for (const padded of [
       `{${pad}rules: {semi: error}}\n`,
@@ -256,11 +304,24 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
       `{${pad}extends: [../base, '@scope/pkg', 'plugin:foo/bar'], rules: {semi: error}}\n`,
       `[${pad}../base, '@scope/pkg', 'plugin:foo/bar']\n`,
+      `"extends": "${'a'.repeat(2_000_000)}" # ok\n`,
+      `{ignorePatterns: [/**/${'a'.repeat(2_000_000)}/**/], rules: {semi: error}}\n`,
+      `[${'['.repeat(999)}a${']'.repeat(999)}]`,
+      `rules: ${'['.repeat(1000)}1${']'.repeat(1000)}\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
       assert.deepEqual(out.notices.map((n) => n.code), [REFUSED]);
       assert.match(short(out.doc.blocks[0]), /is YAML, so it was not read/);
+    }
+    for (const rejected of [
+      `"extends": "${'a'.repeat(2_000_000)}",\n`,
+      `[${'['.repeat(1000)}a${']'.repeat(1000)}]`,
+      `rules: ${'['.repeat(1001)}1${']'.repeat(1001)}\n`,
+    ]) {
+      const out = underBudget(1000, () => fromEslintrc(rejected, undefined, { name: '.eslintrc' }));
+      assert.equal(out.doc, null);
+      assert.match(out.failure?.message ?? '', /not JSON/);
     }
     // Verify CLI exit 0 + eslintrc_refused on 2 MB whitespace-padded `.eslintrc` flow mappings and standalone flow sequence.
     for (const padded of [
@@ -338,6 +399,7 @@ test('malformed JSONC (unclosed block comments and lone/leading/duplicate commas
     '{ "rules": { , } }',
     '{ "rules": { "semi": [1,,] } }',
     '{ "rules": { "semi": [/* c */, ] } }',
+    '{ "rules": { "semi": [/**/, ] } }',
     '{ "rules": { "semi": :, } }',
   ]) {
     const out = fromEslintrc(bad);
