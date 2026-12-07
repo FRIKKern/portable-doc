@@ -67,9 +67,8 @@ function mono(v) {
 }
 
 const urlEsc = (u) => u.replace(/[\s|<>"]/g, (ch) => encodeURIComponent(ch));
-// L<words|address> for an address with a scheme, L<words|/"section"> for a section of this doc (named by
-// its heading's words when the doc has that heading), the words and the address in F<> for a relative one,
-// and the words alone for a refused address.
+// L<words|address> for an address with a scheme, L<words|/"section"> for a heading section of this doc,
+// the words and the address in F<> for a relative one, and the words alone for a refused or missing one.
 function link(href, label, c) {
   const words = oneLine(str(label));
   const url = safeUrl(href);
@@ -78,7 +77,8 @@ function link(href, label, c) {
     const id = url.slice(1);
     const decoded = decodeSafe(id);
     const target = c.sections.get(id) ?? c.sections.get(decoded) ?? c.sections.get(slug(decoded));
-    const section = escLink(oneLine(target ?? decoded)).replace(/"/g, 'E<quot>');
+    if (target === undefined) return esc(words);
+    const section = escLink(oneLine(target)).replace(/"/g, 'E<quot>');
     if (section === '') return esc(words);
     return words === '' ? `L</"${section}">` : `L<${escLink(words)}|/"${section}">`;
   }

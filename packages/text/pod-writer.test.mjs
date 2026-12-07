@@ -301,3 +301,53 @@ test('P2-8: section containers render child diagrams, steps, lists, and headings
   );
   checkPod(toPod(doc), 'P2-8');
 });
+
+test('unresolved #links to block-ids, headings inside =over, or missing anchors emit plain text and pass podchecker', () => {
+  const doc = {
+    blocks: [
+      { type: 'heading', id: 'real-head', level: 2, content: [t('Real heading')] },
+      { type: 'paragraph', id: 'note-1', content: [t('A paragraph with an id.')] },
+      {
+        type: 'list',
+        items: [
+          {
+            content: [t('Item')],
+            children: [{ type: 'heading', id: 'tip-head', level: 3, content: [t('Tip heading')] }],
+          },
+        ],
+      },
+      {
+        type: 'callout',
+        tone: 'info',
+        content: [t('Lead')],
+        slots: {
+          body: [{ type: 'heading', id: 'hidden', level: 2, content: [t('Hidden heading')] }],
+        },
+      },
+      {
+        type: 'steps',
+        steps: [{ title: 'Do', blocks: [{ type: 'heading', id: 'step-head', level: 3, content: [t('Step heading')] }] }],
+      },
+      p(
+        t('real', link('#real-head')),
+        t(', '),
+        t('see', link('#note-1')),
+        t(', '),
+        t('tip', link('#tip-head')),
+        t(', '),
+        t('callout heading', link('#hidden')),
+        t(', '),
+        t('step heading', link('#step-head')),
+        t(', '),
+        t('nowhere', link('#missing')),
+      ),
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.ok(
+    body.includes('L<real|/"Real heading">, see, tip, callout heading, step heading, nowhere'),
+    body,
+  );
+  assert.doesNotMatch(body, /L<[^>]*(?:note-1|tip-head|hidden|step-head|missing)/, body);
+  checkPod(toPod(doc), 'unresolved internal links');
+});
