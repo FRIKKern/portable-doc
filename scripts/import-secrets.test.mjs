@@ -70,6 +70,8 @@ const ids = new Set(INPUT_FORMATS.map((row) => row.id));
 const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file.startsWith(`${id}-`)).sort((a, b) => b.length - a.length)[0] ?? file.split('.')[0];
 // The planted secrets shaped as redact's patterns find them: a known leak of one of these also turns the redact check red.
 const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
+// Any @@...@@ placeholder token in a fixture (not just [a-z-]+), so typos like @@client_secret@@ fail loudly.
+const PLACEHOLDER_RE = /@@([^@\s]+)@@/g;
 
 test('every registered import format has a secrets fixture or says it keeps text as written, and nothing else is listed', () => {
   const fixed = new Set(FIXTURES.map(idOf));
@@ -97,7 +99,8 @@ for (const file of FIXTURES) {
   const row = INPUT_FORMATS.find((r) => r.id === idOf(file));
   if (!row?.read) continue;
   const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-  const rawMarkers = [...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]).sort();
+  const rawMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).sort();
+  const badMarkers = rawMarkers.filter((name) => !Object.hasOwn(PLANTED, name));
   const text = plant(raw);
   const planted = Object.entries(PLANTED).filter(([, value]) => text.includes(value));
   const plantedNamesSorted = planted.map(([name]) => name).sort();
@@ -110,6 +113,11 @@ for (const file of FIXTURES) {
   const out = () => (result ??= row.read(text, { name: file }));
 
   test(`${file}: the import reads it and plants every expected secret`, () => {
+    assert.deepEqual(
+      badMarkers,
+      [],
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
     assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one expected @@name@@ marker`);
     assert.deepEqual(
       rawMarkers,
@@ -181,7 +189,13 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
     assert.ok(FIXTURES.includes(file), `Fix: REQUIRED_FIXTURES['${file}'] names a fixture that is gone`);
     assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one @@name@@ marker`);
     const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-    const rawMarkers = [...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]).sort();
+    const rawMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).sort();
+    const badMarkers = rawMarkers.filter((name) => !Object.hasOwn(PLANTED, name));
+    assert.deepEqual(
+      badMarkers,
+      [],
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
     for (const name of expectedMarkers) assert.ok(Object.hasOwn(PLANTED, name), `Fix: REQUIRED_FIXTURES['${file}'] names ${name}, which planted.mjs does not plant`);
     assert.deepEqual(
       rawMarkers,
@@ -200,5 +214,14 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
       );
     }
   }
-  for (const file of FIXTURES) assert.doesNotThrow(() => plant(fs.readFileSync(path.join(dir, file), 'utf8')), `Fix: ${file} names a secret planted.mjs does not plant`);
+  for (const file of FIXTURES) {
+    const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+    const badMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).filter((name) => !Object.hasOwn(PLANTED, name));
+    assert.deepEqual(
+      badMarkers,
+      [],
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
+    assert.doesNotThrow(() => plant(raw), `Fix: ${file} names a secret planted.mjs does not plant`);
+  }
 });
