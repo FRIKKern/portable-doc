@@ -339,3 +339,29 @@ test('DOCX round-trip preserves emphasis on inline-code-only paragraphs while ex
   const styledCode = readValid(word(styled('Code', r('const ', '<w:b/>') + r('x = 1;')), styleDef('Code', 'Code')));
   assert.deepEqual(styledCode.doc.blocks, [{ type: 'code', value: 'const x = 1;' }]);
 });
+
+test('DOCX round-trip preserves an inline-code-only paragraph followed by a code block as two separate blocks', () => {
+  const input = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'code', value: 'npm test' }] },
+      { type: 'code', value: 'echo done' },
+    ],
+  };
+
+  // Direct toDocx -> readDocx round-trip.
+  const direct = readValid(toDocx(input).data);
+  assert.deepEqual(direct.doc.blocks, input.blocks);
+
+  // End-to-end CLI render --format docx -> import -o -> validate.
+  const srcFile = path.join(tmp, 'inline-then-code.json');
+  const docxFile = path.join(tmp, 'inline-then-code.docx');
+  const importedFile = path.join(tmp, 'inline-then-code-out.json');
+  fs.writeFileSync(srcFile, JSON.stringify(input));
+  const rendered = run(['render', srcFile, '--format', 'docx', '-o', docxFile]);
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const imported = run(['import', docxFile, '-o', importedFile]);
+  assert.equal(imported.status, 0, imported.stderr);
+  const doc = JSON.parse(fs.readFileSync(importedFile, 'utf8'));
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(doc.blocks, input.blocks);
+});

@@ -86,13 +86,15 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   const linkIds = new Map();
   const imageIds = new Map();
   let pictures = 0;
+  let inlineCode = false;
   const rel = (type, target, external) => (rels.push({ id: `rId${rels.length + 3}`, type, target, external }), rels.at(-1).id);
   const linkId = (href) => linkIds.get(href) ?? (linkIds.set(href, rel('hyperlink', href, true)), linkIds.get(href));
 
   function run(text, m) {
-    const props = [m.href && '<w:rStyle w:val="Hyperlink"/>', m.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', m.bold && '<w:b/>', m.italic && '<w:i/>', m.strike && '<w:strike/>'].filter(Boolean).join('');
     const body = text.split(/\r\n?|\n/).map((line) => line.split('\t').map((t) => (t ? `<w:t xml:space="preserve">${esc(t)}</w:t>` : '')).join('<w:tab/>')).join('<w:br/>');
     if (body === '') return '';
+    if (m.code && !m.href) inlineCode = true;
+    const props = [m.href ? '<w:rStyle w:val="Hyperlink"/>' : m.code && '<w:rStyle w:val="InlineCode"/>', m.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', m.bold && '<w:b/>', m.italic && '<w:i/>', m.strike && '<w:strike/>'].filter(Boolean).join('');
     const r = `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
     return m.href ? `<w:hyperlink r:id="${linkId(m.href)}">${r}</w:hyperlink>` : r;
   }
@@ -291,7 +293,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRels.join('')}</Relationships>` },
     // meta.lang, a language tag, is the language of every run, for Word's spelling and hyphenation.
-    { name: 'word/styles.xml', data: lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES },
+    { name: 'word/styles.xml', data: stylesXml(lang, inlineCode) },
     { name: 'word/numbering.xml', data: numbering(nums) },
     ...media.map((m) => ({ name: `word/media/${m.name}`, data: m.data })),
   ];
@@ -318,3 +320,9 @@ ${[1, 2, 3, 4, 5, 6].map(heading).join('')}\
 <w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>\
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="35"/><w:qFormat/><w:rPr><w:i/><w:color w:val="595959"/><w:sz w:val="18"/></w:rPr></w:style>\
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>`;
+const INLINE_CODE_STYLE = '<w:style w:type="character" w:styleId="InlineCode"><w:name w:val="Inline Code"/><w:uiPriority w:val="99"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>';
+function stylesXml(lang, inlineCode) {
+  let xml = lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES;
+  if (inlineCode) xml = xml.replace('</w:styles>', `${INLINE_CODE_STYLE}</w:styles>`);
+  return xml;
+}

@@ -28,6 +28,8 @@ const MONO = /\b(?:consolas|courier(?:\s*new)?|menlo|monaco|lucida\s+console|sou
 const CODE_WORD = '(?:block|listing|snippet|sample|example|paragraph|text|style|char|inline)';
 const CODE_STYLE = new RegExp(`^(?:(?:source\\s*)?code(?:[\\s:_-]*${CODE_WORD})?|html\\s*preformatted|preformatted(?:\\s*text)?|macro(?:\\s*text)?|verbatim)$`, 'i');
 const CODE_LANG = /^(?:code|source\s*code)[\s:_-]+([a-z][a-z0-9+#.-]*)$/i;
+// Character styles explicitly marking inline code (never promoted to a code block by monospace font inference).
+const INLINE_CODE_STYLE = /^(?:inline\s*code|code\s*char|verbatim\s*char)$/i;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 const EMU_PER_PX = 9525;
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
@@ -130,13 +132,13 @@ function monoStyleOf(styles, id) {
 }
 
 // Whether every non-empty text piece in the paragraph is in a monospace font (its own, or its paragraph style's
-// when the run sets none) with no inline emphasis marks (bold, italic, strike) that a code block would strip.
+// when the run sets none) with no inline-code character style or inline emphasis marks (bold, italic, strike).
 function allMono(pieces, paraMono) {
   let seen = false;
   for (const p of pieces) {
     if (p.ref || !p.text.trim()) continue;
     seen = true;
-    if (p.bold || p.italic || p.strike) return false;
+    if (p.inlineCode || p.bold || p.italic || p.strike) return false;
     if (!(p.mono === true || (p.mono === undefined && paraMono))) return false;
   }
   return seen;
@@ -145,7 +147,7 @@ function allMono(pieces, paraMono) {
 // Whether a whitespace-only or empty paragraph carries monospace formatting (monospace runs, or empty with a monospace paragraph mark/style font).
 function isBlankMono(pieces, pPr, paraMono) {
   const nonEmpty = pieces.filter((p) => !p.ref && p.text);
-  if (nonEmpty.length) return nonEmpty.every((p) => p.mono === true || (p.mono === undefined && paraMono));
+  if (nonEmpty.length) return nonEmpty.every((p) => !p.inlineCode && (p.mono === true || (p.mono === undefined && paraMono)));
   const pFont = rFont(child(pPr, 'rPr'));
   return pFont ? MONO.test(pFont) : paraMono;
 }
@@ -169,7 +171,8 @@ function readNumbering(xml) {
 
 // A run's marks: its character style's, then its own; a monospace font or a code style is code.
 function runMarks(rPr, styles) {
-  const style = styles.get(attr(child(rPr, 'rStyle'), 'val'));
+  const styleId = attr(child(rPr, 'rStyle'), 'val');
+  const style = styles.get(styleId);
   const marks = {};
   for (const p of [style?.rPr, rPr].filter(Boolean)) {
     for (const [mark, names] of [['bold', ['b']], ['italic', ['i']], ['strike', ['strike', 'dstrike']]]) {
@@ -180,6 +183,10 @@ function runMarks(rPr, styles) {
     if (font) marks.mono = marks.code = MONO.test(font);
   }
   if (/code|verbatim/i.test(style?.name ?? '')) marks.code = true;
+  if (INLINE_CODE_STYLE.test(style?.name ?? '') || INLINE_CODE_STYLE.test(styleId ?? '')) {
+    marks.code = true;
+    marks.inlineCode = true;
+  }
   return marks;
 }
 
