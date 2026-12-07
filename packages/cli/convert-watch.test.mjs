@@ -174,3 +174,33 @@ test('SIGINT stops convert --watch with exit 0', async () => {
   assert.ok(fs.existsSync(path.join(dir, 'out/a.tex')));
   fs.rmSync(dir, { recursive: true });
 });
+
+test('convert --watch updates named dotfile configs in folder and single-file mode while ignoring hidden dirs and temp files', async () => {
+  const folder = await harness({ 'in/.eslintrc.json': '{ "rules": { "semi": "warn" } }\n' }, 'in', 'out', ['--to', 'markdown', '--from', 'eslintrc']);
+  assert.match(fs.readFileSync(folder.at('out/.eslintrc.md'), 'utf8'), /semi.*warn/);
+  folder.age('out/.eslintrc.md');
+
+  fs.writeFileSync(folder.at('in/.eslintrc.json'), '{ "rules": { "semi": "error" } }\n');
+  folder.event('.eslintrc.json');
+  assert.equal(folder.timers.size, 1);
+  await folder.tick();
+  assert.match(fs.readFileSync(folder.at('out/.eslintrc.md'), 'utf8'), /semi.*error/);
+  assert.ok(!folder.untouched('out/.eslintrc.md'));
+
+  for (const ignored of ['.git/.eslintrc.json', 'node_modules/.eslintrc.json', '.#.eslintrc.json', '.eslintrc.json.swp', '~.eslintrc.json', '.hidden.json']) folder.event(ignored);
+  assert.equal(folder.timers.size, 0);
+  assert.equal(await folder.end(), 0);
+
+  const single = await harness({ 'in/.eslintrc.json': '{ "rules": { "eqeqeq": "warn" } }\n' }, 'in/.eslintrc.json', 'out.md');
+  assert.match(fs.readFileSync(single.at('out.md'), 'utf8'), /eqeqeq.*warn/);
+  single.age('out.md');
+  fs.writeFileSync(single.at('in/.eslintrc.json'), '{ "rules": { "eqeqeq": "error" } }\n');
+  single.event('.eslintrc.json');
+  assert.equal(single.timers.size, 1);
+  await single.tick();
+  assert.match(fs.readFileSync(single.at('out.md'), 'utf8'), /eqeqeq.*error/);
+  assert.ok(!single.untouched('out.md'));
+  for (const ignored of ['.#.eslintrc.json', '.eslintrc.json.swp', 'other.md']) single.event(ignored);
+  assert.equal(single.timers.size, 0);
+  assert.equal(await single.end(), 0);
+});

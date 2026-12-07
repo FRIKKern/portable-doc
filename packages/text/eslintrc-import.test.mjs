@@ -147,18 +147,44 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.equal(rulesConv.status, 0, rulesConv.stderr);
     assert.match(fs.readFileSync(rulesMd, 'utf8'), /semi.*error/);
 
-    // Extensionless .eslintrc containing a YAML flow mapping emits eslintrc_refused, while malformed .eslintrc.json fails as not JSON.
+    // Extensionless .eslintrc containing YAML flow mappings emits eslintrc_refused, while invalid .eslintrc.json fails as JSON/non-object.
     const flowRc = path.join(tmp, '.eslintrc');
-    fs.writeFileSync(flowRc, '{rules: {semi: error}}\n');
-    const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
-    assert.equal(flowRes.status, 0, flowRes.stderr);
-    const flowOut = JSON.parse(flowRes.stdout);
-    assert.equal(flowOut.ok, true);
-    assert.ok(validate(flowOut.doc).ok);
-    assert.deepEqual(flowOut.notices.map((n) => n.code), [REFUSED]);
-    assert.match(short(flowOut.doc.blocks[0]), /is YAML, so it was not read/);
+    for (const flow of [
+      '{rules: {semi: error}}\n',
+      '{"rules": {"semi": error}}\n',
+      '{rules: {semi: error}} # comment with } inside\n',
+      '{"rules": {"semi": [error, always]}}\n',
+    ]) {
+      fs.writeFileSync(flowRc, flow);
+      const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
+      assert.equal(flowRes.status, 0, `${flow}: ${flowRes.stderr}`);
+      const flowOut = JSON.parse(flowRes.stdout);
+      assert.equal(flowOut.ok, true, flow);
+      assert.ok(validate(flowOut.doc).ok, flow);
+      assert.deepEqual(flowOut.notices.map((n) => n.code), [REFUSED], flow);
+      assert.match(short(flowOut.doc.blocks[0]), /is YAML, so it was not read/, flow);
+    }
+    assert.match(fromEslintrc('{rules: {semi: error}} /* unclosed', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{rules: {semi: error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
+    assert.match(fromEslintrc('{"rules": {"semi": error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
+
+    // Invalid .eslintrc.json with YAML, JS, or TiddlyWiki-shaped array fails cleanly with exit 2 (never eslintrc_refused or TiddlyWiki).
+    const badJsonDir = path.join(tmp, 'bad-json');
+    fs.mkdirSync(badJsonDir);
+    const badJsonFile = path.join(badJsonDir, '.eslintrc.json');
+    for (const [body, msg] of [
+      ['rules:\n  semi: error\n', /not JSON/],
+      ['module.exports = { rules: {} };\n', /not JSON/],
+      ['[{"title":"Fixture","text":"Synthetic note."}]\n', /not a JSON object/],
+    ]) {
+      fs.writeFileSync(badJsonFile, body);
+      const r = spawnSync(process.execPath, [bin, 'import', badJsonFile, '--json'], { encoding: 'utf8' });
+      assert.equal(r.status, 2, `${body}: ${r.stdout} ${r.stderr}`);
+      const out = JSON.parse(r.stdout);
+      assert.equal(out.ok, false, body);
+      assert.match(out.error?.message ?? '', msg, body);
+    }
 
     for (const [name, body, why] of [
       ['.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n', /is code, so it was not read/],

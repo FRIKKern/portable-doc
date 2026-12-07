@@ -190,10 +190,12 @@ function plan(input, outFolder, opts) {
   const kinds = opts.from === undefined ? FOLDER_FROM : [pick('from', opts.from)];
   if (kinds[0] === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
   const endings = kinds.flatMap((f) => FROM[f]);
-  const names = kinds.flatMap((f) => fileRow(f)?.names ?? []);
+  const names = opts.from === undefined
+    ? INPUT_FORMATS.filter((row) => !row.folder && row.names?.length).flatMap((row) => row.names)
+    : kinds.flatMap((f) => fileRow(f)?.names ?? []);
   const files = filesUnder(input, endings, kinds.join(', '), undefined, names);
   const ending = TO[to][0] ?? '.html';
-  const target = (file) => path.join(outFolder, path.relative(input, file).replace(/\.[^./\\]+$/, '') + ending);
+  const target = (file) => path.join(outFolder, path.relative(input, file).replace(/(?<=[^/\\])\.[^./\\]+$/, '') + ending);
   const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
   return { files, to, target, endings, names };
@@ -259,19 +261,22 @@ async function reconvert(input, output, from, to, args, io) {
 function watching(input, output, opts, io, hooks) {
   if (fs.existsSync(input) && isFolder(input)) {
     const { files, to, target, endings, names } = plan(input, output, opts);
-    const inputAt = (rel) => (names.includes(path.basename(rel).toLowerCase()) || endings.includes(path.extname(rel).toLowerCase()) ? path.join(input, rel) : undefined);
+    const inputAt = (rel) => {
+      const base = path.basename(rel).toLowerCase();
+      return names.includes(base) || (!base.startsWith('.') && endings.includes(path.extname(base))) ? path.join(input, rel) : undefined;
+    };
     const again = (file) => {
       const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
       return reconvert(file, target(file), from, to, passed(opts, from, to), io);
     };
-    return untilStopped({ root: input, recursive: true, pick: inputAt, inputs: files, target, reconvert: again, prune: opts.prune, io, ...hooks });
+    return untilStopped({ root: input, recursive: true, pick: inputAt, allowDotfile: names.length > 0, inputs: files, target, reconvert: again, prune: opts.prune, io, ...hooks });
   }
   const from = pick('from', opts.from, input);
   const to = pick('to', opts.to, output);
   const args = passed(opts, from, to);
   // Only the input's own name: the output, even beside it, is never converted again.
   const only = (rel) => (rel === path.basename(input) ? input : undefined);
-  return untilStopped({ root: path.dirname(input), recursive: false, pick: only, inputs: [input], target: () => output, reconvert: (file) => reconvert(file, output, from, to, args, io), prune: opts.prune, io, ...hooks });
+  return untilStopped({ root: path.dirname(input), recursive: false, pick: only, allowDotfile: path.basename(input).startsWith('.'), inputs: [input], target: () => output, reconvert: (file) => reconvert(file, output, from, to, args, io), prune: opts.prune, io, ...hooks });
 }
 
 /** --dry-run: convert into a temporary folder, each file heard as --report hears it, and list what it would write (dry-run.js). */

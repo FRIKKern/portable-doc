@@ -60,28 +60,114 @@ const decodeKey = (raw) => {
     return '';
   }
 };
-// True when `src` looks like a YAML flow mapping (e.g. `{rules: {semi: error}}`): optional `#` comment lines,
-// `{ ... }` with an unquoted or single-quoted key outside double-quoted strings, and no unclosed `/*`.
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\r' || c === '\n';
+// Bounded linear scan for a YAML flow mapping (e.g. `{rules: {semi: error}}` or `{"rules": {"semi": error}}`):
+// skips leading/inline/trailing `#` comments, matches balanced delimiters, and requires a YAML-only key, value, `#` comment, or single-quoted string.
 const isYamlFlowMapping = (src) => {
   const sample = src.slice(0, ROOT_BYTES);
-  let i = 0;
-  while (i < sample.length) {
-    while (i < sample.length && (sample[i] === ' ' || sample[i] === '\t' || sample[i] === '\r' || sample[i] === '\n')) i++;
-    if (sample[i] === '#') {
-      while (i < sample.length && sample[i] !== '\r' && sample[i] !== '\n') i++;
-    } else break;
-  }
+  let sawComment = false;
+  const skipWsAndComments = (s, start) => {
+    let i = start;
+    while (i < s.length) {
+      while (i < s.length && isSpace(s[i])) i++;
+      if (s[i] === '#') {
+        sawComment = true;
+        while (i < s.length && s[i] !== '\r' && s[i] !== '\n') i++;
+      } else break;
+    }
+    return i;
+  };
+  let i = skipWsAndComments(sample, 0);
   if (sample[i] !== '{') return false;
-  const close = src.lastIndexOf('}');
-  if (close <= i) return false;
-  for (let j = close + 1; j < src.length; ) {
-    while (j < src.length && (src[j] === ' ' || src[j] === '\t' || src[j] === '\r' || src[j] === '\n')) j++;
-    if (j >= src.length) break;
-    if (src[j] !== '#') return false;
-    while (j < src.length && src[j] !== '\r' && src[j] !== '\n') j++;
+  const stack = [];
+  let prev = '';
+  let yamlFeature = sawComment;
+  while (i < sample.length) {
+    const ch = sample[i];
+    if (isSpace(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '#' && (i === 0 || isSpace(sample[i - 1]))) {
+      yamlFeature = true;
+      while (i < sample.length && sample[i] !== '\r' && sample[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '"') {
+      i++;
+      while (i < sample.length && sample[i] !== '"') {
+        if (sample[i] === '\r' || sample[i] === '\n') return false;
+        i += sample[i] === '\\' ? 2 : 1;
+      }
+      if (sample[i] !== '"') return false;
+      i++;
+      prev = 'val';
+      continue;
+    }
+    if (ch === "'") {
+      i++;
+      while (i < sample.length) {
+        if (sample[i] === "'") {
+          if (sample[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          break;
+        }
+        i++;
+      }
+      if (sample[i] !== "'") return false;
+      i++;
+      yamlFeature = true;
+      prev = 'val';
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      stack.push(ch);
+      prev = ch;
+      i++;
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      const open = stack.pop();
+      if ((ch === '}' && open !== '{') || (ch === ']' && open !== '[')) return false;
+      prev = 'val';
+      i++;
+      if (stack.length === 0) break;
+      continue;
+    }
+    if (ch === ':' || ch === ',') {
+      prev = ch;
+      i++;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || ch === '-') {
+      i++;
+      while (i < sample.length && /[0-9eE.+-]/.test(sample[i])) i++;
+      prev = 'val';
+      continue;
+    }
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_') {
+      const start = i;
+      while (i < sample.length && !isSpace(sample[i]) && !'{},:[]#'.includes(sample[i])) i++;
+      const word = sample.slice(start, i);
+      if (word !== 'true' && word !== 'false' && word !== 'null') {
+        let j = i;
+        while (j < sample.length && (sample[j] === ' ' || sample[j] === '\t')) j++;
+        const isKey = sample[j] === ':';
+        const inArray = stack.at(-1) === '[';
+        const isVal = prev === ':' || (inArray && (prev === '[' || prev === ','));
+        if (!isKey && !isVal) return false;
+        yamlFeature = true;
+      }
+      prev = 'val';
+      continue;
+    }
+    return false;
   }
-  const noStrings = sample.slice(i).replace(/"(?:[^"\\\r\n]|\\.)*"?/g, '""');
-  return /[{,][ \t\r\n]*[A-Za-z_'][\w'-]*[ \t]*:/.test(noStrings);
+  if (stack.length > 0) return yamlFeature && src.length > ROOT_BYTES;
+  const end = skipWsAndComments(src, i);
+  return end === src.length && (yamlFeature || sawComment);
 };
 
 /** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
@@ -115,8 +201,9 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
   const refuse = (what, why, fix) => ({ doc: importMeta({ title, blocks: [para(`This ESLint config is ${what}, so it was not read: ${why}.`)] }), notices: [{ code: REFUSED, path: '/blocks/0', line: 1, fix }] });
+  const isJsonName = /\.json$/i.test(str(name));
   const head = uncomment(src.slice(0, ROOT_BYTES));
-  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!/^\s*(?:\{|\/\*)/.test(head) && /^[ \t]*(?:module\.exports\b|export[ \t]+default\b|(?:import|const|let|var)\s)/m.test(head))) {
+  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!isJsonName && !/^\s*(?:\{|\/\*)/.test(head) && /^[ \t]*(?:module\.exports\b|export[ \t]+default\b|(?:import|const|let|var)\s)/m.test(head))) {
     return refuse('code', 'ESLint runs such a config, and an import runs nothing', 'ESLint configs in JavaScript run as code and are not read; save it as .eslintrc.json to import it');
   }
   if (/\.ya?ml$/i.test(str(name))) {
@@ -130,7 +217,7 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   try {
     config = JSON.parse(plain);
   } catch {
-    if ((!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(0, ROOT_BYTES))) || (!/\.json$/i.test(str(name)) && isYamlFlowMapping(src))) {
+    if (!isJsonName && ((!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(0, ROOT_BYTES))) || isYamlFlowMapping(src))) {
       return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
