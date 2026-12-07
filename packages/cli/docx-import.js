@@ -109,7 +109,7 @@ function codeStyleOf(styles, id) {
   for (let n = 0; id !== undefined && n < 10; n++) {
     const s = styles.get(id);
     if (/^CodeLang_/.test(id) && s?.name) {
-      const m = /^code\s+(.+)$/i.exec(s.name.trim());
+      const m = /^code\s+([\s\S]+)$/i.exec(s.name.trim());
       if (m) return { lang: m[1].trim().toLowerCase() };
     }
     for (const said of [s?.name ?? '', id]) {

@@ -594,3 +594,48 @@ test('DOCX round-trip preserves code stored as inline arrays without trailing ne
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(doc.blocks, expected);
 });
+
+test('DOCX round-trip preserves standalone wikilinks, deep nested inline code wrappers, and U+2028 language labels', () => {
+  // P2 #1: standalone wikilink nodes (alias, target-only, and with children).
+  const wikilinkInput = {
+    blocks: [
+      { type: 'code', value: [{ type: 'text', value: 'before ' }, { type: 'wikilink', target: 'Target', alias: 'Display' }, { type: 'text', value: ' after' }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target' }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: 'Custom' }] }] },
+    ],
+  };
+  assert.deepEqual(validate(wikilinkInput), { ok: true });
+  assert.deepEqual(readValid(toDocx(wikilinkInput).data).doc.blocks, [
+    { type: 'code', value: 'before Display after' },
+    { type: 'code', value: 'Target' },
+    { type: 'code', value: 'Custom' },
+  ]);
+
+  // P2 #2: deep valid nested inline wrappers (60+ levels, well beyond old MAX_DEPTH/2 = 50 cap).
+  const wrap = (depth, leaf) => {
+    let node = leaf;
+    for (let i = 0; i < depth; i++) node = { type: 'strong', children: [node] };
+    return node;
+  };
+  const deepInput = {
+    blocks: [
+      { type: 'code', value: [{ type: 'text', value: 'prefix ' }, wrap(60, { type: 'text', value: 'nested' })] },
+      { type: 'code', value: [wrap(60, { type: 'text', value: 'deep' })], code: 'echo legacy' },
+    ],
+  };
+  assert.deepEqual(validate(deepInput), { ok: true });
+  assert.deepEqual(readValid(toDocx(deepInput).data).doc.blocks, [
+    { type: 'code', value: 'prefix nested' },
+    { type: 'code', value: 'deep' },
+  ]);
+
+  // P3: language labels containing U+2028 / U+2029 line separators round-trip cleanly.
+  const lineSepInput = {
+    blocks: [
+      { type: 'code', lang: 'r\u2028x', value: 'x' },
+      { type: 'code', lang: 'r\u2029y', value: 'y' },
+    ],
+  };
+  assert.deepEqual(validate(lineSepInput), { ok: true });
+  assert.deepEqual(readValid(toDocx(lineSepInput).data).doc.blocks, lineSepInput.blocks);
+});

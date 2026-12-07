@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { MAX_ASSET_BYTES, insideFolder, readInside } from './inside-folder.js';
 import { toPlainText } from '@portable-doc/text';
-import { MAX_DEPTH } from '@portable-doc/validate';
+import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { fileImageSize } from './image-file.js';
 import { imageSize } from './image-size.js';
 import { pageLang } from './page-lang.js';
@@ -104,28 +104,55 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     }
     return id;
   };
-  function inlinePlain(nodes, depth = 0) {
-    if (depth >= MAX_DEPTH) return '';
-    if (typeof nodes === 'string' || typeof nodes === 'number') return str(nodes);
-    if (Array.isArray(nodes)) return nodes.map((n) => inlinePlain(n, depth + 1)).join('');
-    if (!isMap(nodes)) return '';
-    const n = nodes;
-    const type = str(n.type);
-    if (type === 'hardBreak' || type === 'hard_break' || type === 'break' || type === 'lineBreak') return '\n';
-    if (type === 'tag') return `#${str(n.name)}`;
-    if (type === 'text') {
-      let text = str(n.value ?? n.text);
-      for (const mark of asList(n.marks)) {
-        const name = markName(mark);
-        if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+  function inlinePlain(nodes) {
+    let out = '';
+    const stack = [[nodes, 0, false]];
+    while (stack.length) {
+      const [cur, depth, fromArray] = stack.pop();
+      if (depth >= MAX_VALUE_DEPTH) continue;
+      if (typeof cur === 'string' || typeof cur === 'number') {
+        out += str(cur);
+        continue;
       }
-      return text;
+      if (Array.isArray(cur)) {
+        const nextDepth = fromArray ? depth + 1 : depth;
+        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], nextDepth, true]);
+        continue;
+      }
+      if (!isMap(cur)) continue;
+      const type = str(cur.type);
+      if (type === 'hardBreak' || type === 'hard_break' || type === 'break' || type === 'lineBreak') {
+        out += '\n';
+        continue;
+      }
+      if (type === 'tag') {
+        out += `#${str(cur.name)}`;
+        continue;
+      }
+      if (type === 'text') {
+        let text = str(cur.value ?? cur.text);
+        for (const mark of asList(cur.marks)) {
+          const name = markName(mark);
+          if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+          else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        }
+        out += text;
+        continue;
+      }
+      if (type === 'code') {
+        out += str(cur.value ?? cur.text);
+        continue;
+      }
+      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
+      if (type === 'wikilink') {
+        if (kids) stack.push([kids, depth + 1, false]);
+        else out += str(cur.alias || cur.target);
+        continue;
+      }
+      if (kids) stack.push([kids, depth + 1, false]);
+      else out += str(cur.value ?? cur.text);
     }
-    if (type === 'code') return str(n.value ?? n.text);
-    const kids = asList(n.children).length ? n.children : Array.isArray(n.content) ? n.content : null;
-    if (kids) return inlinePlain(kids, depth + 1);
-    return str(n.value ?? n.text);
+    return out;
   }
   const codeText = (b) => {
     for (const k of ['value', 'code', 'content', 'text']) {
