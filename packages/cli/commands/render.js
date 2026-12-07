@@ -21,7 +21,7 @@ import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { rootOf, structuredData } from '../structured-data.js';
 import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
-import { insideFolder, writeInside } from '../inside-folder.js';
+import { canonicalInside, insideFolder, realPath, symlinkDirInside, writeInside } from '../inside-folder.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
@@ -202,6 +202,23 @@ export async function run(args, io) {
 // Exit precedence for a folder of docs: 2 (failed/usage) > 1 (invalid doc) > 3 (lossy) > 0 (ok).
 const SEVERITY = [0, 3, 1, 2];
 
+function statId(p, lstat = false) {
+  try {
+    const s = (lstat ? fs.lstatSync : fs.statSync)(p, { bigint: true });
+    return `${s.dev}:${s.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+function isSymlink(p) {
+  try {
+    return fs.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 // A folder of docs: each .json doc under it rendered as one file renders, into -o's folder at the same relative
 // path with the format's ending, a line each on stdout; an invalid doc is listed and skipped (without --force).
 async function renderFolder(folder, opts, io) {
@@ -217,7 +234,39 @@ async function renderFolder(folder, opts, io) {
     return { file, rel, target: path.join(out, rel) };
   });
   if (opts.template !== undefined && plans.some(({ target }) => sameFile(opts.template, target))) throw new UsageError('-o would overwrite the template');
-  if (plans.some(({ file, target }) => sameFile(file, target))) throw new UsageError('-o would overwrite the input file');
+  const inputPaths = new Set();
+  const inputIds = new Set();
+  for (const { file } of plans) {
+    const abs = path.resolve(file);
+    inputPaths.add(abs);
+    const real = realPath(abs);
+    if (real !== null) inputPaths.add(real);
+    const realDir = realPath(path.dirname(abs));
+    if (realDir !== null) inputPaths.add(path.join(realDir, path.basename(abs)));
+    const id = statId(abs);
+    if (id !== null) inputIds.add(id);
+    const lid = statId(abs, true);
+    if (lid !== null) inputIds.add(lid);
+  }
+  for (const { rel, target } of plans) {
+    const dest = insideFolder(out, rel);
+    const id = statId(target);
+    const lid = statId(target, true);
+    if (inputPaths.has(path.resolve(target)) || (dest !== null && inputPaths.has(dest)) || (id !== null && inputIds.has(id)) || (lid !== null && inputIds.has(lid))) {
+      throw new UsageError('-o would overwrite an input file');
+    }
+  }
+  const seen = new Map();
+  for (const plan of plans) {
+    const { rel, target } = plan;
+    if (symlinkDirInside(out, rel)) return io.stderr(`${shown(target)}: cannot write: a folder on its path inside -o is a symlink\n`), 2;
+    const dest = canonicalInside(out, rel);
+    if (dest === null) return io.stderr(`${shown(target)}: cannot write: not inside -o\n`), 2;
+    const prev = seen.get(dest);
+    if (prev !== undefined) return io.stderr(`${shown(target)}: cannot write: shares output with ${shown(prev.target)}\n`), 2;
+    if (isSymlink(path.resolve(out, rel))) return io.stderr(`${shown(target)}: cannot write: a symlink, not written through\n`), 2;
+    seen.set(dest, plan);
+  }
   let worst = 0;
   for (const { file, rel, target } of plans) {
     const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel });

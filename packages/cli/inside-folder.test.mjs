@@ -136,3 +136,16 @@ test('writeInside { exclusive } makes only a new file; statInside stats only ins
   assert.equal(statInside(docs, '../outside.txt'), null);
   assert.equal(statInside(docs, 'nothing.txt'), null);
 });
+
+test('writeInside refuses internal directory symlinks and handles 245-char ASCII stems without ENAMETOOLONG', () => {
+  const { docs } = tree();
+  fs.mkdirSync(path.join(docs, 'real-dir'), { recursive: true });
+  fs.symlinkSync('real-dir', path.join(docs, 'alias-dir'), 'dir');
+  assert.equal(code(() => writeInside(docs, 'alias-dir/page.md', 'nope')), 'EOUTSIDE');
+  assert.equal(fs.existsSync(path.join(docs, 'real-dir', 'page.md')), false);
+
+  const longName = `${'a'.repeat(245)}.html`;
+  writeInside(docs, longName, 'fits');
+  assert.equal(fs.readFileSync(path.join(docs, longName), 'utf8'), 'fits');
+  assert.deepEqual(fs.readdirSync(docs).filter((n) => n.endsWith('.tmp')), [], 'no temp file left');
+});

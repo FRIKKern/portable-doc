@@ -222,3 +222,92 @@ test('render of a folder refuses --template colliding with a planned target befo
   assert.equal(fs.existsSync(path.join(tplOut, 'a.html')), false, 'must not write earlier doc before rejecting colliding template');
   assert.equal(fs.readFileSync(tpl, 'utf8'), '<html><body>{{body}}</body></html>');
 });
+
+test('render of a folder refuses any planned target that overwrites any input file before writing', () => {
+  const work = path.join(tmp, 'p2-input-overwrite');
+  fs.mkdirSync(path.join(work, 'docs', 'docs'), { recursive: true });
+  const outer = doc('Outer', 'Outer original content.');
+  const inner = doc('Inner', 'Inner content.');
+  const earlier = doc('Earlier', 'Earlier doc.');
+  fs.writeFileSync(path.join(work, 'docs', 'aaa.json'), earlier);
+  fs.writeFileSync(path.join(work, 'docs', 'page.json'), outer);
+  fs.writeFileSync(path.join(work, 'docs', 'docs', 'page.json'), inner);
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', '.', '--format', 'pandoc-json'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /-o would overwrite an input file/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(work, 'docs', 'page.json'), 'utf8'), outer, 'must not overwrite docs/page.json');
+  assert.equal(fs.readFileSync(path.join(work, 'docs', 'docs', 'page.json'), 'utf8'), inner);
+  assert.equal(fs.existsSync(path.join(work, 'aaa.json')), false, 'must write zero files before rejecting');
+  assert.equal(fs.existsSync(path.join(work, 'page.json')), false, 'must write zero files before rejecting');
+});
+
+test('render of a folder refuses directory symlinks inside -o and duplicate canonical outputs before writing', () => {
+  const src = path.join(tmp, 'p2-dup-src');
+  fs.mkdirSync(path.join(src, 'x'), { recursive: true });
+  fs.mkdirSync(path.join(src, 'y'), { recursive: true });
+  fs.writeFileSync(path.join(src, 'x', 'page.json'), doc('Doc X', 'Content from X.'));
+  fs.writeFileSync(path.join(src, 'y', 'page.json'), doc('Doc Y', 'Content from Y.'));
+
+  // Exact repro: out/x/ exists and out/y is a symlink to x.
+  const out = path.join(tmp, 'p2-dup-out');
+  fs.mkdirSync(path.join(out, 'x'), { recursive: true });
+  fs.symlinkSync('x', path.join(out, 'y'), 'dir');
+
+  const r = run(['render', 'p2-dup-src', '-o', 'p2-dup-out']);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /cannot write:/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.existsSync(path.join(out, 'x', 'page.md')), false, 'must write zero files on symlinked dir inside -o');
+
+  // Existing file in out/x/page.md must not be clobbered either.
+  fs.writeFileSync(path.join(out, 'x', 'page.md'), 'KEEP EXISTING\n');
+  const rExisting = run(['render', 'p2-dup-src', '-o', 'p2-dup-out']);
+  assert.equal(rExisting.status, 2, rExisting.stderr);
+  assert.equal(rExisting.stdout, '');
+  assert.equal(fs.readFileSync(path.join(out, 'x', 'page.md'), 'utf8'), 'KEEP EXISTING\n');
+
+  // Two real subdirs where one target file is a symlink to the other target: duplicate canonical destination.
+  const out2 = path.join(tmp, 'p2-dup-file-out');
+  fs.mkdirSync(path.join(out2, 'x'), { recursive: true });
+  fs.mkdirSync(path.join(out2, 'y'), { recursive: true });
+  fs.writeFileSync(path.join(out2, 'x', 'page.md'), 'KEEP FILE\n');
+  fs.symlinkSync(path.join('..', 'x', 'page.md'), path.join(out2, 'y', 'page.md'));
+
+  const rDup = run(['render', 'p2-dup-src', '-o', 'p2-dup-file-out']);
+  assert.equal(rDup.status, 2, rDup.stderr);
+  assert.match(rDup.stderr, /cannot write:/);
+  assert.equal(rDup.stdout, '');
+  assert.equal(fs.readFileSync(path.join(out2, 'x', 'page.md'), 'utf8'), 'KEEP FILE\n');
+
+  // Even a single doc refuses a symlinked directory component inside -o.
+  const singleSrc = path.join(tmp, 'p2-single-src');
+  fs.mkdirSync(path.join(singleSrc, 'y'), { recursive: true });
+  fs.writeFileSync(path.join(singleSrc, 'y', 'page.json'), doc('Only Y', 'Single doc.'));
+  const singleOut = path.join(tmp, 'p2-single-out');
+  fs.mkdirSync(path.join(singleOut, 'x'), { recursive: true });
+  fs.symlinkSync('x', path.join(singleOut, 'y'), 'dir');
+
+  const rSingle = run(['render', 'p2-single-src', '-o', 'p2-single-out']);
+  assert.equal(rSingle.status, 2, rSingle.stderr);
+  assert.equal(rSingle.stdout, '');
+  assert.equal(fs.existsSync(path.join(singleOut, 'x', 'page.md')), false);
+});
+
+test('render of a folder writes valid 245-char ASCII stems without ENAMETOOLONG', () => {
+  const src = path.join(tmp, 'p3-long-src');
+  fs.mkdirSync(src, { recursive: true });
+  const stem = 'a'.repeat(245);
+  fs.writeFileSync(path.join(src, `${stem}.json`), doc('Long Name', 'Fits in 255 bytes.'));
+
+  const rMd = run(['render', 'p3-long-src', '-o', 'p3-long-md', '--format', 'markdown']);
+  assert.equal(rMd.status, 0, rMd.stderr);
+  assert.match(fs.readFileSync(path.join(tmp, 'p3-long-md', `${stem}.md`), 'utf8'), /Fits in 255 bytes\./);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, 'p3-long-md')).filter((n) => n.endsWith('.tmp')), []);
+
+  const rHtml = run(['render', 'p3-long-src', '-o', 'p3-long-html', '--format', 'html']);
+  assert.equal(rHtml.status, 0, rHtml.stderr);
+  assert.match(fs.readFileSync(path.join(tmp, 'p3-long-html', `${stem}.html`), 'utf8'), /Fits in 255 bytes\./);
+  assert.deepEqual(fs.readdirSync(path.join(tmp, 'p3-long-html')).filter((n) => n.endsWith('.tmp')), []);
+});

@@ -4,6 +4,7 @@
 // (a file, or a folder on the way) is refused, and so is one that is not a plain file (a FIFO, /dev/zero)
 // or is bigger than the cap. inside-folder-arch.test.mjs keeps new code from reaching around it.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -67,6 +68,53 @@ export function insideFolder(root, p, { self = false } = {}) {
   const realRoot = realOrToBe(base);
   const real = realRoot === null ? null : realOrToBe(at);
   return real !== null && under(realRoot, real) && (self || real !== realRoot) ? real : null;
+}
+
+/** Whether any existing folder component of `p` strictly inside `root` is a symlink. */
+export function symlinkDirInside(root, p) {
+  if (typeof root !== 'string' || typeof p !== 'string' || root === '' || root.includes('\0') || p.includes('\0')) return false;
+  const base = path.resolve(root);
+  const realRoot = realPath(base);
+  if (realRoot === null) return false;
+  const at = path.resolve(base, p);
+  const rel = under(base, at) ? path.relative(base, at) : under(realRoot, at) ? path.relative(realRoot, at) : null;
+  if (rel === null || rel === '') return false;
+  const dir = path.dirname(rel);
+  if (dir === '.') return false;
+  let cur = realRoot;
+  for (const seg of dir.split(path.sep)) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = fs.lstatSync(cur);
+    } catch {
+      break;
+    }
+    if (st.isSymbolicLink()) return true;
+    if (!st.isDirectory()) break;
+  }
+  return false;
+}
+
+/** The canonical real path `p` inside `root` has or would have (using native realpath for on-disk casing), else null. */
+export function canonicalInside(root, p) {
+  const real = insideFolder(root, p);
+  if (real === null) return null;
+  const native = fs.realpathSync.native ?? fs.realpathSync;
+  const tail = [];
+  for (let head = real; ; ) {
+    try {
+      let out = native(head);
+      for (const name of tail) out = path.join(out, name);
+      return out;
+    } catch (error) {
+      if (error.code !== 'ENOENT') return real;
+      const up = path.dirname(head);
+      if (up === head) return real;
+      tail.unshift(path.basename(head));
+      head = up;
+    }
+  }
 }
 
 /** The real path of `p` inside `root`, or throws EOUTSIDE. */
@@ -141,14 +189,16 @@ export function mkdirInside(root, p) {
 }
 
 /**
- * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a file or a folder on the
- * way that leads out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
+ * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a folder on the way inside
+ * `root` or leading out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
  * never into a hard link's other name. Missing folders, `root` too, are made. With { exclusive: true } only a
  * new file is made: anything at `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created.
  */
 export function writeInside(root, p, data, { exclusive = false } = {}) {
+  if (symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const at = path.resolve(root, p);
   mkdirInside(root, path.dirname(at));
+  if (symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const real = parentInside(root, at);
   const was = fs.lstatSync(real, { throwIfNoEntry: false });
   if (exclusive) {
@@ -166,7 +216,7 @@ export function writeInside(root, p, data, { exclusive = false } = {}) {
   if (was && !was.isFile()) throw refused('ENOTFILE', 'not a plain file', p);
   // Into a new file beside it, then renamed over it: a hard link to a file elsewhere is replaced, never written
   // into, a FIFO is never opened, and the name never points anywhere half written.
-  const tmp = path.join(path.dirname(real), `.${path.basename(real)}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
+  const tmp = path.join(path.dirname(real), `.pd.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), was ? was.mode & 0o777 : 0o666);
   try {
     try {
