@@ -21,14 +21,15 @@ import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { rootOf, structuredData } from '../structured-data.js';
 import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
+import { canonicalInside, findFsPathCollision, insideFolder, isCaseInsensitiveDir, nativeRealPath, realPath, symlinkDirInside, under, writeInside } from '../inside-folder.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
-import { varsFor } from '../config.js';
+import { findConfigs, readConfigSources, varsFor } from '../config.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
-import { citeError, citeFor } from '../render-cite.js';
+import { citeError, citeFor, referencesFile } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
@@ -47,7 +48,7 @@ import { PRINT_LINKS, printLinks, printLinksStyle } from '../render-print-links.
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
-export const synopsis = '[file]';
+export const synopsis = '[file or folder]';
 export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file';
 // Lines of the --format help after its first, 24 cells in, at most 76 wide; a word starting with - stays
 // on its line, so no line reads as a flag of its own.
@@ -67,7 +68,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--no-leaves] [--sentences] [--limit n] [--numbering suffix|none] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file or folder] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--no-leaves] [--sentences] [--limit n] [--numbering suffix|none] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -176,9 +177,14 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
   --no-cite-popovers    with --cite and --standalone: markers only link to their entry, with no popover
                         showing the reference in place; the References section is there either way
-  -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
-  --force               render a doc that fails validation
-Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
+  -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file; with a
+                        folder of docs as the input, the folder to write into (made if missing, never
+                        inside the input): each .json doc under it as one file at the same relative
+                        path with the format's ending (.html, .md, .txt, ...), a "wrote" line for each
+  --force               render a doc that fails validation; in a folder an invalid doc is listed and
+                        skipped without it
+Exit: 0 rendered, 1 the doc (in a folder, any doc) is invalid (without --force), 2 usage error (a
+folder without -o naming a folder outside it too), unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
 references doc, an unreadable --template or a {{name}} in it the doc has no value for, an unreadable
 --css file or one holding </style>, a --search index over 2 MB, or an output that cannot be written,
@@ -189,7 +195,333 @@ export const flags = { '--format': 'format=', '--standalone': 'standalone', '--p
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length > 1) throw new UsageError('render takes one file');
+  if (files.length === 1 && files[0] !== '-' && isFolder(files[0])) return renderFolder(files[0], opts, io);
+  return renderFile(files, opts, io);
+}
+
+// Exit precedence for a folder of docs: 2 (failed/usage) > 1 (invalid doc) > 3 (lossy) > 0 (ok).
+const SEVERITY = [0, 3, 1, 2];
+
+function statId(p, lstat = false) {
+  try {
+    const s = (lstat ? fs.lstatSync : fs.statSync)(p, { bigint: true });
+    return `${s.dev}:${s.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+function lstatSafe(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch {
+    return null;
+  }
+}
+
+const asciiLower = (p) => p.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const unicodeFoldSegment = (s) => s.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
+const unicodeFoldPath = (p) => p.split(path.sep).map(unicodeFoldSegment).join(path.sep);
+
+function recordFileIdentity(file, paths, ids) {
+  const abs = path.resolve(file);
+  paths.add(abs);
+  const real = realPath(abs);
+  if (real !== null) paths.add(real);
+  const nat = nativeRealPath(abs);
+  if (nat !== null) paths.add(nat);
+  const realDir = realPath(path.dirname(abs));
+  if (realDir !== null) paths.add(path.join(realDir, path.basename(abs)));
+  const natDir = nativeRealPath(path.dirname(abs));
+  if (natDir !== null) paths.add(path.join(natDir, path.basename(abs)));
+  const id = statId(abs);
+  if (id !== null) ids.add(id);
+  const lid = statId(abs, true);
+  if (lid !== null) ids.add(lid);
+}
+
+// Walk every file/entry under `rootDir` before exclude filtering, so no planned output can overwrite
+// an excluded source file or any other file inside the input folder.
+function collectFolderFiles(rootDir, paths, ids) {
+  const seenDirs = new Set();
+  const walk = (dir) => {
+    const dirId = statId(dir);
+    if (dirId !== null) {
+      if (seenDirs.has(dirId)) return;
+      seenDirs.add(dirId);
+    }
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== '.git' && e.name !== 'node_modules') walk(at);
+      } else {
+        recordFileIdentity(at, paths, ids);
+      }
+    }
+  };
+  walk(rootDir);
+}
+
+// Whether `out` is `folder` or lies inside `folder` (resolving symlinks, native on-disk case, and ancestor dev:ino).
+function outInsideFolder(folder, out) {
+  if (insideFolder(folder, path.resolve(out), { self: true }) !== null) return true;
+  const folderAbs = path.resolve(folder);
+  const folderId = statId(folderAbs);
+  const folderNat = nativeRealPath(folderAbs);
+  for (let cur = path.resolve(out); ; ) {
+    const curId = statId(cur);
+    if (curId !== null && folderId !== null && curId === folderId) return true;
+    const curNat = nativeRealPath(cur);
+    if (curNat !== null && folderNat !== null && under(folderNat, curNat)) return true;
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  return false;
+}
+
+/**
+ * Pre-flight checks on planned outputs inside `-o`: rejects directory symlinks inside `-o`, existing files
+ * blocking needed parent directories, existing non-plain-file destinations (directories, symlinks, FIFOs,
+ * sockets, devices), targets outside `-o`, exact/ASCII-case/OS-Unicode duplicate destinations, and planned
+ * file-vs-directory conflicts. Returns an error line for write-target rejections, throws UsageError for
+ * destination/layout conflicts, or null.
+ */
+export function checkFolderPlans(out, plans, { caseInsensitive = null } = {}) {
+  const realOut = realPath(path.resolve(out));
+  const outRoot = canonicalInside(out, '.', { self: true });
+  const seen = new Map();
+  const seenAscii = new Map();
+  const plannedDirs = new Map();
+  const plannedAsciiDirs = new Map();
+  const resolved = [];
+  let foldsCase = caseInsensitive;
+  let hasNonAscii = false;
+
+  for (const plan of plans) {
+    const { rel, target } = plan;
+    const dirRel = path.dirname(rel);
+    if (realOut !== null && dirRel !== '.') {
+      let cur = realOut;
+      for (const seg of dirRel.split(path.sep)) {
+        cur = path.join(cur, seg);
+        const st = lstatSafe(cur);
+        if (st === null) break;
+        if (st.isSymbolicLink()) return `${shown(target)}: cannot write: a folder on its path inside -o is a symlink`;
+        if (!st.isDirectory()) throw new UsageError(`${shown(target)}: cannot write because ${shown(path.join(out, path.relative(realOut, cur)))} is not a folder`);
+      }
+    } else if (symlinkDirInside(out, rel)) {
+      return `${shown(target)}: cannot write: a folder on its path inside -o is a symlink`;
+    }
+    const dest = canonicalInside(out, rel);
+    if (dest === null) return `${shown(target)}: cannot write: not inside -o`;
+    const prev = seen.get(dest);
+    if (prev !== undefined) return `${shown(target)}: cannot write: shares output with ${shown(prev.target)}`;
+    const lowered = asciiLower(dest);
+    const prevAscii = seenAscii.get(lowered);
+    if (prevAscii !== undefined) {
+      if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
+      if (foldsCase) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevAscii.target)} and ${shown(target)}`);
+    }
+    const leafStat = lstatSafe(path.resolve(out, rel));
+    if (leafStat !== null) {
+      if (leafStat.isSymbolicLink()) return `${shown(target)}: cannot write: a symlink, not written through`;
+      if (leafStat.isDirectory()) throw new UsageError(`${shown(target)}: cannot write because a folder already exists there`);
+      if (!leafStat.isFile()) return `${shown(target)}: cannot write: not a plain file`;
+    }
+
+    seen.set(dest, plan);
+    if (prevAscii === undefined) seenAscii.set(lowered, plan);
+    if (outRoot !== null) {
+      const relCanon = path.relative(outRoot, dest);
+      if (/[^\x00-\x7f]/.test(relCanon)) hasNonAscii = true;
+      const segs = relCanon.split(path.sep);
+      resolved.push({ dest, segs, plan });
+      let anc = outRoot;
+      for (let i = 0; i < segs.length - 1; i++) {
+        anc = path.join(anc, segs[i]);
+        if (!plannedDirs.has(anc)) plannedDirs.set(anc, plan);
+        const ancLower = asciiLower(anc);
+        if (!plannedAsciiDirs.has(ancLower)) plannedAsciiDirs.set(ancLower, plan);
+      }
+    }
+  }
+
+  for (const [dest, filePlan] of seen) {
+    const dirPlan = plannedDirs.get(dest);
+    if (dirPlan !== undefined) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)}`);
+  }
+  for (const [lowered, filePlan] of seenAscii) {
+    const dirPlan = plannedAsciiDirs.get(lowered);
+    if (dirPlan !== undefined) {
+      if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
+      if (foldsCase) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)} on a case-insensitive disk`);
+    }
+  }
+  if (plans.length >= 2 && hasNonAscii && caseInsensitive !== false) {
+    if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
+    if (foldsCase) {
+      // Prefer real OS filesystem probing on a case-insensitive disk so distinct OS names (e.g. ı.md vs i.md)
+      // succeed while true OS aliases (ſ/s, ς/σ, µ/μ, NFC/NFD) fail; fall back to JS Unicode folding only if
+      // probing cannot run or when simulating caseInsensitive=true on a case-sensitive volume.
+      const diskFolds = caseInsensitive === true ? isCaseInsensitiveDir(out) : true;
+      const hit = diskFolds ? findFsPathCollision(out, resolved) : undefined;
+      if (Array.isArray(hit)) throw new UsageError(`-o would write two docs to the same path on this disk: ${shown(hit[0].target)} and ${shown(hit[1].target)}`);
+      if (hit === undefined) {
+        const seenUnicode = new Map();
+        const unicodeDirs = new Map();
+        for (const { dest, segs, plan } of resolved) {
+          const folded = unicodeFoldPath(dest);
+          const prevUnicode = seenUnicode.get(folded);
+          if (prevUnicode !== undefined) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevUnicode.target)} and ${shown(plan.target)}`);
+          seenUnicode.set(folded, plan);
+          let anc = outRoot;
+          for (let i = 0; i < segs.length - 1; i++) {
+            anc = path.join(anc, segs[i]);
+            const ancFolded = unicodeFoldPath(anc);
+            if (!unicodeDirs.has(ancFolded)) unicodeDirs.set(ancFolded, plan);
+          }
+        }
+        for (const [folded, filePlan] of seenUnicode) {
+          const dirPlan = unicodeDirs.get(folded);
+          if (dirPlan !== undefined) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)} on a case-insensitive disk`);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function matchesRecorded(out, rel, target, paths, ids) {
+  const dest = insideFolder(out, rel);
+  const canon = canonicalInside(out, rel);
+  const nat = nativeRealPath(target);
+  const id = statId(target);
+  const lid = statId(target, true);
+  return paths.has(path.resolve(target)) || (dest !== null && paths.has(dest)) || (canon !== null && paths.has(canon)) || (nat !== null && paths.has(nat)) || (id !== null && ids.has(id)) || (lid !== null && ids.has(lid));
+}
+
+// A folder of docs: each .json doc under it rendered as one file renders, into -o's folder at the same relative
+// path with the format's ending, a line each on stdout; an invalid doc is listed and skipped (without --force).
+async function renderFolder(folder, opts, io) {
+  const out = opts.output;
+  if (out === undefined || out === '-') throw new UsageError(`render of a folder needs -o naming the folder to write into, as -o site/`);
+  if (fs.existsSync(out) && !isFolder(out)) throw new UsageError(`-o must name a folder when rendering a folder, not the file "${shown(out)}"`);
+  if (outInsideFolder(folder, out)) throw new UsageError('-o must be a folder outside the folder rendered');
+  const parsed = parseOptions(opts);
+  const { format, row } = parsed;
+  const ending = format === 'man' ? (opts.manSection ?? '1') : (row.ending ?? row.file?.[0] ?? format);
+  const inputPaths = new Set();
+  const inputIds = new Set();
+  collectFolderFiles(folder, inputPaths, inputIds);
+  const plans = jsonFiles(folder).map((file) => {
+    const rel = path.relative(folder, file).replace(/\.json$/i, `.${ending}`);
+    return { file, rel, target: path.join(out, rel) };
+  });
+  if (opts.template !== undefined) {
+    const tplPaths = new Set();
+    const tplIds = new Set();
+    recordFileIdentity(opts.template, tplPaths, tplIds);
+    if (plans.some(({ rel, target }) => sameFile(opts.template, target) || matchesRecorded(out, rel, target, tplPaths, tplIds))) {
+      throw new UsageError('-o would overwrite the template');
+    }
+  }
+  if (opts.css !== undefined) recordFileIdentity(opts.css, inputPaths, inputIds);
+  if (opts.references !== undefined) recordFileIdentity(opts.references, inputPaths, inputIds);
+  let wikiFiles = null;
+  if (opts.wikilinks !== undefined) {
+    wikiFiles = jsonFiles(opts.wikilinks);
+    for (const file of wikiFiles) recordFileIdentity(file, inputPaths, inputIds);
+  }
+  const checkedConfigDirs = new Set();
+  const recordConfigsFrom = (dir) => {
+    const abs = path.resolve(dir);
+    if (checkedConfigDirs.has(abs)) return;
+    checkedConfigDirs.add(abs);
+    for (const cfgFile of findConfigs(abs)) recordFileIdentity(cfgFile, inputPaths, inputIds);
+    const loaded = readConfigSources(abs);
+    if (loaded) {
+      for (const cfgFile of loaded.files) recordFileIdentity(cfgFile, inputPaths, inputIds);
+      if (loaded.config?.file) recordFileIdentity(loaded.config.file, inputPaths, inputIds);
+      if (loaded.config?.references) recordFileIdentity(loaded.config.references, inputPaths, inputIds);
+    }
+  };
+  recordConfigsFrom(process.cwd());
+  recordConfigsFrom(folder);
+  for (const { file } of plans) {
+    recordFileIdentity(file, inputPaths, inputIds);
+    recordConfigsFrom(path.dirname(file));
+  }
+  for (const { rel, target } of plans) {
+    if (matchesRecorded(out, rel, target, inputPaths, inputIds)) {
+      throw new UsageError('-o would overwrite an input file');
+    }
+  }
+  const problem = checkFolderPlans(out, plans);
+  if (problem !== null) return io.stderr(`${problem}\n`), 2;
+  let preloadedWikiPages = null;
+  let plannedOutputOf = null;
+  if (wikiFiles !== null) {
+    const docs = [];
+    for (const file of wikiFiles) {
+      const d = await loadDoc(file, io);
+      if (d.failure) return io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`), 2;
+      docs.push({ file, doc: d.doc });
+    }
+    preloadedWikiPages = wikiPages(docs);
+    const plannedOutputs = new Map();
+    for (const { file, target } of plans) {
+      plannedOutputs.set(path.resolve(file), path.resolve(target));
+    }
+    for (const { file, target } of plans) {
+      const outPath = path.resolve(target);
+      const abs = path.resolve(file);
+      const real = realPath(abs);
+      if (real !== null && !plannedOutputs.has(real)) plannedOutputs.set(real, outPath);
+      const nat = nativeRealPath(abs);
+      if (nat !== null && !plannedOutputs.has(nat)) plannedOutputs.set(nat, outPath);
+    }
+    plannedOutputOf = (pFile) => {
+      if (pFile === '-') return null;
+      const abs = path.resolve(pFile);
+      if (plannedOutputs.has(abs)) return plannedOutputs.get(abs);
+      const real = realPath(abs);
+      if (real !== null && plannedOutputs.has(real)) return plannedOutputs.get(real);
+      const nat = nativeRealPath(abs);
+      if (nat !== null && plannedOutputs.has(nat)) return plannedOutputs.get(nat);
+      return null;
+    };
+  }
+  let referencesCache = null;
+  if (opts.cite !== undefined) {
+    referencesCache = new Map();
+    for (const { file } of plans) {
+      const target = referencesFile(opts, file, io);
+      const key = path.resolve(target);
+      if (referencesCache.has(key)) continue;
+      const name = shown(path.relative(process.cwd(), target) || target);
+      const loaded = await loadDoc(target, io);
+      if (loaded.failure) return io.stderr(`${name}: not read as the references doc: ${loaded.failure.message}\n`), 2;
+      referencesCache.set(key, { target, name, doc: loaded.doc });
+    }
+  }
+  const outRoot = path.resolve(out);
+  let worst = 0;
+  for (const { file, rel, target } of plans) {
+    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, outRoot, rel, outPath: path.resolve(target), wikiPages: preloadedWikiPages, plannedOutputOf, referencesCache });
+    if (code === 0 || code === 3) io.stdout(`wrote ${shown(target)}\n`);
+    if (SEVERITY.indexOf(code) > SEVERITY.indexOf(worst)) worst = code;
+  }
+  return worst;
+}
+
+function parseOptions(opts) {
   const format = opts.format ?? 'markdown';
   const row = formatRow(format);
   if (row === undefined) throw new UsageError(`--format must be ${orList(formatNames())}, not "${shown(format)}"`);
@@ -262,11 +594,18 @@ export async function run(args, io) {
   if (error) throw new UsageError(error);
   const citeProblem = citeError(opts, format);
   if (citeProblem) throw new UsageError(citeProblem);
+  return { format, row, foldAt, breakAt, width, wrap, headingLevel, maxWords, limit, options };
+}
+
+async function renderFile(files, opts, io, parsed, folderOut) {
+  if (files.length > 1) throw new UsageError('render takes one file, or one folder with -o');
+  const { format, row, foldAt, breakAt, width, wrap, headingLevel, maxWords, limit, options } = parsed ?? parseOptions(opts);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (row.binary && output === undefined) throw new UsageError(`--format ${format} writes a file, not stdout; give it with -o <out.${format}>`);
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   if (output !== undefined && opts.template !== undefined && sameFile(opts.template, output)) throw new UsageError('-o would overwrite the template');
+  if (output !== undefined && opts.css !== undefined && sameFile(opts.css, output)) throw new UsageError('-o would overwrite an input file');
   let template;
   if (opts.template !== undefined) {
     try {
@@ -306,7 +645,7 @@ export async function run(args, io) {
   let bibliography;
   let entries = null;
   if (opts.cite !== undefined) {
-    const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name);
+    const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name, folderOut?.referencesCache);
     if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
     ({ doc, bibliography } = cited);
     // In HTML each References entry gets its id, so the markers' links land on it.
@@ -314,18 +653,32 @@ export async function run(args, io) {
   }
   let resolve = null;
   if (opts.wikilinks !== undefined) {
-    const docs = [];
-    for (const file of jsonFiles(opts.wikilinks)) {
-      const d = await loadDoc(file, io);
-      if (d.failure) io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`);
-      else docs.push({ file, doc: d.doc });
+    let pages;
+    if (folderOut?.wikiPages) {
+      pages = folderOut.wikiPages.slice();
+    } else {
+      const docs = [];
+      for (const file of jsonFiles(opts.wikilinks)) {
+        const d = await loadDoc(file, io);
+        if (d.failure) io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`);
+        else docs.push({ file, doc: d.doc });
+      }
+      pages = wikiPages(docs);
     }
-    const pages = wikiPages(docs);
     const file = files[0] ?? '-';
     let here = pages.find((p) => sameFile(p.file, file));
     if (here === undefined) pages.push((here = wikiPages([{ file, doc: input.doc }])[0]));
     const ext = format === 'html' ? '.html' : '.md';
-    const hrefOf = (p) => (p.file === '-' ? null : pathHref(path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext).split(path.sep)));
+    const currentOut = folderOut?.outPath ?? null;
+    const hrefOf = (p) => {
+      if (p.file === '-') return null;
+      if (currentOut !== null) {
+        const targetOut = folderOut?.plannedOutputOf?.(p.file)
+          ?? path.resolve(folderOut.outRoot, path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext));
+        return pathHref(path.relative(path.dirname(currentOut), targetOut).split(path.sep));
+      }
+      return pathHref(path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext).split(path.sep));
+    };
     resolve = wikiResolver(pages, here, hrefOf);
     for (const line of unmatchedLines(input.name, here.file, doc, pages)) io.stderr(line);
   }
@@ -441,7 +794,8 @@ export async function run(args, io) {
   };
   if (output === undefined) return io.stdout(out), done();
   try {
-    fs.writeFileSync(output, out);
+    if (folderOut) writeInside(folderOut.root, folderOut.rel, out, { rejectSymlinkDirs: true });
+    else fs.writeFileSync(output, out);
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
@@ -513,6 +867,12 @@ export const readme = `## Render
 $ npx portable-doc render notes.json --format markdown -o notes.md
 $ cat notes.json | npx portable-doc render --format text
 \`\`\`
+
+A folder renders whole: \`render content/ -o site/ --format html --standalone\`
+writes one file per \`.json\` doc under \`content/\` to \`site/\`, at the same
+relative path with the format's ending (\`.html\`, \`.md\`, \`.txt\`, ...), and
+says \`wrote <file>\` for each. \`-o\` names a folder outside the input (made if
+missing); an invalid doc is listed and skipped, with exit 1, unless \`--force\`.
 
 - \`--format markdown\` (the default) and \`--format text\` use \`@portable-doc/text\`.
 - \`--format html\` prints the React renderer's markup inside
