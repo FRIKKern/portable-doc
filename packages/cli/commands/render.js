@@ -21,6 +21,7 @@ import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { rootOf, structuredData } from '../structured-data.js';
 import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
+import { insideFolder, writeInside } from '../inside-folder.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
@@ -47,7 +48,7 @@ import { PRINT_LINKS, printLinks, printLinksStyle } from '../render-print-links.
 import { teamCss, themeCss, themeError } from '../page-theme.js';
 
 export const order = 3;
-export const synopsis = '[file]';
+export const synopsis = '[file or folder]';
 export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file';
 // Lines of the --format help after its first, 24 cells in, at most 76 wide; a word starting with - stays
 // on its line, so no line reads as a flag of its own.
@@ -67,7 +68,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--no-leaves] [--sentences] [--limit n] [--numbering suffix|none] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file or folder] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n] [--print-header text] [--print-footer text]] [--print-links inline|endnotes|none] [--search] [--progress] [--table-tools] [--image-zoom] [--no-note-popovers] [--notes end|sidenotes] [--no-step-checks] [--no-print-button] [--breadcrumbs | --no-breadcrumbs] [--collapsible n [--open]] | --template page.html [--social]] [--theme light|dark|auto|print|contrast] [--css file] [--base-url url] [--no-footer] [--no-structured-data] [--heading-ids] [--width n] [--wrap n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--read-back] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--no-leaves] [--sentences] [--limit n] [--numbering suffix|none] [--cite numeric|author-year [--references doc] [--latex-bib] [--no-cite-popovers]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -198,34 +199,35 @@ export async function run(args, io) {
   return renderFile(files, opts, io);
 }
 
+// Exit precedence for a folder of docs: 2 (failed/usage) > 1 (invalid doc) > 3 (lossy) > 0 (ok).
+const SEVERITY = [0, 3, 1, 2];
+
 // A folder of docs: each .json doc under it rendered as one file renders, into -o's folder at the same relative
 // path with the format's ending, a line each on stdout; an invalid doc is listed and skipped (without --force).
 async function renderFolder(folder, opts, io) {
   const out = opts.output;
   if (out === undefined || out === '-') throw new UsageError(`render of a folder needs -o naming the folder to write into, as -o site/`);
   if (fs.existsSync(out) && !isFolder(out)) throw new UsageError(`-o must name a folder when rendering a folder, not the file "${shown(out)}"`);
-  const inside = path.relative(path.resolve(folder), path.resolve(out));
-  if (!inside.startsWith('..') && !path.isAbsolute(inside)) throw new UsageError('-o must be a folder outside the folder rendered');
-  const ending = { markdown: 'md', text: 'txt' }[opts.format ?? 'markdown'] ?? formatRow(opts.format)?.ending ?? opts.format;
+  if (insideFolder(folder, path.resolve(out), { self: true }) !== null) throw new UsageError('-o must be a folder outside the folder rendered');
+  const parsed = parseOptions(opts);
+  const { format, row } = parsed;
+  const ending = format === 'man' ? (opts.manSection ?? '1') : (row.ending ?? row.file?.[0] ?? format);
+  const plans = jsonFiles(folder).map((file) => {
+    const rel = path.relative(folder, file).replace(/\.json$/i, `.${ending}`);
+    return { file, rel, target: path.join(out, rel) };
+  });
+  if (opts.template !== undefined && plans.some(({ target }) => sameFile(opts.template, target))) throw new UsageError('-o would overwrite the template');
+  if (plans.some(({ file, target }) => sameFile(file, target))) throw new UsageError('-o would overwrite the input file');
   let worst = 0;
-  for (const file of jsonFiles(folder)) {
-    const target = path.join(out, path.relative(folder, file).replace(/\.json$/i, `.${ending}`));
-    try {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-    } catch (error) {
-      io.stderr(`${shown(path.dirname(target))}: cannot write: ${writeWords(error)}\n`);
-      worst = Math.max(worst, 2);
-      continue;
-    }
-    const code = await renderFile([file], { ...opts, output: target }, io);
-    if (code === 0 || code === 3) io.stdout(`wrote ${target}\n`);
-    worst = Math.max(worst, code);
+  for (const { file, rel, target } of plans) {
+    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel });
+    if (code === 0 || code === 3) io.stdout(`wrote ${shown(target)}\n`);
+    if (SEVERITY.indexOf(code) > SEVERITY.indexOf(worst)) worst = code;
   }
   return worst;
 }
 
-async function renderFile(files, opts, io) {
-  if (files.length > 1) throw new UsageError('render takes one file, or one folder with -o');
+function parseOptions(opts) {
   const format = opts.format ?? 'markdown';
   const row = formatRow(format);
   if (row === undefined) throw new UsageError(`--format must be ${orList(formatNames())}, not "${shown(format)}"`);
@@ -298,6 +300,12 @@ async function renderFile(files, opts, io) {
   if (error) throw new UsageError(error);
   const citeProblem = citeError(opts, format);
   if (citeProblem) throw new UsageError(citeProblem);
+  return { format, row, foldAt, breakAt, width, wrap, headingLevel, maxWords, limit, options };
+}
+
+async function renderFile(files, opts, io, parsed, folderOut) {
+  if (files.length > 1) throw new UsageError('render takes one file, or one folder with -o');
+  const { format, row, foldAt, breakAt, width, wrap, headingLevel, maxWords, limit, options } = parsed ?? parseOptions(opts);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (row.binary && output === undefined) throw new UsageError(`--format ${format} writes a file, not stdout; give it with -o <out.${format}>`);
@@ -477,7 +485,8 @@ async function renderFile(files, opts, io) {
   };
   if (output === undefined) return io.stdout(out), done();
   try {
-    fs.writeFileSync(output, out);
+    if (folderOut) writeInside(folderOut.root, folderOut.rel, out);
+    else fs.writeFileSync(output, out);
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
