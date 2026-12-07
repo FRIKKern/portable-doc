@@ -40,15 +40,19 @@ export function eslintrcRoot(text, end) {
   if (end === 'eslintrc') return true;
   const s = uncomment(str(text).slice(0, ROOT_BYTES));
   if (!/^\uFEFF?\s*\{/.test(s)) return false;
-  const keys = new Set();
+  let hasRules = false;
+  let hasExtendsOrPlugins = false;
   let depth = 0;
   for (const m of s.matchAll(/"((?:[^"\\\n]|\\.)*)"(\s*:\s*\{)?(\s*:)?|[{}[\]]/g)) {
     if (m[0] === '{' || m[0] === '[') depth++;
     else if (m[0] === '}' || m[0] === ']') depth--;
-    else if (depth === 1 && (m[2] || m[3])) keys.add(m[2] && m[1] === 'rules' ? 'rules{' : m[1]);
+    else if (depth === 1 && (m[2] || m[3])) {
+      if (m[1] === 'rules' && m[2]) hasRules = true;
+      else if (m[1] === 'extends' || m[1] === 'plugins') hasExtendsOrPlugins = true;
+    }
     if (m[2]) depth++;
   }
-  return keys.has('rules{') && (keys.has('extends') || keys.has('plugins'));
+  return hasRules && hasExtendsOrPlugins;
 }
 
 /**
@@ -61,20 +65,21 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
   const refuse = (what, why, fix) => ({ doc: importMeta({ title, blocks: [para(`This ESLint config is ${what}, so it was not read: ${why}.`)] }), notices: [{ code: REFUSED, path: '/blocks/0', line: 1, fix }] });
-  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || /^\s*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(src.slice(0, ROOT_BYTES))) {
+  const head = uncomment(src.slice(0, ROOT_BYTES));
+  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!/^\s*\{/.test(head) && /^\s*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(head))) {
     return refuse('code', 'ESLint runs such a config, and an import runs nothing', 'ESLint configs in JavaScript run as code and are not read; save it as .eslintrc.json to import it');
   }
   const cut = (blocks) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, 1, lines())] });
   // Two passes over the text to drop comments, then JSON.parse: three times its length, drawn before any of it.
   if (!meter.spend(src.length * 3)) return cut([]);
   const plain = dropTrailingCommas(uncomment(src));
-  if (!/^\s*\{/.test(plain) && /^\s*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) {
-    return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
-  }
   let config;
   try {
     config = JSON.parse(plain);
   } catch {
+    if (!/^\s*[[{]/.test(plain) && /^\s*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) {
+      return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
+    }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
   }
   if (!isObject(config)) return { doc: null, notices: [], failure: { message: 'its text is not an ESLint config: not a JSON object' } };
@@ -108,7 +113,8 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
     for (const rule of names) {
       const entry = rules[rule];
       const [raw, ...options] = Array.isArray(entry) ? entry : [entry];
-      const level = Object.hasOwn(SEVERITIES, stringOf(raw)) && (typeof raw === 'number' || typeof raw === 'string') ? SEVERITIES[stringOf(raw)] : `not a level ESLint knows: ${show(raw)}`;
+      const levelKey = typeof raw === 'number' || typeof raw === 'string' ? stringOf(raw) : '';
+      const level = Object.hasOwn(SEVERITIES, levelKey) ? SEVERITIES[levelKey] : `not a level ESLint knows: ${show(raw)}`;
       const href = /^[a-z][a-z-]*$/.test(rule) ? safeUrl(`https://eslint.org/docs/latest/rules/${rule}`) : null;
       const label = code(words(rule));
       rows.push([href && label.length ? [{ type: 'link', href, children: label }] : label, t(level), code(show(options).slice(1, -1))]);
@@ -147,7 +153,11 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   const globals = isObject(config.globals) ? Object.keys(config.globals) : [];
   if (globals.length && !meter.over && meter.spend((globals.length + 1) * 2 * CELL_WORK)) {
     blocks.push(heading(1, 'Globals'));
-    const rows = globals.map((g) => [code(words(g)), t(Object.hasOwn(GLOBALS, stringOf(config.globals[g])) ? GLOBALS[stringOf(config.globals[g])] : 'not a setting ESLint knows')]);
+    const rows = globals.map((g) => {
+      const gv = config.globals[g];
+      const gk = typeof gv === 'boolean' || typeof gv === 'string' ? stringOf(gv) : '';
+      return [code(words(g)), t(Object.hasOwn(GLOBALS, gk) ? GLOBALS[gk] : 'not a setting ESLint knows')];
+    });
     blocks.push({ type: 'table', head: [t('Name'), t('Setting')], rows });
   }
   const ignored = strings(config.ignorePatterns);

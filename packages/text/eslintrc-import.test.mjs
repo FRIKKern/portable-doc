@@ -83,6 +83,10 @@ test('an .eslintrc.js and a YAML .eslintrc are refused with a notice, nothing re
   assert.match(short(yaml.doc.blocks[0]), /is YAML, so it was not read/);
   assert.match(fromEslintrc('{ "rules": ').failure.message, /not JSON/);
   assert.match(fromEslintrc('[1]').failure.message, /not a JSON object/);
+  assert.match(fromEslintrc('[\n  {\n    "a": 1\n  }\n]').failure.message, /not a JSON object/);
+  const commented = format.read('{\n  /*\n  import rules for app\n  const x = 1\n  */\n  "extends": ["eslint:recommended"],\n  "rules": { "semi": "error" }\n}\n', { name: '.eslintrc.json' });
+  assert.deepEqual(commented.notices, []);
+  assert.ok(validate(commented.doc).ok);
 });
 
 test('a .json is taken only by its root: never a doc, a package.json or a rules key alone', () => {
@@ -92,6 +96,7 @@ test('a .json is taken only by its root: never a doc, a package.json or a rules 
   assert.equal(eslintrcRoot('{"rules": {"semi": 2}}', 'json'), false);
   assert.equal(eslintrcRoot('{"extends": "x", "rules": ["semi"]}', 'json'), false);
   assert.equal(eslintrcRoot('{"a": {"extends": "x", "rules": {}}}', 'json'), false);
+  assert.equal(eslintrcRoot('{"rules{": 1, "extends": "x"}', 'json'), false);
   assert.equal(eslintrcRoot('anything', 'eslintrc'), true);
   assert.equal(formatOf('doc.json', JSON.stringify({ title: 'Doc', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'rules extends' }] }] })), undefined);
   assert.notEqual(formatOf('package.json', JSON.stringify({ name: 'x', version: '1.0.0', eslintConfig: { extends: 'x', rules: {} } }))?.id, 'eslintrc');
@@ -119,11 +124,72 @@ test('{ } < > in the text stay text, as written', () => {
   ]);
 });
 
-test('a 10,000-deep option, 100,000 rules, a 5 MB string and an unclosed /* of 1 MB end with the budget notice, each under 1 s', () => {
-  const n = 10_000;
+test('non-primitive levels and globals (including {toString: 1} and arrays) never throw and are reported as unknown', () => {
+  const src = JSON.stringify({
+    rules: {
+      a: { toString: 1 },
+      b: [{ toString: 1 }],
+      c: [[{ toString: 1 }]],
+    },
+    globals: {
+      obj: { toString: 1 },
+      arrBool: [true],
+      arrReadonly: ['readonly'],
+      arrOff: ['off'],
+      okBool: true,
+      okFalse: false,
+      okOff: 'off',
+    },
+  });
+  const { doc, notices } = fromEslintrc(src);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.map(short), [
+    '# Rules',
+    [
+      'Rule | Level | Options',
+      `[\`a\`](${RULE}a) | not a level ESLint knows: {"toString": 1} | `,
+      `[\`b\`](${RULE}b) | not a level ESLint knows: {"toString": 1} | `,
+      `[\`c\`](${RULE}c) | not a level ESLint knows: [{"toString": 1}] | `,
+    ],
+    '# Globals',
+    [
+      'Name | Setting',
+      '`obj` | not a setting ESLint knows',
+      '`arrBool` | not a setting ESLint knows',
+      '`arrReadonly` | not a setting ESLint knows',
+      '`arrOff` | not a setting ESLint knows',
+      '`okBool` | writable',
+      '`okFalse` | readonly',
+      '`okOff` | off',
+    ],
+  ]);
+});
+
+test('standalone 10,000-deep options and 20,000-deep arrays in rules and globals never overflow the stack, each under 1 s', () => {
+  const deepObj = `${'{"a":'.repeat(10_000)}1${'}'.repeat(10_000)}`;
+  const deepArr = `${'['.repeat(20_000)}1${']'.repeat(20_000)}`;
+  const CASES = {
+    deepOption: `{"rules": {"semi": ["error", ${deepObj}]}}`,
+    deepRuleArray: `{"rules": {"semi": ${deepArr}}}`,
+    deepGlobalArray: `{"rules": {}, "globals": {"x": ${deepArr}}}`,
+  };
+  for (const [name, text] of Object.entries(CASES)) {
+    const { doc, notices } = underBudget(1000, () => fromEslintrc(text));
+    assert.deepEqual(notices, [], name);
+    assert.ok(validate(doc).ok, name);
+  }
+  const optDoc = fromEslintrc(CASES.deepOption).doc;
+  assert.match(short(optDoc.blocks[1])[1], /\{\u2026\}/);
+  const arrDoc = fromEslintrc(CASES.deepRuleArray).doc;
+  assert.match(short(arrDoc.blocks[1])[1], /not a level ESLint knows: \[\[.*\[\u2026\]/);
+  const globDoc = fromEslintrc(CASES.deepGlobalArray).doc;
+  assert.deepEqual(short(globDoc.blocks[3]), ['Name | Setting', '`x` | not a setting ESLint knows']);
+});
+
+test('100,000 rules, a 5 MB string and an unclosed /* of 1 MB end with the budget notice, each under 1 s', () => {
   const rules = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`rule-${i}`, 'warn']));
   const CASES = {
-    deep: [JSON.stringify({ extends: 'x', rules: { a: ['error', 'DEEP'], ...rules } }).replace('"DEEP"', `${'{"a":'.repeat(n)}1${'}'.repeat(n)}`)],
     rules: [JSON.stringify({ extends: 'x', rules })],
     long: [JSON.stringify({ extends: 'x', rules: { semi: ['error', 'x'.repeat(5_000_000)] } })],
     // The comment's bytes are charged before any pass over them: a budget below three times its length cuts at once.
