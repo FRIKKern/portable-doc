@@ -25,7 +25,7 @@ const ROOT_BYTES = 16_384;
 const KEYS = new Set(['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig', 'extensions', 'dataconnect', 'apphosting']);
 const SERVICES = ['hosting', 'functions', 'firestore', 'database', 'storage', 'emulators'];
 const SHOWN = ['$schema', 'hosting', 'functions', 'firestore', 'database', 'storage', 'emulators', 'remoteconfig'];
-const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION/i;
+const SECRET = /KEY|TOKEN|SECRET|PASSWORD|COOKIE|AUTHORIZATION|(?:^|[_-])AUTH(?:$|[_-])/i;
 const HIDDEN = '(hidden)';
 const CUT = "The rest of this firebase.json was not read: the import's work budget ran out.";
 
@@ -39,16 +39,27 @@ const fail = (message) => ({ doc: null, notices: [], failure: { kind: 'usage', m
 export function firebaseRoot(text) {
   const head = str(text).slice(0, ROOT_BYTES);
   const s = stripJsonc(head) ?? head;
-  if (!/^﻿?\s*\{/.test(s)) return false;
+  if (!/^\uFEFF?\s*\{/.test(s)) return false;
   let depth = 0;
   let service = false;
-  for (const m of s.matchAll(/"((?:[^"\\]|\\.)*)"(\s*:)?|[{}[\]]/g)) {
-    if (m[0] === '{' || m[0] === '[') depth++;
-    else if (m[0] === '}' || m[0] === ']') depth--;
-    else if (depth === 1 && m[2]) {
-      if (!KEYS.has(m[1])) return false;
-      service ||= SERVICES.includes(m[1]);
-    }
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1;
+      if (j >= s.length) break;
+      if (depth === 1) {
+        let k = j + 1;
+        while (k < s.length && (s[k] === ' ' || s[k] === '\t' || s[k] === '\n' || s[k] === '\r')) k++;
+        if (s[k] === ':') {
+          const key = s.slice(i + 1, j);
+          if (!KEYS.has(key)) return false;
+          service ||= SERVICES.includes(key);
+        }
+      }
+      i = j;
+    } else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') depth--;
   }
   return service;
 }
@@ -60,7 +71,7 @@ export function firebaseRoot(text) {
  */
 export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
   const meter = meterFor(limits);
-  const src = str(text).replace(/^﻿/, '');
+  const src = str(text).replace(/^\uFEFF/, '');
   const lines = () => src.split('\n').length;
   if (!meter.spend(src.length)) return { doc: importMeta({ title, blocks: [para(CUT)] }), notices: [budgetNotice(meter, '/blocks/0', 1, lines())] };
   const body = stripJsonc(src);
@@ -84,9 +95,21 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
     return w ? t(w) : [];
   };
   const code = (s) => (s && meter.spend(s.length) ? [{ type: 'code', value: hideSecrets(s, { code: true }) }] : []);
-  const codes = (list) => list.flatMap((s, i) => [...(i ? t(', ') : []), ...code(s)]);
+  const codes = (list) => {
+    const out = [];
+    for (const s of list) {
+      if (meter.over) break;
+      if (!s) continue;
+      if (!meter.spend(CELL_WORK)) break;
+      const item = code(s);
+      if (!item.length) break;
+      if (out.length) out.push({ type: 'text', value: ', ' });
+      for (const node of item) out.push(node);
+    }
+    return out;
+  };
   // A value that may be one or many: its items, the list charged before it is read.
-  const many = (v) => (Array.isArray(v) ? (meter.spend(v.length) ? v : []) : v === undefined ? [] : [v]);
+  const many = (v) => (meter.over || v === undefined ? [] : Array.isArray(v) ? (meter.spend(v.length) ? v : []) : [v]);
   const strings = (v) => many(v).filter((x) => typeof x === 'string');
   const table = (head, rows, row) => {
     const out = [];
@@ -105,7 +128,7 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
     }
     return out;
   };
-  const heading = (level, value) => !meter.over && blocks.push({ type: 'heading', level, content: t(value) });
+  const heading = (level, value) => meter.spend(CELL_WORK) && blocks.push({ type: 'heading', level, content: t(value) });
   const match = (rule) => (str(rule.source) ? code(rule.source) : str(rule.regex) ? [...t('regex '), ...code(rule.regex)] : []);
   // A path stays code; an absolute http(s) address that safeUrl keeps is a link.
   const target = (s) => {
@@ -113,13 +136,17 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
     const href = w === s && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
     return href ? [{ type: 'link', href, children: t(w) }] : code(s);
   };
-  const where = (region) => (str(region) ? ` (${words(region)})` : '');
+  const where = (region) => {
+    const w = words(str(region));
+    return w ? t(` (${w})`) : [];
+  };
 
   const sites = many(cfg.hosting).filter(isObject);
-  sites.forEach((site, i) => {
-    if (meter.over) return;
+  for (let i = 0; i < sites.length; i++) {
+    if (!meter.spend(CELL_WORK)) break;
+    const site = sites[i];
     const name = words(site.site) || words(site.target);
-    heading(2, sites.length > 1 || name ? `Hosting: ${name || `site ${numberText(i + 1)}`}` : 'Hosting');
+    if (!heading(2, sites.length > 1 || name ? `Hosting: ${name || `site ${numberText(i + 1)}`}` : 'Hosting')) break;
     const facts = [
       ['public', code(str(site.public))],
       ['cleanUrls', typeof site.cleanUrls === 'boolean' ? cell(site.cleanUrls) : []],
@@ -134,11 +161,11 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
     table(['Source', 'Destination', 'Type'], redirects, (r) => [match(r), target(str(r.destination)), cell(r.type)]);
     if (rewrites.length) heading(3, 'Rewrites');
     table(['Source', 'Goes to'], rewrites, (r) => {
-      const fn = isObject(r.function) ? r.function : { functionId: r.function };
+      const fn = isObject(r.function) ? r.function : { functionId: r.function, region: r.region };
       const run = isObject(r.run) ? r.run : null;
       const to = str(r.destination) ? target(r.destination)
-        : str(fn.functionId) ? [...t('function '), ...code(fn.functionId), ...t(where(fn.region))]
-        : run && str(run.serviceId) ? [...t('Cloud Run service '), ...code(run.serviceId), ...t(where(run.region))]
+        : str(fn.functionId) ? [...t('function '), ...code(fn.functionId), ...where(fn.region)]
+        : run && str(run.serviceId) ? [...t('Cloud Run service '), ...code(run.serviceId), ...where(run.region)]
         : r.dynamicLinks === true ? t('Dynamic Links') : [];
       return [match(r), to];
     });
@@ -146,15 +173,24 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
     if (headers.length) heading(3, 'Headers');
     table(['Source', 'Headers'], headers, (h) => {
       const pairs = many(h.headers).filter((p) => isObject(p) && str(p.key));
-      // A hidden value is never read, so the pair is written as is rather than through hideSecrets.
-      const pair = (p) => (!SECRET.test(p.key) ? code(`${p.key}: ${plain(p.value)}`) : meter.spend(p.key.length) ? [{ type: 'code', value: `${hideSecrets(p.key, { code: true })}: ${HIDDEN}` }] : []);
-      return [match(h), pairs.flatMap((p, n) => [...(n ? t('; ') : []), ...pair(p)])];
+      const out = [];
+      for (const p of pairs) {
+        if (meter.over) break;
+        if (!meter.spend(CELL_WORK)) break;
+        // A hidden value is never read, so the pair is written as is rather than through hideSecrets.
+        const item = !SECRET.test(p.key)
+          ? code(`${p.key}: ${plain(p.value)}`)
+          : meter.spend(p.key.length) ? [{ type: 'code', value: `${hideSecrets(p.key, { code: true })}: ${HIDDEN}` }] : [];
+        if (!item.length) break;
+        if (out.length) out.push({ type: 'text', value: '; ' });
+        for (const node of item) out.push(node);
+      }
+      return [match(h), out];
     });
-  });
+  }
 
   const fns = many(cfg.functions).filter(isObject);
-  if (fns.length && !meter.over) {
-    heading(2, 'Functions');
+  if (fns.length && !meter.over && heading(2, 'Functions')) {
     blocks.push(para('Predeploy commands are shown as written, never run.'));
     table(['Source', 'Codebase', 'Runtime', 'Predeploy'], fns, (f) => [code(str(f.source)), cell(f.codebase), cell(f.runtime), codes(strings(f.predeploy))]);
   }
@@ -162,8 +198,13 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
   const files = [];
   const named = (what, v, file) => {
     for (const item of many(v).filter(isObject)) {
+      if (meter.over) break;
+      if (!str(item[file])) continue;
+      if (!meter.spend(CELL_WORK)) break;
       const label = words(item.target) || words(item.instance) || words(item.bucket) || words(item.database);
-      if (str(item[file])) files.push({ content: [...t(`${what}${label ? ` (${label})` : ''}: `), ...code(item[file])] });
+      const path = code(item[file]);
+      if (!path.length) break;
+      files.push({ content: [...t(`${what}${label ? ` (${label})` : ''}: `), ...path] });
     }
   };
   named('Firestore rules', cfg.firestore, 'rules');
@@ -171,20 +212,22 @@ export function fromFirebase(text, limits, { title = 'firebase.json' } = {}) {
   named('Realtime Database rules', cfg.database, 'rules');
   named('Storage rules', cfg.storage, 'rules');
   named('Remote Config template', cfg.remoteconfig, 'template');
-  if (files.length && !meter.over) {
-    heading(2, 'Rules and indexes');
+  if (files.length) {
+    blocks.push({ type: 'heading', level: 2, content: t('Rules and indexes') });
     blocks.push(para('These files are named here, never read.'));
     blocks.push({ type: 'list', ordered: false, items: files });
   }
 
   const emulators = entries(cfg.emulators).filter(([, v]) => isObject(v));
-  if (emulators.length && !meter.over) {
-    heading(2, 'Emulators');
-    table(['Service', 'Port'], emulators, ([service, v]) => [t(service), cell(typeof v.port === 'number' || typeof v.port === 'string' ? v.port : '')]);
+  if (emulators.length && !meter.over && heading(2, 'Emulators')) {
+    table(['Service', 'Port'], emulators, ([service, v]) => [cell(service), cell(typeof v.port === 'number' || typeof v.port === 'string' ? v.port : '')]);
   }
 
   const other = entries(cfg).map(([k]) => k).filter((k) => !SHOWN.includes(k));
-  if (other.length && !meter.over) blocks.push(para(`Other settings: ${words(other.join(', '))}`));
+  if (other.length && !meter.over) {
+    const names = words(other.join(', '));
+    if (names) blocks.push(para(`Other settings: ${names}`));
+  }
 
   const notices = [];
   if (meter.over) {

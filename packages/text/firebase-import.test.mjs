@@ -122,13 +122,17 @@ test('{ } < > in the text stay text, as written', () => {
   ]);
 });
 
-test('a 10,000-deep object, 100,000 rewrites and 5 MB header values end with the budget notice, each under 1 s', () => {
+test('a 10,000-deep object, 100,000 rewrites, 500,000 sites or rules and 5 MB header values end with the budget notice, each under 1 s', () => {
   const n = 10_000;
   const rewrites = Array.from({ length: 100_000 }, (_, i) => ({ source: `/p${i}`, destination: '/index.html' }));
   const long = 'x'.repeat(5_000_000);
   const CASES = {
     deep: JSON.stringify({ hosting: { public: 'DEEP', rewrites } }).replace('"DEEP"', `${'{"a":'.repeat(n)}1${'}'.repeat(n)}`),
     rewrites: JSON.stringify({ hosting: { rewrites } }),
+    sites: `{"hosting":[${Array(500_000).fill('{}').join(',')}]}`,
+    rules: `{"firestore":[${Array(500_000).fill('{"rules":"a"}').join(',')}]}`,
+    ignore: `{"hosting":{"ignore":[${Array(500_000).fill('"a"').join(',')}]}}`,
+    headers: `{"hosting":{"headers":[{"source":"**","headers":[${Array(500_000).fill('{"key":"X","value":"1"}').join(',')}]}]}}`,
     long: JSON.stringify({ hosting: { headers: [{ source: '**', headers: [{ key: 'X-A', value: long }, { key: 'X-B', value: long }] }] } }),
   };
   for (const [name, text] of Object.entries(CASES)) {
@@ -136,6 +140,132 @@ test('a 10,000-deep object, 100,000 rewrites and 5 MB header values end with the
     assert.ok(validate(doc).ok, name);
     assert.equal(notices.at(-1)?.code, 'import_work_spent', name);
     assert.equal(short(doc.blocks.at(-1)), "The rest of this firebase.json was not read: the import's work budget ran out.", name);
+  }
+  assert.equal(underBudget(100, () => firebaseRoot(`{"${'\\"'.repeat(8000)}`)), false);
+});
+
+test('empty or over-budget ignore, predeploy and header lists emit no dangling separators', () => {
+  const empty = JSON.stringify({
+    hosting: { public: 'dist', ignore: ['', 'a', '', 'b', ''] },
+    functions: [{ source: 'fn', predeploy: ['', 'npm run lint', '', 'npm run build', ''] }],
+  });
+  const res = fromFirebase(empty);
+  assert.deepEqual(res.notices, []);
+  assert.ok(validate(res.doc).ok);
+  assert.deepEqual(res.doc.blocks.map(short), [
+    '## Hosting',
+    ['Setting | Value', 'public | `dist`', 'ignore | `a`, `b`'],
+    '## Functions',
+    'Predeploy commands are shown as written, never run.',
+    ['Source | Codebase | Runtime | Predeploy', '`fn` |  |  | `npm run lint`, `npm run build`'],
+  ]);
+
+  const cutPredeploy = JSON.stringify({ functions: [{ source: 'fn', predeploy: Array.from({ length: 50 }, (_, i) => `cmd-${i}`) }] });
+  const preRes = fromFirebase(cutPredeploy, { budget: cutPredeploy.length + 700 });
+  assert.ok(validate(preRes.doc).ok);
+  assert.equal(preRes.notices.at(-1)?.code, 'import_work_spent');
+  const preTable = preRes.doc.blocks.find((b) => b.type === 'table');
+  assert.ok(preTable);
+  const preCell = preTable.rows[0][3];
+  assert.ok(preCell.length > 0 && preCell.length < 99);
+  assert.equal(preCell.at(-1).type, 'code');
+  assert.ok(!words(preCell).startsWith(', ') && !words(preCell).endsWith(', ') && !words(preCell).includes(', , '));
+
+  const cutHeaders = JSON.stringify({
+    hosting: {
+      headers: [{ source: '**', headers: Array.from({ length: 50 }, (_, i) => ({ key: `X-H-${i}`, value: `v${i}` })) }],
+    },
+  });
+  const hdrRes = fromFirebase(cutHeaders, { budget: cutHeaders.length + 700 });
+  assert.ok(validate(hdrRes.doc).ok);
+  assert.equal(hdrRes.notices.at(-1)?.code, 'import_work_spent');
+  const hdrTable = hdrRes.doc.blocks.find((b) => b.type === 'table');
+  assert.ok(hdrTable);
+  const hdrCell = hdrTable.rows[0][1];
+  assert.ok(hdrCell.length > 0 && hdrCell.length < 99);
+  assert.equal(hdrCell.at(-1).type, 'code');
+  assert.ok(!words(hdrCell).startsWith('; ') && !words(hdrCell).endsWith('; ') && !words(hdrCell).includes('; ; '));
+});
+
+test('emulator names and X-Auth headers redact secrets, and BOM-prefixed JSON imports cleanly', () => {
+  const text = `\uFEFF${JSON.stringify({
+    hosting: {
+      headers: [{
+        source: '/api/**',
+        headers: [
+          { key: 'X-Auth', value: 'scheme secret_tail' },
+          { key: 'Auth', value: 'bare_auth_secret' },
+          { key: 'X-Author', value: 'public-author' },
+        ],
+      }],
+    },
+    emulators: {
+      'https://u:emu_pass_secret@host': { port: 5000 },
+      'API_KEY=emu_key_secret': { port: 5001 },
+      '  multi\n  space  ': { port: 5002 },
+    },
+  })}`;
+  assert.equal(firebaseRoot(text), true);
+  const { doc, notices } = fromFirebase(text);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+  const dumped = JSON.stringify(doc);
+  for (const secret of ['secret_tail', 'bare_auth_secret', 'emu_pass_secret', 'emu_key_secret']) {
+    assert.ok(!dumped.includes(secret), secret);
+  }
+  assert.deepEqual(doc.blocks.map(short), [
+    '## Hosting',
+    '### Headers',
+    ['Source | Headers', '`/api/**` | `X-Auth: (hidden)`; `Auth: (hidden)`; `X-Author: public-author`'],
+    '## Emulators',
+    ['Service | Port', 'https://(hidden)@host | 5000', 'API_KEY=(hidden) | 5001', 'multi space | 5002'],
+  ]);
+});
+
+test('function and Cloud Run rewrites preserve top-level region and never emit empty text or blank parens', () => {
+  const text = JSON.stringify({
+    hosting: {
+      rewrites: [
+        { source: '/a', function: 'api', region: 'europe-west1' },
+        { source: '/b', function: 'plain' },
+        { source: '/c', function: { functionId: 'ws', region: '   ' } },
+        { source: '/d', run: { serviceId: 'svc', region: '   ' } },
+        { source: '/e', run: { serviceId: 'svc2' } },
+      ],
+    },
+  });
+  const { doc, notices } = fromFirebase(text);
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+  const table = doc.blocks.find((b) => b.type === 'table');
+  assert.deepEqual(short(table), [
+    'Source | Goes to',
+    '`/a` | function `api` (europe-west1)',
+    '`/b` | function `plain`',
+    '`/c` | function `ws`',
+    '`/d` | Cloud Run service `svc`',
+    '`/e` | Cloud Run service `svc2`',
+  ]);
+  for (const row of table.rows) {
+    for (const cellNodes of row) {
+      for (const node of cellNodes) {
+        if (node.type === 'text') assert.ok(node.value.length > 0 && !node.value.includes('()'), JSON.stringify(node));
+      }
+    }
+  }
+
+  // Over-budget region also emits no blank " ()" or empty text node.
+  const tight = JSON.stringify({
+    hosting: { rewrites: [{ source: '/a', function: 'api', region: 'r'.repeat(400) }] },
+  });
+  const over = fromFirebase(tight, { budget: tight.length + 340 });
+  assert.ok(validate(over.doc).ok);
+  assert.equal(over.notices.at(-1)?.code, 'import_work_spent');
+  const overTable = over.doc.blocks.find((b) => b.type === 'table');
+  assert.ok(overTable);
+  assert.equal(words(overTable.rows[0][1]), 'function `api`');
+  for (const node of overTable.rows[0][1]) {
+    if (node.type === 'text') assert.ok(node.value.length > 0 && !node.value.includes('()'), JSON.stringify(node));
   }
 });
 
