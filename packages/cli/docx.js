@@ -105,16 +105,18 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     return id;
   };
   const FALLBACK = Symbol('fallback');
+  // inline:text alias precedence (currentWhitespaceWins: true): first non-empty own string/number across value, text.
+  const leafText = (n) => str(Object.hasOwn(n, 'value') ? n.value : undefined) || str(Object.hasOwn(n, 'text') ? n.text : undefined);
   function inlinePlain(nodes) {
     let out = '';
-    const stack = [[nodes, 0, false]];
+    const stack = [[nodes, 0, false, false]];
     while (stack.length) {
       const frame = stack.pop();
       if (frame[0] === FALLBACK) {
         if (out.length === frame[1]) out += frame[2];
         continue;
       }
-      const [cur, depth, fromArray] = frame;
+      const [cur, depth, fromArray, flat] = frame;
       if (depth >= MAX_VALUE_DEPTH) continue;
       if (typeof cur === 'string' || typeof cur === 'number') {
         out += str(cur);
@@ -122,10 +124,17 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       }
       if (Array.isArray(cur)) {
         const nextDepth = fromArray ? depth + 1 : depth;
-        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], nextDepth, true]);
+        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], nextDepth, true, flat]);
         continue;
       }
       if (!isMap(cur)) continue;
+      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
+      if (flat) {
+        const v = leafText(cur);
+        if (v) out += v;
+        else if (kids) stack.push([kids, depth + 1, false, true]);
+        continue;
+      }
       const type = str(cur.type);
       if (type === 'hardBreak' || type === 'hard_break' || type === 'break' || type === 'lineBreak') {
         out += '\n';
@@ -148,7 +157,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         continue;
       }
       if (type === 'text') {
-        let text = str(cur.value ?? cur.text);
+        let text = leafText(cur);
         const marks = asList(cur.marks);
         for (let i = marks.length - 1; i >= 0; i--) {
           const m = marks[i];
@@ -161,11 +170,10 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         out += text;
         continue;
       }
-      const kids = asList(cur.children).length ? cur.children : asList(cur.content).length ? cur.content : null;
       if (type === 'code') {
-        const v = str(cur.value ?? cur.text);
+        const v = leafText(cur);
         if (v) out += v;
-        else if (kids) stack.push([kids, depth + 1, false]);
+        else if (kids) stack.push([kids, depth + 1, false, true]);
         continue;
       }
       if (type === 'wikilink') {
@@ -175,14 +183,14 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         } else if (kids) {
           const target = str(cur.target);
           if (target) stack.push([FALLBACK, out.length, target]);
-          stack.push([kids, depth + 1, false]);
+          stack.push([kids, depth + 1, false, true]);
         } else {
           out += str(cur.target);
         }
         continue;
       }
-      if (kids) stack.push([kids, depth + 1, false]);
-      else out += str(cur.value ?? cur.text);
+      if (kids) stack.push([kids, depth + 1, false, false]);
+      else out += leafText(cur);
     }
     return out;
   }

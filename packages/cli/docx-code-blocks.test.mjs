@@ -663,3 +663,29 @@ test('DOCX round-trip matches inline.js precedence for wikilink, legacy inline c
     { type: 'code', value: '42/0' },
   ]);
 });
+
+test('DOCX round-trip matches inline:text alias fallback and flat literal children under wikilink and inline code', () => {
+  const input = {
+    blocks: [
+      // P2 #1: empty value on inline text leaf falls back to text alias (standalone and inside wikilink).
+      { type: 'code', value: [{ type: 'text', value: '', text: 'echo legacy' }] },
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: '', text: 'echo legacy' }] }] },
+      // currentWhitespaceWins: true for inline:text -> whitespace-only value wins over text alias.
+      { type: 'code', value: [{ type: 'text', value: '  ', text: 'echo legacy' }] },
+      // P2 #2: replacing marks do not rewrite literal child text under wikilink or legacy inline code.children.
+      { type: 'code', value: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: 'Original', marks: [{ type: 'tag', name: 'marked' }] }] }] },
+      { type: 'code', value: [{ type: 'code', children: [{ type: 'text', value: 'Original', marks: [{ type: 'tag', name: 'marked' }] }] }] },
+      // Top-level replacing marks (flat = false) still rewrite text leaves as before.
+      { type: 'code', value: [{ type: 'text', value: 'Original', marks: [{ type: 'tag', name: 'marked' }] }] },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'code', value: 'echo legacy' },
+    { type: 'code', value: 'echo legacy' },
+    { type: 'code', value: '  ' },
+    { type: 'code', value: 'Original' },
+    { type: 'code', value: 'Original' },
+    { type: 'code', value: '#marked' },
+  ]);
+});
