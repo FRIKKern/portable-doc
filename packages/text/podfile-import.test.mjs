@@ -1131,3 +1131,81 @@ test('large protocol-relative authorities, chained indexes, arrays and interpola
   assert.equal(interpolated.includes("API_TOKEN = '(hidden)'"), true);
   assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), '//(hidden)@example.invalid/specs');
 });
+
+test('division after slash-delimited literals leaves later secrets and hooks aligned', () => {
+  const lines = [
+    'x = /a/ / 2; MY_KEY = "val_x"',
+    'x = %q/a/ / 2; MY_KEY = "val_x"',
+    'x = %r/a/ / 2; MY_KEY = "val_x"',
+    'x = /a//2; MY_KEY = "val_x"',
+    "x = /a/ / /'/.source.length; MY_KEY = 'val_x'",
+  ];
+  const hook = [
+    'post_install do |i|',
+    '  items.grep(/a/ / 2) do |x|',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...lines, hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    lines.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('repeated percent-brace wrappers preserve trailing command regexes within the CPU budget', () => {
+  const suffix = "grep /'#name/; MY_KEY = 'val_x'";
+  const cases = [
+    'a = [%Q{#{a /b}/im}]; '.repeat(10),
+    'h = { :path => %Q{#{a /b}/im} }; '.repeat(4_500),
+    'h = { x: 1, p: %Q{#{a /b}/im} }; '.repeat(4_500),
+    'a = [%Q{#{a /b}/im}]; '.repeat(6_500),
+    'foo(%Q{#{a /b}/im}); '.repeat(7_000),
+    'puts %Q{#{a /b}/im}; '.repeat(7_000),
+  ];
+  for (const prefix of cases) {
+    const { doc, notices } = underBudget(100, () => fromPodfile(prefix + suffix, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.deepEqual(notices.map(({ code }) => code), [RUNTIME]);
+    const [line] = short(doc.blocks.find((block) => block.type === 'list'));
+    assert.equal(line.endsWith(suffix.replace('val_x', '(hidden)') + '`'), true);
+    assert.equal(line.startsWith('`' + prefix), true);
+  }
+  const mixed = [
+    `h = { a: %Q{#{a /b}/im} }; h2 = { b: %Q{#{grep /b}/im}} }; MY_KEY = 'val_x'`,
+    `puts %Q{#{a /b}/im}; puts %Q{#{grep /b}/im}}; MY_KEY = 'val_x'`,
+  ];
+  const { doc } = fromPodfile(mixed.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    mixed.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
+});
+
+test('non-Ruby tails after slash-flag text reject speculative regexes while valid Ruby followers stay accepted', () => {
+  const lines = [
+    ['puts "#{a /b}/im foo"; MY_KEY = "val_x"; puts "}"', 'puts "#{a /b}/im foo"; MY_KEY = "(hidden)"; puts "}"'],
+    ['puts "https://bot:#{a /b}val@example.invalid/im foo"; puts "}"', 'puts "https://(hidden)#{a /b}@example.invalid/im foo"; puts "}"'],
+    ['puts "https://bot:#{a /b}val@example.invalid/im:8080"; puts "}"', 'puts "https://(hidden)#{a /b}@example.invalid/im:8080"; puts "}"'],
+    ['puts "https://bot:#{a /b}val@example.invalid/im%20x"; puts "}"', 'puts "https://(hidden)#{a /b}@example.invalid/im%20x"; puts "}"'],
+    [`grep /'#name/im if flag; MY_KEY = 'val_x'`, `grep /'#name/im if flag; MY_KEY = '(hidden)'`],
+  ];
+  const { doc } = fromPodfile(lines.map(([line]) => line).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value),
+    lines.map(([, expected]) => expected));
+});
+
+test('mismatched closing delimiters inside interpolation frames disprove speculative command regexes', () => {
+  const lines = [
+    'puts "#{ foo(%Q{#{a /b}/im}, api_key: "val_x", b: %q(})) }"',
+    'puts "#{ [%Q{#{a /b}/im}, MY_KEY = "val_x", %q(})] }"',
+    'puts "#{ "inner #{ foo(%Q{#{a /b}/im}, api_key: "val_x", b: %q(})) }" }"',
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value),
+    lines.map((line) => line.replace('val_x', '(hidden)')));
+});

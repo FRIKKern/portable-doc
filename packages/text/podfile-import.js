@@ -50,28 +50,41 @@ const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`, 'i');
 const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
 const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
 
-const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
-const OPERATOR = /(?:=>|\|\|=|&&=|\+=|=(?![=~])|:(?!:))/y;
 // These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
 const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
-const OPEN_GROUP = new Set(['[', '(', '{']);
-const CLOSE_GROUP = new Set([']', ')', '}']);
+const ASSIGN_OPS = new Set(['=', '=>', '||=', '&&=', '+=']);
+const isOpenGroup = (c) => c === '[' || c === '(' || c === '{';
+const isCloseGroup = (c) => c === ']' || c === ')' || c === '}';
+const isWordChar = (cc) => (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95;
+const isWordStart = (cc) => (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || cc === 95;
 const REGEX_FLAG = /[imxoensu]/;
-// A command regex can be followed by a separator, a closing delimiter or an operator.
-const REGEX_FOLLOWER = /(?![\t\v\f\r ]+["'`])(?:[\t\v\f\r #;,.})\]+*%&|^<>?:-]|[!=][=~]|=>|\\?$)/y;
+// A command regex can be followed by a separator, closing delimiter, operator or post-expression keyword.
+const REGEX_OP_FOLLOWER = /(?:[#;,.})\]+*&|^<>?-]|%(?![0-9A-Fa-f]{2}|\d+[A-Za-z_])|[!=][=~]|=>|::(?=[A-Za-z_])|\\?$)/y;
+const REGEX_KW_FOLLOWER = /(?:if|unless|while|until|and|or|do|end|then|else|elsif|when|rescue|ensure|in)\b/y;
 const REGEX_PREFIX_END = /[^/\\#[\]}]*[\[}]/y;
-const PATH_SUFFIX = /(?:[./-][A-Za-z0-9_./-]+)?(?:\?[A-Za-z0-9_.~%&=+/-]+)?[ \t]*["'`]/y;
-const FIRST_HASH_LABEL = /[ \t]*[A-Za-z_][A-Za-z0-9_]*:[ \t]*/y;
-const HASH_DIVISION_END = /\/[imxoensu]*}[ \t]*}[ \t]*;/y;
+const PATH_SUFFIX = /(?:[./:%+-][A-Za-z0-9_./:%+-]+)?(?:\?[A-Za-z0-9_.~%&=+:/-]+)?[ \t]*["'`]/y;
+
+function followsRegex(s, i, limit) {
+  let j = i;
+  while (j < limit && (s[j] === ' ' || s[j] === '\t' || s[j] === '\v' || s[j] === '\f' || s[j] === '\r')) j++;
+  if (j === limit && limit < s.length) return -j;
+  REGEX_OP_FOLLOWER.lastIndex = j;
+  if (REGEX_OP_FOLLOWER.test(s)) return j;
+  if (j === i) return -j;
+  REGEX_KW_FOLLOWER.lastIndex = j;
+  return REGEX_KW_FOLLOWER.test(s) ? j : -j;
+}
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
 function percentLiteral(s, i) {
   const type = s[i + 1];
   const typed = type !== undefined && 'qQwWiIrsx'.includes(type);
   const start = i + (typed ? 2 : 1);
-  const open = s[start];
-  if (open === undefined || /[\sA-Za-z0-9_]/.test(open)) return null;
+  if (start >= s.length) return null;
+  const openCode = s.charCodeAt(start);
+  if (openCode <= 32 || isWordChar(openCode)) return null;
   if (!typed && i > 0 && /[A-Za-z0-9_)\]}"']/.test(s[i - 1])) return null;
+  const open = s[start];
   return {
     start,
     open: PAIRS[open] ? open : undefined,
@@ -82,25 +95,37 @@ function percentLiteral(s, i) {
   };
 }
 
-function regexContext(s, i) {
+function regexContext(s, i, literalEnd) {
   let p = i - 1;
   while (p >= 0 && (s[p] === ' ' || s[p] === '\t')) p--;
   if (p < 0) return 'literal';
+  if (literalEnd !== undefined && p + 1 === literalEnd) return false;
   const prev = s[p];
   if ('([,{;=~!?:&|+-*<>^%/'.includes(prev)) return 'literal';
-  if (/[A-Za-z0-9_?!]/.test(prev)) {
+  const prevCode = s.charCodeAt(p);
+  if (isWordChar(prevCode) || prev === '?' || prev === '!') {
     if (p === i - 1) return false;
     let start = p;
-    while (start > 0 && /[A-Za-z0-9_?!]/.test(s[start - 1])) start--;
-    const word = s.slice(start, p + 1);
-    if (/^\d/.test(word)) return false;
-    if (REGEX_KEYWORDS.has(word)) return 'literal';
+    while (start > 0) {
+      const cc = s.charCodeAt(start - 1);
+      if (!isWordChar(cc) && cc !== 63 && cc !== 33) break;
+      start--;
+    }
+    const firstCode = s.charCodeAt(start);
+    if (firstCode >= 48 && firstCode <= 57) return false;
+    if (REGEX_KEYWORDS.has(s.slice(start, p + 1))) return 'literal';
     if (i + 1 < s.length && s[i + 1] !== ' ' && s[i + 1] !== '\t') return 'command';
   }
   return false;
 }
 
 const charLiteral = (s, i) => (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
+const litKey = (frame) =>
+  ((frame.open ? frame.open.charCodeAt(0) : 0) << 11)
+  | (frame.close.charCodeAt(0) << 3)
+  | (frame.interpolate ? 4 : 0)
+  | (frame.slash ? 2 : 0)
+  | (frame.inClass ? 1 : 0);
 
 // Scan Ruby and each interpolation with the same literal rules. Record each literal as one token in
 // its parent expression so redaction can jump over it even when it contains an arbitrarily deep expression.
@@ -110,57 +135,112 @@ function scanRuby(s, scopes) {
   const stack = [root];
   const lastSlash = s.lastIndexOf('/');
   let regex = null;
-  const retryBudget = Math.max(s.length * 2, 1024);
+  const retryBudget = Math.max(s.length * 4, 2048);
   let retrySteps = 0;
   let lastClassEnd;
   let comment = false;
-  let rootGroup;
+  let failedRootGroup;
+  let failedRootAfterLit;
+  let failedLiteral;
+  let failedSlash;
+  let confirmedUntil = 0;
   let i = 0;
   const pushLiteral = (frame, start, kind, literal) => {
     literal.at = start;
-    if (frame.tokens) {
+    if (!regex && frame.tokens) {
       literal.token = { kind, start, end: s.length, bodyStart: (literal.start ?? start) + 1 };
       frame.tokens.push(literal.token);
     }
     stack.push(literal);
   };
-  const checkpoint = (frame) => ({
-    frame, depth: frame.depth, tokensLength: frame.tokens?.length,
-    token: frame.token && { bodyEnd: undefined, interpolated: undefined, staticSpans: undefined, ...frame.token },
-    spansLength: frame.token?.staticSpans?.length,
-  });
-  const retryAsDivision = () => {
-    const { start, level, frames, scopesLength, limit } = regex;
+  const checkpoint = (frame) => ({ frame, depth: frame.depth, group: frame.group, literalEnd: frame.literalEnd });
+  const restoreFrames = () => {
+    const { level, frames } = regex;
+    stack.length = level - frames.length;
+    for (let n = frames.length - 1; n >= 0; n--) {
+      const { frame, depth, group, literalEnd } = frames[n];
+      frame.depth = depth;
+      frame.group = group;
+      frame.literalEnd = literalEnd;
+      stack.push(frame);
+    }
+  };
+  const commitSpeculation = () => {
+    const { start } = regex;
+    if (scopes) {
+      confirmedUntil = i;
+      i = start;
+      restoreFrames();
+    }
+    regex = null;
+    return Boolean(scopes);
+  };
+  const retryAsDivision = (memoize = false) => {
+    const { start, limit, rootTrail, litTrail, slashTrail } = regex;
+    if (memoize) {
+      for (let n = 0; n < rootTrail.length; n += 3) {
+        const pos = rootTrail[n];
+        if (rootTrail[n + 2]) (failedRootAfterLit ??= new Set()).add(pos);
+        else (failedRootGroup ??= new Set()).add(pos);
+      }
+      for (let n = 0; n < litTrail.length; n += 4) {
+        const key = litTrail[n];
+        let set = (failedLiteral ??= new Map()).get(key);
+        if (!set) failedLiteral.set(key, (set = new Set()));
+        set.add(litTrail[n + 1]);
+      }
+      for (let n = 0; n < slashTrail.length; n += 5) {
+        const key = slashTrail[n + 1];
+        (failedSlash ??= new Map()).set(slashTrail[n], slashTrail[n + 4] > 0 ? -key : key);
+      }
+    }
     // Only one slash is speculative at a time. Charge the replay to the line's budget
     // and restore just the existing frames it reached.
     retrySteps += Math.min(i, limit) - start;
-    stack.length = level - frames.length;
-    for (let n = frames.length - 1; n >= 0; n--) {
-      const { frame, depth, tokensLength, token, spansLength } = frames[n];
-      frame.depth = depth;
-      if (frame.tokens) frame.tokens.length = tokensLength;
-      if (token) {
-        if (token.staticSpans) token.staticSpans.length = spansLength;
-        Object.assign(frame.token, token);
-      }
-      stack.push(frame);
-    }
-    if (scopes) {
-      scopes.length = scopesLength;
-      stack.at(-1).tokens.push({ kind: '/', start, end: start + 1 });
-    }
-    rootGroup = regex.rootGroup;
+    restoreFrames();
+    stack.at(-1).tokens?.push({ kind: '/', start, end: start + 1 });
     // Resume after this slash. Later command slashes may still open regexes.
     i = start + 1;
     regex = null;
+  };
+  const checkLiteralMemo = (lit) => {
+    if (!regex || comment || lit.expression || lit === regex.literal) return false;
+    const key = litKey(lit);
+    if (failedLiteral?.get(key)?.has(i)) {
+      retryAsDivision(true);
+      return true;
+    }
+    regex.litTrail.push(key, i, stack.length, lit.depth);
+    return false;
+  };
+  const checkRootMemo = (afterLit) => {
+    if (!regex || comment || stack.length !== 1 || !root.group) return false;
+    const set = afterLit ? failedRootAfterLit : failedRootGroup;
+    if (set?.has(i)) {
+      retryAsDivision(true);
+      return true;
+    }
+    regex.rootTrail.push(i, root.group.depth, afterLit ? 1 : 0);
+    return false;
+  };
+  const pruneRootTrails = (minDepth, inclusive = false) => {
+    const { rootTrail, slashTrail } = regex;
+    let r = rootTrail.length;
+    while (r > 0 && (inclusive ? rootTrail[r - 2] >= minDepth : rootTrail[r - 2] > minDepth)) r -= 3;
+    rootTrail.length = r;
+    let k = slashTrail.length;
+    while (k > 0 && slashTrail[k - 1] > 0 && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)) k -= 5;
+    slashTrail.length = k;
   };
   while (i < s.length || regex) {
     const c = s[i];
     // Reaching the root is provisional until the surrounding groups and any
     // trailing quotes in this statement also balance.
-    if (regex && stack.length === 1 && !rootGroup && (c === ';' || c === '#' || c === undefined)) regex = null;
+    if (regex && stack.length === 1 && !root.group && (c === ';' || c === '#' || c === undefined)) {
+      if (commitSpeculation()) continue;
+    }
     if (regex && i >= regex.limit) {
-      retryAsDivision();
+      retryAsDivision(i === s.length);
       continue;
     }
     if (i === s.length) break;
@@ -170,7 +250,7 @@ function scanRuby(s, scopes) {
     let context;
     if (c === '\\') {
       const end = Math.min(i + 2, s.length);
-      frame.tokens?.push({ kind: 'escape', start: i, end });
+      if (!regex) frame.tokens?.push({ kind: 'escape', start: i, end });
       i = end;
     } else if (frame.slash && c === '[') {
       frame.inClass = true;
@@ -178,19 +258,50 @@ function scanRuby(s, scopes) {
     } else if (frame.slash && c === ']') {
       frame.inClass = false;
       i++;
-    } else if (c === frame.close && !frame.inClass && (!frame.open || --frame.depth === 0)) {
+    } else if (c === frame.close && !frame.inClass && (!frame.open || frame.depth === 1)) {
+      if (regex && frame.expression && frame.group) {
+        retryAsDivision(true);
+        continue;
+      }
+      if (frame.open) frame.depth = 0;
       stack.pop();
-      if (frame.token) frame.token.bodyEnd = i;
+      if (regex) {
+        const { litTrail, slashTrail } = regex;
+        let l = litTrail.length;
+        while (l > 0 && litTrail[l - 2] > stack.length) l -= 4;
+        litTrail.length = l;
+        let k = slashTrail.length;
+        while (k > 0 && slashTrail[k - 1] === 0 && slashTrail[k - 3] > stack.length) k -= 5;
+        if (k < slashTrail.length) {
+          let keep = k;
+          for (let n = k; n < slashTrail.length; n += 5) {
+            if (slashTrail[n + 3] === 1 && stack.length === 1 && root.group) {
+              slashTrail[keep] = slashTrail[n];
+              slashTrail[keep + 1] = slashTrail[n + 1];
+              slashTrail[keep + 2] = slashTrail[n + 2];
+              slashTrail[keep + 3] = slashTrail[n + 3];
+              slashTrail[keep + 4] = root.group.depth;
+              keep += 5;
+            }
+          }
+          slashTrail.length = keep;
+        }
+        if (frame.slashMemo && frame.afterBrace) {
+          slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, 0);
+        }
+      }
+      if (!regex && frame.token) frame.token.bodyEnd = i;
       i++;
       const input = regex?.input ?? s;
       if (frame.flags) {
         const flag = frame === candidate ? REGEX_FLAG : /[a-z]/i;
         while (i < input.length && flag.test(input[i])) i++;
       }
-      if (frame.token) frame.token.end = i;
+      if (!regex && frame.token) frame.token.end = i;
       if (frame === candidate) {
-        REGEX_FOLLOWER.lastIndex = i;
-        if (!REGEX_FOLLOWER.test(s)) {
+        const followerEnd = followsRegex(s, i, regex.limit);
+        if (followerEnd < 0) {
+          i = -followerEnd;
           retryAsDivision();
           continue;
         }
@@ -206,54 +317,88 @@ function scanRuby(s, scopes) {
       if (regex) {
         // A slash that crossed the interpolation brace may belong to outer literal text.
         // Keep its checkpoint until every enclosing frame has closed.
-        if (frame === candidate && !frame.afterBrace) regex = null;
-        else if (stack.length === regex.level - regex.frames.length) regex.frames.push(checkpoint(stack.at(-1)));
+        if (frame === candidate && !frame.afterBrace) {
+          if (commitSpeculation()) continue;
+        } else if (stack.length === regex.level - regex.frames.length) {
+          regex.frames.push(checkpoint(stack.at(-1)));
+        }
       }
-      if (frame.expression && stack.at(-1).token) stack.at(-1).token.bodyStart = i;
+      const parent = stack.at(-1);
+      if (frame.expression) {
+        if (!regex && parent.token) parent.token.bodyStart = i;
+        if (checkLiteralMemo(parent)) continue;
+      } else {
+        parent.literalEnd = i;
+        if (checkRootMemo(true)) continue;
+      }
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
-      if (frame.token) {
+      if (!regex && frame.token) {
         const token = frame.token;
         token.interpolated = true;
         if (token.bodyStart < i) (token.staticSpans ??= []).push([token.bodyStart, i]);
         token.bodyStart = undefined;
       }
-      const tokens = scopes && [];
-      if (scopes) scopes.push(tokens);
+      const tokens = !regex && scopes ? [] : undefined;
+      if (tokens) scopes.push(tokens);
       stack.push({ open: '{', close: '}', depth: 1, expression: true, tokens, stringClose: frame.close });
       i += 2;
     } else if (!frame.expression) {
-      if (c === frame.open) frame.depth++;
-      if (frame.bracesLeft && !frame.inClass && c === '}') {
-        frame.afterBrace = true;
-        frame.bracesLeft--;
+      if (c === frame.open) {
+        frame.depth++;
+        i++;
+      } else if (c === frame.close && !frame.inClass && frame.open) {
+        frame.depth--;
+        i++;
+        if (regex) {
+          const { litTrail, slashTrail } = regex;
+          let l = litTrail.length;
+          while (l > 0 && (litTrail[l - 2] > stack.length || (litTrail[l - 2] === stack.length && litTrail[l - 1] > frame.depth))) l -= 4;
+          litTrail.length = l;
+          let k = slashTrail.length;
+          while (k > 0 && slashTrail[k - 1] === 0
+              && (slashTrail[k - 3] > stack.length || (slashTrail[k - 3] === stack.length && slashTrail[k - 2] > frame.depth))) {
+            k -= 5;
+          }
+          slashTrail.length = k;
+          if (checkLiteralMemo(frame)) continue;
+        }
+      } else {
+        if (frame.bracesLeft && !frame.inClass && c === '}') {
+          frame.afterBrace = true;
+          frame.bracesLeft--;
+        }
+        LITERAL_TEXT.lastIndex = i;
+        i = LITERAL_TEXT.test(regex?.input ?? s) ? LITERAL_TEXT.lastIndex : i + 1;
       }
-      LITERAL_TEXT.lastIndex = i;
-      i = LITERAL_TEXT.test(regex?.input ?? s) ? LITERAL_TEXT.lastIndex : i + 1;
     } else if (c === '"' || c === "'" || c === '`') {
       pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
     } else if (c === '%' && (literal = percentLiteral(s, i))) {
       pushLiteral(frame, i, '%', literal);
       i = literal.start + 1;
-    } else if (c === '/' && (context = regexContext(s, i)) && (context === 'literal' || retrySteps < retryBudget && i < lastSlash)) {
-      const speculative = context === 'command' && !regex;
+    } else if (c === '/' && (context = regexContext(s, i, frame.literalEnd)) && (context === 'literal' || (i < confirmedUntil || retrySteps < retryBudget) && i < lastSlash)) {
+      const speculative = context === 'command' && !regex && i >= confirmedUntil;
+      if (speculative && failedSlash && frame !== root && frame.depth === 1 && !frame.group) {
+        const memo = failedSlash.get(i);
+        const parent = memo !== undefined && stack[stack.length - 2];
+        if (parent && !parent.expression) {
+          const key = litKey(parent);
+          if (memo === key || (memo === -key && stack.length === 3 && root.group && parent.depth === 1)) {
+            frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+            i++;
+            continue;
+          }
+        }
+      }
       REGEX_PREFIX_END.lastIndex = i + 1;
       if (speculative && REGEX_PREFIX_END.test(s)) {
         const end = REGEX_PREFIX_END.lastIndex;
         // Reject an unclosable class or plain outer text followed by its delimiter.
         let division = s[end - 1] === '[' && end > (lastClassEnd ??= s.lastIndexOf(']'));
         const { stringClose } = frame;
-        if (s[end - 1] === '}' && frame.depth === 1 && stringClose) {
-          if (stringClose !== '}' && stringClose !== '/') {
-            LITERAL_TEXT.lastIndex = end;
-            const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
-            division = s[afterText] === stringClose;
-          } else if (stringClose === '}' && stack.length === 3 && rootGroup?.close === '}') {
-            // A regex here would spend both braces closing the interpolation and
-            // percent literal, leaving the hash itself open at `;`.
-            HASH_DIVISION_END.lastIndex = end;
-            FIRST_HASH_LABEL.lastIndex = rootGroup.at + 1;
-            division = HASH_DIVISION_END.test(s) && FIRST_HASH_LABEL.test(s) && FIRST_HASH_LABEL.lastIndex === stack[1].at;
-          }
+        if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
+          LITERAL_TEXT.lastIndex = end;
+          const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
+          division = s[afterText] === stringClose;
         }
         if (division) {
           frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
@@ -265,22 +410,35 @@ function scanRuby(s, scopes) {
       if (speculative) {
         const { depth, stringClose } = frame;
         const limit = Math.min(s.length, i + retryBudget - retrySteps);
-        regex = { literal, start: i, level: stack.length, frames: [checkpoint(frame)], scopesLength: scopes?.length, rootGroup,
-          limit, input: limit === s.length ? s : s.slice(0, limit) };
+        regex = {
+          literal, start: i, level: stack.length, frames: [checkpoint(frame)],
+          limit, input: limit === s.length ? s : s.slice(0, limit), rootTrail: [], litTrail: [], slashTrail: [],
+        };
         if (stringClose) {
           literal.stringClose = stringClose;
           literal.bracesLeft = depth;
+        }
+      } else if (regex && !comment && context === 'command' && frame !== root && frame.depth === 1 && !frame.group) {
+        const parent = stack[stack.length - 2];
+        if (parent && !parent.expression && parent !== candidate) {
+          literal.slashMemo = true;
+          literal.slashPos = i;
+          literal.slashKey = litKey(parent);
+          literal.slashLevel = stack.length - 1;
+          literal.slashDepth = parent.depth;
+          literal.bracesLeft = 1;
         }
       }
       pushLiteral(frame, i++, 'regex', literal);
     } else if (c === '?' && charLiteral(s, i)) {
       const end = Math.min(i + (s[i + 1] === '\\' ? 3 : 2), s.length);
-      frame.tokens?.push({ kind: 'char', start: i, end });
+      if (!regex) frame.tokens?.push({ kind: 'char', start: i, end });
+      frame.literalEnd = end;
       i = end;
     } else if (c === '#') {
       if (frame === root) {
         if (regex) {
-          retryAsDivision();
+          retryAsDivision(true);
           continue;
         }
         if (!scopes) return i;
@@ -290,30 +448,53 @@ function scanRuby(s, scopes) {
         i++;
       } else {
         if (!regex) break;
-        retryAsDivision();
+        retryAsDivision(true);
       }
     } else {
       if (c === frame.open) frame.depth++;
-      if (lastSlash !== -1 && frame === root && !comment) {
+      else if (c === frame.close) frame.depth--;
+      if (lastSlash !== -1 && !comment) {
         // Each checkpoint can restore the group stack even after several pops.
-        if (OPEN_GROUP.has(c)) rootGroup = { at: i, close: PAIRS[c], parent: rootGroup };
-        else if (c === rootGroup?.close) rootGroup = rootGroup.parent;
-        else if (regex && CLOSE_GROUP.has(c)) {
-          retryAsDivision();
+        if (isOpenGroup(c)) {
+          frame.group = { at: i, close: PAIRS[c], depth: (frame.group?.depth ?? 0) + 1, parent: frame.group };
+        } else if (c === frame.group?.close) {
+          frame.group = frame.group.parent;
+          if (regex && frame === root) {
+            pruneRootTrails(root.group?.depth ?? 0);
+            if (checkRootMemo(false)) continue;
+          }
+        } else if (regex && isCloseGroup(c)) {
+          if (frame === root) pruneRootTrails(root.group?.depth ?? 0, true);
+          retryAsDivision(true);
           continue;
         }
       }
-      if (!frame.tokens || c === ' ' || c === '\t') {
+      if (regex && frame === root && root.group && (c === ';' || c === ',') && checkRootMemo(false)) continue;
+      if (regex || !frame.tokens || c === ' ' || c === '\t') {
         i++;
         continue;
       }
       // Consume identifiers and operators as units. Keep ::, == and =~ from becoming labels or assignments.
-      WORD.lastIndex = OPERATOR.lastIndex = i;
-      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.test(regex?.input ?? s);
-      const op = !word && OPERATOR.exec(s)?.[0];
-      const other = !word && !op && (c === ':' && s[i + 1] === ':' || c === '=' && /[=~]/.test(s[i + 1] ?? ''));
-      const end = word ? WORD.lastIndex : i + (op?.length || (other ? 2 : 1));
-      frame.tokens.push({ kind: word ? 'word' : op || (other ? 'other' : c), start: i, end });
+      const cc = s.charCodeAt(i);
+      let kind = c;
+      let end = i + 1;
+      if (isWordStart(cc) && (i === 0 || !isWordChar(s.charCodeAt(i - 1)))) {
+        while (end < s.length && isWordChar(s.charCodeAt(end))) end++;
+        kind = 'word';
+      } else if (c === '=') {
+        const next = s[i + 1];
+        if (next === '>') { kind = '=>'; end = i + 2; }
+        else if (next === '=' || next === '~') { kind = 'other'; end = i + 2; }
+      } else if (c === ':') {
+        if (s[i + 1] === ':') { kind = 'other'; end = i + 2; }
+      } else if (c === '+' && s[i + 1] === '=') {
+        kind = '+=';
+        end = i + 2;
+      } else if ((c === '|' || c === '&') && s[i + 1] === c && s[i + 2] === '=') {
+        kind = c === '|' ? '||=' : '&&=';
+        end = i + 3;
+      }
+      frame.tokens.push({ kind, start: i, end });
       i = end;
     }
   }
@@ -373,8 +554,8 @@ function pairGroups(tokens) {
   const groups = [];
   for (let i = 0; i < tokens.length; i++) {
     const { kind } = tokens[i];
-    if (OPEN_GROUP.has(kind)) groups.push(i);
-    else if (PAIRS[tokens[groups.at(-1)]?.kind] === kind) tokens[groups.pop()].close = i;
+    if (isOpenGroup(kind)) groups.push(i);
+    else if (groups.length && PAIRS[tokens[groups[groups.length - 1]].kind] === kind) tokens[groups.pop()].close = i;
   }
   for (let i = tokens.length - 1; i >= 0; i--) {
     const token = tokens[i];
@@ -427,11 +608,14 @@ function secretValueAt(line, tokens, i) {
   if (!operator || !value) return null;
   if (operator.kind === ':') {
     // A Ruby label has no gap before its colon. Quoted labels follow a call or hash delimiter.
-    if (op !== i + 1 || operator.start !== key.end || (quoted(key) && !['{', '(', ','].includes(tokens[i - 1]?.kind))) return null;
-  } else if (!['=', '=>', '||=', '&&=', '+='].includes(operator.kind)) return null;
+    const prevKind = tokens[i - 1]?.kind;
+    if (op !== i + 1 || operator.start !== key.end || (quoted(key) && prevKind !== '{' && prevKind !== '(' && prevKind !== ',')) return null;
+  } else if (!ASSIGN_OPS.has(operator.kind)) return null;
   if (!quotedValue(value) && value.kind !== '%' && value.kind !== '[') return null;
-  const name = quoted(key) ? line.slice(key.start + 1, key.end - 1) : line.slice(key.start, key.end);
-  return SECRET.test(name) ? op + 1 : null;
+  const keyStart = quoted(key) ? key.start + 1 : key.start;
+  const keyEnd = quoted(key) ? key.end - 1 : key.end;
+  if (keyEnd - keyStart < 3) return null;
+  return SECRET.test(line.slice(keyStart, keyEnd)) ? op + 1 : null;
 }
 
 function maskUrlSpan(line, start, end, edits) {
@@ -561,10 +745,11 @@ function quiet(line, state) {
   let out = '';
   let chunk = '';
   let start = 0;
-  for (let i = 0; i < line.length; i++) {
+  const points = cuts.size ? [...new Set([...edits.keys(), ...cuts])].sort((a, b) => a - b) : [...edits.keys()].sort((a, b) => a - b);
+  for (const i of points) {
+    if (i < start || i >= line.length) continue;
     const edit = edits.get(i);
     const cut = cuts.has(i);
-    if (!edit && !cut) continue;
     chunk += line.slice(start, i);
     start = i;
     if (cut) {
@@ -574,7 +759,6 @@ function quiet(line, state) {
     if (edit) {
       chunk += edit.text;
       start = edit.end;
-      i = start - 1;
     }
   }
   return out + hideCodeText(chunk + line.slice(start));
