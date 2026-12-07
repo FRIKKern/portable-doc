@@ -484,3 +484,83 @@ test('a folder preview gives each doc its title, link counts and an orphan badge
     await session.close();
   }
 });
+
+// A watch that never reports: what a starved fseventsd looked like on a busy Mac, its events held past two minutes.
+const silentWatch = () => Object.assign(new EventEmitter(), { close() {} });
+
+test('a save the watch never reports still reaches the page: preview looks at the file itself and sends reload', async () => {
+  const file = docFile(heading('Unreported'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch: silentWatch });
+  try {
+    assert.match(await page(session.url), /<p>Unreported<\/p>/);
+    const { event } = await nextEvent(session.url, 'reload');
+    // Saved by renaming a new file over the old one, as the watched test above does.
+    fs.writeFileSync(`${file}.tmp`, heading('Found anyway'));
+    fs.renameSync(`${file}.tmp`, file);
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>Found anyway</p>'));
+  } finally {
+    await session.close();
+  }
+});
+
+test('with the poll off, the watch alone carries a save: the file name it reports refreshes the page', async () => {
+  let report;
+  const watch = (_folder, listener) => ((report = listener), silentWatch());
+  const file = docFile(heading('Watched only'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch, pollMs: Infinity });
+  try {
+    const { event } = await nextEvent(session.url, 'reload');
+    fs.writeFileSync(file, heading('Seen by the watch'));
+    report('rename', Buffer.from(path.basename(file)));
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>Seen by the watch</p>'));
+  } finally {
+    await session.close();
+  }
+});
+
+test('a poll faster than the debounce (pollMs: 50) does not livelock: a save still refreshes and sends reload', async () => {
+  const file = docFile(heading('Before fast poll'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch: silentWatch, pollMs: 50 });
+  try {
+    const { event } = await nextEvent(session.url, 'reload');
+    fs.writeFileSync(`${file}.tmp`, heading('After fast poll'));
+    fs.renameSync(`${file}.tmp`, file);
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>After fast poll</p>'));
+  } finally {
+    await session.close();
+  }
+});
+
+test('a listen EADDRINUSE cancels a pending debounce timer cleanly, so no refresh runs after startPreview rejects', async (t) => {
+  const blocker = http.createServer();
+  await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  try {
+    const file = docFile(heading('Busy port'));
+    let loads = 0;
+    let watcherClosed = false;
+    const load = (at) => (loads++, loadFile(at));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const watch = (_folder, listener) => {
+      // Trigger a debounced refresh before server.listen fails with EADDRINUSE.
+      listener('change', path.basename(file));
+      return Object.assign(new EventEmitter(), { close() { watcherClosed = true; } });
+    };
+    await assert.rejects(
+      startPreview({ ...fakes, load, file, port: blocker.address().port, watch, pollMs: Infinity }),
+      { code: 'EADDRINUSE' },
+    );
+    assert.equal(watcherClosed, true);
+    assert.equal(loads, 1);
+    t.mock.timers.tick(1000);
+    await turn();
+    assert.equal(loads, 1, 'the pending debounce timer was canceled and did not fire after listen failed');
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
+  }
+});
