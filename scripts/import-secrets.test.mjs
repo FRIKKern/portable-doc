@@ -19,6 +19,39 @@ const dir = fileURLToPath(new URL('./fixtures/import-secrets/', import.meta.url)
 const AS_WRITTEN = JSON.parse(fs.readFileSync(path.join(dir, 'as-written.json'), 'utf8'));
 const FIXTURES = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'planted.mjs' && f !== 'as-written.json').sort();
 
+// Every fixture currently shipped under fixtures/import-secrets/, kept independent of KNOWN_LEAKS so removing or
+// hiding a variant fixture (such as makefile-just.just) cannot silently shrink the suite. Newly added non-dot
+// fixtures discovered in the folder still run automatically.
+const REQUIRED_FIXTURES = [
+  'brewfile.brewfile',
+  'bruno.bru',
+  'caddyfile.caddyfile',
+  'composer.json',
+  'crontab.crontab',
+  'csproj.csproj',
+  'dockerfile.Dockerfile',
+  'dotenv.env.example',
+  'firebase.json',
+  'gemfile.gemfile',
+  'gomod.mod',
+  'har.har',
+  'http.http',
+  'insomnia.json',
+  'makefile-just.just',
+  'makefile.mk',
+  'nginx.nginx',
+  'packagejson.json',
+  'pom.pom',
+  'postman.postman_collection.json',
+  'pyrequirements.in',
+  'redirects.redirects',
+  'renovate.json',
+  'systemd-exec.service',
+  'systemd.service',
+  'turbo.json',
+  'vercel.json',
+];
+
 // The leaks known today, by fixture and then planted secret: the task or reason each waits on. Each is held to
 // still leak: once its fix lands, the test fails until its line is taken out here (a stale entry would otherwise
 // let the leak come back unnoticed), and from then on the planted secret must stay hidden.
@@ -49,13 +82,16 @@ test('every registered import format has a secrets fixture or says it keeps text
   assert.deepEqual(stale, [], 'Fix: these name no registered import format; rename or remove them');
   const knownStale = Object.keys(KNOWN_LEAKS).filter((f) => !FIXTURES.includes(f));
   assert.deepEqual(knownStale, [], 'Fix: KNOWN_LEAKS names a fixture that is gone');
+  const missingRequired = REQUIRED_FIXTURES.filter((f) => !FIXTURES.includes(f));
+  assert.deepEqual(missingRequired, [], 'Fix: a required secrets fixture is missing from scripts/fixtures/import-secrets/; restore it or remove it from REQUIRED_FIXTURES');
   for (const row of INPUT_FORMATS) if (fixed.has(row.id)) assert.ok(row.read, `Fix: ${row.id} is read by Node from a file or folder; its secrets fixture needs a reader here first`);
 });
 
 for (const file of FIXTURES) {
   const row = INPUT_FORMATS.find((r) => r.id === idOf(file));
   if (!row?.read) continue;
-  const text = plant(fs.readFileSync(path.join(dir, file), 'utf8'));
+  const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+  const text = plant(raw);
   const planted = Object.entries(PLANTED).filter(([, value]) => text.includes(value));
   const known = KNOWN_LEAKS[file] ?? {};
   let result;
@@ -72,8 +108,20 @@ for (const file of FIXTURES) {
       const written = JSON.stringify({ doc: out().doc, notices: out().notices });
       const forms = [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)];
       const leaks = forms.some((form) => written.includes(form));
-      if (why) assert.ok(leaks, `Fix: ${row.id} no longer leaks this ${name}; take KNOWN_LEAKS['${file}']['${name}'] out of scripts/import-secrets.test.mjs, so the guard holds the fix`);
-      else assert.ok(!leaks, `Fix: ${row.id} must hide this ${name} where ${file} plants it (show it as (hidden)), as its help promises`);
+      if (why) {
+        assert.ok(raw.includes(`@@${name}@@`), `Fix: KNOWN_LEAKS['${file}']['${name}'] expects @@${name}@@ in scripts/fixtures/import-secrets/${file}, but the marker is absent; restore @@${name}@@ or remove the KNOWN_LEAKS entry`);
+        assert.ok(leaks, `Fix: ${row.id} no longer leaks this ${name}; take KNOWN_LEAKS['${file}']['${name}'] out of scripts/import-secrets.test.mjs, so the guard holds the fix`);
+      } else {
+        assert.ok(!leaks, `Fix: ${row.id} must hide this ${name} where ${file} plants it (show it as (hidden)), as its help promises`);
+      }
+    });
+  }
+
+  const plantedNames = new Set(planted.map(([name]) => name));
+  for (const [name, why] of Object.entries(known)) {
+    if (plantedNames.has(name)) continue;
+    test(`${file}: the planted ${name} still leaks, as KNOWN_LEAKS says (${why})`, () => {
+      assert.fail(`Fix: KNOWN_LEAKS['${file}']['${name}'] expects @@${name}@@ in scripts/fixtures/import-secrets/${file}, but the marker is absent; restore @@${name}@@ or remove the KNOWN_LEAKS entry`);
     });
   }
 
@@ -86,6 +134,16 @@ for (const file of FIXTURES) {
 }
 
 test('the fixtures name each planted secret they mean to, and the known leaks name planted ones', () => {
-  for (const [file, leaks] of Object.entries(KNOWN_LEAKS)) for (const name of Object.keys(leaks)) assert.ok(Object.hasOwn(PLANTED, name), `Fix: KNOWN_LEAKS[${file}] names ${name}, which planted.mjs does not plant`);
+  for (const [file, leaks] of Object.entries(KNOWN_LEAKS)) {
+    assert.ok(FIXTURES.includes(file), `Fix: KNOWN_LEAKS['${file}'] names a fixture that is gone`);
+    const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+    for (const name of Object.keys(leaks)) {
+      assert.ok(Object.hasOwn(PLANTED, name), `Fix: KNOWN_LEAKS[${file}] names ${name}, which planted.mjs does not plant`);
+      assert.ok(
+        raw.includes(`@@${name}@@`),
+        `Fix: KNOWN_LEAKS['${file}']['${name}'] expects @@${name}@@ in scripts/fixtures/import-secrets/${file}, but the marker is absent; restore @@${name}@@ or remove the KNOWN_LEAKS entry`,
+      );
+    }
+  }
   for (const file of FIXTURES) assert.doesNotThrow(() => plant(fs.readFileSync(path.join(dir, file), 'utf8')), `Fix: ${file} names a secret planted.mjs does not plant`);
 });
