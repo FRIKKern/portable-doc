@@ -43,8 +43,8 @@ test('a Google Docs export: title and subtitle classes as headings, marks by sty
   const { blocks, notices, title } = readHtml(DOCS);
   assert.equal(title, 'Trip plan');
   assert.deepEqual(blocks, [
-    { type: 'heading', level: 1, content: [t('Trip plan')] },
-    { type: 'heading', level: 2, content: [t('For the weekend')] },
+    { type: 'heading', level: 1, content: [t('Trip plan')], id: 'h.t1' },
+    { type: 'heading', level: 2, content: [t('For the weekend')], id: 'h.t2' },
     {
       type: 'paragraph',
       content: [t('Pack the '), { type: 'strong', children: [t('tent')] }, t(' and the '), { type: 'em', children: [t('map')] }, t(', then run '), { type: 'code', value: 'make' }, t('.')],

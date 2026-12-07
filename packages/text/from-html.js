@@ -554,6 +554,26 @@ function spent(nodes, ctx, out) {
   if (block) out.push(block);
 }
 
+function anchorId(node) {
+  if (node?.name !== 'a') return '';
+  return node.attrs.get('id')?.trim() || node.attrs.get('name')?.trim() || '';
+}
+
+// A heading's own id wins. Older pages put the target in a child <a> or in an empty
+// <a> immediately before the heading, separated at most by HTML white space.
+function headingId(node, run) {
+  const id = node.attrs.get('id')?.trim();
+  if (id) return id;
+  for (const child of node.children) {
+    const inside = anchorId(child);
+    if (inside) return inside;
+  }
+  const before = run.findLast((n) => typeof n !== 'string' || !blank(n));
+  const nearby = anchorId(before);
+  if (nearby && !before.attrs.has('href') && before.children.every((n) => typeof n === 'string' && blank(n))) return nearby;
+  return '';
+}
+
 function flow(nodes, ctx) {
   const out = [];
   let run = [];
@@ -573,15 +593,16 @@ function flow(nodes, ctx) {
       run.push(node);
       continue;
     }
-    flush();
     const { name } = node;
     const level = HEADING.exec(name);
+    const id = level ? headingId(node, run) : '';
+    flush();
     const type = ALERT_HOSTS.has(name) ? alertType(node) : null;
     if (type) add(out, callout(node, type, ctx));
     else if (level) {
       const inner = content(node.children);
       if (inner.length) {
-        const heading = { type: 'heading', level: Number(level[1]), content: inner };
+        const heading = { type: 'heading', level: Number(level[1]), content: inner, ...(id ? { id } : {}) };
         ctx.at.set(heading, node.at);
         out.push(heading);
       }
@@ -631,7 +652,7 @@ function tidied(blocks, ctx) {
     if (list.length) out.push({ code, path: list[0].path, line: ctx.lineAt(ctx.at.get(list[0].block) ?? 0), count: list.length, fix });
   };
   each(HEADING_LEVELS_MOVED, levelHeadings(blocks), 'check the outline reads as the page meant; set a heading\'s level to change it');
-  each(HEADING_ANCHORS_NUMBERED, numberAnchors(blocks, ctx.meter), 'give a repeated heading other words if links should name it');
+  each(HEADING_ANCHORS_NUMBERED, numberAnchors(blocks, ctx.meter), 'use the numbered id to link to a heading whose anchor changed');
   return out;
 }
 
@@ -651,9 +672,9 @@ function withPaths(blocks, named) {
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
  * boxes as callouts, a <video> or YouTube or Vimeo <iframe> as a video or embed block (media-import.js),
- * with bold, italic, strikethrough, code and links inline. Only the page's
- * article is read (from-html-content.js), what it left out counted in one PAGE_PARTS_LEFT_OUT
- * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
+ * with bold, italic, strikethrough, code and links inline. Headings keep their HTML ids or associated
+ * legacy anchors. Only the page's article is read (from-html-content.js), and one PAGE_PARTS_LEFT_OUT
+ * notice counts what was left out. `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
  * adds the Markdown import's notice, and an <iframe> of another host is left out with one
