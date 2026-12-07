@@ -64,6 +64,7 @@ test('a format file planted in a folder is in the table at its order, by its fil
     await bad('iota', "export const format = { order: 1, id: 'iota', name: 'I', ends: ['.I'], read: () => ({}) };\n", 'format.ends lists its endings, lowercase with no dot');
     await bad('lambda', "export const format = { order: 1, id: 'lambda', name: 'L', ends: ['l'] };\n", 'format reads a file');
     await bad('kappa', "export const format = { order: 1, id: 'kappa', name: 'K', ends: ['k'], read: () => ({}), reader: () => ({}) };\n", "format has keys import's table does not know: reader");
+    await bad('mu', "export const format = { order: 1, id: 'mu', name: 'M', ends: ['m'], names: ['dir/.mu.js'], read: () => ({}) };\n", 'format.names lists exact file names, lowercase with no path');
     assert.throws(() => formatRows([['x/one.js', { format: { order: 1, id: 'one', name: 'One', ends: ['one'], folder: false, read: () => ({}) } }], ['y/one.js', { format: { order: 2, id: 'one', name: 'One', ends: ['one'], read: () => ({}) } }]]), /two format files give the id one/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

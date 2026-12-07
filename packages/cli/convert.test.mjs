@@ -112,6 +112,84 @@ test('--from reads a file under another ending, and .1 writes a man page in sect
   assert.match(text(at('seven/tool.1')), /^\.TH "TOOL" "1"/m);
 });
 
+test('convert --from isolates sibling files while preserving the input filename suffix', async () => {
+  const reader = put('man-src/reader.note', '.TH READER 1\n.SH NAME\nreader \\- read notes\n.SH SEE ALSO\n.BR writer (1)\n');
+  put('man-src/writer.1', '.TH WRITER 1\n.SH NAME\nwriter \\- write notes\n');
+  fs.mkdirSync(at('man-out'), { recursive: true });
+  const outMd = at('man-out/reader.md');
+  const r = await call(['convert', reader, outMd, '--from', 'man']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(text(outMd), /writer\(1\)/);
+  assert.doesNotMatch(text(outMd), /\.\/writer\.1/);
+
+  const cjs = put('lint/.eslintrc.cjs', '{ "rules": { "semi": 2 } }\n');
+  fs.mkdirSync(at('lint-out'), { recursive: true });
+  const outJson = at('lint-out/out.json');
+  const c = await call(['convert', cjs, outJson, '--from', 'eslintrc']);
+  assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stderr, /eslintrc_refused/);
+  assert.match(text(outJson), /is code, so it was not read/);
+});
+
+test('convert dispatches exact ESLint filenames before suffix matching for single files and folders without claiming generic .json or .yaml', async () => {
+  const rulesOnly = put('es-single/.eslintrc.json', '{ "rules": { "semi": 2 } }\n');
+  const bareRc = put('es-single/.eslintrc', '{ "rules": { "no-console": 1 } }\n');
+  const yamlCfg = put('es-single/.eslintrc.yaml', 'rules:\n  semi: error\n');
+  const ymlCfg = put('es-single/.eslintrc.yml', 'rules:\n  semi: warn\n');
+  const genericYaml = put('es-single/config.yaml', 'rules:\n  semi: error\n');
+  const genericDoc = put('es-single/doc.json', JSON.stringify({ title: 'Doc', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Hello' }] }] }));
+  fs.mkdirSync(at('es-single-out'), { recursive: true });
+
+  const rJson = await call(['convert', rulesOnly, at('es-single-out/rules.md')]);
+  assert.equal(rJson.status, 0, rJson.stderr);
+  assert.match(text(at('es-single-out/rules.md')), /semi.*error/);
+
+  const rBare = await call(['convert', bareRc, at('es-single-out/bare.md')]);
+  assert.equal(rBare.status, 0, rBare.stderr);
+  assert.match(text(at('es-single-out/bare.md')), /no-console.*warn/);
+
+  for (const [file, outName] of [[yamlCfg, 'yaml.md'], [ymlCfg, 'yml.md']]) {
+    const r = await call(['convert', file, at(`es-single-out/${outName}`)]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /eslintrc_refused/);
+    assert.match(text(at(`es-single-out/${outName}`)), /is YAML, so it was not read/);
+  }
+
+  // Generic .json stays a Portable Doc; generic .yaml stays an unknown input ending.
+  const rDoc = await call(['convert', genericDoc, at('es-single-out/doc.md')]);
+  assert.equal(rDoc.status, 0, rDoc.stderr);
+  assert.match(text(at('es-single-out/doc.md')), /Hello/);
+  const rGenYaml = await call(['convert', genericYaml, at('es-single-out/config.md')]);
+  assert.equal(rGenYaml.status, 2);
+
+  // Automatic folder conversion (without --from) discovers exact-named ESLint configs while skipping generic .json and .yaml.
+  put('es-auto/a/.eslintrc.yaml', 'rules:\n  semi: error\n');
+  put('es-auto/b/.eslintrc.yml', 'rules:\n  semi: warn\n');
+  put('es-auto/c/.eslintrc.json', '{ "rules": { "eqeqeq": "warn" } }\n');
+  put('es-auto/d/.eslintrc', '{ "rules": { "semi": "error" } }\n');
+  put('es-auto/ignored.yaml', 'rules:\n  semi: error\n');
+  put('es-auto/ignored.json', '{"title":"Doc","blocks":[]}');
+  const rAuto = await call(['convert', at('es-auto'), at('es-auto-out'), '--to', 'markdown']);
+  assert.equal(rAuto.status, 0, rAuto.stderr);
+  assert.match(text(at('es-auto-out/a/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-auto-out/b/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-auto-out/c/.eslintrc.md')), /eqeqeq.*warn/);
+  assert.match(text(at('es-auto-out/d/.eslintrc.md')), /semi.*error/);
+  assert.equal(fs.existsSync(at('es-auto-out/ignored.md')), false);
+
+  // Folder conversion with --from eslintrc picks up .eslintrc.yaml/.yml and skips generic .yaml.
+  put('es-dir/a/.eslintrc.yaml', 'rules:\n  semi: error\n');
+  put('es-dir/b/.eslintrc.yml', 'rules:\n  semi: warn\n');
+  put('es-dir/c/.eslintrc.json', '{ "rules": { "eqeqeq": "warn" } }\n');
+  put('es-dir/ignored.yaml', 'rules:\n  semi: error\n');
+  const rDir = await call(['convert', at('es-dir'), at('es-dir-out'), '--from', 'eslintrc', '--to', 'markdown']);
+  assert.equal(rDir.status, 0, rDir.stderr);
+  assert.match(text(at('es-dir-out/a/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-dir-out/b/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-dir-out/c/.eslintrc.md')), /eqeqeq.*warn/);
+  assert.equal(fs.existsSync(at('es-dir-out/ignored.md')), false);
+});
+
 const ORG = '#+TITLE: Trip\n\n* Plan\n\nPack *light*.\n\n- train\n- boat\n';
 
 test('convert a.org a.md writes what import then render markdown writes, and a folder converts its .org notes with its .md ones', async () => {
