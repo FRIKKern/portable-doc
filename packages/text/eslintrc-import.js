@@ -89,6 +89,83 @@ const validImplicitKey = (src, start, end) => {
 };
 const isDocMarkerAt = (src, pos) =>
   (src.startsWith('---', pos) || src.startsWith('...', pos)) && (pos + 3 >= src.length || isSpace(src[pos + 3]));
+const skipEol = (src, i) => (src[i] === '\r' && src[i + 1] === '\n' ? i + 2 : i < src.length && (src[i] === '\r' || src[i] === '\n') ? i + 1 : i);
+const isLineEnd = (src, i) => i >= src.length || src[i] === '\r' || src[i] === '\n';
+const skipToEol = (src, i) => {
+  while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
+  return skipEol(src, i);
+};
+const skipInlineTail = (src, i) => {
+  while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i++;
+  if (src[i] === '#') return skipToEol(src, i);
+  if (!isLineEnd(src, i)) return -1;
+  return skipEol(src, i);
+};
+const onlyJsonLexemes = (s) => {
+  const isDelim = (c) => c === undefined || isSpace(c) || '{}[]:,'.includes(c);
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (isSpace(ch) || '{}[]:,'.includes(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      i++;
+      while (i < s.length && s[i] !== '"') {
+        const c = s.charCodeAt(i);
+        if (c < 0x20) return false;
+        if (c === 0x5c) {
+          i++;
+          if (i >= s.length) return false;
+          const e = s[i];
+          if ('"\\/bfnrt'.includes(e)) i++;
+          else if (e === 'u') {
+            if (i + 4 >= s.length) return false;
+            for (let k = 1; k <= 4; k++) if (!isHex(s[i + k])) return false;
+            i += 5;
+          } else return false;
+        } else i++;
+      }
+      if (i >= s.length) return false;
+      i++;
+      continue;
+    }
+    if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      if (ch === '-') i++;
+      if (i >= s.length || s[i] < '0' || s[i] > '9') return false;
+      if (s[i] === '0') i++;
+      else while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
+      if (s[i] === '.') {
+        i++;
+        if (i >= s.length || s[i] < '0' || s[i] > '9') return false;
+        while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
+      }
+      if (s[i] === 'e' || s[i] === 'E') {
+        i++;
+        if (s[i] === '+' || s[i] === '-') i++;
+        if (i >= s.length || s[i] < '0' || s[i] > '9') return false;
+        while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
+      }
+      if (!isDelim(s[i])) return false;
+      continue;
+    }
+    if (s.startsWith('true', i) && isDelim(s[i + 4])) {
+      i += 4;
+      continue;
+    }
+    if (s.startsWith('false', i) && isDelim(s[i + 5])) {
+      i += 5;
+      continue;
+    }
+    if (s.startsWith('null', i) && isDelim(s[i + 4])) {
+      i += 4;
+      continue;
+    }
+    return false;
+  }
+  return true;
+};
 const skipWsAndYamlComments = (src, start) => {
   let i = start;
   let sawComment = false;
@@ -101,41 +178,129 @@ const skipWsAndYamlComments = (src, start) => {
   }
   return { next: i, sawComment };
 };
+const skipTopWsAndYamlComments = (src, start) => {
+  let i = start;
+  let sawComment = false;
+  let atLineStart = isAtLineStart(src, start);
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === ' ') {
+      i++;
+      continue;
+    }
+    if (ch === '\t') {
+      if (atLineStart) return { invalid: true, next: i, sawComment };
+      i++;
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      i = skipEol(src, i);
+      atLineStart = true;
+      continue;
+    }
+    if (ch === '#') {
+      sawComment = true;
+      while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
+      atLineStart = false;
+      continue;
+    }
+    break;
+  }
+  return { invalid: false, next: i, sawComment };
+};
 const yamlDocStart = (src) => {
-  let { next: i, sawComment } = skipWsAndYamlComments(src, 0);
+  const first = skipTopWsAndYamlComments(src, 0);
+  if (first.invalid) return { invalid: true, index: first.next, sawYaml: false, inlineAfterMarker: false };
+  let i = first.next;
+  let sawComment = first.sawComment;
   let sawDirective = false;
   let sawMarker = false;
+  let inlineAfterMarker = false;
   while (i < src.length && src[i] === '%') {
-    if (!isAtLineStart(src, i) || sawDirective) return { invalid: true, index: i, sawYaml: false };
+    if (!isAtLineStart(src, i) || sawDirective) return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
     let j = i;
-    if (!src.startsWith('%YAML', j)) return { invalid: true, index: i, sawYaml: false };
+    if (!src.startsWith('%YAML', j)) return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
     j += 5;
     let spaces = 0;
     while (j < src.length && (src[j] === ' ' || src[j] === '\t')) {
       j++;
       spaces++;
     }
-    if (!spaces || !src.startsWith('1.1', j)) return { invalid: true, index: i, sawYaml: false };
+    if (!spaces || !src.startsWith('1.1', j)) return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
     j += 3;
     while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
     if (src[j] === '#') while (j < src.length && src[j] !== '\r' && src[j] !== '\n') j++;
-    if (j >= src.length || (src[j] !== '\r' && src[j] !== '\n')) return { invalid: true, index: i, sawYaml: false };
-    j += src[j] === '\r' && src[j + 1] === '\n' ? 2 : 1;
+    if (j >= src.length || (src[j] !== '\r' && src[j] !== '\n')) return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
+    j = skipEol(src, j);
     sawDirective = true;
-    const after = skipWsAndYamlComments(src, j);
+    const after = skipTopWsAndYamlComments(src, j);
+    if (after.invalid) return { invalid: true, index: after.next, sawYaml: false, inlineAfterMarker: false };
     i = after.next;
     sawComment = sawComment || after.sawComment;
   }
   if (src.startsWith('---', i) && (i + 3 >= src.length || isSpace(src[i + 3]))) {
-    if (!isAtLineStart(src, i)) return { invalid: true, index: i, sawYaml: false };
+    if (!isAtLineStart(src, i)) return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
     sawMarker = true;
-    const after = skipWsAndYamlComments(src, i + 3);
-    i = after.next;
-    sawComment = sawComment || after.sawComment;
+    let j = i + 3;
+    while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
+    if (isLineEnd(src, j) || src[j] === '#') {
+      if (src[j] === '#') sawComment = true;
+      const after = skipTopWsAndYamlComments(src, skipToEol(src, j));
+      if (after.invalid) return { invalid: true, index: after.next, sawYaml: false, inlineAfterMarker: false };
+      i = after.next;
+      sawComment = sawComment || after.sawComment;
+    } else {
+      i = j;
+      inlineAfterMarker = true;
+    }
   } else if (sawDirective) {
-    return { invalid: true, index: i, sawYaml: false };
+    return { invalid: true, index: i, sawYaml: false, inlineAfterMarker: false };
   }
-  return { invalid: false, index: i, sawYaml: sawComment || sawMarker || sawDirective };
+  return { invalid: false, index: i, sawYaml: sawComment || sawMarker || sawDirective, inlineAfterMarker };
+};
+const readNodeProps = (src, start, inFlow, anchors) => {
+  let i = start;
+  let hasAnchor = false;
+  let hasTag = false;
+  let sawComment = false;
+  while (i < src.length && (src[i] === '&' || src[i] === '!')) {
+    const ch = src[i];
+    if (ch === '&') {
+      if (hasAnchor) return null;
+      hasAnchor = true;
+      const nameStart = i + 1;
+      let j = nameStart;
+      while (j < src.length && !isSpace(src[j]) && !'{}[],'.includes(src[j])) {
+        if (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1]) || (inFlow && '{}[],'.includes(src[j + 1])))) break;
+        j++;
+      }
+      if (j === nameStart) return null;
+      if (anchors) anchors.add(src.slice(nameStart, j));
+      i = j;
+    } else {
+      if (hasTag) return null;
+      hasTag = true;
+      let j = i + 1;
+      while (j < src.length && !isSpace(src[j]) && (!inFlow || !'{}[]'.includes(src[j]))) j++;
+      i = j;
+    }
+    if (inFlow) {
+      const ws = skipWsAndYamlComments(src, i);
+      if (ws.sawComment) sawComment = true;
+      i = ws.next;
+    } else {
+      while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i++;
+    }
+  }
+  return { next: i, hasProp: hasAnchor || hasTag, hasAnchor, hasTag, sawComment };
+};
+const readAliasName = (src, start, inFlow) => {
+  let j = start + 1;
+  while (j < src.length && !isSpace(src[j]) && !'{}[],'.includes(src[j])) {
+    if (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1]) || (inFlow && '{}[],'.includes(src[j + 1])))) break;
+    j++;
+  }
+  return j === start + 1 ? null : { next: j, name: src.slice(start + 1, j) };
 };
 const readDoubleQuoted = (src, start) => {
   let i = start + 1;
@@ -232,20 +397,27 @@ const readPlainScalar = (src, start) => {
   }
   if (end === start) return null;
   const token = src.slice(start, end);
-  // A plain scalar that strips to empty under JSONC uncommenting (e.g. `/* c */`, `/**/`, `// comment`) is ambiguous with a JSONC comment and must not by itself flip malformed JSONC into YAML.
-  const isCommentOnly = (token.startsWith('/*') || token.startsWith('//')) && uncomment(token).trim() === '';
   const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
-  return { next: end, isJsonPrimitive, isCommentOnly };
+  return { next: end, isJsonPrimitive };
 };
 // Strict, iterative, bounded-depth O(N) YAML flow recognizer (Psych 3.1.0 parity) for `{...}` mappings and `[...]` sequences:
-// enforces exact state transitions (including omitted mapping values, single-pair sequence entries, and <=1024-char single-line implicit keys),
-// validates printable chars across the full input and double/single-quoted escapes, and rejects malformed JSONC.
-const scanFlowCollection = (src, start) => {
+// enforces exact state transitions (including omitted mapping values with or without `:`, single-pair sequence entries, node properties/aliases,
+// and <=1024-char single-line implicit keys), validates printable chars across the full input and double/single-quoted escapes.
+const scanFlowCollection = (src, start, anchors = new Set()) => {
   const open = src[start];
   if (open !== '{' && open !== '[') return null;
   const stack = [{ kind: open === '{' ? 'map' : 'seq', expect: open === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' }];
   let yamlFeature = false;
   let i = start + 1;
+  const readProps = () => {
+    const ch = src[i];
+    if (ch !== '&' && ch !== '!') return { hasProp: false };
+    const props = readNodeProps(src, i, true, anchors);
+    if (!props) return null;
+    yamlFeature = true;
+    i = props.next;
+    return props;
+  };
   const readScalar = () => {
     const ch = src[i];
     if (ch === '"') {
@@ -265,9 +437,15 @@ const scanFlowCollection = (src, start) => {
     const ps = readPlainScalar(src, i);
     if (!ps) return null;
     i = ps.next;
-    if (ps.isCommentOnly) return 'comment';
     if (!ps.isJsonPrimitive) yamlFeature = true;
     return 'plain';
+  };
+  const readAlias = () => {
+    const a = readAliasName(src, i, true);
+    if (!a || !anchors.has(a.name)) return false;
+    yamlFeature = true;
+    i = a.next;
+    return true;
   };
   while (stack.length > 0) {
     const ws = skipWsAndYamlComments(src, i);
@@ -275,7 +453,7 @@ const scanFlowCollection = (src, start) => {
     i = ws.next;
     if (i >= src.length) return null;
     const frame = stack[stack.length - 1];
-    const ch = src[i];
+    let ch = src[i];
     if (frame.kind === 'map') {
       if (frame.expect === 'keyOrEnd') {
         if (ch === '}') {
@@ -284,14 +462,41 @@ const scanFlowCollection = (src, start) => {
           continue;
         }
         frame.keyStart = i;
+        const props = readProps();
+        if (!props) return null;
+        if (i >= src.length) return null;
+        ch = src[i];
+        if (props.hasProp && (ch === ':' || ch === ',' || ch === '}')) {
+          frame.keyKind = 'quoted';
+          frame.expect = 'colon';
+          continue;
+        }
+        if (!props.hasProp && ch === '*') {
+          if (!readAlias()) return null;
+          frame.keyKind = 'quoted';
+          frame.expect = 'colon';
+          continue;
+        }
         const kind = readScalar();
-        if (!kind || !validImplicitKey(src, frame.keyStart, i)) return null;
+        if (!kind) return null;
         if (kind === 'plain') yamlFeature = true;
         frame.keyKind = kind;
         frame.expect = 'colon';
         continue;
       }
       if (frame.expect === 'colon') {
+        if (ch === ',') {
+          yamlFeature = true;
+          i++;
+          frame.expect = 'keyOrEnd';
+          continue;
+        }
+        if (ch === '}') {
+          yamlFeature = true;
+          stack.pop();
+          i++;
+          continue;
+        }
         if (ch !== ':' || !validImplicitKey(src, frame.keyStart, i)) return null;
         if (frame.keyKind !== 'quoted' && i + 1 < src.length && !isSpace(src[i + 1])) return null;
         i++;
@@ -312,6 +517,10 @@ const scanFlowCollection = (src, start) => {
         return null;
       }
       // frame.expect === 'val' (value or YAML omitted value before `,` / `}`)
+      const props = readProps();
+      if (!props) return null;
+      if (i >= src.length) return null;
+      ch = src[i];
       if (ch === ',') {
         yamlFeature = true;
         i++;
@@ -331,6 +540,11 @@ const scanFlowCollection = (src, start) => {
         i++;
         continue;
       }
+      if (!props.hasProp && ch === '*') {
+        if (!readAlias()) return null;
+        frame.expect = 'commaOrEnd';
+        continue;
+      }
       if (!readScalar()) return null;
       frame.expect = 'commaOrEnd';
       continue;
@@ -342,6 +556,17 @@ const scanFlowCollection = (src, start) => {
         i++;
         continue;
       }
+      frame.keyStart = i;
+      const props = readProps();
+      if (!props) return null;
+      if (i >= src.length) return null;
+      ch = src[i];
+      if (props.hasProp && (ch === ',' || ch === ']' || ch === ':')) {
+        frame.keyKind = 'quoted';
+        frame.expect = 'commaOrEnd';
+        frame.pairable = true;
+        continue;
+      }
       if (ch === '{' || ch === '[') {
         if (stack.length >= MAX_VALUE_DEPTH) return null;
         frame.expect = 'commaOrEnd';
@@ -350,7 +575,13 @@ const scanFlowCollection = (src, start) => {
         i++;
         continue;
       }
-      frame.keyStart = i;
+      if (!props.hasProp && ch === '*') {
+        if (!readAlias()) return null;
+        frame.keyKind = 'quoted';
+        frame.expect = 'commaOrEnd';
+        frame.pairable = true;
+        continue;
+      }
       const kind = readScalar();
       if (!kind) return null;
       frame.keyKind = kind;
@@ -359,6 +590,10 @@ const scanFlowCollection = (src, start) => {
       continue;
     }
     if (frame.expect === 'pairVal') {
+      const props = readProps();
+      if (!props) return null;
+      if (i >= src.length) return null;
+      ch = src[i];
       if (ch === ',') {
         yamlFeature = true;
         i++;
@@ -378,6 +613,12 @@ const scanFlowCollection = (src, start) => {
         frame.pairable = false;
         stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' });
         i++;
+        continue;
+      }
+      if (!props.hasProp && ch === '*') {
+        if (!readAlias()) return null;
+        frame.expect = 'commaOrEnd';
+        frame.pairable = false;
         continue;
       }
       if (!readScalar()) return null;
@@ -410,32 +651,27 @@ const scanFlowCollection = (src, start) => {
   }
   return { next: i, yamlFeature };
 };
-const isYamlFlow = (src, startDoc = yamlDocStart(src)) => {
-  if (startDoc.invalid) return false;
-  const flow = scanFlowCollection(src, startDoc.index);
-  if (!flow) return false;
-  let yamlFeature = startDoc.sawYaml || flow.yamlFeature;
-  const tail = skipWsAndYamlComments(src, flow.next);
-  if (tail.sawComment) yamlFeature = true;
+const skipYamlDocEnd = (src, start) => {
+  const tail = skipTopWsAndYamlComments(src, start);
+  if (tail.invalid) return { invalid: true, end: tail.next, sawYaml: false };
+  let sawYaml = tail.sawComment;
   let end = tail.next;
   if (src.startsWith('...', end) && (end + 3 >= src.length || isSpace(src[end + 3]))) {
-    if (!isAtLineStart(src, end)) return false;
-    yamlFeature = true;
-    end = skipWsAndYamlComments(src, end + 3).next;
+    if (!isAtLineStart(src, end)) return { invalid: true, end, sawYaml: false };
+    sawYaml = true;
+    const after = skipTopWsAndYamlComments(src, end + 3);
+    if (after.invalid) return { invalid: true, end: after.next, sawYaml: false };
+    end = after.next;
   }
-  return end === src.length && yamlFeature;
+  return { invalid: false, end, sawYaml };
 };
-const isLineEnd = (src, i) => i >= src.length || src[i] === '\r' || src[i] === '\n';
-const skipEol = (src, i) => (src[i] === '\r' && src[i + 1] === '\n' ? i + 2 : i < src.length && (src[i] === '\r' || src[i] === '\n') ? i + 1 : i);
-const skipToEol = (src, i) => {
-  while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
-  return skipEol(src, i);
-};
-const skipInlineTail = (src, i) => {
-  while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i++;
-  if (src[i] === '#') return skipToEol(src, i);
-  if (!isLineEnd(src, i)) return -1;
-  return skipEol(src, i);
+const isYamlFlow = (src, startDoc = yamlDocStart(src), anchors = new Set()) => {
+  if (startDoc.invalid) return false;
+  const flow = scanFlowCollection(src, startDoc.index, anchors);
+  if (!flow) return false;
+  const done = skipYamlDocEnd(src, flow.next);
+  if (done.invalid) return false;
+  return done.end === src.length && (startDoc.sawYaml || flow.yamlFeature || done.sawYaml);
 };
 const parseBlockScalarHeader = (src, i) => {
   let j = i + 1;
@@ -454,45 +690,42 @@ const parseBlockScalarHeader = (src, i) => {
   const next = skipInlineTail(src, j);
   return next === -1 ? null : { next, explicit };
 };
-const skipBlockValue = (src, i, parentIndent) => {
+const skipBlockValue = (src, i, parentIndent, anchors) => {
   while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i++;
-  while (i < src.length && (src[i] === '&' || src[i] === '!')) {
-    const start = i;
-    while (i < src.length && !isSpace(src[i])) i++;
-    if (i === start + 1 && src[start] === '&') return null;
-    while (i < src.length && (src[i] === ' ' || src[i] === '\t')) i++;
-  }
-  if (isLineEnd(src, i) || src[i] === '#') return { next: skipToEol(src, i), kind: 'empty', blockIndent: -1 };
+  const props = readNodeProps(src, i, false, anchors);
+  if (!props) return null;
+  i = props.next;
+  if (isLineEnd(src, i) || src[i] === '#') return { next: skipToEol(src, i), kind: 'empty', blockParent: -1, blockExplicit: 0 };
   const ch = src[i];
   if (ch === '"') {
     const dq = readDoubleQuoted(src, i);
     if (!dq) return null;
     const next = skipInlineTail(src, dq.next);
-    return next === -1 ? null : { next, kind: 'closed', blockIndent: -1 };
+    return next === -1 ? null : { next, kind: 'closed', blockParent: -1, blockExplicit: 0 };
   }
   if (ch === "'") {
     const sqEnd = readSingleQuoted(src, i);
     if (sqEnd === -1) return null;
     const next = skipInlineTail(src, sqEnd);
-    return next === -1 ? null : { next, kind: 'closed', blockIndent: -1 };
+    return next === -1 ? null : { next, kind: 'closed', blockParent: -1, blockExplicit: 0 };
   }
   if (ch === '{' || ch === '[') {
-    const flow = scanFlowCollection(src, i);
+    const flow = scanFlowCollection(src, i, anchors);
     if (!flow) return null;
     const next = skipInlineTail(src, flow.next);
-    return next === -1 ? null : { next, kind: 'closed', blockIndent: -1 };
+    return next === -1 ? null : { next, kind: 'closed', blockParent: -1, blockExplicit: 0 };
   }
   if (ch === '|' || ch === '>') {
     const hdr = parseBlockScalarHeader(src, i);
     if (!hdr) return null;
-    return { next: hdr.next, kind: 'blockScalar', blockIndent: parentIndent + (hdr.explicit || 1) };
+    return { next: hdr.next, kind: 'blockScalar', blockParent: parentIndent, blockExplicit: hdr.explicit };
   }
   if (ch === '*') {
-    let j = i + 1;
-    while (j < src.length && !isSpace(src[j]) && !'{},[]'.includes(src[j])) j++;
-    if (j === i + 1) return null;
-    const next = skipInlineTail(src, j);
-    return next === -1 ? null : { next, kind: 'closed', blockIndent: -1 };
+    if (props.hasProp) return null;
+    const a = readAliasName(src, i, false);
+    if (!a || !anchors.has(a.name)) return null;
+    const next = skipInlineTail(src, a.next);
+    return next === -1 ? null : { next, kind: 'closed', blockParent: -1, blockExplicit: 0 };
   }
   if (ch === '@' || ch === '`' || ch === '%') return null;
   let j = i;
@@ -501,9 +734,19 @@ const skipBlockValue = (src, i, parentIndent) => {
     if (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1]))) return null;
     j++;
   }
-  return { next: skipToEol(src, j), kind: 'plain', blockIndent: -1 };
+  return { next: skipToEol(src, j), kind: 'plain', blockParent: -1, blockExplicit: 0 };
 };
-const findBlockKey = (src, i) => {
+const findBlockKey = (src, start, anchors) => {
+  let i = start;
+  if (src[i] === '&' || src[i] === '!') {
+    const props = readNodeProps(src, i, false, anchors);
+    if (!props) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+    i = props.next;
+    if (src[i] === ':' && (i + 1 >= src.length || isSpace(src[i + 1]))) {
+      if (!validImplicitKey(src, start, i)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+      return { error: false, isKey: true, colonPos: i, quotedEnd: -1 };
+    }
+  }
   const ch = src[i];
   if (ch === '"' || ch === "'") {
     const qEnd = ch === '"' ? readDoubleQuoted(src, i)?.next : readSingleQuoted(src, i);
@@ -511,7 +754,7 @@ const findBlockKey = (src, i) => {
     let k = qEnd;
     while (k < src.length && (src[k] === ' ' || src[k] === '\t')) k++;
     if (src[k] === ':' && (k + 1 >= src.length || isSpace(src[k + 1]))) {
-      if (!validImplicitKey(src, i, k)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+      if (!validImplicitKey(src, start, k)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
       return { error: false, isKey: true, colonPos: k, quotedEnd: -1 };
     }
     return { error: false, isKey: false, colonPos: -1, quotedEnd: qEnd };
@@ -521,34 +764,66 @@ const findBlockKey = (src, i) => {
   while (!isLineEnd(src, k)) {
     if (src[k] === '#' && k > i && (src[k - 1] === ' ' || src[k - 1] === '\t')) break;
     if (src[k] === ':' && (k + 1 >= src.length || isSpace(src[k + 1]))) {
-      if (k === i || !validImplicitKey(src, i, k)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+      if (k === i || !validImplicitKey(src, start, k)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
       return { error: false, isKey: true, colonPos: k, quotedEnd: -1 };
     }
     k++;
   }
   return { error: false, isKey: false, colonPos: -1, quotedEnd: -1 };
 };
+const skipBlockScalarBody = (src, start, parentIndent, explicit) => {
+  let i = start;
+  let contentIndent = explicit ? Math.max(0, parentIndent) + explicit : -1;
+  let maxBlank = 0;
+  while (i < src.length) {
+    const lineBegin = i;
+    let indent = 0;
+    while (i < src.length && src[i] === ' ') {
+      i++;
+      indent++;
+    }
+    if (contentIndent >= 0) {
+      if (indent >= contentIndent) {
+        i = skipToEol(src, i);
+        continue;
+      }
+      if (isLineEnd(src, i)) {
+        i = skipEol(src, i);
+        continue;
+      }
+      if (src[i] === '\t') return -1;
+      if (indent > parentIndent) return -1;
+      return lineBegin;
+    }
+    if (isLineEnd(src, i)) {
+      if (indent > maxBlank) maxBlank = indent;
+      i = skipEol(src, i);
+      continue;
+    }
+    if (src[i] === '\t') return -1;
+    if (indent > parentIndent) {
+      if (indent < maxBlank) return -1;
+      contentIndent = indent;
+      i = skipToEol(src, i);
+      continue;
+    }
+    return lineBegin;
+  }
+  return i;
+};
 // Iterative, linear-time block YAML recognizer (Psych 3.1.0 parity) for mapping-rooted YAML configs:
-// validates indentation, quoted/flow/block-scalar values (rejecting trailing unquoted tokens such as `,` after quoted or flow values),
-// and requires at least one valid block mapping key.
-const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
+// validates indentation, tab rules, node properties/aliases, quoted/flow/block-scalar values, and requires at least one valid block mapping key.
+const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => {
   if (startDoc.invalid) return false;
   let i = startDoc.index;
   if (i >= src.length) return false;
   if (src[i] === '/' && (src[i + 1] === '*' || src[i + 1] === '/')) return false;
   let lineStart = i;
   while (lineStart > 0 && src[lineStart - 1] !== '\n' && src[lineStart - 1] !== '\r') lineStart--;
-  let onlySpaceBefore = true;
-  for (let k = lineStart; k < i; k++) {
-    if (src[k] !== ' ' && src[k] !== '\t') {
-      onlySpaceBefore = false;
-      break;
-    }
-  }
-  if (onlySpaceBefore) i = lineStart;
+  for (let k = lineStart; k < i; k++) if (src[k] !== ' ') return false;
+  i = lineStart;
   const indents = [];
   let sawKey = false;
-  let blockScalarMinIndent = -1;
   let prevKind = '';
   let prevIndent = -1;
   while (i < src.length) {
@@ -562,27 +837,19 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
       i = skipEol(src, i);
       continue;
     }
-    if (blockScalarMinIndent >= 0) {
-      if (indent >= blockScalarMinIndent) {
-        i = skipToEol(src, i);
-        continue;
-      }
-      blockScalarMinIndent = -1;
-      prevKind = 'closed';
-    }
     if (src[i] === '\t') return false;
     if (src[i] === '#') {
       i = skipToEol(src, i);
       continue;
     }
     if (indent === 0 && isAtLineStart(src, lineBegin) && src.startsWith('...', i) && (i + 3 >= src.length || isSpace(src[i + 3]))) {
-      return skipWsAndYamlComments(src, i + 3).next === src.length && sawKey;
+      const done = skipTopWsAndYamlComments(src, i + 3);
+      return !done.invalid && done.next === src.length && sawKey;
     }
     const isSeqItem = src[i] === '-' && (i + 1 >= src.length || isSpace(src[i + 1]));
     let top = indents.length ? indents[indents.length - 1] : null;
     if (!top) {
-      if (isSeqItem) indents.push({ indent, kind: 'seq' });
-      else indents.push({ indent, kind: 'map' });
+      indents.push({ indent, kind: isSeqItem ? 'seq' : 'map' });
       top = indents[indents.length - 1];
     } else if (indent > top.indent) {
       if (prevKind === 'plain') {
@@ -612,6 +879,21 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
         if (!top || top.indent !== indent || top.kind !== 'map') return false;
       }
     }
+    const applyVal = (val, ownerIndent) => {
+      if (!val) return false;
+      if (val.kind === 'blockScalar') {
+        const next = skipBlockScalarBody(src, val.next, val.blockParent, val.blockExplicit);
+        if (next === -1) return false;
+        i = next;
+        prevKind = 'closed';
+        prevIndent = ownerIndent;
+        return true;
+      }
+      i = val.next;
+      prevKind = val.kind;
+      prevIndent = ownerIndent;
+      return true;
+    };
     if (isSeqItem) {
       if (top.indent < indent) indents.push({ indent, kind: 'seq' });
       let col = indent;
@@ -620,10 +902,11 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
         const dashCol = col;
         i++;
         col++;
-        while (i < src.length && (src[i] === ' ' || src[i] === '\t')) {
+        while (i < src.length && src[i] === ' ') {
           i++;
           col++;
         }
+        if (src[i] === '\t') return false;
         if (isLineEnd(src, i) || src[i] === '#') {
           i = skipToEol(src, i);
           prevKind = 'empty';
@@ -635,17 +918,12 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
           indents.push({ indent: col, kind: 'seq' });
           continue;
         }
-        const key = findBlockKey(src, i);
+        const key = findBlockKey(src, i, anchors);
         if (key.error) return false;
         if (key.isKey) {
           indents.push({ indent: col, kind: 'map' });
           sawKey = true;
-          const val = skipBlockValue(src, key.colonPos + 1, col);
-          if (!val) return false;
-          i = val.next;
-          prevKind = val.kind;
-          prevIndent = col;
-          blockScalarMinIndent = val.blockIndent;
+          if (!applyVal(skipBlockValue(src, key.colonPos + 1, col, anchors), col)) return false;
           handled = true;
           break;
         }
@@ -658,12 +936,7 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
           handled = true;
           break;
         }
-        const val = skipBlockValue(src, i, dashCol);
-        if (!val) return false;
-        i = val.next;
-        prevKind = val.kind;
-        prevIndent = dashCol;
-        blockScalarMinIndent = val.blockIndent;
+        if (!applyVal(skipBlockValue(src, i, dashCol, anchors), dashCol)) return false;
         handled = true;
         break;
       }
@@ -671,24 +944,15 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
       continue;
     }
     if (indent > top.indent && (src[i] === '{' || src[i] === '[' || src[i] === '|' || src[i] === '>')) {
-      const val = skipBlockValue(src, i, prevIndent);
-      if (!val) return false;
-      i = val.next;
-      prevKind = val.kind;
-      blockScalarMinIndent = val.blockIndent;
+      if (!applyVal(skipBlockValue(src, i, prevIndent, anchors), prevIndent)) return false;
       continue;
     }
-    const key = findBlockKey(src, i);
+    const key = findBlockKey(src, i, anchors);
     if (key.error) return false;
     if (key.isKey) {
       if (indent > top.indent) indents.push({ indent, kind: 'map' });
       sawKey = true;
-      const val = skipBlockValue(src, key.colonPos + 1, indent);
-      if (!val) return false;
-      i = val.next;
-      prevKind = val.kind;
-      prevIndent = indent;
-      blockScalarMinIndent = val.blockIndent;
+      if (!applyVal(skipBlockValue(src, key.colonPos + 1, indent, anchors), indent)) return false;
       continue;
     }
     if (indent > top.indent && prevKind === 'empty') {
@@ -699,16 +963,68 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src)) => {
         prevKind = 'closed';
         continue;
       }
-      const val = skipBlockValue(src, i, prevIndent);
-      if (!val) return false;
-      i = val.next;
-      prevKind = val.kind;
-      blockScalarMinIndent = val.blockIndent;
+      if (!applyVal(skipBlockValue(src, i, prevIndent, anchors), prevIndent)) return false;
       continue;
     }
     return false;
   }
   return sawKey;
+};
+const isYamlDoc = (src) => {
+  const startDoc = yamlDocStart(src);
+  if (startDoc.invalid || startDoc.index >= src.length) return false;
+  const anchors = new Set();
+  if (startDoc.inlineAfterMarker) {
+    const props = readNodeProps(src, startDoc.index, false, anchors);
+    if (!props) return false;
+    const j = props.next;
+    if (isLineEnd(src, j) || src[j] === '#') {
+      const after = skipTopWsAndYamlComments(src, skipToEol(src, j));
+      if (after.invalid || after.next >= src.length) return false;
+      const nextDoc = { invalid: false, index: after.next, sawYaml: true, inlineAfterMarker: false };
+      const ch = src[after.next];
+      return ch === '{' || ch === '[' ? isYamlFlow(src, nextDoc, anchors) : isYamlBlock(src, nextDoc, anchors);
+    }
+    const ch = src[j];
+    if (ch === '{' || ch === '[') return isYamlFlow(src, { invalid: false, index: j, sawYaml: true, inlineAfterMarker: false }, anchors);
+    if (ch === '-' && (j + 1 >= src.length || isSpace(src[j + 1]))) return false;
+    const val = skipBlockValue(src, j, -1, anchors);
+    if (!val || val.kind === 'empty') return false;
+    let pos = val.next;
+    if (val.kind === 'blockScalar') {
+      pos = skipBlockScalarBody(src, val.next, -1, val.blockExplicit);
+      if (pos === -1) return false;
+    } else if (val.kind === 'plain') {
+      while (pos < src.length) {
+        const lineBegin = pos;
+        let indent = 0;
+        while (pos < src.length && src[pos] === ' ') {
+          pos++;
+          indent++;
+        }
+        if (isLineEnd(src, pos)) {
+          pos = skipEol(src, pos);
+          continue;
+        }
+        if (src[pos] === '\t') return false;
+        if (indent === 0) {
+          pos = lineBegin;
+          break;
+        }
+        let k = pos;
+        while (!isLineEnd(src, k)) {
+          if (src[k] === '#' && k > pos && (src[k - 1] === ' ' || src[k - 1] === '\t')) break;
+          if (src[k] === ':' && (k + 1 >= src.length || isSpace(src[k + 1]))) return false;
+          k++;
+        }
+        pos = skipToEol(src, k);
+      }
+    }
+    const done = skipYamlDocEnd(src, pos);
+    return !done.invalid && done.end === src.length;
+  }
+  const ch = src[startDoc.index];
+  return ch === '{' || ch === '[' ? isYamlFlow(src, startDoc, anchors) : isYamlBlock(src, startDoc, anchors);
 };
 
 /** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
@@ -753,20 +1069,14 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   const cut = (blocks) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, 1, lines())] });
   // Two passes over the text to drop comments, then JSON.parse: three times its length, drawn before any of it.
   if (!meter.spend(src.length * 3)) return cut([]);
-  const plain = dropTrailingCommas(uncomment(src));
+  const uncommented = uncomment(src);
+  const plain = dropTrailingCommas(uncommented);
   let config;
   try {
     config = JSON.parse(plain);
   } catch {
-    if (!isJsonName && allYamlPrintable(src)) {
-      const startDoc = yamlDocStart(src);
-      if (!startDoc.invalid) {
-        const ch = src[startDoc.index];
-        const isFlow = ch === '{' || ch === '[';
-        if (isFlow ? isYamlFlow(src, startDoc) : isYamlBlock(src, startDoc)) {
-          return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
-        }
-      }
+    if (!isJsonName && !(uncommented !== src && onlyJsonLexemes(uncommented)) && allYamlPrintable(src) && isYamlDoc(src)) {
+      return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
   }

@@ -200,8 +200,19 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       'extends:\n- a\n- b\nrules:\n  semi: error\n',
       'overrides:\n  - files: ["*.test.js"]\n    rules:\n      semi: off\n',
       'extends: |\n  "a": "b",\nrules:\n  semi: 2\n',
+      'extends: |2\n    first\n  second\nrules: {}\n',
       'extends: >-\n  "a": "b",\nrules:\n  semi: 2\n',
       'rules:\n  "semi": "error"\n  "eqeqeq": "warn"\n',
+      'rules: {semi: &a error}\n',
+      'rules: [&a 1, *a]\n',
+      'rules: &a !foo {semi: error}\n',
+      'rules: {semi, eqeqeq: error}\n',
+      '{semi, eqeqeq: error}\n',
+      '--- {rules: {semi: error}}\n',
+      '--- &a {rules: {semi: error}}\n',
+      '--- |\n  hello\n',
+      '--- # comment\nrules: {}\n',
+      '  # comment\nrules: {}\n',
     ]) {
       fs.writeFileSync(flowRc, flow);
       const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
@@ -247,10 +258,26 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       '{"rules":{"semi":[2//x\n,,]}}\n',
       '{"rules": {"semi": [/**/, ]}}\n',
       '{"rules": {"semi": [/* c */, ]}}\n',
+      '{"rules": {"semi": [/* c, d */, 2]}}\n',
       '{"rules": {"semi": [/**/, 2]}}\n',
       '{"rules": {"semi": [2, /* c */,]}}\n',
       '{"rules": {/* c */: 2}}\n',
       '{"rules": {"semi": /**/ , "a": 1}}\n',
+      'extends: |\n    first\n  second\nrules: {}\n',
+      'extends: |\n  text\n \t\nrules: {}\n',
+      'extends: |\n    \n  first\nrules: {}\n',
+      'extends: |2\n  first\n second\nrules: {}\n',
+      'overrides:\n-\tfiles: ["*.ts"]\nrules: {}\n',
+      'overrides:\n- \tfiles: ["*.ts"]\nrules: {}\n',
+      '\t# comment\nrules: {}\n',
+      ' \t# comment\nrules: {}\n',
+      'rules: &a &b {semi: error}\n',
+      'rules: {semi: &a &b error}\n',
+      'rules: [&a 1, *missing]\n',
+      '--- rules: {}\n',
+      '--- - a\n',
+      '--- "hello",\n',
+      '--- &a &b {rules: {semi: error}}\n',
       '"extends": "eslint:recommended",\n"rules": {"semi": 2}\n',
       '"extends": \'eslint:recommended\',\n"rules": {"semi": 2}\n',
       '"extends": "eslint:recommended" trailing\n',
@@ -308,6 +335,9 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       `{ignorePatterns: [/**/${'a'.repeat(2_000_000)}/**/], rules: {semi: error}}\n`,
       `[${'['.repeat(999)}a${']'.repeat(999)}]`,
       `rules: ${'['.repeat(1000)}1${']'.repeat(1000)}\n`,
+      `extends: |\n  ${'a'.repeat(2_000_000)}\nrules: {}\n`,
+      `{${'a'.repeat(2_000_000)}, eqeqeq: error}\n`,
+      `rules: {semi: &a ${'x'.repeat(2_000_000)}}\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
@@ -316,12 +346,81 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     }
     for (const rejected of [
       `"extends": "${'a'.repeat(2_000_000)}",\n`,
+      `{"rules":{"semi":[/* ${'a,'.repeat(1_000_000)} */, 2]}}\n`,
+      `extends: |\n    ${'a'.repeat(2_000_000)}\n  second\nrules: {}\n`,
       `[${'['.repeat(1000)}a${']'.repeat(1000)}]`,
       `rules: ${'['.repeat(1001)}1${']'.repeat(1001)}\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(rejected, undefined, { name: '.eslintrc' }));
       assert.equal(out.doc, null);
       assert.match(out.failure?.message ?? '', /not JSON/);
+    }
+    // Fast in-process neighbor parity matrix for block scalars, tabs, anchors/tags/aliases, omitted flow values, and inline --- markers.
+    for (const validYaml of [
+      'extends: |\n  text\n  \t\nrules: {}\n',
+      'extends: |\n  \n    first\nrules: {}\n',
+      'rules:\n  a: |2\n    first\n    second\n',
+      'rules:\n  semi:\t"error"\n',
+      'rules:\n  semi:\t|\n    hi\n',
+      '{\n\t"rules": {"semi": error}\n}\n',
+      'rules: !foo &a {semi: error}\n',
+      'rules: {semi: !str error}\n',
+      'rules: {&a semi: error}\n',
+      'rules: {semi: &a, eqeqeq: *a}\n',
+      'rules:\n  &a semi: error\n',
+      'rules:\n  a: &x 1\n  b: *x\n',
+      '{semi}\n',
+      '{"semi", "eqeqeq": 2}\n',
+      '{semi: error, eqeqeq}\n',
+      '{&a semi, eqeqeq: error}\n',
+      '{"ex\n tends"}\n',
+      '--- [1, 2]\n',
+      '--- >\n  hello\n  world\n',
+      '--- "hello" # ok\n',
+      '--- hello\n  world\n',
+      '--- &a\nrules: {}\n',
+      '---\t{rules: {semi: error}}\n',
+      '---\t# comment\nrules: {}\n',
+    ]) {
+      const out = fromEslintrc(validYaml, undefined, { name: '.eslintrc' });
+      assert.ok(validate(out.doc).ok, validYaml);
+      assert.deepEqual(out.notices.map((n) => n.code), [REFUSED], validYaml);
+    }
+    for (const invalidInput of [
+      '{"rules":{"semi":[/* a, b */ /* c, d */, ]}}\n',
+      '{"rules":{"semi":[// c, d\n, 2]}}\n',
+      '{"rules":{"semi": /* a, b */, "eqeqeq": 2}}\n',
+      '{"rules":{/* c, d */: 2}}\n',
+      'rules:\n  a: |2\n    first\n   second\n',
+      'extends: |\n\tfirst\n',
+      'extends: |\n  first\n\tsecond\n',
+      'overrides:\n  -\t"a"\n',
+      'overrides:\n  - \t"a"\n',
+      'overrides:\n  -\t# comment\n    files: a\n',
+      '\t\nrules: {}\n',
+      'rules: {}\n\t# comment\n',
+      '\t{rules: {semi: error}}\n',
+      '{rules: {semi: error}}\n\t# trailing\n',
+      'rules: !foo !bar {semi: error}\n',
+      'rules: &a !foo &b {semi: error}\n',
+      'rules: {semi: !a !b error}\n',
+      'rules: {&a &b semi: error}\n',
+      'rules:\n  &a &b semi: error\n',
+      'rules:\n  a: &x 1\n  b: *y\n',
+      '{semi: *a}\n',
+      '{semi: !str, eqeqeq: error}\n',
+      '{, semi}\n',
+      '{semi, , eqeqeq: error}\n',
+      '--- "rules": {}\n',
+      '---\trules: {}\n',
+      '--- |\n    first\n  second\n',
+      '--- hello\nrules: {}\n',
+      '--- &a &b\nrules: {}\n',
+      '%YAML 1.1\n--- rules: {}\n',
+    ]) {
+      const out = fromEslintrc(invalidInput, undefined, { name: '.eslintrc' });
+      assert.equal(out.doc, null, invalidInput);
+      assert.match(out.failure?.message ?? '', /not JSON/, invalidInput);
     }
     // Verify CLI exit 0 + eslintrc_refused on 2 MB whitespace-padded `.eslintrc` flow mappings and standalone flow sequence.
     for (const padded of [
@@ -399,6 +498,7 @@ test('malformed JSONC (unclosed block comments and lone/leading/duplicate commas
     '{ "rules": { , } }',
     '{ "rules": { "semi": [1,,] } }',
     '{ "rules": { "semi": [/* c */, ] } }',
+    '{ "rules": { "semi": [/* c, d */, 2] } }',
     '{ "rules": { "semi": [/**/, ] } }',
     '{ "rules": { "semi": :, } }',
   ]) {
