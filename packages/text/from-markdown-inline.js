@@ -562,18 +562,14 @@ function inlineNode(node, level, past, inLink) {
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
       const e = node.tok.meta.embed;
-      if (e && e.kind !== 'note') {
-        const label = [text(str(node.tok.content))];
-        return inLink ? label : link(srcOfEmbed(e), label);
-      }
+      if (e && e.kind !== 'note') return link(srcOfEmbed(e), [text(str(node.tok.content))]);
       return [{ type: 'wikilink', target: node.tok.meta.target, ...(e ? { embed: true } : {}), children: [text(str(node.tok.content))] }];
     }
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.
       const label = imageAlt(node) || imageSrc(node);
-      const labelNodes = label ? [text(label)] : [];
-      return inLink ? labelNodes : link(attr(node, 'src'), labelNodes);
+      return link(attr(node, 'src'), label ? [text(label)] : []);
     }
     // An inline tag not paired (inline-html.js) is dropped, but a <br> is a hard break; the text
     // around it is a token of its own.
