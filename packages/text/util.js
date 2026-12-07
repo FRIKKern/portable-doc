@@ -36,6 +36,20 @@ export const capitalize = (s) => (s === '' ? s : s.charAt(0).toUpperCase() + s.s
 const ALLOWED_SCHEME = /^(?:https?|mailto|tel):/i;
 const IN_DOC = /^(#|\?|\.\/|\.\.\/)/;
 
+/** The longest link title kept on import (UTF-16 code units). */
+export const LINK_TITLE_LIMIT = 300;
+
+/** Normalize a link's title attribute: collapse white space, trim, and cap at LINK_TITLE_LIMIT
+ * without splitting a surrogate pair or leaving a trailing space. */
+export function linkTitle(raw) {
+  const s = str(raw).replace(/\s+/g, ' ').trim();
+  if (s.length <= LINK_TITLE_LIMIT) return s;
+  const hi = s.charCodeAt(LINK_TITLE_LIMIT - 1);
+  const lo = s.charCodeAt(LINK_TITLE_LIMIT);
+  const end = hi >= 0xd800 && hi <= 0xdbff && lo >= 0xdc00 && lo <= 0xdfff ? LINK_TITLE_LIMIT - 1 : LINK_TITLE_LIMIT;
+  return s.slice(0, end).trimEnd();
+}
+
 /** The cleaned URL when its scheme is allowed, else null (emit the text only).
  * Allowed: http(s), mailto, tel, root-relative `/x` (not `//host`), and in-doc
  * `#`, `?`, `./`, `../` forms. */
