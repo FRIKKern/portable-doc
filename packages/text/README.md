@@ -321,6 +321,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `djot` | Djot, the light markup Pandoc and djot.js read | `.dj` | `writers/djot.js` | no | no |
 | `mindmap` | a Mermaid mindmap of the doc's outline: the title as the root, headings as branches, list items as leaves | `.mmd` | `writers/mindmap.js` | no | yes |
 | `pandoc-json` | Pandoc's JSON document tree, for pandoc -f json to turn into Word, LaTeX, EPUB or any Pandoc output | `.json` | `writers/pandoc-json.js` | no | yes |
+| `pod` | Perl's POD, =pod to =cut, for a module's documentation on CPAN | `.pod` | `writers/pod.js` | no | yes |
 | `tana` | Tana Paste, to paste into Tana as a tree of nodes | `.txt` | `writers/tana.js` | no | yes |
 | `tei` | a TEI P5 document for digital editions, archives and text corpora | `.xml` | `writers/tei.js` | no | yes |
 | `docx` | a Word file | `.docx` | `../cli/render-formats/docx.js` | no | yes |
@@ -332,6 +333,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
 | `moinmoin` | MoinMoin 1.9 wiki text | `.moin` | `writers/moinmoin.js` | no | yes |
+| `pmwiki` | PmWiki page text, with a (:title:) line, to paste into a PmWiki site | `.pmwiki` | `writers/pmwiki.js` | no | yes |
 | `vimwiki` | a VimWiki page to browse and edit in Vim, with %title, = headings =, [[links]] and {{images}} | `.vimwiki` | `writers/vimwiki.js` | no | no |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
