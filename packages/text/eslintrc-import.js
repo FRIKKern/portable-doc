@@ -212,14 +212,40 @@ const isAnchorChar = (c) =>
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_' || c === '-';
 const isUriChar = (c) =>
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || "-;/?:@&=+$,_.!~*'()[]".includes(c);
+const hexByteAt = (src, j) =>
+  j + 2 < src.length && src[j] === '%' && isHex(src[j + 1]) && isHex(src[j + 2]) ? Number.parseInt(src.slice(j + 1, j + 3), 16) : -1;
 const scanUri = (src, start, stopAt) => {
   let j = start;
   while (j < src.length) {
     const c = src[j];
     if (stopAt && stopAt.includes(c)) break;
     if (c === '%') {
-      if (j + 2 >= src.length || !isHex(src[j + 1]) || !isHex(src[j + 2])) return -1;
-      j += 3;
+      const b0 = hexByteAt(src, j);
+      if (b0 === -1) return -1;
+      if (b0 <= 0x7f) {
+        j += 3;
+      } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+        const b1 = hexByteAt(src, j + 3);
+        if (b1 < 0x80 || b1 > 0xbf) return -1;
+        j += 6;
+      } else if (b0 >= 0xe0 && b0 <= 0xef) {
+        const b1 = hexByteAt(src, j + 3);
+        const b2 = hexByteAt(src, j + 6);
+        if (b1 < 0x80 || b1 > 0xbf || b2 < 0x80 || b2 > 0xbf) return -1;
+        if (b0 === 0xe0 && b1 < 0xa0) return -1;
+        if (b0 === 0xed && b1 > 0x9f) return -1;
+        j += 9;
+      } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+        const b1 = hexByteAt(src, j + 3);
+        const b2 = hexByteAt(src, j + 6);
+        const b3 = hexByteAt(src, j + 9);
+        if (b1 < 0x80 || b1 > 0xbf || b2 < 0x80 || b2 > 0xbf || b3 < 0x80 || b3 > 0xbf) return -1;
+        if (b0 === 0xf0 && b1 < 0x90) return -1;
+        if (b0 === 0xf4 && b1 > 0x8f) return -1;
+        j += 12;
+      } else {
+        return -1;
+      }
       continue;
     }
     if (!isUriChar(c)) break;
@@ -923,7 +949,7 @@ const findBlockKey = (src, start, anchors, tagHandles) => {
 };
 const skipBlockScalarBody = (src, start, parentIndent, explicit) => {
   let i = start;
-  let contentIndent = explicit ? parentIndent + explicit : -1;
+  let contentIndent = explicit ? Math.max(0, parentIndent) + explicit : -1;
   let maxBlank = 0;
   while (i < src.length) {
     const lineBegin = i;
@@ -963,7 +989,7 @@ const skipBlockScalarBody = (src, start, parentIndent, explicit) => {
   return i;
 };
 // Iterative, linear-time block YAML recognizer (Psych 3.1.0 parity) for mapping-rooted YAML configs:
-// validates indentation, tab rules, node properties/aliases, quoted/flow/block-scalar values, and requires at least one valid block mapping key.
+// validates indentation, tab rules, node properties/aliases, explicit ?/: block keys, quoted/flow/block-scalar values, and requires at least one valid block mapping key.
 const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => {
   if (startDoc.invalid) return false;
   const tagHandles = startDoc.tagHandles;
@@ -975,6 +1001,11 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
   for (let k = lineStart; k < i; k++) if (src[k] !== ' ') return false;
   i = lineStart;
   const indents = [];
+  const pushIndent = (indent, kind, expectExplicitVal = false) => {
+    if (indents.length >= MAX_VALUE_DEPTH) return false;
+    indents.push({ indent, kind, expectExplicitVal });
+    return true;
+  };
   let sawKey = false;
   let prevKind = '';
   let prevIndent = -1;
@@ -991,6 +1022,7 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
     }
     if (src[i] === '\t') return false;
     if (src[i] === '#') {
+      if (prevKind === 'plain') prevKind = 'closed';
       i = skipToEol(src, i);
       continue;
     }
@@ -998,20 +1030,28 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
       const done = skipTopWsAndYamlComments(src, i + 3);
       return !done.invalid && done.next === src.length && sawKey;
     }
-    const isSeqItem = src[i] === '-' && (i + 1 >= src.length || isSpace(src[i + 1]));
+    const isIndicator = (pos, sym) => src[pos] === sym && (pos + 1 >= src.length || isSpace(src[pos + 1]));
+    const isSeqItem = isIndicator(i, '-');
+    const isExpKey = isIndicator(i, '?');
+    const isExpVal = isIndicator(i, ':');
     let top = indents.length ? indents[indents.length - 1] : null;
     if (!top) {
-      indents.push({ indent, kind: isSeqItem ? 'seq' : 'map' });
+      if (!pushIndent(indent, isSeqItem ? 'seq' : 'map', false)) return false;
       top = indents[indents.length - 1];
     } else if (indent > top.indent) {
       if (prevKind === 'plain') {
         let j = i;
+        let lineComment = false;
         while (!isLineEnd(src, j)) {
-          if (src[j] === '#' && j > i && (src[j - 1] === ' ' || src[j - 1] === '\t')) break;
+          if (src[j] === '#' && j > i && (src[j - 1] === ' ' || src[j - 1] === '\t')) {
+            lineComment = true;
+            break;
+          }
           if (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1]))) return false;
           j++;
         }
         i = skipToEol(src, j);
+        if (lineComment) prevKind = 'closed';
         continue;
       }
       if (prevKind !== 'empty') return false;
@@ -1022,7 +1062,7 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
       if (isSeqItem) {
         if (top.kind === 'map') {
           if (prevKind !== 'empty') return false;
-          indents.push({ indent, kind: 'seq' });
+          if (!pushIndent(indent, 'seq', false)) return false;
           top = indents[indents.length - 1];
         }
       } else if (top.kind === 'seq') {
@@ -1042,16 +1082,31 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
         return true;
       }
       i = val.next;
-      prevKind = val.kind;
+      prevKind = val.kind === 'plain' && val.sawComment ? 'closed' : val.kind;
       prevIndent = ownerIndent;
       return true;
     };
-    if (isSeqItem) {
-      if (top.indent < indent) indents.push({ indent, kind: 'seq' });
+    if (isSeqItem || isExpKey || isExpVal) {
+      if (isExpVal) {
+        if (indent !== top.indent || top.kind !== 'map' || !top.expectExplicitVal) return false;
+        top.expectExplicitVal = false;
+      } else if (isExpKey) {
+        if (top.indent < indent) {
+          if (!pushIndent(indent, 'map', true)) return false;
+          top = indents[indents.length - 1];
+        } else {
+          if (top.kind !== 'map') return false;
+          top.expectExplicitVal = true;
+        }
+        sawKey = true;
+      } else if (top.indent < indent) {
+        if (!pushIndent(indent, 'seq', false)) return false;
+        top = indents[indents.length - 1];
+      }
       let col = indent;
       let handled = false;
-      while (src[i] === '-' && (i + 1 >= src.length || isSpace(src[i + 1]))) {
-        const dashCol = col;
+      while (true) {
+        const indCol = col;
         i++;
         col++;
         while (i < src.length && src[i] === ' ') {
@@ -1062,18 +1117,23 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
         if (isLineEnd(src, i) || src[i] === '#') {
           i = skipToEol(src, i);
           prevKind = 'empty';
-          prevIndent = dashCol;
+          prevIndent = indCol;
           handled = true;
           break;
         }
-        if (src[i] === '-' && (i + 1 >= src.length || isSpace(src[i + 1]))) {
-          indents.push({ indent: col, kind: 'seq' });
+        if (isIndicator(i, '-')) {
+          if (!pushIndent(col, 'seq', false)) return false;
+          continue;
+        }
+        if (isIndicator(i, '?')) {
+          if (!pushIndent(col, 'map', true)) return false;
+          sawKey = true;
           continue;
         }
         const key = findBlockKey(src, i, anchors, tagHandles);
         if (key.error) return false;
         if (key.isKey) {
-          indents.push({ indent: col, kind: 'map' });
+          if (!pushIndent(col, 'map', false)) return false;
           sawKey = true;
           if (!applyVal(skipBlockValue(src, key.colonPos + 1, col, anchors, tagHandles), col)) return false;
           handled = true;
@@ -1084,11 +1144,11 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
           if (next === -1) return false;
           i = next;
           prevKind = 'closed';
-          prevIndent = dashCol;
+          prevIndent = indCol;
           handled = true;
           break;
         }
-        if (!applyVal(skipBlockValue(src, i, dashCol, anchors, tagHandles), dashCol)) return false;
+        if (!applyVal(skipBlockValue(src, i, indCol, anchors, tagHandles), indCol)) return false;
         handled = true;
         break;
       }
@@ -1102,7 +1162,11 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
     const key = findBlockKey(src, i, anchors, tagHandles);
     if (key.error) return false;
     if (key.isKey) {
-      if (indent > top.indent) indents.push({ indent, kind: 'map' });
+      if (indent > top.indent) {
+        if (!pushIndent(indent, 'map', false)) return false;
+      } else {
+        top.expectExplicitVal = false;
+      }
       sawKey = true;
       if (!applyVal(skipBlockValue(src, key.colonPos + 1, indent, anchors, tagHandles), indent)) return false;
       continue;
@@ -1141,11 +1205,11 @@ const isYamlDoc = (src) => {
     const ch = src[j];
     if (ch === '{' || ch === '[') return isYamlFlow(src, { invalid: false, index: j, sawYaml: true, inlineAfterMarker: false, tagHandles }, anchors);
     if (ch === '-' && (j + 1 >= src.length || isSpace(src[j + 1]))) return false;
-    const val = skipBlockValue(src, j, -1, anchors, tagHandles);
+    const val = skipBlockValue(src, j, 0, anchors, tagHandles);
     if (!val || val.kind === 'empty') return false;
     let pos = val.next;
     if (val.kind === 'blockScalar') {
-      pos = skipBlockScalarBody(src, val.next, -1, val.blockExplicit);
+      pos = skipBlockScalarBody(src, val.next, 0, val.blockExplicit);
       if (pos === -1) return false;
     } else if (val.kind === 'plain' && !val.sawComment) {
       while (pos < src.length) {
@@ -1186,6 +1250,14 @@ const isYamlDoc = (src) => {
     return !done.invalid && done.end === src.length;
   }
   const ch = src[startDoc.index];
+  if (startDoc.sawYaml && (ch === '|' || ch === '>')) {
+    const val = skipBlockValue(src, startDoc.index, 0, anchors, tagHandles);
+    if (!val || val.kind !== 'blockScalar') return false;
+    const pos = skipBlockScalarBody(src, val.next, 0, val.blockExplicit);
+    if (pos === -1) return false;
+    const done = skipYamlDocEnd(src, pos);
+    return !done.invalid && done.end === src.length;
+  }
   return ch === '{' || ch === '[' ? isYamlFlow(src, startDoc, anchors) : isYamlBlock(src, startDoc, anchors);
 };
 
