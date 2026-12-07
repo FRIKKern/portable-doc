@@ -552,3 +552,67 @@ test('render of a folder refuses overwriting --css stylesheet or loaded portable
     assert.equal(fs.existsSync(path.join(workCfg, 'a.json')), false);
   }
 });
+
+test('render of a folder refuses overwriting shared config files loaded via extends before writing', () => {
+  const work = path.join(tmp, 'p2-extends-overwrite');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'portable-doc.json'), JSON.stringify({ extends: 'out/z.md' }));
+  fs.writeFileSync(path.join(work, 'out', 'z.md'), '{}\n');
+  fs.writeFileSync(path.join(work, 'docs', '0.json'), doc('Zero', 'Zero content.'));
+  fs.writeFileSync(path.join(work, 'docs', 'z.json'), doc('Zed', 'Zed content.'));
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /-o would overwrite an input file/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(work, 'out', 'z.md'), 'utf8'), '{}\n', 'must not overwrite extended config file');
+  assert.equal(fs.existsSync(path.join(work, 'out', '0.md')), false, 'must write zero files before rejecting');
+});
+
+test('render of a folder rejects non-plain-file existing destinations (FIFO) in preflight without clobbering earlier files', () => {
+  const work = path.join(tmp, 'p2-fifo-dest');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', '0.json'), doc('Zero', 'New zero.'));
+  fs.writeFileSync(path.join(work, 'docs', 'z.json'), doc('Zed', 'New zed.'));
+  fs.writeFileSync(path.join(work, 'out', '0.md'), 'KEEP\n');
+  const fifo = path.join(work, 'out', 'z.md');
+  const mk = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
+  assert.equal(mk.status, 0, mk.stderr);
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /cannot write: not a plain file/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(work, 'out', '0.md'), 'utf8'), 'KEEP\n', 'must leave earlier output untouched when a later target is a FIFO');
+});
+
+test('render of a folder with --wikilinks . succeeds on repeat HTML renders', () => {
+  const work = path.join(tmp, 'p2-wikilinks-repeat');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', 'a.json'), doc('Alpha', 'See [[Beta]].'));
+  fs.writeFileSync(path.join(work, 'docs', 'b.json'), doc('Beta', 'Target page.'));
+
+  const first = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--format', 'html', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+  assert.equal(first.status, 0, first.stderr);
+  assert.ok(fs.existsSync(path.join(work, 'out', 'a.html')));
+  assert.ok(fs.existsSync(path.join(work, 'out', 'b.html')));
+
+  const second = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--format', 'html', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(fs.readFileSync(path.join(work, 'out', 'a.html'), 'utf8'), /Target|Beta/);
+  assert.match(fs.readFileSync(path.join(work, 'out', 'b.html'), 'utf8'), /Target page\./);
+});
+
+test('render of a folder allows distinct non-ASCII names (ı.json and i.json) without false Unicode folding collision', () => {
+  const work = path.join(tmp, 'p2-dotless-i');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', '\u0131.json'), doc('Dotless', 'Dotless content.'));
+  fs.writeFileSync(path.join(work, 'docs', 'i.json'), doc('AsciiI', 'ASCII i content.'));
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(work, 'out', '\u0131.md'), 'utf8'), /Dotless content\./);
+  assert.match(fs.readFileSync(path.join(work, 'out', 'i.md'), 'utf8'), /ASCII i content\./);
+});

@@ -139,7 +139,12 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
     if (!stat?.isDirectory()) throw Object.assign(new UsageError(`${name}: versions.folders names ${shown(folder)}, which is not a folder`), { at: ['versions', 'folders'] });
   }
   const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }), layers };
-  return { config, sources };
+  const files = new Set();
+  if (file) files.add(file);
+  if (real) files.add(real);
+  for (const loadedFile of load.files) files.add(loadedFile);
+  for (const src of sources.values()) if (typeof src === 'string' && !src.startsWith('profile:')) files.add(src);
+  return { config, sources, files: [...files] };
 }
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -259,6 +264,7 @@ const PATH_KEYS = ['baseline', 'templates', 'index', 'references', 'journal'];
  */
 function sharedConfig(root, dir) {
   const nameOf = (file) => shown(path.relative(process.cwd(), file) || file);
+  const files = new Set();
   const load = (value, from) => {
     const refuse = (why) => new UsageError(`${nameOf(from)}: extends ${shown(value)} ${why}`);
     if (path.isAbsolute(value) || /^[a-z][a-z\d+.-]*:/i.test(value)) throw refuse('must be "strict", "relaxed" or a path from this file\'s folder; nothing is fetched');
@@ -273,8 +279,10 @@ function sharedConfig(root, dir) {
     if (!fs.statSync(real).isFile()) throw refuse('is not a file');
     return load.read(real);
   };
+  load.files = files;
   // A shared file already found (`real`), read and checked, its paths moved to `dir`: also --config-profile's file.
   load.read = (real) => {
+    files.add(real);
     const name = nameOf(real);
     let data;
     try {

@@ -198,19 +198,21 @@ export function isCaseInsensitiveDir(dir) {
  * Probes `entries` (`[{ segs, plan }]`) inside a short-lived temporary directory on the volume holding `dir`
  * (always removed in a finally block) to detect OS-level Unicode/case filename or file-vs-directory collisions
  * (such as `ſ.md`/`s.md`, `ς.md`/`σ.md`, `µ.md`/`μ.md`, or `ſ.md` vs `s.md/b.md` on APFS). Returns the first
- * colliding `[planA, planB]` pair, or null if all paths stay distinct on this volume.
+ * colliding `[planA, planB]` pair, `null` when probed cleanly with no collision, or `undefined` when probing
+ * could not run (e.g. unwritable directory).
  */
 export function findFsPathCollision(dir, entries) {
   const base = nearestExistingDir(dir);
-  if (base === null) return null;
+  if (base === null) return undefined;
   let probeDir;
   try {
     probeDir = fs.mkdtempSync(path.join(base, '.pd-probe-'));
   } catch {
-    return null;
+    return undefined;
   }
   const fileOwners = new Map();
   const dirOwners = new Map();
+  let incomplete = false;
   try {
     for (const { segs, plan } of entries) {
       let cur = probeDir;
@@ -234,6 +236,8 @@ export function findFsPathCollision(dir, entries) {
             if (error.code === 'EEXIST') {
               const id = lstatIdOf(cur);
               if (id !== null && fileOwners.has(id)) return [fileOwners.get(id), plan];
+            } else {
+              incomplete = true;
             }
           }
         }
@@ -259,9 +263,10 @@ export function findFsPathCollision(dir, entries) {
           const prev = id !== null ? (fileOwners.get(id) ?? dirOwners.get(id)) : undefined;
           return [prev ?? entries[0].plan, plan];
         }
+        incomplete = true;
       }
     }
-    return null;
+    return incomplete ? undefined : null;
   } finally {
     try {
       fs.rmSync(probeDir, { recursive: true, force: true });

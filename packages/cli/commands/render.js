@@ -25,7 +25,7 @@ import { canonicalInside, findFsPathCollision, insideFolder, isCaseInsensitiveDi
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
-import { findConfigs, readConfig, varsFor } from '../config.js';
+import { findConfigs, readConfigSources, varsFor } from '../config.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
@@ -219,8 +219,9 @@ function lstatSafe(p) {
   }
 }
 
-const foldSegment = (s) => s.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
-const foldPath = (p) => p.split(path.sep).map(foldSegment).join(path.sep);
+const asciiLower = (p) => p.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const unicodeFoldSegment = (s) => s.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
+const unicodeFoldPath = (p) => p.split(path.sep).map(unicodeFoldSegment).join(path.sep);
 
 function recordFileIdentity(file, paths, ids) {
   const abs = path.resolve(file);
@@ -287,17 +288,18 @@ function outInsideFolder(folder, out) {
 
 /**
  * Pre-flight checks on planned outputs inside `-o`: rejects directory symlinks inside `-o`, existing files
- * blocking needed parent directories, existing directories blocking planned files, targets outside `-o`,
- * exact/case/Unicode duplicate destinations, planned file-vs-directory conflicts, and symlinked target files.
- * Returns an error line for write-target rejections, throws UsageError for destination/layout conflicts, or null.
+ * blocking needed parent directories, existing non-plain-file destinations (directories, symlinks, FIFOs,
+ * sockets, devices), targets outside `-o`, exact/ASCII-case/OS-Unicode duplicate destinations, and planned
+ * file-vs-directory conflicts. Returns an error line for write-target rejections, throws UsageError for
+ * destination/layout conflicts, or null.
  */
 export function checkFolderPlans(out, plans, { caseInsensitive = null } = {}) {
   const realOut = realPath(path.resolve(out));
   const outRoot = canonicalInside(out, '.', { self: true });
   const seen = new Map();
-  const seenCase = new Map();
+  const seenAscii = new Map();
   const plannedDirs = new Map();
-  const plannedFoldedDirs = new Map();
+  const plannedAsciiDirs = new Map();
   const resolved = [];
   let foldsCase = caseInsensitive;
   let hasNonAscii = false;
@@ -321,29 +323,32 @@ export function checkFolderPlans(out, plans, { caseInsensitive = null } = {}) {
     if (dest === null) return `${shown(target)}: cannot write: not inside -o`;
     const prev = seen.get(dest);
     if (prev !== undefined) return `${shown(target)}: cannot write: shares output with ${shown(prev.target)}`;
-    const folded = foldPath(dest);
-    const prevCase = seenCase.get(folded);
-    if (prevCase !== undefined) {
+    const lowered = asciiLower(dest);
+    const prevAscii = seenAscii.get(lowered);
+    if (prevAscii !== undefined) {
       if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
-      if (foldsCase) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevCase.target)} and ${shown(target)}`);
+      if (foldsCase) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevAscii.target)} and ${shown(target)}`);
     }
     const leafStat = lstatSafe(path.resolve(out, rel));
-    if (leafStat?.isSymbolicLink()) return `${shown(target)}: cannot write: a symlink, not written through`;
-    if (leafStat?.isDirectory()) throw new UsageError(`${shown(target)}: cannot write because a folder already exists there`);
+    if (leafStat !== null) {
+      if (leafStat.isSymbolicLink()) return `${shown(target)}: cannot write: a symlink, not written through`;
+      if (leafStat.isDirectory()) throw new UsageError(`${shown(target)}: cannot write because a folder already exists there`);
+      if (!leafStat.isFile()) return `${shown(target)}: cannot write: not a plain file`;
+    }
 
     seen.set(dest, plan);
-    if (prevCase === undefined) seenCase.set(folded, plan);
+    if (prevAscii === undefined) seenAscii.set(lowered, plan);
     if (outRoot !== null) {
       const relCanon = path.relative(outRoot, dest);
       if (/[^\x00-\x7f]/.test(relCanon)) hasNonAscii = true;
       const segs = relCanon.split(path.sep);
-      resolved.push({ segs, plan });
+      resolved.push({ dest, segs, plan });
       let anc = outRoot;
       for (let i = 0; i < segs.length - 1; i++) {
         anc = path.join(anc, segs[i]);
         if (!plannedDirs.has(anc)) plannedDirs.set(anc, plan);
-        const ancFolded = foldPath(anc);
-        if (!plannedFoldedDirs.has(ancFolded)) plannedFoldedDirs.set(ancFolded, plan);
+        const ancLower = asciiLower(anc);
+        if (!plannedAsciiDirs.has(ancLower)) plannedAsciiDirs.set(ancLower, plan);
       }
     }
   }
@@ -352,16 +357,43 @@ export function checkFolderPlans(out, plans, { caseInsensitive = null } = {}) {
     const dirPlan = plannedDirs.get(dest);
     if (dirPlan !== undefined) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)}`);
   }
-  for (const [folded, filePlan] of seenCase) {
-    const dirPlan = plannedFoldedDirs.get(folded);
+  for (const [lowered, filePlan] of seenAscii) {
+    const dirPlan = plannedAsciiDirs.get(lowered);
     if (dirPlan !== undefined) {
       if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
       if (foldsCase) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)} on a case-insensitive disk`);
     }
   }
   if (plans.length >= 2 && hasNonAscii && caseInsensitive !== false) {
-    const hit = findFsPathCollision(out, resolved);
-    if (hit !== null) throw new UsageError(`-o would write two docs to the same path on this disk: ${shown(hit[0].target)} and ${shown(hit[1].target)}`);
+    if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
+    if (foldsCase) {
+      // Prefer real OS filesystem probing on a case-insensitive disk so distinct OS names (e.g. ı.md vs i.md)
+      // succeed while true OS aliases (ſ/s, ς/σ, µ/μ, NFC/NFD) fail; fall back to JS Unicode folding only if
+      // probing cannot run or when simulating caseInsensitive=true on a case-sensitive volume.
+      const diskFolds = caseInsensitive === true ? isCaseInsensitiveDir(out) : true;
+      const hit = diskFolds ? findFsPathCollision(out, resolved) : undefined;
+      if (Array.isArray(hit)) throw new UsageError(`-o would write two docs to the same path on this disk: ${shown(hit[0].target)} and ${shown(hit[1].target)}`);
+      if (hit === undefined) {
+        const seenUnicode = new Map();
+        const unicodeDirs = new Map();
+        for (const { dest, segs, plan } of resolved) {
+          const folded = unicodeFoldPath(dest);
+          const prevUnicode = seenUnicode.get(folded);
+          if (prevUnicode !== undefined) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevUnicode.target)} and ${shown(plan.target)}`);
+          seenUnicode.set(folded, plan);
+          let anc = outRoot;
+          for (let i = 0; i < segs.length - 1; i++) {
+            anc = path.join(anc, segs[i]);
+            const ancFolded = unicodeFoldPath(anc);
+            if (!unicodeDirs.has(ancFolded)) unicodeDirs.set(ancFolded, plan);
+          }
+        }
+        for (const [folded, filePlan] of seenUnicode) {
+          const dirPlan = unicodeDirs.get(folded);
+          if (dirPlan !== undefined) throw new UsageError(`-o cannot write both ${shown(filePlan.target)} and ${shown(dirPlan.target)} on a case-insensitive disk`);
+        }
+      }
+    }
   }
   return null;
 }
@@ -402,7 +434,11 @@ async function renderFolder(folder, opts, io) {
   }
   if (opts.css !== undefined) recordFileIdentity(opts.css, inputPaths, inputIds);
   if (opts.references !== undefined) recordFileIdentity(opts.references, inputPaths, inputIds);
-  if (opts.wikilinks !== undefined) collectFolderFiles(opts.wikilinks, inputPaths, inputIds);
+  if (opts.wikilinks !== undefined) {
+    try {
+      for (const file of jsonFiles(opts.wikilinks)) recordFileIdentity(file, inputPaths, inputIds);
+    } catch {}
+  }
   const checkedConfigDirs = new Set();
   const recordConfigsFrom = (dir) => {
     const abs = path.resolve(dir);
@@ -410,9 +446,12 @@ async function renderFolder(folder, opts, io) {
     checkedConfigDirs.add(abs);
     for (const cfgFile of findConfigs(abs)) recordFileIdentity(cfgFile, inputPaths, inputIds);
     try {
-      const cfg = readConfig(abs);
-      if (cfg?.file) recordFileIdentity(cfg.file, inputPaths, inputIds);
-      if (cfg?.references) recordFileIdentity(cfg.references, inputPaths, inputIds);
+      const loaded = readConfigSources(abs);
+      if (loaded) {
+        for (const cfgFile of loaded.files) recordFileIdentity(cfgFile, inputPaths, inputIds);
+        if (loaded.config?.file) recordFileIdentity(loaded.config.file, inputPaths, inputIds);
+        if (loaded.config?.references) recordFileIdentity(loaded.config.references, inputPaths, inputIds);
+      }
     } catch {}
   };
   recordConfigsFrom(process.cwd());
