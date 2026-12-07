@@ -62,7 +62,7 @@ const inFolder = (src) => {
   const cut = src.search(/[?#]/);
   const raw = (cut < 0 ? src : src.slice(0, cut)).replace(/^\.\//, '');
   const path = decodeOnce(raw).replace(/^\.\//, '');
-  const safeDecoded = path !== '' && !/[\x00-\x1f\x7f<>]/.test(path) && !/^[/\\.]/.test(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path);
+  const safeDecoded = path !== '' && !/[\x00-\x1f\x7f]/.test(path) && !/^[/\\.]/.test(path) && !/^[a-z][a-z0-9+.-]*:/i.test(path);
   return barePath(raw) && safeDecoded && !raw.split(/[\\/]/).includes('..') && !path.split(/[\\/]/).includes('..');
 };
 

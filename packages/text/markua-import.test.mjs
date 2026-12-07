@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { format } from './formats/markua.js';
+import { toMarkua } from './writers/markua.js';
 import { MARKUA_ATTRIBUTE_DROPPED, MARKUA_IMAGE_DROPPED, MARKUA_INDEX_DROPPED, MARKUA_PART, MARKUA_TONE_NONE, fromMarkua } from './markua-import.js';
 
 /** Every string a value holds but a node's type. */
@@ -111,6 +112,8 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
     ['![Root](%2fetc/passwd)', 'Root'],
     ['![MalformedTrav](%2e%2e/bad%ZZ.png)', 'MalformedTrav'],
     ['![QueryBypass](resources/%3f/%2e%2e/secret.png)', 'QueryBypass'],
+    ['![RawAngle](resources/chart<draft>.png)', 'RawAngle'],
+    ['![EncAngleTrav](resources/chart%3Cdraft%3E/%2e%2e/%2e%2e/secret.png)', 'EncAngleTrav'],
   ];
   const { doc, notices } = fromMarkua(dropped.map(([md]) => md).join('\n\n'));
   assert.deepEqual(validate(doc), { ok: true });
@@ -134,6 +137,7 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
       '![EncQuery](edition%3f..%3fdraft.png)',
       '![LeadHash](%23draft.png)',
       '![LeadQuery](%3fdraft.png)',
+      '![Chart](resources/chart%3Cdraft%3E.png)',
     ].join('\n\n'),
   );
   assert.deepEqual(validate(kept.doc), { ok: true });
@@ -151,7 +155,11 @@ test('percent-encoded .. steps and malformed escapes never leave the manuscript 
     { type: 'image', src: 'edition%3f..%3fdraft.png', alt: 'EncQuery' },
     { type: 'image', src: '%23draft.png', alt: 'LeadHash' },
     { type: 'image', src: '%3fdraft.png', alt: 'LeadQuery' },
+    { type: 'image', src: 'resources/chart%3Cdraft%3E.png', alt: 'Chart' },
   ]);
+  // Round-trip via Markua writer preserves percent-encoded angle brackets as an image block.
+  const written = toMarkua({ blocks: [kept.doc.blocks.at(-1)] });
+  assert.deepEqual(fromMarkua(written).doc.blocks, [{ type: 'image', src: 'resources/chart%3Cdraft%3E.png', alt: 'Chart' }]);
 });
 
 test('Markdown fallback image blocks apply the same Markua folder policy everywhere', () => {
