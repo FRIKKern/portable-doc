@@ -176,8 +176,19 @@ test('SIGINT stops convert --watch with exit 0', async () => {
 });
 
 test('convert --watch updates named dotfile configs in folder and single-file mode while ignoring hidden dirs and temp files', async () => {
-  const folder = await harness({ 'in/.eslintrc.json': '{ "rules": { "semi": "warn" } }\n' }, 'in', 'out', ['--to', 'markdown', '--from', 'eslintrc']);
+  const folder = await harness(
+    {
+      'in/.eslintrc.json': '{ "rules": { "semi": "warn" } }\n',
+      'in/.hidden.json': '{ "rules": { "no-console": "error" } }\n',
+      'in/#autosave.json': '{ "rules": { "eqeqeq": "error" } }\n',
+    },
+    'in',
+    'out',
+    ['--to', 'markdown', '--from', 'eslintrc'],
+  );
   assert.match(fs.readFileSync(folder.at('out/.eslintrc.md'), 'utf8'), /semi.*warn/);
+  assert.equal(fs.existsSync(folder.at('out/.hidden.md')), false, '.hidden.json skipped at startup');
+  assert.equal(fs.existsSync(folder.at('out/#autosave.md')), false, '#autosave.json skipped at startup');
   folder.age('out/.eslintrc.md');
 
   fs.writeFileSync(folder.at('in/.eslintrc.json'), '{ "rules": { "semi": "error" } }\n');
@@ -187,7 +198,7 @@ test('convert --watch updates named dotfile configs in folder and single-file mo
   assert.match(fs.readFileSync(folder.at('out/.eslintrc.md'), 'utf8'), /semi.*error/);
   assert.ok(!folder.untouched('out/.eslintrc.md'));
 
-  for (const ignored of ['.git/.eslintrc.json', 'node_modules/.eslintrc.json', '.#.eslintrc.json', '.eslintrc.json.swp', '~.eslintrc.json', '.hidden.json']) folder.event(ignored);
+  for (const ignored of ['.git/.eslintrc.json', 'node_modules/.eslintrc.json', '.#.eslintrc.json', '.eslintrc.json.swp', '~.eslintrc.json', '.hidden.json', '#autosave.json']) folder.event(ignored);
   assert.equal(folder.timers.size, 0);
   assert.equal(await folder.end(), 0);
 

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
-import { untilStopped } from '../convert-watch.js';
+import { isInputPath, untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
 import { INPUT_FORMATS, fileRow, namedRow } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -193,12 +193,17 @@ function plan(input, outFolder, opts) {
   const names = opts.from === undefined
     ? INPUT_FORMATS.filter((row) => !row.folder && row.names?.length).flatMap((row) => row.names)
     : kinds.flatMap((f) => fileRow(f)?.names ?? []);
-  const files = filesUnder(input, endings, kinds.join(', '), undefined, names);
+  const wantRel = (rel) => {
+    const base = path.basename(rel).toLowerCase();
+    const exact = names.includes(base);
+    return isInputPath(rel, exact) && (exact || endings.includes(path.extname(base)));
+  };
+  const files = filesUnder(input, endings, kinds.join(', '), (file) => !wantRel(path.relative(input, file)), names);
   const ending = TO[to][0] ?? '.html';
   const target = (file) => path.join(outFolder, path.relative(input, file).replace(/(?<=[^/\\])\.[^./\\]+$/, '') + ending);
   const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
-  return { files, to, target, endings, names };
+  return { files, to, target, endings, names, pick: (rel) => (wantRel(rel) ? path.join(input, rel) : undefined) };
 }
 
 /** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
@@ -260,11 +265,7 @@ async function reconvert(input, output, from, to, args, io) {
 /** --watch: after the first conversion, watch the input file's folder (that file only) or the input folder, as watch does. */
 function watching(input, output, opts, io, hooks) {
   if (fs.existsSync(input) && isFolder(input)) {
-    const { files, to, target, endings, names } = plan(input, output, opts);
-    const inputAt = (rel) => {
-      const base = path.basename(rel).toLowerCase();
-      return names.includes(base) || (!base.startsWith('.') && endings.includes(path.extname(base))) ? path.join(input, rel) : undefined;
-    };
+    const { files, to, target, names, pick: inputAt } = plan(input, output, opts);
     const again = (file) => {
       const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
       return reconvert(file, target(file), from, to, passed(opts, from, to), io);
