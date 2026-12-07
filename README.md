@@ -1,35 +1,30 @@
-[![PortableDoc roadmap: milestones R0 to R7, each with the reward it ships and its status on the board](docs/images/roadmap.svg)](docs/ROADMAP.md)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark-dark.svg"><img src="docs/brand/wordmark-light.svg" alt="PortableDoc, a Barkpark project" width="760"></picture>
 
-[![PortableDoc conformance: every block type in the goldens against every renderer, pass, fail, missing or unchecked](docs/images/conformance.svg)](conformance/CONFORMANCE.md)
+<a href="docs/ROADMAP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/milestones-dark.svg"><img src="docs/brand/milestones-light.svg" alt="PortableDoc milestone snapshot" width="760"></picture></a>
 
-One cell per golden per renderer, drawn from [`conformance/`](conformance/); every red cluster is a task under R6.
+Milestone snapshot · [Live status on the project board](https://github.com/FRIKKern/barkpark/issues/24888)
 
-## Vision
+Write for the web in [Agility Editor](https://github.com/FRIKKern/agility-editor) using **Universal Block**, one document format for every Barkpark surface. A reversible **Safe Checkpoint** preserves structure and reading order before **Creative Endeavour** adapts the design to each medium. [Surface strategy](docs/decisions/0016-surface-focus-and-graceful-translation.md)
 
-One Universal Block format for every Barkpark surface — authored natively as **Web** in [Agility Editor](https://github.com/FRIKKern/agility-editor), and transcending gracefully across **Tier 1 (Web · Email · TUI)** and **Tier 2 (Markdown with selective SVGs · PDF / Print · Word · EPUB)** via a **Safe Checkpoint → Creative Endeavour** translation contract with zero esoteric format bloat ([0016](docs/decisions/0016-surface-focus-and-graceful-translation.md)).
-
-This repo is the format's one home: spec, stamped goldens, edit ops, editor, and JS renderers moving out of [Barkpark](https://github.com/FRIKKern/barkpark) one reward at a time with zero downtime ([0001](docs/decisions/0001-one-home.md)).
-
-![Today: eight renderers drift apart inside Barkpark and three apps. Target: portable-doc holds spec, goldens, ops, editor and packages; every app pins a version and passes the goldens](docs/images/today-vs-target.svg)
-
-## What we get
-
-| Reward | Milestone |
+| Focus | Surfaces |
 |---|---|
-| A change is proven in every app in minutes | R2 |
-| A doc looks the same everywhere: one heatmap, all green | R1 → R6 |
-| No app breaks by surprise: each pins a version it tested | R3 |
-| AI and apps can't save a broken doc | R4 |
-| The editor is fast to work on, in its own repo | R5 |
-| A new app is one `npm i` | R6 |
-| A public docs site and playground | R7 |
+| Tier 1 · Now | Web, email, and terminal UI (TUI) |
+| Tier 2 · Next | Markdown with selective SVGs, PDF and print, Word, and EPUB |
 
-## A doc in a new app: one npm i, five lines
+1. [Render a document in five lines](#quick-start) with the React package.
+2. [Compare renderer results](conformance/CONFORMANCE.md) against the same examples.
+3. [See what each milestone delivers](docs/ROADMAP.md).
 
-`npm i @portable-doc/react` (0.1.0-alpha.1, on npm today), then [`render.mjs`](examples/ten-lines/render.mjs) prints a doc as HTML. [A test](scripts/ten-lines.test.mjs) runs it on every push and holds it to 10 lines, one dependency and names that release exports. The F05 recording is still to make.
+[![PortableDoc conformance heatmap showing pass, fail, missing, and unchecked results by block type and renderer](docs/images/conformance.svg)](conformance/CONFORMANCE.md)
+
+## Quick start
+
+Install with `npm i @portable-doc/react`. Save [`render.mjs`](examples/ten-lines/render.mjs) beside a [sample `doc.json`](examples/ten-lines/doc.json), then run `node render.mjs > doc.html`.
+
 ```js
 import { readFileSync } from 'node:fs'
 import { renderPortableDocument } from '@portable-doc/react'
+
 const file = process.argv[2] ?? new URL('./doc.json', import.meta.url)
 const doc = JSON.parse(readFileSync(file, 'utf8'))
 process.stdout.write(renderPortableDocument(doc.blocks))
@@ -51,7 +46,6 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 
 ## What happened
 
-The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
 - **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
@@ -59,19 +53,18 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
-## Where things live (one fact, one home)
+## Where things live
 
 | What | Where |
 |---|---|
-| Why, plan, steps, rules Z1–Z10; milestones | Paper [`portabledoc-plan`](https://guerrilla.barkpark.cloud/papers/portabledoc-plan); [`docs/ROADMAP.md`](docs/ROADMAP.md) |
-| The format spec; the journeys (the spec of "works") and the quality bar | [`SPEC.md`](SPEC.md); [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
-| Synced from Barkpark, never edited here: the spec as JSON Schema; the goldens every renderer must pass, stamped; each renderer's result on them | [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)); [`goldens/`](goldens/); [`conformance/`](conformance/), drawn as [`conformance.svg`](docs/images/conformance.svg) ([0005](docs/decisions/0005-conformance-heatmap.md)) |
-| The doc validator and its reason codes, used by the `portable-doc` command and the MCP server; the shared cases every reader and writer is tested against | [`packages/validate/`](packages/validate/CODES.md), [`fixtures/`](fixtures/) ([0004](docs/decisions/0004-validate.md)) |
-| The MCP server an agent uses to look up block types, validate, explain, apply ops to and render a doc as HTML, Markdown or text, with no server needed | [`packages/mcp/`](packages/mcp/README.md) ([0006](docs/decisions/0006-mcp.md)) |
-| A doc as Markdown or plain text, for prompts, email, search and diffs, and Markdown back into a doc | [`packages/text/`](packages/text/README.md) |
-| The `portable-doc` command: validate, explain, render, diff, import and preview files, in a hook or CI | [`packages/cli/`](packages/cli/README.md) |
-| The React renderer, code highlighting and accessible reader tabs; the docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md); [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
-| How we work, and the commands to run | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) |
-| Decisions; what the move touches, in numbers | [`docs/decisions/`](docs/decisions/), one page each; [`docs/SCOPE.md`](docs/SCOPE.md) |
-| Status, who does what | Barkpark tasks under goal `task-88d88a6e15e5a2eb`, mirrored to [FRIKKern/barkpark#24888](https://github.com/FRIKKern/barkpark/issues/24888) and the [PortableDoc board](https://github.com/users/FRIKKern/projects/3). Never in docs |
-| License (Apache-2.0); ported code; the old 10-type version | [`LICENSE`](LICENSE); [`THIRD-PARTY.md`](THIRD-PARTY.md); tag [`legacy-v0.4`](https://github.com/FRIKKern/portable-doc/tree/legacy-v0.4) ([0002](docs/decisions/0002-reuse-this-repo.md)) |
+| Format | [Specification](SPEC.md), [JSON Schema](spec/), [Barkpark source](SOURCE.json) |
+| Proof | [Reference documents](goldens/), [conformance](conformance/CONFORMANCE.md), [journeys](JOURNEYS.md), [quality bar](QUALITY.md) |
+| Tools | [Command line](packages/cli/README.md), [React](packages/react/README.md), [text](packages/text/README.md), [agent tools](packages/mcp/README.md), [validation codes](packages/validate/CODES.md) |
+| Direction | [Project plan](https://guerrilla.barkpark.cloud/papers/portabledoc-plan), [roadmap](docs/ROADMAP.md), [decisions](docs/decisions/), [project board](https://github.com/users/FRIKKern/projects/3) |
+| Contribute | [Contributor guide](CONTRIBUTING.md), [working rules](AGENTS.md), [test fixtures](fixtures/), [upstream credits](THIRD-PARTY.md) |
+
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/park-dark.svg"><img src="docs/brand/park-light.svg" alt="Giza and Nile Oasis Park with pyramids, palms, and lotus water" width="760"></picture></p>
+
+[Apache 2.0](LICENSE) · Knitted lettering and rose stitch by [Barkpark](https://github.com/FRIKKern/barkpark)
+
+[Agility Editor](https://github.com/FRIKKern/agility-editor) · [Fluid Editor](https://github.com/FRIKKern/fluid-editor) · [Barkpark Studio](https://github.com/FRIKKern/barkpark-studio)
