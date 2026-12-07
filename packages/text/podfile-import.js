@@ -41,14 +41,30 @@ const goesOn = (o) => o.depth > 0 || o.tk.at(-1)?.[0] === 'p' && (o.tk.at(-1)[1]
 const args = (tk) => call([['s', ''], ['p', ','], ...tk]);
 const PAIRS = { '(': ')', '[': ']', '{': '}', '<': '>' };
 const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and', 'or', 'not', 'return', 'yield', 'case', 'in', 'then', 'else', 'elsif', 'do', 'begin', 'rescue']);
-const SCHEME_SEP = /^([\x00-\x20]*)(?:(https?:)([/\\]+)|((?:[a-z][a-z0-9+.-]{0,30}:)?[/\\]{2,}))/i;
-const TEXT_SCHEME = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:[\t\n\r]*[/\\][/\\\t\n\r]*|[a-z][a-z0-9+.-]{0,30}:\/[\t\n\r]*\/[/\t\n\r]*)/i;
+const ESC_WS = String.raw`(?:\\[tnr])`;
+const URL_WS = String.raw`(?:[\t\n\r]|\\[tnr])`;
+const SEP_CHAR = String.raw`(?:\\(?![tnr])|/)`;
+const SEP_TAIL = String.raw`(?:${ESC_WS}|${SEP_CHAR})*`;
+const TEXT_SEP_TAIL = String.raw`(?:${URL_WS}|${SEP_CHAR})*`;
+const SCHEME_SEP = new RegExp(
+  `^((?:[\\x00-\\x20]|${ESC_WS})*)(?:(h${ESC_WS}*t${ESC_WS}*t${ESC_WS}*p(?:${ESC_WS}*s)?${ESC_WS}*:)(${ESC_WS}*${SEP_CHAR}${SEP_TAIL})|((?:[a-z][a-z0-9+.-]{0,30}:)?${ESC_WS}*${SEP_CHAR}${ESC_WS}*${SEP_CHAR}${SEP_TAIL}))`,
+  'i',
+);
+const TEXT_SCHEME = new RegExp(
+  `(?:h${URL_WS}*t${URL_WS}*t${URL_WS}*p(?:${URL_WS}*s)?${URL_WS}*:${URL_WS}*${SEP_CHAR}${TEXT_SEP_TAIL}|[a-z][a-z0-9+.-]{0,30}:${URL_WS}*/${URL_WS}*/(?:${URL_WS}|/)*)`,
+  'i',
+);
 // Start a relative URL at a text or Ruby delimiter, never at the inner slashes of a path.
-const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\w\s]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
+const RELATIVE_SCHEME = new RegExp(
+  `(?:^|(?<=[\\s"'\`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\\w\\s])|(?<=\\\\[tnr]))${SEP_CHAR}${URL_WS}*${SEP_CHAR}${TEXT_SEP_TAIL}`,
+);
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
 const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`, 'i');
-const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
-const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
+const TEXT_URL = new RegExp(
+  `${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r\\]|\\(?![tnr])|\\[tnr](?!${TEXT_PREFIX})|[\t\n\r](?!${TEXT_PREFIX}))*`,
+  'gi',
+);
+const URL_SCHEMES = new RegExp(`(${URL_WS}?)(${TEXT_SCHEME.source})`, 'gi');
 
 // These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
 const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
@@ -62,7 +78,7 @@ const REGEX_FLAG = /[imxoensu]/;
 const REGEX_OP_FOLLOWER = /(?:[#;,.})\]+*&|^<>?-]|%(?![0-9A-Fa-f]{2}|\d+[A-Za-z_])|[!=][=~]|=>|::(?=[A-Za-z_])|\\?$)/y;
 const REGEX_KW_FOLLOWER = /(?:if|unless|while|until|and|or|do|end|then|else|elsif|when|rescue|ensure|in)\b/y;
 const REGEX_PREFIX_END = /[^/\\#[\]}]*[\[}]/y;
-const PATH_SUFFIX = /(?:[./:%+-][A-Za-z0-9_./:%+-]+)?(?:\?[A-Za-z0-9_.~%&=+:/-]+)?[ \t]*["'`]/y;
+const PATH_SUFFIX = /(?:[./:%+,@~-][A-Za-z0-9_./:%+,@~=-]+)?(?:\?[^"'`}\r\n]*|#[A-Za-z0-9_.~%!$&'()*+,;=:@/?-]*)?[ \t]*["'`]/y;
 
 function followsRegex(s, i, limit) {
   let j = i;
@@ -121,574 +137,1078 @@ function regexContext(s, i, literalEnd) {
 
 const charLiteral = (s, i) => (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
 const closeCode = (c) => (c === ')' ? 1 : c === ']' ? 2 : 3);
+const openCode = (c) => (c === '(' ? 1 : c === '[' ? 2 : c === '{' ? 3 : c === '<' ? 4 : 0);
 const FAIL_DROP = { fail: true };
 const litKey = (frame) =>
-  ((frame.open ? frame.open.charCodeAt(0) : 0) << 11)
-  | (frame.close.charCodeAt(0) << 3)
+  (openCode(frame.open) << 20)
+  | (frame.close.charCodeAt(0) << 4)
+  | (frame.flags ? 8 : 0)
   | (frame.interpolate ? 4 : 0)
   | (frame.slash ? 2 : 0)
   | (frame.inClass ? 1 : 0);
 
+function pairId(st, a, b) {
+  const k = a * 67108864 + b;
+  let id = (st.pairIds ??= new Map()).get(k);
+  if (id === undefined) st.pairIds.set(k, (id = st.nextPairId++));
+  return id;
+}
+
+function frameCodeId(st, a, b) {
+  const k = a * 67108864 + b;
+  let id = (st.frameCodeIds ??= new Map()).get(k);
+  if (id === undefined) st.frameCodeIds.set(k, (id = st.nextFrameId++));
+  return id;
+}
+
+function liftPairId(st, a, b) {
+  const k = a * 67108864 + b;
+  let id = (st.liftPairIds ??= new Map()).get(k);
+  if (id === undefined) st.liftPairIds.set(k, (id = st.nextFrameId++));
+  return id;
+}
+
+function ensureFullSig(st, g) {
+  if (!g) return 0;
+  if (g.fullSig !== undefined) return g.fullSig;
+  const chain = [];
+  let cur = g;
+  while (cur && cur.fullSig === undefined) {
+    chain.push(cur);
+    cur = cur.parent;
+  }
+  let sig = cur ? cur.fullSig : 0;
+  for (let n = chain.length - 1; n >= 0; n--) {
+    sig = pairId(st, chain[n].code, sig);
+    chain[n].fullSig = sig;
+  }
+  return sig;
+}
+
+function ensureFrameSig(st, idx, k) {
+  const f = st.stack[idx];
+  if (!f.fSig) {
+    const code = f.expression
+      ? frameCodeId(st, 0, ensureFullSig(st, f.group))
+      : frameCodeId(st, litKey(f), f.depth ?? 1);
+    f.fSig = [code];
+  }
+  if (f.fSig.length > k) return f.fSig[k];
+  const left = ensureFrameSig(st, idx, k - 1);
+  const right = ensureFrameSig(st, idx - (1 << (k - 1)), k - 1);
+  return (f.fSig[k] = liftPairId(st, left, right));
+}
+
+function lookupFrameLift(st, idx, k, stateKey) {
+  const sig = ensureFrameSig(st, idx, k);
+  let map = st.frameDrop?.get(sig);
+  let node = map?.get(stateKey);
+  if (node !== undefined) return node;
+  if (k === 0) return undefined;
+  const first = lookupFrameLift(st, idx, k - 1, stateKey);
+  if (!first || first.fail) return first;
+  const midIdx = idx - (1 << (k - 1));
+  const midState = first.endPos * 2 + (first.endAfterLit ? 1 : 0);
+  const second = lookupFrameLift(st, midIdx, k - 1, midState);
+  if (!second) return undefined;
+  const res = second.fail ? FAIL_DROP : second;
+  const maps = (st.frameDrop ??= new Map());
+  if (!map) maps.set(sig, (map = new Map()));
+  map.set(stateKey, res);
+  return res;
+}
+
+function ensureGroupLift(st, node, k) {
+  if (node.depth < (1 << k)) return false;
+  if (!node.up) {
+    node.up = [node.parent];
+    node.sig = [node.code];
+  }
+  if (node.sig.length > k) return true;
+  ensureGroupLift(st, node, k - 1);
+  const mid = node.up[k - 1];
+  ensureGroupLift(st, mid, k - 1);
+  node.up[k] = mid.up[k - 1];
+  node.sig[k] = pairId(st, node.sig[k - 1], mid.sig[k - 1]);
+  return true;
+}
+
+const dropNext = (st, node, k) => (node.up[k] ??= st.groupDrop?.get(node.endPos[k] * 2));
+
+function ensureDropLift(st, node, k) {
+  if (node.fail) return false;
+  if (!node.sig) {
+    node.sig = [node.code];
+    node.endPos = [node.nextPos];
+    node.up = [];
+  }
+  if (k === 0) return true;
+  if (node.sig.length > k) return true;
+  if (!ensureDropLift(st, node, k - 1)) return false;
+  const mid = dropNext(st, node, k - 1);
+  if (!mid || mid.fail || !ensureDropLift(st, mid, k - 1)) return false;
+  node.sig[k] = pairId(st, node.sig[k - 1], mid.sig[k - 1]);
+  node.endPos[k] = mid.endPos[k - 1];
+  node.up[k] = dropNext(st, mid, k - 1);
+  return true;
+}
+
+function ensureLitLift(map, node, k) {
+  if (node.fail) return false;
+  if (k === 0) return true;
+  if (node.endPos.length > k) return true;
+  if (!ensureLitLift(map, node, k - 1)) return false;
+  const mid = (node.up[k - 1] ??= map.get(node.endPos[k - 1]));
+  if (!mid || mid.fail || !ensureLitLift(map, mid, k - 1)) return false;
+  node.endPos[k] = mid.endPos[k - 1];
+  node.up[k] = (mid.up[k - 1] ??= map.get(mid.endPos[k - 1]));
+  return true;
+}
+
+function advanceBudget(st, span, hops) {
+  const saved = span - hops;
+  if (saved > 0) {
+    st.regex.skipped += saved;
+    st.regex.limit = Math.min(st.s.length, st.regex.limit + saved);
+  }
+}
+
+function checkpointFrame(frame) {
+  return {
+    frame,
+    depth: frame.depth,
+    group: frame.group,
+    literalEnd: frame.literalEnd,
+    inClass: frame.inClass,
+    spanStart: frame.spanStart,
+    inAuthority: frame.inAuthority,
+  };
+}
+
+function saveFrame(st, frame, idx) {
+  const { specStack } = st;
+  for (let sIdx = 0; sIdx < specStack.length; sIdx++) {
+    const sp = specStack[sIdx];
+    if (idx >= sp.level) continue;
+    if (sIdx === 0) {
+      if (frame.saved0 === sp.id) continue;
+      frame.saved0 = sp.id;
+    } else if (sIdx === 1) {
+      if (frame.saved1 === sp.id) continue;
+      frame.saved1 = sp.id;
+    } else {
+      const set = (sp.saved ??= new Set());
+      if (set.has(frame)) continue;
+      set.add(frame);
+    }
+    sp.mutated.push(checkpointFrame(frame));
+  }
+}
+
+function touchFrame(st, frame, idx) {
+  frame.fSig = undefined;
+  saveFrame(st, frame, idx);
+}
+
+function pushFrame(st, f) {
+  const { stack } = st;
+  let { stackTop } = st;
+  if (st.regex && stackTop < stack.length) {
+    const prev = stack[stackTop];
+    const { specStack } = st;
+    for (let sIdx = 0; sIdx < specStack.length; sIdx++) {
+      const sp = specStack[sIdx];
+      if (stackTop < sp.level) {
+        const slots = (sp.slots ??= new Map());
+        if (!slots.has(stackTop)) slots.set(stackTop, prev);
+      }
+    }
+  }
+  stack[stackTop++] = f;
+  st.stackTop = stackTop;
+  if (stackTop >= 8) st.deepFrames = true;
+  if (!st.regex) stack.length = stackTop;
+}
+
+function restoreFrames(st, sp) {
+  const { stack } = st;
+  if (sp.slots) {
+    for (const [idx, prev] of sp.slots) stack[idx] = prev;
+  }
+  const { mutated } = sp;
+  for (let n = mutated.length - 1; n >= 0; n--) {
+    const { frame, depth, group, literalEnd, inClass, spanStart, inAuthority } = mutated[n];
+    frame.depth = depth;
+    frame.group = group;
+    frame.literalEnd = literalEnd;
+    frame.inClass = inClass;
+    frame.spanStart = spanStart;
+    frame.inAuthority = inAuthority;
+    frame.fSig = undefined;
+  }
+  st.stackTop = sp.level;
+  if (st.specStack.length === 0) stack.length = sp.level;
+}
+
+function commitAllSpecs(st) {
+  const { specStack } = st;
+  const outer = specStack[0];
+  if (st.scopes) {
+    const set = (st.confirmedSlashes ??= new Set());
+    set.clear();
+    for (let n = 0; n < specStack.length; n++) {
+      const sp = specStack[n];
+      set.add(sp.start);
+      if (sp.confirmed) for (let m = 0; m < sp.confirmed.length; m++) set.add(sp.confirmed[m]);
+    }
+    st.confirmedUntil = st.i;
+    st.i = outer.start;
+  }
+  specStack.length = 0;
+  st.regex = null;
+  if (st.scopes) {
+    restoreFrames(st, outer);
+    return true;
+  }
+  st.stack.length = st.stackTop;
+  return false;
+}
+
+function commitCurrentSpec(st) {
+  if (st.specStack.length === 1) return commitAllSpecs(st);
+  const sp = st.specStack.pop();
+  const parent = st.specStack[st.specStack.length - 1];
+  st.regex = parent;
+  if (st.scopes) {
+    const conf = (parent.confirmed ??= []);
+    conf.push(sp.start);
+    if (sp.confirmed) for (let n = 0; n < sp.confirmed.length; n++) conf.push(sp.confirmed[n]);
+  }
+  if (sp.skipped > 0) {
+    parent.skipped += sp.skipped;
+    parent.limit = Math.min(st.s.length, parent.limit + sp.skipped);
+  }
+  return false;
+}
+
+function recordGroupDrops(st, level, depth, close, closePos, existing) {
+  const { groupTrail } = st.regex;
+  let g = groupTrail.length;
+  if (g === 0 || groupTrail[g - 2] !== level || groupTrail[g - 1] !== depth) return;
+  const node = existing ?? { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined };
+  const map = (st.groupDrop ??= new Map());
+  while (g > 0 && groupTrail[g - 2] === level && groupTrail[g - 1] === depth) {
+    map.set(groupTrail[g - 3], node);
+    g -= 3;
+  }
+  groupTrail.length = g;
+}
+
+function recordLitDrops(st, level, depth, closePos, existing) {
+  const { litTrail } = st.regex;
+  let l = litTrail.length;
+  if (l === 0 || litTrail[l - 2] !== level || litTrail[l - 1] !== depth) return;
+  const node = existing ?? { closePos, nextPos: closePos + 1, endPos: [closePos + 1], up: [] };
+  const maps = (st.literalDrop ??= new Map());
+  while (l > 0 && litTrail[l - 2] === level && litTrail[l - 1] === depth) {
+    const key = litTrail[l - 4];
+    let map = maps.get(key);
+    if (!map) maps.set(key, (map = new Map()));
+    map.set(litTrail[l - 3], node);
+    l -= 4;
+  }
+  litTrail.length = l;
+}
+
+function recordFrameDrops(st, level, endPos, endAfterLit, existing) {
+  const { frameTrail } = st.regex;
+  let f = frameTrail.length;
+  if (f === 0 || frameTrail[f - 1] !== level) return;
+  const node = existing ?? { endPos, endAfterLit };
+  const maps = (st.frameDrop ??= new Map());
+  while (f > 0 && frameTrail[f - 1] === level) {
+    const sig = frameTrail[f - 3];
+    let map = maps.get(sig);
+    if (!map) maps.set(sig, (map = new Map()));
+    map.set(frameTrail[f - 2], node);
+    f -= 3;
+  }
+  frameTrail.length = f;
+}
+
+function pruneTrailsAbove(st, targetTop) {
+  const { groupTrail, litTrail, frameTrail, slashTrail } = st.regex;
+  let g = groupTrail.length;
+  while (g > 0 && groupTrail[g - 2] > targetTop) g -= 3;
+  groupTrail.length = g;
+  let l = litTrail.length;
+  while (l > 0 && litTrail[l - 2] > targetTop) l -= 4;
+  litTrail.length = l;
+  let f = frameTrail.length;
+  while (f > 0 && frameTrail[f - 1] > targetTop) f -= 3;
+  frameTrail.length = f;
+  let k = slashTrail.length;
+  while (k > 0 && slashTrail[k - 3] > targetTop) k -= 5;
+  slashTrail.length = k;
+}
+
+function pruneLitTrails(st, level, maxDepth) {
+  const { litTrail, slashTrail } = st.regex;
+  let l = litTrail.length;
+  while (l > 0 && (litTrail[l - 2] > level || (litTrail[l - 2] === level && litTrail[l - 1] > maxDepth))) l -= 4;
+  litTrail.length = l;
+  let k = slashTrail.length;
+  while (k > 0 && slashTrail[k - 1] < 0
+      && (slashTrail[k - 3] > level || (slashTrail[k - 3] === level && slashTrail[k - 2] > maxDepth))) {
+    k -= 5;
+  }
+  slashTrail.length = k;
+}
+
+function pruneGroupTrails(st, level, minDepth, inclusive = false) {
+  const { groupTrail, slashTrail } = st.regex;
+  let g = groupTrail.length;
+  while (g > 0 && (groupTrail[g - 2] > level
+      || (groupTrail[g - 2] === level && (inclusive ? groupTrail[g - 1] >= minDepth : groupTrail[g - 1] > minDepth)))) {
+    g -= 3;
+  }
+  groupTrail.length = g;
+  let k = slashTrail.length;
+  while (k > 0 && (slashTrail[k - 3] > level
+      || (slashTrail[k - 3] === level && slashTrail[k - 1] >= 0
+        && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)))) {
+    k -= 5;
+  }
+  slashTrail.length = k;
+}
+
+function retryAsDivision(st, memoize = false) {
+  if (st.innerStack.length > 0) {
+    const inner = st.innerStack.pop();
+    st.retrySteps += Math.max(1, Math.min(st.i, st.regex.limit) - inner.innerStart);
+    pruneTrailsAbove(st, inner.innerLevel);
+    st.stackTop = inner.innerLevel;
+    st.i = inner.innerStart + 1;
+    return;
+  }
+  const sp = st.specStack.pop();
+  st.regex = st.specStack[st.specStack.length - 1] ?? null;
+  const { start, limit, skipped, groupTrail, litTrail, frameTrail, slashTrail } = sp;
+  if (memoize && !st.regex) {
+    if (groupTrail.length) {
+      const map = (st.groupDrop ??= new Map());
+      for (let n = 0; n < groupTrail.length; n += 3) map.set(groupTrail[n], FAIL_DROP);
+    }
+    if (litTrail.length) {
+      const maps = (st.literalDrop ??= new Map());
+      for (let n = 0; n < litTrail.length; n += 4) {
+        const key = litTrail[n];
+        let map = maps.get(key);
+        if (!map) maps.set(key, (map = new Map()));
+        map.set(litTrail[n + 1], FAIL_DROP);
+      }
+    }
+    if (frameTrail.length) {
+      const maps = (st.frameDrop ??= new Map());
+      for (let n = 0; n < frameTrail.length; n += 3) {
+        const sig = frameTrail[n];
+        let map = maps.get(sig);
+        if (!map) maps.set(sig, (map = new Map()));
+        map.set(frameTrail[n + 1], FAIL_DROP);
+      }
+    }
+    for (let n = 0; n < slashTrail.length; n += 5) {
+      const key = slashTrail[n + 1];
+      (st.failedSlash ??= new Map()).set(slashTrail[n], slashTrail[n + 4] >= 0 ? -key : key);
+    }
+  }
+  st.retrySteps += Math.max(1, Math.min(st.i, limit) - start - skipped);
+  restoreFrames(st, sp);
+  if (!st.regex) st.stack[st.stackTop - 1].tokens?.push({ kind: '/', start, end: start + 1 });
+  // Resume after this slash. Later command slashes may still open regexes.
+  st.i = start + 1;
+}
+
+function checkLiteralMemo(st, lit) {
+  if (!st.regex || st.comment || lit.expression || lit.isCandidate || lit.slashMemo) return false;
+  const key = litKey(lit);
+  const depth = lit.depth ?? 1;
+  const map = st.literalDrop?.get(key);
+  let node = map?.get(st.i);
+  if (!node) {
+    st.regex.litTrail.push(key, st.i, st.stackTop, depth);
+    return false;
+  }
+  if (node.fail) {
+    retryAsDivision(st, st.specStack.length === 1);
+    return true;
+  }
+  recordLitDrops(st, st.stackTop, depth, node.closePos, node);
+  const startPos = st.i;
+  let hops = 0;
+  if (lit.open) {
+    while (node && !node.fail && lit.depth > 1) {
+      let k = 0;
+      while ((1 << (k + 1)) <= lit.depth - 1 && ensureLitLift(map, node, k + 1)) k++;
+      touchFrame(st, lit, st.stackTop - 1);
+      lit.depth -= 1 << k;
+      st.i = node.endPos[k];
+      hops++;
+      pruneLitTrails(st, st.stackTop, lit.depth);
+      node = (node.up[k] ??= map.get(st.i));
+    }
+    if (node?.fail) {
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      retryAsDivision(st, st.specStack.length === 1);
+      return true;
+    }
+  }
+  if (node && !node.fail && (!lit.open || lit.depth === 1)) {
+    if (lit.slash && lit.inClass) {
+      touchFrame(st, lit, st.stackTop - 1);
+      lit.inClass = false;
+    }
+    if (node.closePos > startPos) advanceBudget(st, node.closePos - startPos, hops + 1);
+    st.i = node.closePos;
+    return true;
+  }
+  if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+  st.regex.litTrail.push(key, st.i, st.stackTop, lit.depth ?? 1);
+  return true;
+}
+
+function checkGroupMemo(st, frame, afterLit) {
+  if (!st.regex || st.comment || (!frame.group && frame === st.root)) return false;
+  const gDepth = frame.group?.depth ?? 0;
+  const key = st.i * 2 + (afterLit ? 1 : 0);
+  let cur = st.groupDrop?.get(key);
+  if (!cur) {
+    const { groupTrail } = st.regex;
+    if (groupTrail[groupTrail.length - 3] !== key || groupTrail[groupTrail.length - 2] !== st.stackTop) {
+      groupTrail.push(key, st.stackTop, gDepth);
+    }
+    return false;
+  }
+  if (cur.fail) {
+    retryAsDivision(st, st.specStack.length === 1);
+    return true;
+  }
+  recordGroupDrops(st, st.stackTop, gDepth, cur.close, cur.closePos, cur);
+  const startPos = st.i;
+  let hops = 0;
+  while (cur) {
+    if (cur.fail) {
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      retryAsDivision(st, st.specStack.length === 1);
+      return true;
+    }
+    if (!frame.group) {
+      if (cur.close === '}' && frame.depth === 1) {
+        if (cur.closePos > startPos) advanceBudget(st, cur.closePos - startPos, hops + 1);
+        st.i = cur.closePos;
+        return true;
+      }
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      pruneGroupTrails(st, st.stackTop, 0, true);
+      retryAsDivision(st, st.specStack.length === 1);
+      return true;
+    }
+    if (cur.code !== frame.group.code) {
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      pruneGroupTrails(st, st.stackTop, frame.group.depth, true);
+      retryAsDivision(st, st.specStack.length === 1);
+      return true;
+    }
+    let k = 0;
+    while (ensureDropLift(st, cur, k + 1) && ensureGroupLift(st, frame.group, k + 1) && cur.sig[k + 1] === frame.group.sig[k + 1]) {
+      k++;
+    }
+    ensureDropLift(st, cur, 0);
+    ensureGroupLift(st, frame.group, 0);
+    const oldBraces = frame.group.braces;
+    const nextGroup = frame.group.up[k];
+    touchFrame(st, frame, st.stackTop - 1);
+    if (frame !== st.root) frame.depth -= oldBraces - (nextGroup?.braces ?? 0);
+    frame.group = nextGroup;
+    st.i = cur.endPos[k];
+    hops++;
+    pruneGroupTrails(st, st.stackTop, frame.group?.depth ?? 0, false);
+    if (!frame.group && frame === st.root) {
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      return true;
+    }
+    cur = dropNext(st, cur, k);
+  }
+  if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+  if (frame.group || frame !== st.root) {
+    st.regex.groupTrail.push(st.i * 2, st.stackTop, frame.group?.depth ?? 0);
+  }
+  return true;
+}
+
+function checkFrameMemo(st, afterLit) {
+  if (!st.deepFrames || !st.regex || st.comment || st.stackTop <= 1) return false;
+  let floor = 1;
+  if (st.innerStack.length > 0) floor = st.innerStack[st.innerStack.length - 1].innerLevel + 1;
+  const { specStack, stack } = st;
+  for (let sIdx = 0; sIdx < specStack.length; sIdx++) {
+    const sp = specStack[sIdx];
+    if (st.stackTop > sp.level && stack[sp.level] === sp.literal && sp.level + 1 > floor) floor = sp.level + 1;
+  }
+  if (st.stackTop <= floor) return false;
+  const top = stack[st.stackTop - 1];
+  if (top.isCandidate || top.slashMemo) return false;
+  const sig0 = ensureFrameSig(st, st.stackTop - 1, 0);
+  let curAfterLit = Boolean(top.expression && afterLit);
+  let stateKey = st.i * 2 + (curAfterLit ? 1 : 0);
+  let node = st.frameDrop?.get(sig0)?.get(stateKey);
+  if (!node) {
+    const { frameTrail } = st.regex;
+    if (frameTrail[frameTrail.length - 3] !== sig0
+        || frameTrail[frameTrail.length - 2] !== stateKey
+        || frameTrail[frameTrail.length - 1] !== st.stackTop) {
+      frameTrail.push(sig0, stateKey, st.stackTop);
+    }
+    return false;
+  }
+  if (node.fail) {
+    retryAsDivision(st, specStack.length === 1);
+    return true;
+  }
+  recordFrameDrops(st, st.stackTop, node.endPos, node.endAfterLit, node);
+  const startPos = st.i;
+  let hops = 0;
+  while (st.stackTop > floor) {
+    const idx = st.stackTop - 1;
+    const f = stack[idx];
+    if (f.isCandidate || f.slashMemo) break;
+    const fSig0 = ensureFrameSig(st, idx, 0);
+    stateKey = st.i * 2 + (f.expression && curAfterLit ? 1 : 0);
+    node = st.frameDrop?.get(fSig0)?.get(stateKey);
+    if (!node) {
+      st.regex.frameTrail.push(fSig0, stateKey, st.stackTop);
+      break;
+    }
+    if (node.fail) {
+      if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+      retryAsDivision(st, specStack.length === 1);
+      return true;
+    }
+    let k = 0;
+    while (st.stackTop - (1 << (k + 1)) >= floor) {
+      const lifted = lookupFrameLift(st, idx, k + 1, stateKey);
+      if (!lifted) break;
+      if (lifted.fail) {
+        if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+        retryAsDivision(st, specStack.length === 1);
+        return true;
+      }
+      node = lifted;
+      k++;
+    }
+    st.stackTop -= 1 << k;
+    pruneTrailsAbove(st, st.stackTop);
+    st.i = node.endPos;
+    curAfterLit = node.endAfterLit;
+    const parent = stack[st.stackTop - 1];
+    saveFrame(st, parent, st.stackTop - 1);
+    if (curAfterLit) parent.literalEnd = st.i;
+    else parent.spanStart = st.i;
+    hops++;
+  }
+  if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
+  const landed = stack[st.stackTop - 1];
+  if (landed.expression) checkGroupMemo(st, landed, curAfterLit);
+  else checkLiteralMemo(st, landed);
+  return true;
+}
+
+function makeLiteral(start, open, close, interpolate, flags, slash, token) {
+  return { at: start, open, close, depth: 1, interpolate, flags, slash, token };
+}
+
+function closeFrame(st, frame, candidate, hasAt) {
+  const { s, stack, root, specStack, innerStack, scopes } = st;
+  let i = st.i;
+  const c = s[i];
+  if (st.regex && frame.expression && frame.group) {
+    if (!st.comment) recordGroupDrops(st, st.stackTop, frame.group.depth, c, i);
+    pruneGroupTrails(st, st.stackTop, frame.group.depth, true);
+    retryAsDivision(st, specStack.length === 1);
+    return;
+  }
+  const poppedLevel = st.stackTop;
+  const bodyEnd = i;
+  if (st.regex && !st.comment) {
+    if (frame.expression) recordGroupDrops(st, poppedLevel, 0, c, i);
+    else if (!frame.isCandidate) recordLitDrops(st, poppedLevel, 1, i);
+  }
+  st.stackTop--;
+  if (!st.regex) stack.length = st.stackTop;
+  if (st.regex) {
+    const { groupTrail, litTrail, slashTrail } = st.regex;
+    let g = groupTrail.length;
+    while (g > 0 && groupTrail[g - 2] > st.stackTop) g -= 3;
+    groupTrail.length = g;
+    let l = litTrail.length;
+    while (l > 0 && litTrail[l - 2] > st.stackTop) l -= 4;
+    litTrail.length = l;
+    let k = slashTrail.length;
+    while (k > 0 && slashTrail[k - 3] > st.stackTop) k -= 5;
+    if (k < slashTrail.length) {
+      let keep = k;
+      const parentFrame = stack[st.stackTop - 1];
+      if (!frame.expression && (parentFrame.group || parentFrame !== root)) {
+        const pDepth = parentFrame.group?.depth ?? 0;
+        for (let n = k; n < slashTrail.length; n += 5) {
+          if (slashTrail[n + 4] < 0 && slashTrail[n + 2] === st.stackTop + 1 && slashTrail[n + 3] === 1) {
+            slashTrail[keep] = slashTrail[n];
+            slashTrail[keep + 1] = slashTrail[n + 1];
+            slashTrail[keep + 2] = st.stackTop;
+            slashTrail[keep + 3] = 1;
+            slashTrail[keep + 4] = pDepth;
+            keep += 5;
+          }
+        }
+      }
+      slashTrail.length = keep;
+    }
+    if (frame.slashMemo && frame.afterBrace && !frame.isCandidate) {
+      slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, -1);
+    }
+  }
+  if (!st.regex && frame.token) frame.token.bodyEnd = i;
+  i++;
+  const limit = st.regex ? st.regex.limit : s.length;
+  if (frame.flags) {
+    const flag = frame.command ? REGEX_FLAG : /[a-z]/i;
+    while (i < limit && flag.test(s[i])) i++;
+  }
+  st.i = i;
+  if (!st.regex && frame.token) frame.token.end = i;
+  if (frame === candidate) {
+    const followerEnd = followsRegex(s, i, st.regex.limit);
+    if (followerEnd < 0) {
+      st.i = -followerEnd;
+      retryAsDivision(st);
+      return;
+    }
+    if (frame.afterBrace) {
+      if (st.regex.probe) {
+        retryAsDivision(st);
+        return;
+      }
+      if (frame.inAuthority && frame.closeBracePos !== undefined) {
+        const postBrace = s.slice(frame.closeBracePos + 1, bodyEnd);
+        const stop = frame.inAuthority === 1 ? /[?#]/ : /[ "'`<>?#]/;
+        const stopAt = postBrace.search(stop);
+        if ((stopAt < 0 ? postBrace : postBrace.slice(0, stopAt)).includes('@')) {
+          retryAsDivision(st);
+          return;
+        }
+      }
+      // A URL or other path can look like regex flags followed by a method or
+      // subtraction. When that suffix runs into the original quote, use division.
+      const sc = frame.stringClose;
+      if (sc === '"' || sc === "'" || sc === '`') {
+        PATH_SUFFIX.lastIndex = i;
+        if (PATH_SUFFIX.test(s) && PATH_SUFFIX.lastIndex <= st.regex.limit && s[PATH_SUFFIX.lastIndex - 1] === sc) {
+          retryAsDivision(st);
+          return;
+        }
+      }
+    }
+  }
+  if (st.regex && st.deepFrames && !st.comment && !frame.isCandidate && !frame.slashMemo) {
+    recordFrameDrops(st, poppedLevel, i, !frame.expression);
+  }
+  if (st.regex) {
+    if (st.deepFrames) {
+      const { frameTrail } = st.regex;
+      let f = frameTrail.length;
+      while (f > 0 && frameTrail[f - 1] > st.stackTop) f -= 3;
+      frameTrail.length = f;
+    }
+    // A slash that crossed the interpolation brace may belong to outer literal text.
+    // Keep its checkpoint until every enclosing frame has closed.
+    if (frame === candidate) {
+      if (innerStack.length > 0) {
+        innerStack.pop();
+        const enclosingLit = frame.enclosingLit;
+        const samePairedParent = Boolean(
+          enclosingLit && enclosingLit === st.regex.enclosingLit && enclosingLit.open && enclosingLit.depth > 1,
+        );
+        if (frame.afterBrace && !st.regex.probe && specStack.length < 2 && st.regex.innerSpecs < 2
+            && !samePairedParent && (root.group?.depth ?? 0) <= st.regex.rootGroupDepth) {
+          st.regex.innerSpecs++;
+          const sp = {
+            id: st.nextSpecId++,
+            literal: frame,
+            start: frame.innerStart,
+            level: frame.innerLevel,
+            mutated: [],
+            slots: undefined,
+            limit: st.regex.limit,
+            skipped: 0,
+            groupTrail: [],
+            litTrail: [],
+            frameTrail: [],
+            slashTrail: [],
+            confirmed: undefined,
+            innerSpecs: 0,
+            enclosingLit,
+            rootGroupDepth: root.group?.depth ?? 0,
+            probe: false,
+          };
+          specStack.push(sp);
+          st.regex = sp;
+        } else {
+          if (scopes) (st.regex.confirmed ??= []).push(frame.innerStart);
+          if (frame.slashMemo && frame.afterBrace) {
+            st.regex.slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, -1);
+          }
+        }
+      } else if (!frame.afterBrace) {
+        if (commitCurrentSpec(st)) return;
+      }
+    }
+  }
+  const parent = stack[st.stackTop - 1];
+  if (frame.expression) {
+    if (!st.regex && parent.token) parent.token.bodyStart = i;
+    if (hasAt) {
+      if (st.regex) saveFrame(st, parent, st.stackTop - 1);
+      parent.spanStart = i;
+    }
+    if (st.regex && (checkFrameMemo(st, false) || checkLiteralMemo(st, parent))) return;
+  } else {
+    if (st.regex) saveFrame(st, parent, st.stackTop - 1);
+    parent.literalEnd = i;
+    if (st.regex && (checkFrameMemo(st, true) || checkGroupMemo(st, parent, true))) return;
+  }
+}
+
+function openSlash(st, frame, context, lastSlash) {
+  const { s, stack, root, specStack, innerStack } = st;
+  const i = st.i;
+  if (context === 'command') {
+    if (i < st.confirmedUntil) {
+      if (!st.confirmedSlashes?.has(i)) {
+        if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+        st.i = i + 1;
+        return;
+      }
+    } else if (i >= lastSlash) {
+      if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+      st.i = i + 1;
+      return;
+    }
+  }
+  const speculative = context === 'command' && i >= st.confirmedUntil;
+  if (speculative && st.failedSlash && frame !== root && frame.depth === 1 && !frame.group) {
+    const memo = st.failedSlash.get(i);
+    const parent = memo !== undefined && stack[st.stackTop - 2];
+    if (parent && !parent.expression) {
+      const key = litKey(parent);
+      const grand = stack[st.stackTop - 3];
+      if (memo === key || (memo === -key && (parent.depth ?? 1) === 1 && grand && (grand.group || grand !== root))) {
+        if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+        st.i = i + 1;
+        return;
+      }
+    }
+  }
+  REGEX_PREFIX_END.lastIndex = i + 1;
+  if (speculative && REGEX_PREFIX_END.test(s)) {
+    const end = REGEX_PREFIX_END.lastIndex;
+    // Reject an unclosable class or plain outer text followed by its delimiter.
+    let division = s[end - 1] === '[' && end > (st.lastClassEnd ??= s.lastIndexOf(']'));
+    const { stringClose } = frame;
+    if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
+      LITERAL_TEXT.lastIndex = end;
+      const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
+      division = s[afterText] === stringClose;
+    }
+    if (division) {
+      if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+      st.i = i + 1;
+      return;
+    }
+  }
+  let literal;
+  if (speculative) {
+    const { depth, stringClose, inAuthority } = frame;
+    const parent = st.stackTop > 1 ? stack[st.stackTop - 2] : undefined;
+    const enclosingLit = parent && !parent.expression ? parent : undefined;
+    const slashMemo = Boolean(
+      st.regex && !st.comment && frame !== root && frame.depth === 1 && !frame.group && enclosingLit && !enclosingLit.isCandidate,
+    );
+    literal = {
+      at: i,
+      open: undefined,
+      close: '/',
+      depth: 1,
+      interpolate: true,
+      flags: true,
+      slash: true,
+      command: true,
+      isCandidate: true,
+      stringClose,
+      bracesLeft: stringClose ? depth : 0,
+      inAuthority: stringClose ? inAuthority : 0,
+      innerStart: i,
+      innerLevel: st.stackTop,
+      enclosingLit,
+      slashMemo,
+      slashPos: slashMemo ? i : 0,
+      slashKey: slashMemo ? litKey(enclosingLit) : 0,
+      slashLevel: slashMemo ? st.stackTop - 1 : 0,
+      slashDepth: slashMemo ? (enclosingLit.depth ?? 1) : 0,
+      token: undefined,
+    };
+    if (!st.regex) {
+      const probe = st.retrySteps >= st.retryBudget;
+      const limit = probe
+        ? Math.min(s.length, i + 64)
+        : Math.min(s.length, i + st.retryBudget - st.retrySteps);
+      const sp = {
+        id: st.nextSpecId++,
+        literal,
+        start: i,
+        level: st.stackTop,
+        mutated: [],
+        slots: undefined,
+        limit,
+        skipped: 0,
+        groupTrail: [],
+        litTrail: [],
+        frameTrail: [],
+        slashTrail: [],
+        confirmed: undefined,
+        innerSpecs: 0,
+        enclosingLit,
+        rootGroupDepth: root.group?.depth ?? 0,
+        probe,
+      };
+      specStack.push(sp);
+      st.regex = sp;
+    } else {
+      innerStack.push(literal);
+    }
+  } else {
+    const token = !st.regex && frame.tokens ? { kind: 'regex', start: i, end: s.length, bodyStart: i + 1 } : undefined;
+    if (token) frame.tokens.push(token);
+    literal = makeLiteral(i, undefined, '/', true, true, true, token);
+    if (context === 'command') literal.command = true;
+  }
+  pushFrame(st, literal);
+  st.i = i + 1;
+}
+
 // Scan Ruby and each interpolation with the same literal rules. Record each literal as one token in
 // its parent expression so redaction can jump over it even when it contains an arbitrarily deep expression.
 function scanRuby(s, scopes) {
-  const root = { expression: true, depth: 1, tokens: scopes && [] };
+  const root = { expression: true, depth: 1, tokens: scopes && [], group: undefined, literalEnd: undefined, fSig: undefined, saved0: 0, saved1: 0 };
   if (scopes) scopes.push(root.tokens);
-  const stack = [root];
   const lastSlash = s.lastIndexOf('/');
-  let regex = null;
-  const retryBudget = Math.max(s.length * 4, 2048);
-  let retrySteps = 0;
-  let lastClassEnd;
-  let comment = false;
-  let groupDrop;
-  let literalDrop;
-  let failedSlash;
-  let nextPairId = 4;
-  let pairIds;
-  let confirmedUntil = 0;
-  let i = 0;
-  const pairId = (a, b) => {
-    const k = a * 67108864 + b;
-    let id = (pairIds ??= new Map()).get(k);
-    if (id === undefined) pairIds.set(k, (id = nextPairId++));
-    return id;
+  const hasAt = s.includes('@');
+  const st = {
+    s,
+    scopes,
+    root,
+    stack: [root],
+    stackTop: 1,
+    deepFrames: false,
+    specStack: [],
+    innerStack: [],
+    regex: null,
+    nextSpecId: 1,
+    retryBudget: Math.max(s.length * 8, 8192),
+    retrySteps: 0,
+    lastClassEnd: undefined,
+    comment: false,
+    groupDrop: undefined,
+    literalDrop: undefined,
+    frameDrop: undefined,
+    failedSlash: undefined,
+    nextPairId: 4,
+    pairIds: undefined,
+    nextFrameId: 1,
+    frameCodeIds: undefined,
+    liftPairIds: undefined,
+    confirmedUntil: 0,
+    confirmedSlashes: undefined,
+    i: 0,
   };
-  const ensureGroupLift = (node, k) => {
-    if (node.depth < (1 << k)) return false;
-    if (!node.up) {
-      node.up = [node.parent];
-      node.sig = [node.code];
-    }
-    if (node.sig.length > k) return true;
-    ensureGroupLift(node, k - 1);
-    const mid = node.up[k - 1];
-    ensureGroupLift(mid, k - 1);
-    node.up[k] = mid.up[k - 1];
-    node.sig[k] = pairId(node.sig[k - 1], mid.sig[k - 1]);
-    return true;
-  };
-  const dropNext = (node, k) => (node.up[k] ??= groupDrop?.get(node.endPos[k] * 2));
-  const ensureDropLift = (node, k) => {
-    if (node.fail) return false;
-    if (!node.sig) {
-      node.sig = [node.code];
-      node.endPos = [node.nextPos];
-      node.up = [];
-    }
-    if (k === 0) return true;
-    if (node.sig.length > k) return true;
-    if (!ensureDropLift(node, k - 1)) return false;
-    const mid = dropNext(node, k - 1);
-    if (!mid || mid.fail || !ensureDropLift(mid, k - 1)) return false;
-    node.sig[k] = pairId(node.sig[k - 1], mid.sig[k - 1]);
-    node.endPos[k] = mid.endPos[k - 1];
-    node.up[k] = dropNext(mid, k - 1);
-    return true;
-  };
-  const ensureLitLift = (map, node, k) => {
-    if (node.fail) return false;
-    if (k === 0) return true;
-    if (node.endPos.length > k) return true;
-    if (!ensureLitLift(map, node, k - 1)) return false;
-    const mid = (node.up[k - 1] ??= map.get(node.endPos[k - 1]));
-    if (!mid || mid.fail || !ensureLitLift(map, mid, k - 1)) return false;
-    node.endPos[k] = mid.endPos[k - 1];
-    node.up[k] = (mid.up[k - 1] ??= map.get(mid.endPos[k - 1]));
-    return true;
-  };
-  const advanceBudget = (span, hops) => {
-    const saved = span - hops;
-    if (saved > 0) {
-      regex.skipped += saved;
-      regex.limit = Math.min(s.length, regex.limit + saved);
-    }
-  };
-  const pushLiteral = (frame, start, kind, literal) => {
-    literal.at = start;
-    if (!regex && frame.tokens) {
-      literal.token = { kind, start, end: s.length, bodyStart: (literal.start ?? start) + 1 };
-      frame.tokens.push(literal.token);
-    }
-    stack.push(literal);
-  };
-  const checkpoint = (frame) => ({ frame, depth: frame.depth, group: frame.group, literalEnd: frame.literalEnd, inClass: frame.inClass });
-  const restoreFrames = () => {
-    const { level, frames } = regex;
-    stack.length = level - frames.length;
-    for (let n = frames.length - 1; n >= 0; n--) {
-      const { frame, depth, group, literalEnd, inClass } = frames[n];
-      frame.depth = depth;
-      frame.group = group;
-      frame.literalEnd = literalEnd;
-      frame.inClass = inClass;
-      stack.push(frame);
-    }
-  };
-  const commitSpeculation = () => {
-    const { start } = regex;
-    if (scopes) {
-      confirmedUntil = i;
-      i = start;
-      restoreFrames();
-    }
-    regex = null;
-    return Boolean(scopes);
-  };
-  const recordGroupDrops = (level, depth, close, closePos, existing) => {
-    const { groupTrail } = regex;
-    let g = groupTrail.length;
-    if (g === 0 || groupTrail[g - 2] !== level || groupTrail[g - 1] !== depth) return;
-    const node = existing ?? { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined };
-    const map = (groupDrop ??= new Map());
-    while (g > 0 && groupTrail[g - 2] === level && groupTrail[g - 1] === depth) {
-      map.set(groupTrail[g - 3], node);
-      g -= 3;
-    }
-    groupTrail.length = g;
-  };
-  const recordLitDrops = (level, depth, closePos, existing) => {
-    const { litTrail } = regex;
-    let l = litTrail.length;
-    if (l === 0 || litTrail[l - 2] !== level || litTrail[l - 1] !== depth) return;
-    const node = existing ?? { closePos, nextPos: closePos + 1, endPos: [closePos + 1], up: [] };
-    const maps = (literalDrop ??= new Map());
-    while (l > 0 && litTrail[l - 2] === level && litTrail[l - 1] === depth) {
-      const key = litTrail[l - 4];
-      let map = maps.get(key);
-      if (!map) maps.set(key, (map = new Map()));
-      map.set(litTrail[l - 3], node);
-      l -= 4;
-    }
-    litTrail.length = l;
-  };
-  const pruneLitTrails = (level, maxDepth) => {
-    const { litTrail, slashTrail } = regex;
-    let l = litTrail.length;
-    while (l > 0 && (litTrail[l - 2] > level || (litTrail[l - 2] === level && litTrail[l - 1] > maxDepth))) l -= 4;
-    litTrail.length = l;
-    let k = slashTrail.length;
-    while (k > 0 && slashTrail[k - 1] < 0
-        && (slashTrail[k - 3] > level || (slashTrail[k - 3] === level && slashTrail[k - 2] > maxDepth))) {
-      k -= 5;
-    }
-    slashTrail.length = k;
-  };
-  const pruneGroupTrails = (level, minDepth, inclusive = false) => {
-    const { groupTrail, slashTrail } = regex;
-    let g = groupTrail.length;
-    while (g > 0 && (groupTrail[g - 2] > level
-        || (groupTrail[g - 2] === level && (inclusive ? groupTrail[g - 1] >= minDepth : groupTrail[g - 1] > minDepth)))) {
-      g -= 3;
-    }
-    groupTrail.length = g;
-    let k = slashTrail.length;
-    while (k > 0 && (slashTrail[k - 3] > level
-        || (slashTrail[k - 3] === level && slashTrail[k - 1] >= 0
-          && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)))) {
-      k -= 5;
-    }
-    slashTrail.length = k;
-  };
-  const retryAsDivision = (memoize = false) => {
-    const { start, limit, skipped, groupTrail, litTrail, slashTrail } = regex;
-    if (memoize) {
-      if (groupTrail.length) {
-        const map = (groupDrop ??= new Map());
-        for (let n = 0; n < groupTrail.length; n += 3) map.set(groupTrail[n], FAIL_DROP);
-      }
-      if (litTrail.length) {
-        const maps = (literalDrop ??= new Map());
-        for (let n = 0; n < litTrail.length; n += 4) {
-          const key = litTrail[n];
-          let map = maps.get(key);
-          if (!map) maps.set(key, (map = new Map()));
-          map.set(litTrail[n + 1], FAIL_DROP);
-        }
-      }
-      for (let n = 0; n < slashTrail.length; n += 5) {
-        const key = slashTrail[n + 1];
-        (failedSlash ??= new Map()).set(slashTrail[n], slashTrail[n + 4] >= 0 ? -key : key);
-      }
-    }
-    // Only one slash is speculative at a time. Charge the real replay work to the line's budget
-    // and restore just the existing frames it reached.
-    retrySteps += Math.max(1, Math.min(i, limit) - start - skipped);
-    restoreFrames();
-    stack.at(-1).tokens?.push({ kind: '/', start, end: start + 1 });
-    // Resume after this slash. Later command slashes may still open regexes.
-    i = start + 1;
-    regex = null;
-  };
-  const checkLiteralMemo = (lit) => {
-    if (!regex || comment || lit.expression || lit === regex.literal || lit.slashMemo) return false;
-    const key = litKey(lit);
-    const depth = lit.depth ?? 1;
-    const map = literalDrop?.get(key);
-    let node = map?.get(i);
-    if (!node) {
-      regex.litTrail.push(key, i, stack.length, depth);
-      return false;
-    }
-    if (node.fail) {
-      retryAsDivision(true);
-      return true;
-    }
-    recordLitDrops(stack.length, depth, node.closePos, node);
-    const startPos = i;
-    let hops = 0;
-    if (lit.open) {
-      while (node && !node.fail && lit.depth > 1) {
-        let k = 0;
-        while ((1 << (k + 1)) <= lit.depth - 1 && ensureLitLift(map, node, k + 1)) k++;
-        lit.depth -= 1 << k;
-        i = node.endPos[k];
-        hops++;
-        pruneLitTrails(stack.length, lit.depth);
-        node = (node.up[k] ??= map.get(i));
-      }
-      if (node?.fail) {
-        if (i > startPos) advanceBudget(i - startPos, hops);
-        retryAsDivision(true);
-        return true;
-      }
-    }
-    if (node && !node.fail && (!lit.open || lit.depth === 1)) {
-      if (lit.slash) lit.inClass = false;
-      if (node.closePos > startPos) advanceBudget(node.closePos - startPos, hops + 1);
-      i = node.closePos;
-      return true;
-    }
-    if (i > startPos) advanceBudget(i - startPos, hops);
-    regex.litTrail.push(key, i, stack.length, lit.depth ?? 1);
-    return true;
-  };
-  const checkGroupMemo = (frame, afterLit) => {
-    if (!regex || comment || (!frame.group && frame === root)) return false;
-    const gDepth = frame.group?.depth ?? 0;
-    const key = i * 2 + (afterLit ? 1 : 0);
-    let cur = groupDrop?.get(key);
-    if (!cur) {
-      const { groupTrail } = regex;
-      if (groupTrail[groupTrail.length - 3] !== key || groupTrail[groupTrail.length - 2] !== stack.length) {
-        groupTrail.push(key, stack.length, gDepth);
-      }
-      return false;
-    }
-    if (cur.fail) {
-      retryAsDivision(true);
-      return true;
-    }
-    recordGroupDrops(stack.length, gDepth, cur.close, cur.closePos, cur);
-    const startPos = i;
-    let hops = 0;
-    while (cur) {
-      if (cur.fail) {
-        if (i > startPos) advanceBudget(i - startPos, hops);
-        retryAsDivision(true);
-        return true;
-      }
-      if (!frame.group) {
-        if (cur.close === '}' && frame.depth === 1) {
-          if (cur.closePos > startPos) advanceBudget(cur.closePos - startPos, hops + 1);
-          i = cur.closePos;
-          return true;
-        }
-        if (i > startPos) advanceBudget(i - startPos, hops);
-        pruneGroupTrails(stack.length, 0, true);
-        retryAsDivision(true);
-        return true;
-      }
-      if (cur.code !== frame.group.code) {
-        if (i > startPos) advanceBudget(i - startPos, hops);
-        pruneGroupTrails(stack.length, frame.group.depth, true);
-        retryAsDivision(true);
-        return true;
-      }
-      let k = 0;
-      while (ensureDropLift(cur, k + 1) && ensureGroupLift(frame.group, k + 1) && cur.sig[k + 1] === frame.group.sig[k + 1]) {
-        k++;
-      }
-      ensureDropLift(cur, 0);
-      ensureGroupLift(frame.group, 0);
-      const oldBraces = frame.group.braces;
-      const nextGroup = frame.group.up[k];
-      if (frame !== root) frame.depth -= oldBraces - (nextGroup?.braces ?? 0);
-      frame.group = nextGroup;
-      i = cur.endPos[k];
-      hops++;
-      pruneGroupTrails(stack.length, frame.group?.depth ?? 0, false);
-      if (!frame.group && frame === root) {
-        if (i > startPos) advanceBudget(i - startPos, hops);
-        return true;
-      }
-      cur = dropNext(cur, k);
-    }
-    if (i > startPos) advanceBudget(i - startPos, hops);
-    if (frame.group || frame !== root) {
-      regex.groupTrail.push(i * 2, stack.length, frame.group?.depth ?? 0);
-    }
-    return true;
-  };
-  while (i < s.length || regex) {
+  const { stack, specStack, innerStack } = st;
+  while (st.i < s.length || st.regex) {
+    const i = st.i;
     const c = s[i];
     // Reaching the root is provisional until the surrounding groups and any
     // trailing quotes in this statement also balance.
-    if (regex && stack.length === 1 && !root.group && (c === ';' || c === '#' || c === undefined)) {
-      if (commitSpeculation()) continue;
+    if (st.regex && st.stackTop === 1 && !root.group && (c === ';' || c === '#' || c === undefined)) {
+      if (commitAllSpecs(st)) continue;
     }
-    if (regex && i >= regex.limit) {
-      retryAsDivision(i === s.length);
+    if (st.regex && i >= st.regex.limit) {
+      retryAsDivision(st, i === s.length && specStack.length === 1);
       continue;
     }
     if (i === s.length) break;
-    const frame = stack[stack.length - 1];
-    const candidate = regex?.literal;
+    const frame = stack[st.stackTop - 1];
+    const candidate = innerStack.length > 0 ? innerStack[innerStack.length - 1] : st.regex?.literal;
     let literal;
     let context;
     if (c === '\\') {
       const end = Math.min(i + 2, s.length);
-      if (!regex) frame.tokens?.push({ kind: 'escape', start: i, end });
-      i = end;
+      if (!st.regex) frame.tokens?.push({ kind: 'escape', start: i, end });
+      st.i = end;
     } else if (frame.slash && c === '[') {
-      frame.inClass = true;
-      i++;
+      if (!frame.inClass) {
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
+        frame.inClass = true;
+      }
+      st.i = i + 1;
     } else if (frame.slash && c === ']') {
-      frame.inClass = false;
-      i++;
+      if (frame.inClass) {
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
+        frame.inClass = false;
+      }
+      st.i = i + 1;
     } else if (c === frame.close && !frame.inClass && (!frame.open || frame.depth === 1)) {
-      if (regex && frame.expression && frame.group) {
-        if (!comment) recordGroupDrops(stack.length, frame.group.depth, c, i);
-        pruneGroupTrails(stack.length, frame.group.depth, true);
-        retryAsDivision(true);
-        continue;
-      }
-      if (regex && !comment) {
-        if (frame.expression) recordGroupDrops(stack.length, 0, c, i);
-        else if (frame !== candidate) recordLitDrops(stack.length, 1, i);
-      }
-      if (frame.open) frame.depth = 0;
-      stack.pop();
-      if (regex) {
-        const { groupTrail, litTrail, slashTrail } = regex;
-        let g = groupTrail.length;
-        while (g > 0 && groupTrail[g - 2] > stack.length) g -= 3;
-        groupTrail.length = g;
-        let l = litTrail.length;
-        while (l > 0 && litTrail[l - 2] > stack.length) l -= 4;
-        litTrail.length = l;
-        let k = slashTrail.length;
-        while (k > 0 && slashTrail[k - 3] > stack.length) k -= 5;
-        if (k < slashTrail.length) {
-          let keep = k;
-          const parentFrame = stack.at(-1);
-          if (!frame.expression && (parentFrame.group || parentFrame !== root)) {
-            const pDepth = parentFrame.group?.depth ?? 0;
-            for (let n = k; n < slashTrail.length; n += 5) {
-              if (slashTrail[n + 4] < 0 && slashTrail[n + 2] === stack.length + 1 && slashTrail[n + 3] === 1) {
-                slashTrail[keep] = slashTrail[n];
-                slashTrail[keep + 1] = slashTrail[n + 1];
-                slashTrail[keep + 2] = stack.length;
-                slashTrail[keep + 3] = 1;
-                slashTrail[keep + 4] = pDepth;
-                keep += 5;
-              }
-            }
-          }
-          slashTrail.length = keep;
-        }
-        if (frame.slashMemo && frame.afterBrace) {
-          slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, -1);
-        }
-      }
-      if (!regex && frame.token) frame.token.bodyEnd = i;
-      i++;
-      const limit = regex ? regex.limit : s.length;
-      if (frame.flags) {
-        const flag = frame === candidate ? REGEX_FLAG : /[a-z]/i;
-        while (i < limit && flag.test(s[i])) i++;
-      }
-      if (!regex && frame.token) frame.token.end = i;
-      if (frame === candidate) {
-        const followerEnd = followsRegex(s, i, regex.limit);
-        if (followerEnd < 0) {
-          i = -followerEnd;
-          retryAsDivision();
-          continue;
-        }
-        // A URL or other path can look like regex flags followed by a method or
-        // subtraction. When that suffix runs into the original quote, use division.
-        PATH_SUFFIX.lastIndex = i;
-        if (frame.afterBrace && /["'`]/.test(frame.stringClose) && PATH_SUFFIX.test(s)
-            && PATH_SUFFIX.lastIndex <= regex.limit && s[PATH_SUFFIX.lastIndex - 1] === frame.stringClose) {
-          retryAsDivision();
-          continue;
-        }
-      }
-      if (regex) {
-        // A slash that crossed the interpolation brace may belong to outer literal text.
-        // Keep its checkpoint until every enclosing frame has closed.
-        if (frame === candidate && !frame.afterBrace) {
-          if (commitSpeculation()) continue;
-        } else if (stack.length === regex.level - regex.frames.length) {
-          regex.frames.push(checkpoint(stack.at(-1)));
-        }
-      }
-      const parent = stack.at(-1);
-      if (frame.expression) {
-        if (!regex && parent.token) parent.token.bodyStart = i;
-        if (checkLiteralMemo(parent)) continue;
-      } else {
-        parent.literalEnd = i;
-        if (checkGroupMemo(parent, true)) continue;
-      }
+      closeFrame(st, frame, candidate, hasAt);
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
-      if (!regex && frame.token) {
+      if (!st.regex && frame.token) {
         const token = frame.token;
         token.interpolated = true;
         if (token.bodyStart < i) (token.staticSpans ??= []).push([token.bodyStart, i]);
         token.bodyStart = undefined;
       }
-      const tokens = !regex && scopes ? [] : undefined;
-      if (tokens) scopes.push(tokens);
-      stack.push({ open: '{', close: '}', depth: 1, expression: true, tokens, stringClose: frame.close });
-      i += 2;
+      let auth = 0;
+      if (hasAt && frame.spanStart !== undefined && !frame.slash) {
+        auth = frame.inAuthority ?? 0;
+        if (frame.spanStart < i) {
+          const span = s.slice(frame.spanStart, i);
+          if (auth === 1 && /[/?#]/.test(span)) auth = 0;
+          else if (auth === 2 && /[ "'`<>/?#]/.test(span)) auth = 0;
+          if (!auth && (span.includes('/') || span.includes('\\'))) {
+            const ta = trailingAuthority(span, frame.spanStart === frame.bodyOrigin);
+            if (ta) auth = ta.leading ? 1 : 2;
+          }
+          if (st.regex) saveFrame(st, frame, st.stackTop - 1);
+          frame.inAuthority = auth;
+        }
+      }
+      const exprTokens = !st.regex && scopes ? [] : undefined;
+      if (exprTokens) scopes.push(exprTokens);
+      const exprFrame = { open: '{', close: '}', depth: 1, expression: true, tokens: exprTokens, stringClose: frame.close };
+      if (auth) exprFrame.inAuthority = auth;
+      pushFrame(st, exprFrame);
+      st.i = i + 2;
     } else if (!frame.expression) {
       if (c === frame.open) {
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
         frame.depth++;
-        i++;
+        st.i = i + 1;
       } else if (c === frame.close && !frame.inClass && frame.open) {
-        if (regex && !comment && frame !== candidate) recordLitDrops(stack.length, frame.depth, i);
+        if (st.regex && !st.comment && !frame.isCandidate) recordLitDrops(st, st.stackTop, frame.depth, i);
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
         frame.depth--;
-        i++;
-        if (regex) {
-          pruneLitTrails(stack.length, frame.depth);
-          if (checkLiteralMemo(frame)) continue;
+        st.i = i + 1;
+        if (st.regex) {
+          pruneLitTrails(st, st.stackTop, frame.depth);
+          if (checkFrameMemo(st, false) || checkLiteralMemo(st, frame)) continue;
         }
       } else {
         if (frame.bracesLeft && !frame.inClass && c === '}') {
           frame.afterBrace = true;
-          frame.bracesLeft--;
+          if (--frame.bracesLeft === 0) frame.closeBracePos = i;
         }
         LITERAL_TEXT.lastIndex = i;
-        i = LITERAL_TEXT.test(s) ? Math.min(LITERAL_TEXT.lastIndex, regex ? regex.limit : s.length) : i + 1;
+        st.i = LITERAL_TEXT.test(s) ? Math.min(LITERAL_TEXT.lastIndex, st.regex ? st.regex.limit : s.length) : i + 1;
       }
     } else if (c === '"' || c === "'" || c === '`') {
-      pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
+      const token = !st.regex && frame.tokens ? { kind: c, start: i, end: s.length, bodyStart: i + 1 } : undefined;
+      if (token) frame.tokens.push(token);
+      const lit = makeLiteral(i, undefined, c, c !== "'", false, false, token);
+      if (hasAt) { lit.bodyOrigin = i + 1; lit.spanStart = i + 1; lit.inAuthority = 0; }
+      pushFrame(st, lit);
+      st.i = i + 1;
     } else if (c === '%' && (literal = percentLiteral(s, i))) {
-      pushLiteral(frame, i, '%', literal);
-      i = literal.start + 1;
-    } else if (c === '/' && (context = regexContext(s, i, frame.literalEnd)) && (context === 'literal' || (i < confirmedUntil || retrySteps < retryBudget) && i < lastSlash)) {
-      const speculative = context === 'command' && !regex && i >= confirmedUntil;
-      if (speculative && failedSlash && frame !== root && frame.depth === 1 && !frame.group) {
-        const memo = failedSlash.get(i);
-        const parent = memo !== undefined && stack[stack.length - 2];
-        if (parent && !parent.expression) {
-          const key = litKey(parent);
-          const grand = stack[stack.length - 3];
-          if (memo === key || (memo === -key && (parent.depth ?? 1) === 1 && grand && (grand.group || grand !== root))) {
-            frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
-            i++;
-            continue;
-          }
-        }
-      }
-      REGEX_PREFIX_END.lastIndex = i + 1;
-      if (speculative && REGEX_PREFIX_END.test(s)) {
-        const end = REGEX_PREFIX_END.lastIndex;
-        // Reject an unclosable class or plain outer text followed by its delimiter.
-        let division = s[end - 1] === '[' && end > (lastClassEnd ??= s.lastIndexOf(']'));
-        const { stringClose } = frame;
-        if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
-          LITERAL_TEXT.lastIndex = end;
-          const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
-          division = s[afterText] === stringClose;
-        }
-        if (division) {
-          frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
-          i++;
-          continue;
-        }
-      }
-      literal = { close: '/', interpolate: true, slash: true, flags: true };
-      if (speculative) {
-        const { depth, stringClose } = frame;
-        const limit = Math.min(s.length, i + retryBudget - retrySteps);
-        regex = {
-          literal, start: i, level: stack.length, frames: [checkpoint(frame)],
-          limit, skipped: 0, groupTrail: [], litTrail: [], slashTrail: [],
-        };
-        if (stringClose) {
-          literal.stringClose = stringClose;
-          literal.bracesLeft = depth;
-        }
-      } else if (regex && !comment && context === 'command' && frame !== root && frame.depth === 1 && !frame.group) {
-        const parent = stack[stack.length - 2];
-        if (parent && !parent.expression && parent !== candidate) {
-          literal.slashMemo = true;
-          literal.slashPos = i;
-          literal.slashKey = litKey(parent);
-          literal.slashLevel = stack.length - 1;
-          literal.slashDepth = parent.depth ?? 1;
-          literal.bracesLeft = 1;
-        }
-      }
-      pushLiteral(frame, i++, 'regex', literal);
+      const bodyOrigin = literal.start + 1;
+      const token = !st.regex && frame.tokens ? { kind: '%', start: i, end: s.length, bodyStart: bodyOrigin } : undefined;
+      if (token) frame.tokens.push(token);
+      literal.at = i;
+      literal.token = token;
+      if (hasAt) { literal.bodyOrigin = bodyOrigin; literal.spanStart = bodyOrigin; literal.inAuthority = 0; }
+      pushFrame(st, literal);
+      st.i = bodyOrigin;
+    } else if (c === '/' && (context = regexContext(s, i, frame.literalEnd))) {
+      openSlash(st, frame, context, lastSlash);
     } else if (c === '?' && charLiteral(s, i)) {
       const end = Math.min(i + (s[i + 1] === '\\' ? 3 : 2), s.length);
-      if (!regex) frame.tokens?.push({ kind: 'char', start: i, end });
+      if (!st.regex) frame.tokens?.push({ kind: 'char', start: i, end });
+      if (st.regex) saveFrame(st, frame, st.stackTop - 1);
       frame.literalEnd = end;
-      i = end;
+      st.i = end;
     } else if (c === '#') {
       if (frame === root) {
-        if (regex) {
-          retryAsDivision(true);
+        if (st.regex) {
+          retryAsDivision(st, specStack.length === 1);
           continue;
         }
         if (!scopes) return i;
         // Runtime comments can contain secret assignments too. Keep their tokens out of code groups.
-        if (!comment) scopes.push((root.tokens = []));
-        comment = true;
-        i++;
+        if (!st.comment) scopes.push((root.tokens = []));
+        st.comment = true;
+        st.i = i + 1;
       } else {
-        if (!regex) break;
-        retryAsDivision(true);
+        if (!st.regex) break;
+        retryAsDivision(st, specStack.length === 1);
       }
     } else {
-      if (c === frame.open) frame.depth++;
-      else if (c === frame.close) frame.depth--;
-      if (lastSlash !== -1 && !comment) {
+      if (c === frame.open) {
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
+        frame.depth++;
+      } else if (c === frame.close) {
+        if (st.regex) touchFrame(st, frame, st.stackTop - 1);
+        frame.depth--;
+      }
+      if (lastSlash !== -1 && !st.comment) {
         // Each checkpoint can restore the group stack even after several pops.
         if (isOpenGroup(c)) {
           const close = PAIRS[c];
           const parent = frame.group;
+          const code = closeCode(close);
+          if (st.regex) touchFrame(st, frame, st.stackTop - 1);
           frame.group = {
-            at: i, close, code: closeCode(close),
+            at: i, close, code,
             depth: (parent?.depth ?? 0) + 1,
             braces: (parent?.braces ?? 0) + (close === '}' ? 1 : 0),
+            fullSig: undefined,
             parent, up: undefined, sig: undefined,
           };
         } else if (c === frame.group?.close) {
           const oldDepth = frame.group.depth;
+          if (st.regex) touchFrame(st, frame, st.stackTop - 1);
           frame.group = frame.group.parent;
-          if (regex) {
-            recordGroupDrops(stack.length, oldDepth, c, i);
-            pruneGroupTrails(stack.length, frame.group?.depth ?? 0, false);
-            i++;
-            checkGroupMemo(frame, false);
+          if (st.regex) {
+            recordGroupDrops(st, st.stackTop, oldDepth, c, i);
+            pruneGroupTrails(st, st.stackTop, frame.group?.depth ?? 0, false);
+            st.i = i + 1;
+            if (!checkFrameMemo(st, false)) checkGroupMemo(st, frame, false);
             continue;
           }
-        } else if (regex && isCloseGroup(c)) {
+        } else if (st.regex && isCloseGroup(c)) {
           const gDepth = frame.group?.depth ?? 0;
-          if (frame.group || frame !== root) recordGroupDrops(stack.length, gDepth, c, i);
-          pruneGroupTrails(stack.length, gDepth, true);
-          retryAsDivision(true);
+          if (frame.group || frame !== root) recordGroupDrops(st, st.stackTop, gDepth, c, i);
+          pruneGroupTrails(st, st.stackTop, gDepth, true);
+          retryAsDivision(st, specStack.length === 1);
           continue;
         }
       }
-      if (regex && (c === ';' || c === ',') && checkGroupMemo(frame, false)) continue;
-      if (regex || !frame.tokens || c === ' ' || c === '\t') {
-        i++;
+      if (st.regex && (c === ';' || c === ',') && (checkFrameMemo(st, false) || checkGroupMemo(st, frame, false))) continue;
+      if (st.regex || !frame.tokens || c === ' ' || c === '\t') {
+        st.i = i + 1;
         continue;
       }
       // Consume identifiers and operators as units. Keep ::, == and =~ from becoming labels or assignments.
@@ -712,10 +1232,10 @@ function scanRuby(s, scopes) {
         end = i + 3;
       }
       frame.tokens.push({ kind, start: i, end });
-      i = end;
+      st.i = end;
     }
   }
-  return stack[1]?.at ?? i;
+  return st.stackTop > 1 ? stack[1].at : st.i;
 }
 
 // Normalize [\t\n\r] and URL separators before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@.
@@ -727,7 +1247,7 @@ function scrubAuthority(s) {
   const m = SCHEME_SEP.exec(out);
   if (m) {
     const head = m[0];
-    if ((m[3] && m[3] !== '//') || (m[4] && !/^(?:[a-z][a-z0-9+.-]{0,30}:)?\/\/$/i.test(m[4]))) tainted = true;
+    if (m[1].includes('\\') || m[2]?.includes('\\') || (m[3] && m[3] !== '//') || (m[4] && !/^(?:[a-z][a-z0-9+.-]{0,30}:)?\/\/$/i.test(m[4]))) tainted = true;
     const rest = out.slice(head.length);
     const end = rest.search(/[/?#]/);
     const at = (end === -1 ? rest : rest.slice(0, end)).lastIndexOf('@');
@@ -845,14 +1365,16 @@ function maskUrlSpan(line, start, end, edits) {
 
 // Find a URL whose authority reaches the end of a static span. A leading URL can
 // contain spaces in userinfo, as in a literal without interpolation.
-function trailingAuthority(text) {
+function trailingAuthority(text, allowLeading = true) {
   if (!text.includes('/') && !text.includes('\\')) return null;
-  const compact = text.replace(/[\t\n\r]/g, '');
-  const head = SCHEME_SEP.exec(compact)?.[0];
-  if (head && !/[/?#]/.test(compact.slice(head.length))) {
-    let start = 0;
-    for (let n = 0; n < head.length; start++) if (!'\t\n\r'.includes(text[start])) n++;
-    return { start, leading: true };
+  if (allowLeading) {
+    const compact = text.replace(/[\t\n\r]/g, '');
+    const head = SCHEME_SEP.exec(compact)?.[0];
+    if (head && !/[/?#]/.test(compact.slice(head.length))) {
+      let start = 0;
+      for (let n = 0; n < head.length; start++) if (!'\t\n\r'.includes(text[start])) n++;
+      return { start, leading: true };
+    }
   }
   for (const match of text.matchAll(TEXT_URL)) {
     if (match.index + match[0].length === text.length) {

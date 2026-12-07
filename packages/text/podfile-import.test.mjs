@@ -1249,3 +1249,106 @@ test('nested hashes, mixed containers and interpolation frames memoize speculati
   assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
     valid.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
 });
+
+test('cross-frame nested interpolations lift frame pops in linear time without exhausting retryBudget', () => {
+  const cases = [
+    'a = b = 1; s = ' + '"#{ '.repeat(70) + '{ ' + 'p: %Q{#{a /b}/im}, '.repeat(30) + '}' + ' }"'.repeat(70) + "; grep /'#name/; MY_KEY = 'S3CRET'",
+    'a = b = 1; s = ' + '%Q{#{'.repeat(60) + '1' + '; %Q{#{a /b}/im}}}'.repeat(60) + "; grep /'#name/; MY_KEY = 'S3CRET'",
+    'a = b = 1; s = ' + '"#{ f('.repeat(60) + '1' + '; %Q{#{a /b}/im})}"'.repeat(60) + "; grep /'#name/; MY_KEY = 'S3CRET'",
+    'a = b = 1; s = ' + '%Q{ { #{'.repeat(60) + '1' + '; %Q{#{a /b}/im}}}}'.repeat(60) + "; grep /'#name/; MY_KEY = 'S3CRET'",
+  ];
+  for (const input of cases) {
+    const { doc, notices } = underBudget(200, () => fromPodfile(input, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.deepEqual(notices.map(({ code }) => code), [RUNTIME]);
+    const [line] = short(doc.blocks.find((block) => block.type === 'list'));
+    assert.equal(line.includes('S3CRET'), false);
+    assert.equal(line.endsWith("; grep /'#name/; MY_KEY = '(hidden)'`"), true);
+  }
+  const hook = [
+    'post_install do |i|',
+    '  items.grep(' + '%Q{#{'.repeat(60) + '1' + '; %Q{#{a /b}/im}}}'.repeat(60) + '; grep /#name/) do |x|',
+    '    puts x',
+    '  end',
+    "  pod 'HookOnly'",
+    'end',
+  ].join('\n');
+  const { doc } = underBudget(200, () => fromPodfile(`${hook}\npod 'Outside'`, { budget: 2_000_000 }));
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('non-ASCII percent delimiters do not collide with paired delimiters in literal drop memoization', () => {
+  const line = `s = %Q\u7b7d#{a /b}/; %Q{#{grep /'}/} #{x}\u7b7d; MY_KEY = 'S3CRET' # }`;
+  const hook = [
+    'post_install do |i|',
+    `  items.grep(%Q\u7b7d#{a /b}/; %Q{#{grep /#}/} #{x}\u7b7d) do |x| # }`,
+    '    puts x',
+    '  end',
+    "  pod 'HookOnly'",
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([line, hook, "pod 'Outside'"].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), ['`' + line.replace('S3CRET', '(hidden)') + '`']);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('active outer speculation validates and recovers inner command slashes', () => {
+  const lines = [
+    `puts "#{grep /'b}/} #{a /b}/path"; MY_KEY = 'S3CRET'`,
+    `puts "#{grep /b}/}", a /b, MY_KEY = 'S3CRET', c /d; puts "ok"`,
+    `puts "#{grep /'b}/} #{%Q{#{a /b}/im}}"; MY_KEY = 'S3CRET'`,
+    `foo("#{grep /'b}/}", %Q{#{a /b}/im}, MY_KEY = 'S3CRET')`,
+    `puts "#{grep /'b}/} #{grep /'c}/}"; MY_KEY = 'S3CRET'`,
+  ];
+  const hook = [
+    'post_install do |i|',
+    `  items.grep("#{grep /#b}/} #{a /b}/path") do |x|`,
+    '    puts x',
+    '  end',
+    "  pod 'HookOnly'",
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...lines, hook, "pod 'Outside'"].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    lines.map((line) => '`' + line.replace('S3CRET', '(hidden)') + '`'));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('RFC 3986 path/query suffixes and interpolated URL authorities reject speculative regexes', () => {
+  const tails = ['im?a=1,2', 'im?user=foo@bar', 'im,v2', 'im?a=1 ok', 'im + 1'];
+  const lines = [
+    ...tails.map((tail) => `puts "https://bot:#{a /b}S3CRET@example.invalid/${tail}"; puts "}"`),
+    'puts "see https://bot:#{a /b}S3CRET@example.invalid/im + 1"; puts "}"',
+    'puts "https://bot:#{x}#{a /b}S3CRET@example.invalid/im + 1"; puts "}"',
+    'puts %Q{https://bot:#{a /b}S3CRET@example.invalid/im + 1}; puts "}"',
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  const items = doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value);
+  for (const item of items) assert.equal(item.includes('S3CRET'), false, item);
+  assert.deepEqual(items, lines.map((line) => line.replace(/bot:(#\{x\})?#\{a \/b\}S3CRET/, '(hidden)$1#{a /b}')));
+});
+
+test('backslash-escaped whitespace before // in raw double-quoted Ruby strings hides full password', () => {
+  const lines = [
+    String.raw`puts "https:\t//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\n//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\r//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "see https:\t//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:/\t/bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\t//bot:p@#{part}S3CRET@example.invalid/specs"`,
+    String.raw`puts "/\t/bot:p@S3CRET@example.invalid/specs"`,
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  const items = doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value);
+  for (const item of items) assert.equal(item.includes('S3CRET'), false, item);
+  assert.deepEqual(items, lines.map((line) =>
+    line.replace('bot:p@#{part}S3CRET', '(hidden)#{part}').replace('bot:p@S3CRET', '(hidden)')));
+});
