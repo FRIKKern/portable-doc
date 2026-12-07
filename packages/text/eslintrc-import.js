@@ -935,6 +935,17 @@ const findBlockKey = (src, start, anchors, tagHandles) => {
     }
     return { error: false, isKey: false, colonPos: -1, quotedEnd: qEnd };
   }
+  if (ch === '[' || ch === '{') {
+    const flow = scanFlowCollection(src, i, anchors, tagHandles);
+    if (!flow) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+    let k = flow.next;
+    while (k < src.length && (src[k] === ' ' || src[k] === '\t')) k++;
+    if (src[k] === ':' && (k + 1 >= src.length || isSpace(src[k + 1]))) {
+      if (!validImplicitKey(src, start, k)) return { error: true, isKey: false, colonPos: -1, quotedEnd: -1 };
+      return { error: false, isKey: true, colonPos: k, quotedEnd: -1 };
+    }
+    return { error: false, isKey: false, colonPos: -1, quotedEnd: flow.next };
+  }
   if ('{},[]|>#@`%&*!?'.includes(ch)) return { error: false, isKey: false, colonPos: -1, quotedEnd: -1 };
   let k = i;
   while (!isLineEnd(src, k)) {
@@ -1155,7 +1166,7 @@ const isYamlBlock = (src, startDoc = yamlDocStart(src), anchors = new Set()) => 
       if (!handled) return false;
       continue;
     }
-    if (indent > top.indent && (src[i] === '{' || src[i] === '[' || src[i] === '|' || src[i] === '>')) {
+    if (indent > top.indent && (src[i] === '|' || src[i] === '>')) {
       if (!applyVal(skipBlockValue(src, i, prevIndent, anchors, tagHandles), prevIndent)) return false;
       continue;
     }
@@ -1191,27 +1202,69 @@ const isYamlDoc = (src) => {
   if (startDoc.invalid || startDoc.index >= src.length) return false;
   const anchors = new Set();
   const tagHandles = startDoc.tagHandles;
-  if (startDoc.inlineAfterMarker) {
-    const props = readNodeProps(src, startDoc.index, false, anchors, tagHandles);
+  let i = startDoc.index;
+  let sawYaml = startDoc.sawYaml;
+  let inlineAfterMarker = startDoc.inlineAfterMarker;
+  let hasRootAnchor = false;
+  let hasRootTag = false;
+  while (i < src.length && (src[i] === '&' || src[i] === '!')) {
+    const lineStartPos = i;
+    const lineAnchors = new Set();
+    const props = readNodeProps(src, i, false, lineAnchors, tagHandles);
     if (!props) return false;
     const j = props.next;
+    const dupRoot = (props.hasAnchor && hasRootAnchor) || (props.hasTag && hasRootTag);
     if (isLineEnd(src, j) || src[j] === '#') {
+      if (dupRoot) return false;
+      for (const a of lineAnchors) anchors.add(a);
+      hasRootAnchor = hasRootAnchor || props.hasAnchor;
+      hasRootTag = hasRootTag || props.hasTag;
+      sawYaml = true;
+      inlineAfterMarker = false;
       const after = skipTopWsAndYamlComments(src, skipToEol(src, j));
       if (after.invalid || after.next >= src.length) return false;
-      const nextDoc = { invalid: false, index: after.next, sawYaml: true, inlineAfterMarker: false, tagHandles };
-      const ch = src[after.next];
-      return ch === '{' || ch === '[' ? isYamlFlow(src, nextDoc, anchors) : isYamlBlock(src, nextDoc, anchors);
+      i = after.next;
+      continue;
     }
-    const ch = src[j];
-    if (ch === '{' || ch === '[') return isYamlFlow(src, { invalid: false, index: j, sawYaml: true, inlineAfterMarker: false, tagHandles }, anchors);
-    if (ch === '-' && (j + 1 >= src.length || isSpace(src[j + 1]))) return false;
-    const val = skipBlockValue(src, j, 0, anchors, tagHandles);
+    const nextCh = src[j];
+    if (inlineAfterMarker || nextCh === '|' || nextCh === '>') {
+      if (dupRoot) return false;
+      for (const a of lineAnchors) anchors.add(a);
+      sawYaml = true;
+      i = j;
+      break;
+    }
+    if (nextCh === '{' || nextCh === '[') {
+      if (!dupRoot) {
+        const flowAnchors = new Set([...anchors, ...lineAnchors]);
+        if (isYamlFlow(src, { invalid: false, index: j, sawYaml: true, inlineAfterMarker: false, tagHandles }, flowAnchors)) return true;
+      }
+      i = lineStartPos;
+      break;
+    }
+    i = lineStartPos;
+    break;
+  }
+  const ch = src[i];
+  if (ch === '|' || ch === '>') {
+    const hdr = parseBlockScalarHeader(src, i);
+    if (!hdr) return false;
+    const pos = skipBlockScalarBody(src, hdr.next, 0, hdr.explicit);
+    if (pos === -1) return false;
+    const done = skipYamlDocEnd(src, pos);
+    return !done.invalid && done.end === src.length;
+  }
+  if (ch === '{' || ch === '[') {
+    const flowDoc = { invalid: false, index: i, sawYaml, inlineAfterMarker: false, tagHandles };
+    if (isYamlFlow(src, flowDoc, anchors)) return true;
+    return !inlineAfterMarker && isYamlBlock(src, flowDoc, anchors);
+  }
+  if (inlineAfterMarker) {
+    if (ch === '-' && (i + 1 >= src.length || isSpace(src[i + 1]))) return false;
+    const val = skipBlockValue(src, i, 0, anchors, tagHandles);
     if (!val || val.kind === 'empty') return false;
     let pos = val.next;
-    if (val.kind === 'blockScalar') {
-      pos = skipBlockScalarBody(src, val.next, 0, val.blockExplicit);
-      if (pos === -1) return false;
-    } else if (val.kind === 'plain' && !val.sawComment) {
+    if (val.kind === 'plain' && !val.sawComment) {
       while (pos < src.length) {
         const lineBegin = pos;
         let indent = 0;
@@ -1249,16 +1302,7 @@ const isYamlDoc = (src) => {
     const done = skipYamlDocEnd(src, pos);
     return !done.invalid && done.end === src.length;
   }
-  const ch = src[startDoc.index];
-  if (startDoc.sawYaml && (ch === '|' || ch === '>')) {
-    const val = skipBlockValue(src, startDoc.index, 0, anchors, tagHandles);
-    if (!val || val.kind !== 'blockScalar') return false;
-    const pos = skipBlockScalarBody(src, val.next, 0, val.blockExplicit);
-    if (pos === -1) return false;
-    const done = skipYamlDocEnd(src, pos);
-    return !done.invalid && done.end === src.length;
-  }
-  return ch === '{' || ch === '[' ? isYamlFlow(src, startDoc, anchors) : isYamlBlock(src, startDoc, anchors);
+  return isYamlBlock(src, { invalid: false, index: i, sawYaml, inlineAfterMarker: false, tagHandles }, anchors);
 };
 
 /** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
