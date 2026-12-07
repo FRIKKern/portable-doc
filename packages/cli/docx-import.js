@@ -207,6 +207,25 @@ function cellWords(node, ctx, content, depth = 0) {
   }
 }
 
+// Direct `target` children (`tr` in `tbl`, `tc` in `tr`) plus those wrapped in content controls (w:sdt/w:sdtContent,
+// w:customXml), in document order with a stack so deep wrappers cost no call stack and nested tables are never entered.
+function tableChildren(parent, target) {
+  const found = [];
+  const stack = [...(parent?.children ?? [])].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
+    const name = localName(n.name);
+    if (name === target) found.push(n);
+    else if (name === 'sdt') push(kids(n, 'sdtContent'));
+    else if (name === 'sdtContent' || name === 'customXml') push(n.children);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+  }
+  return found;
+}
+
 // A table. A cell merged across columns (w:gridSpan) is padded with empty cells and one merged down rows
 // (w:vMerge restart, then continue in the cells below) keeps its empty continue cells; both are kept as the
 // table's spans, { row, col, rowspan, colspan } over body rows and grid columns, as the Word writer reads them.
@@ -218,14 +237,21 @@ function table(tbl, ctx) {
     const n = BigInt(raw.startsWith('+') ? raw.slice(1) : raw);
     return n >= BigInt(min) ? n : BigInt(min);
   };
-  const rows = kids(tbl, 'tr').map((tr) => {
+  const gridCols = BigInt(kids(child(tbl, 'tblGrid'), 'gridCol').length);
+  const gridSkip = (tr, trPr, name) => {
+    const n = parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
+    return gridCols > 0n && n >= gridCols ? 0n : n;
+  };
+  const rows = tableChildren(tbl, 'tr').map((tr) => {
     const trPr = child(tr, 'trPr');
-    const rawBefore = parseDecimal(child(trPr, 'gridBefore') ?? child(child(tr, 'tblPrEx'), 'gridBefore'), 0);
+    const rawBefore = gridSkip(tr, trPr, 'gridBefore');
     const before = rawBefore > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawBefore);
+    const rawAfter = gridSkip(tr, trPr, 'gridAfter');
+    const after = rawAfter > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawAfter);
     const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
     const cells = Array.from({ length: before }, () => []);
     let srcCol = rawBefore;
-    for (const tc of kids(tr, 'tc')) {
+    for (const tc of tableChildren(tr, 'tc')) {
       const content = [];
       cellWords(tc, ctx, content);
       const tcPr = child(tc, 'tcPr');
@@ -239,6 +265,7 @@ function table(tbl, ctx) {
       for (let i = 1; i < span; i++) cells.push([]);
       srcCol += srcSpan;
     }
+    for (let i = 0; i < after; i++) cells.push([]);
     return { head: on(child(trPr, 'tblHeader')), cells, merges };
   });
   const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);

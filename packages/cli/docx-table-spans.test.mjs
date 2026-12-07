@@ -13,6 +13,8 @@ const tc = (words, props = '') => `<w:tc>${props ? `<w:tcPr>${props}</w:tcPr>` :
 const tr = (cells, head) => `<w:tr>${head ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cells.join('')}</w:tr>`;
 const span = (n) => `<w:gridSpan w:val="${n}"/>`;
 const restart = '<w:vMerge w:val="restart"/>';
+const grid = (n) => `<w:tblGrid>${'<w:gridCol w:w="2400"/>'.repeat(n)}</w:tblGrid>`;
+const sdt = (inner) => `<w:sdt><w:sdtPr/><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
 const read = (rows) => readDocx(zip([{ name: 'word/document.xml', data: `<?xml version="1.0"?><w:document ${W}><w:body><w:tbl>${rows.join('')}</w:tbl><w:sectPr/></w:body></w:document>` }]));
 const documentXml = (doc) => unzip(toDocx(doc, { files: false }).data).find((e) => e.name === 'word/document.xml').data.toString('utf8');
 const roundTrip = (doc) => readDocx(toDocx(doc, { files: false }).data).doc.blocks[0];
@@ -241,6 +243,32 @@ test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vM
   const plus = read([tr([tc('Plus', span('+2')), tc('End')])]).doc;
   const plusHtml = (await renderHtml(plus)).html;
   assert.match(plusHtml, /colspan="2"[^>]*><span>Plus<\/span><\/td><td[^>]*><span>End<\/span><\/td>/);
+
+  // 7. Wrapped w:sdt cell keeps C at col 0 and aligns vMerge to col 1.
+  const wrapped = read([
+    tr([tc('A', restart), tc('B', restart)]),
+    tr([sdt(tc('C')), tc('', '<w:vMerge/>')]),
+  ]).doc;
+  const wrappedHtml = (await renderHtml(wrapped)).html;
+  assert.match(wrappedHtml, /<td class="bp-table__td"><span>A<\/span><\/td><td class="bp-table__td" rowspan="2"><span>B<\/span><\/td>/);
+  assert.match(wrappedHtml, /<tr><td class="bp-table__td"><span>C<\/span><\/td><\/tr>/);
+
+  // 8. Out-of-range gridBefore is ignored so the vertical merge renders cleanly.
+  const outOfRange = read([
+    grid(2),
+    `<w:tr><w:trPr><w:gridBefore w:val="+3"/></w:trPr>${tc('Big', span(2) + restart)}</w:tr>`,
+    tr([tc('', span(2) + '<w:vMerge/>')]),
+  ]).doc;
+  const outOfRangeHtml = (await renderHtml(outOfRange)).html;
+  assert.match(outOfRangeHtml, /colspan="2" rowspan="2"[^>]*><span>Big<\/span><\/td>/);
+
+  // 9. gridBefore + gridAfter preserves all 3 columns.
+  const centered = read([
+    grid(3),
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="1"/></w:trPr>${tc('Mid')}</w:tr>`,
+  ]).doc;
+  const centeredHtml = (await renderHtml(centered)).html;
+  assert.match(centeredHtml, /<tr><td class="bp-table__td"><\/td><td class="bp-table__td"><span>Mid<\/span><\/td><td class="bp-table__td"><\/td><\/tr>/);
 });
 
 test('Word import: w:gridBefore (in trPr or tblPrEx) offsets cells and vMerge to the true table grid', () => {
@@ -305,4 +333,70 @@ test('Word import: vMerge compares un-clamped source gridSpan widths before the 
     { row: 1, col: 0, colspan: 64 },
   ]);
   assert.deepEqual(roundTrip(splitOverflow), splitOverflow.blocks[0]);
+});
+
+test('Word import: cells and rows wrapped in w:sdt/w:sdtContent keep their column order and vMerge alignment', () => {
+  // Exact 2-col repro: row 2 wraps col 0 cell C in w:sdt while col 1 continues B's vertical merge.
+  const wrapped = read([
+    tr([tc('A', restart), tc('B', restart)]),
+    tr([sdt(tc('C')), tc('', '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(wrapped).ok, true);
+  assert.deepEqual(wrapped.blocks[0].rows, [
+    [[text('A')], [text('B')]],
+    [[text('C')], []],
+  ]);
+  assert.deepEqual(wrapped.blocks[0].spans, [{ row: 0, col: 1, rowspan: 2 }]);
+  assert.deepEqual(roundTrip(wrapped), wrapped.blocks[0]);
+
+  // Nested w:sdt around a cell and w:sdt around a row preserve order and merges.
+  const nested = read([
+    tr([tc('A', restart), tc('B', restart)]),
+    sdt(tr([sdt(sdt(tc('C'))), tc('', '<w:vMerge/>')])),
+  ]).doc;
+  assert.equal(validate(nested).ok, true);
+  assert.deepEqual(nested.blocks[0], wrapped.blocks[0]);
+});
+
+test('Word import: out-of-range w:gridBefore (>= tblGrid gridCol count) is ignored and w:gridAfter preserves trailing columns', () => {
+  // Two declared gridCols: gridBefore="+3" is out of range and ignored, so 2-col vertical merge succeeds.
+  const outOfRange = read([
+    grid(2),
+    `<w:tr><w:trPr><w:gridBefore w:val="+3"/></w:trPr>${tc('Big', span(2) + restart)}</w:tr>`,
+    tr([tc('', span(2) + '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(outOfRange).ok, true);
+  assert.deepEqual(outOfRange.blocks[0].rows, [
+    [[text('Big')], []],
+    [[], []],
+  ]);
+  assert.deepEqual(outOfRange.blocks[0].spans, [{ row: 0, col: 0, rowspan: 2, colspan: 2 }]);
+  assert.deepEqual(roundTrip(outOfRange), outOfRange.blocks[0]);
+
+  // gridBefore equal to gridCol count (2 === 2) is also out of range and ignored.
+  const atBoundary = read([
+    grid(2),
+    `<w:tr><w:trPr><w:gridBefore w:val="2"/></w:trPr>${tc('Big', span(2) + restart)}</w:tr>`,
+    tr([tc('', span(2) + '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(atBoundary).ok, true);
+  assert.deepEqual(atBoundary.blocks[0], outOfRange.blocks[0]);
+
+  // 3-col table with gridBefore="1", 1 cell, gridAfter="1" exports all 3 columns.
+  const withAfter = read([
+    grid(3),
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="1"/></w:trPr>${tc('Mid')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(withAfter).ok, true);
+  assert.deepEqual(withAfter.blocks[0].rows, [[[], [text('Mid')], []]]);
+  assert.equal('spans' in withAfter.blocks[0], false);
+  assert.deepEqual(roundTrip(withAfter), withAfter.blocks[0]);
+
+  // Out-of-range gridAfter (>= declared gridCol count) is ignored.
+  const badAfter = read([
+    grid(2),
+    `<w:tr><w:trPr><w:gridAfter w:val="2"/></w:trPr>${tc('A')}${tc('B')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(badAfter).ok, true);
+  assert.deepEqual(badAfter.blocks[0].rows, [[[text('A')], [text('B')]]]);
 });
