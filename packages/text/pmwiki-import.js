@@ -9,7 +9,7 @@
 //   http:// and https:// addresses         links, the sentence's stop left out; an image address an image
 //   Attach:x.png"alt"                      an image through safeImageUrl, never read; out of the folder: words
 //   * ** # ##                              lists, nested by how many markers
-//   :term:definition                       a list of strong terms, each with its definition
+//   :term:definition                       strong terms with definitions; extra colons nest under list items
 //   ||a||!b||                              table rows; ! cells of the first row its head; attribute lines left out
 //   lines led by a space   ----   ->a      code; a divider; a quote
 // Every line is charged to the import's work meter (import-work.js) before it is read, every inline run and
@@ -25,7 +25,7 @@ const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^(!{1,6})(?!!)/;
 const ITEM = /^([*#]+)[ \t]*/;
-const TERM = /^:+([^:]*):/;
+const TERM = /^(:+)((?:\[=:=\]|[^:])*):/;
 const ROW = /^\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const QUOTE = /^-+>/;
@@ -293,14 +293,19 @@ export function fromPmWiki(source, limits) {
       const lists = [];
       const stack = [];
       const items = [];
-      for (; k < all.length && pay(k) && (m = ITEM.exec(all[k])); k++) {
-        let indent = m[1].length;
-        const ordered = m[1].endsWith('#');
+      for (; k < all.length && pay(k); k++) {
+        const marker = ITEM.exec(all[k]);
+        const term = marker ? null : TERM.exec(all[k]);
+        // At the first list's depth, a definition starts a separate block.
+        if (!marker && (!term || term[1].length <= stack[0].indent)) break;
+        const match = marker ?? term;
+        let indent = match[1].length;
+        const kind = match[1].at(-1);
         while (stack.length && stack.at(-1).indent > indent) stack.pop();
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
-        if (!last || last.indent < indent || last.list.ordered !== ordered) {
-          const list = { type: 'list', ordered, items: [] };
+        if (!last || last.indent < indent || last.kind !== kind) {
+          const list = { type: 'list', ordered: kind === '#', items: [] };
           if (last && last.indent === indent) stack.pop();
           const parent = stack.at(-1)?.list.items;
           if (!parent) lists.push(list);
@@ -308,19 +313,28 @@ export function fromPmWiki(source, limits) {
             if (Array.isArray(parent.at(-1))) parent[parent.length - 1] = { content: parent.at(-1), children: [] };
             parent.at(-1).children.push(list);
           }
-          stack.push((last = { indent, list }));
+          stack.push((last = { indent, kind, list }));
         }
-        const item = [];
-        last.list.items.push(item);
-        items.push({ item, words: all[k].slice(m[0].length) });
+        const content = [];
+        const definition = term && { type: 'paragraph', content: [] };
+        last.list.items.push(definition ? { content, children: [definition] } : content);
+        items.push({ content, definition, term: term?.[2], words: all[k].slice(match[0].length) });
       }
-      for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
+      for (const { content, definition, term, words } of items) {
+        if (definition) {
+          const head = flat(inline(term));
+          if (head.length) content.push({ type: 'strong', children: head });
+          definition.content = flat(inline(words));
+        } else {
+          for (const n of flat(inline(words))) content.push(n);
+        }
+      }
       for (const list of lists) own(list);
     } else if (TERM.test(l)) {
       // Each term strong, then its definition: the words after its second colon.
       const items = [];
       for (; k < all.length && pay(k) && (m = TERM.exec(all[k])); k++) {
-        const head = flat(inline(m[1]));
+        const head = flat(inline(m[2]));
         const said = flat(unblock(inline(all[k].slice(m[0].length))));
         const item = merge([...(head.length ? [{ type: 'strong', children: head }] : []), ...(head.length && said.length ? [text(': ')] : []), ...said]);
         if (item.length) items.push(item);
