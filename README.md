@@ -8,11 +8,7 @@ One cell per golden per renderer, drawn from [`conformance/`](conformance/); eve
 
 One document format for every Barkpark app. A Paper, a Barkdown note or a Barkever note is written once and reads and edits the same everywhere: Barkpark Studio, the web, Barkdown, Barkever, barkpark-studio and the phone.
 
-Today the format's rules live inside [Barkpark](https://github.com/FRIKKern/barkpark)
-and are rendered in eight places that drift apart. This repo becomes their one
-home: the spec, the goldens every renderer must pass, the edit ops, the editor and
-the JS renderers. They move here one reward at a time, with no downtime
-([0001](docs/decisions/0001-one-home.md)).
+Today the format's rules live inside [Barkpark](https://github.com/FRIKKern/barkpark) and are rendered in eight places that drift apart. This repo becomes their one home: the spec, the goldens every renderer must pass, the edit ops, the editor and the JS renderers. They move here one reward at a time, with no downtime ([0001](docs/decisions/0001-one-home.md)).
 
 ![Today: eight renderers drift apart inside Barkpark and three apps. Target: portable-doc holds spec, goldens, ops, editor and packages; every app pins a version and passes the goldens](docs/images/today-vs-target.svg)
 
@@ -27,6 +23,17 @@ the JS renderers. They move here one reward at a time, with no downtime
 | The editor is fast to work on, in its own repo | R5 |
 | A new app is one `npm i` | R6 |
 | A public docs site and playground | R7 |
+
+## A doc in a new app: one npm i, five lines
+
+`npm i @portable-doc/react` (0.1.0-alpha.1, on npm today), then [`render.mjs`](examples/ten-lines/render.mjs) prints a doc as HTML. [A test](scripts/ten-lines.test.mjs) runs it on every push and holds it to 10 lines, one dependency and names that release exports. The F05 recording is still to make.
+```js
+import { readFileSync } from 'node:fs'
+import { renderPortableDocument } from '@portable-doc/react'
+const file = process.argv[2] ?? new URL('./doc.json', import.meta.url)
+const doc = JSON.parse(readFileSync(file, 'utf8'))
+process.stdout.write(renderPortableDocument(doc.blocks))
+```
 
 ## News
 
@@ -46,11 +53,10 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 69 changes, 1 milestone closed · render --format djot writes a doc as Djot: # headings with {#id} when not Djot's own, _ * {= {- {+ ^ ~ marks, links and images, nested and task lists, pipe tables with ^ captions, fenced code, ::: tone divs for callouts, > quotes, math, *** and [^n] notes at the end ([#2961](https://github.com/FRIKKern/portable-doc/pull/2961))
-- **Yesterday** · 144 changes · import reads TEI P5 XML (.tei): the teiHeader into title and meta, divs as headings with their ids, hi/emph/code marks, ref links, line breaks, figures, tables, lists and gloss lists, quotes, foot notes and note callouts, TeX formulas and listBibl references ([#2777](https://github.com/FRIKKern/portable-doc/pull/2777))
-- **This week** · 1373 changes · MCP words takes top and bigrams: the words or two-word phrases a doc, or a list of docs, uses most, with counts and shares as words --top prints them ([#2396](https://github.com/FRIKKern/portable-doc/pull/2396))
-- **Last week** · 1 change
-- **Last month** · 99 changes, 101 milestones closed
+- **Today** · 8 changes · Security: reject percent-encoded .. steps in txt2tags image and link targets ([#3052](https://github.com/FRIKKern/portable-doc/pull/3052))
+- **Yesterday** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
+- **Last week** · 1517 changes
+- **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
@@ -58,22 +64,15 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 
 | What | Where |
 |---|---|
-| Why, plan, steps, rules Z1–Z10 | Paper [`portabledoc-plan`](https://guerrilla.barkpark.cloud/papers/portabledoc-plan) |
-| Milestones | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
-| The journeys (the spec of "works") and the quality bar | [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
-| The format spec | [`SPEC.md`](SPEC.md) |
-| The spec, as JSON Schema (synced from Barkpark, never edited here) | [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)) |
-| The goldens every renderer must pass, stamped (synced the same way) | [`goldens/`](goldens/) |
-| Each renderer's result on the goldens (synced the same way) | [`conformance/`](conformance/), drawn as [`conformance.svg`](docs/images/conformance.svg) ([0005](docs/decisions/0005-conformance-heatmap.md)) |
+| Why, plan, steps, rules Z1–Z10; milestones | Paper [`portabledoc-plan`](https://guerrilla.barkpark.cloud/papers/portabledoc-plan); [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| The format spec; the journeys (the spec of "works") and the quality bar | [`SPEC.md`](SPEC.md); [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
+| Synced from Barkpark, never edited here: the spec as JSON Schema; the goldens every renderer must pass, stamped; each renderer's result on them | [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)); [`goldens/`](goldens/); [`conformance/`](conformance/), drawn as [`conformance.svg`](docs/images/conformance.svg) ([0005](docs/decisions/0005-conformance-heatmap.md)) |
 | The doc validator and its reason codes, used by the `portable-doc` command and the MCP server; the shared cases every reader and writer is tested against | [`packages/validate/`](packages/validate/CODES.md), [`fixtures/`](fixtures/) ([0004](docs/decisions/0004-validate.md)) |
 | The MCP server an agent uses to look up block types, validate, explain, apply ops to and render a doc as HTML, Markdown or text, with no server needed | [`packages/mcp/`](packages/mcp/README.md) ([0006](docs/decisions/0006-mcp.md)) |
 | A doc as Markdown or plain text, for prompts, email, search and diffs, and Markdown back into a doc | [`packages/text/`](packages/text/README.md) |
 | The `portable-doc` command: validate, explain, render, diff, import and preview files, in a hook or CI | [`packages/cli/`](packages/cli/README.md) |
-| The React renderer; code highlighting and accessible reader tabs | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md) |
-| The docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
+| The React renderer, code highlighting and accessible reader tabs; the docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md); [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
 | How we work, and the commands to run | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) |
-| Decisions | [`docs/decisions/`](docs/decisions/), one page each |
-| What the move touches, in numbers | [`docs/SCOPE.md`](docs/SCOPE.md) |
+| Decisions; what the move touches, in numbers | [`docs/decisions/`](docs/decisions/), one page each; [`docs/SCOPE.md`](docs/SCOPE.md) |
 | Status, who does what | Barkpark tasks under goal `task-88d88a6e15e5a2eb`, mirrored to [FRIKKern/barkpark#24888](https://github.com/FRIKKern/barkpark/issues/24888) and the [PortableDoc board](https://github.com/users/FRIKKern/projects/3). Never in docs |
-| License (Apache-2.0); ported code | [`LICENSE`](LICENSE); [`THIRD-PARTY.md`](THIRD-PARTY.md) |
-| The old 10-type version | tag [`legacy-v0.4`](https://github.com/FRIKKern/portable-doc/tree/legacy-v0.4) ([0002](docs/decisions/0002-reuse-this-repo.md)) |
+| License (Apache-2.0); ported code; the old 10-type version | [`LICENSE`](LICENSE); [`THIRD-PARTY.md`](THIRD-PARTY.md); tag [`legacy-v0.4`](https://github.com/FRIKKern/portable-doc/tree/legacy-v0.4) ([0002](docs/decisions/0002-reuse-this-repo.md)) |

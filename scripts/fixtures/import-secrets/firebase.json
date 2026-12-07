@@ -1,0 +1,20 @@
+{
+  // Synthetic: every credential here is planted.
+  "hosting": {
+    "public": "dist",
+    "redirects": [{ "source": "/old", "destination": "https://deploy:@@dsn-password@@@cdn.example.com/new", "type": 301 }],
+    "rewrites": [{ "source": "/api/**", "destination": "/api?token=@@query-token@@" }],
+    "headers": [
+      {
+        "source": "/login",
+        "headers": [
+          { "key": "Set-Cookie", "value": "sid=@@cookie@@; HttpOnly" },
+          { "key": "X-Api-Key", "value": "@@api-key@@" },
+          { "key": "Authorization", "value": "Bearer @@jwt@@" },
+          { "key": "X-Client-Secret", "value": "@@client-secret@@" },
+        ],
+      },
+    ],
+  },
+  "functions": { "source": "functions", "predeploy": ["GITHUB_TOKEN=@@github-token@@ npm run build", "deploy --password @@flag-password@@"] },
+}

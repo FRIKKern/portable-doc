@@ -1,0 +1,19 @@
+[Unit]
+Description=Payments worker
+
+[Service]
+Type=simple
+Environment=API_KEY=@@api-key@@
+Environment="DB_PASSWORD=@@password@@" "GITHUB_TOKEN=@@github-token@@"
+Environment=DATABASE_URL=postgres://app:@@dsn-password@@@db.example.com:5432/app
+Environment=SESSION_COOKIE=@@cookie@@
+ExecStart=/usr/bin/worker --token @@query-token@@
+EnvironmentFile=/etc/worker.env
+
+[Install]
+WantedBy=multi-user.target
+
+[Socket]
+ListenStream=8080
+ExecStartPre=/usr/bin/prep --access-token @@npm-token@@ --db-password=@@flag-password@@
+ExecStartPost=/usr/bin/mysql -p@@quoted-secret@@ && /usr/bin/curl -u deploy:@@tap-password@@ -H 'Cookie: sid=@@session-id@@' https://example.com
