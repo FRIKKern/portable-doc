@@ -13,7 +13,7 @@ const OPEN = /^<([a-z]+)((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>$/i;
 const CLOSE = /^<\/([a-z]+)\s*>$/i;
 const ATTR = /([^\s"'=<>`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
-/** The mark tag an html_inline token opens or closes: { name, close, href }, or null. */
+/** The mark tag an html_inline token opens or closes: { name, close, href, title }, or null. */
 function markTag(node) {
   const s = str(node.tok.content).trim();
   const close = CLOSE.exec(s);
@@ -21,9 +21,17 @@ function markTag(node) {
   const name = m?.[1].toLowerCase();
   if (!m || !Object.hasOwn(MARKS, name)) return null;
   if (close) return { name, close: true };
-  // The first href wins, as in a browser; a quoted value is never read as a name.
-  const href = name === 'a' ? [...m[2].matchAll(ATTR)].find((a) => a[1].toLowerCase() === 'href') : undefined;
-  return { name, close: false, href: href ? href[2] ?? href[3] ?? href[4] ?? '' : undefined };
+  // The first href and title win, as in a browser; a quoted value is never read as a name.
+  let href;
+  let title;
+  if (name === 'a') {
+    for (const a of m[2].matchAll(ATTR)) {
+      const key = a[1].toLowerCase();
+      if (key === 'href' && href === undefined) href = a[2] ?? a[3] ?? a[4] ?? '';
+      else if (key === 'title' && title === undefined) title = a[2] ?? a[3] ?? a[4] ?? '';
+    }
+  }
+  return { name, close: false, href, title };
 }
 
 /**
@@ -61,9 +69,10 @@ export function pairTags(nodes, skip, decode) {
   const stack = [root];
   for (let i = 0; i < nodes.length; i++) {
     if (closeAt.has(i)) {
-      const { name, href } = markTag(nodes[i]);
+      const { name, href, title } = markTag(nodes[i]);
       const url = href === undefined ? '' : decode(href);
-      const tok = { content: '', attrGet: (key) => (key === 'href' ? url : null) };
+      const tip = title === undefined ? '' : decode(title);
+      const tok = { content: '', attrGet: (key) => (key === 'href' ? url : key === 'title' ? tip : null) };
       const node = { type: MARKS[name], tok, children: [], end: closeAt.get(i) };
       stack.at(-1).children.push(node);
       stack.push(node);

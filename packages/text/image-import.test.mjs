@@ -3,6 +3,7 @@
 // address read as before, and round-trip mode keeps an image of src and alt in its own Markdown.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { renderPortableDocument } from '@portable-doc/react';
 import { validate } from '@portable-doc/validate';
 import { fromMarkdown, toMarkdown } from './index.js';
 
@@ -53,4 +54,25 @@ test('round-trip mode keeps an image of src and alt in its own ![alt](src) form'
     assert.doesNotMatch(markdown, /portabledoc/);
     assert.deepEqual(fromMarkdown(markdown), [image]);
   }
+});
+
+test('a linked badge image preserves both URLs through round-trip Markdown and renders a single <a> in HTML', () => {
+  const blocks = read('[![Build](https://example.com/badge.svg)](https://example.com/build)');
+  assert.deepEqual(blocks, [
+    {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'link',
+          href: 'https://example.com/build',
+          children: [{ type: 'link', href: 'https://example.com/badge.svg', children: [t('Build')] }],
+        },
+      ],
+    },
+  ]);
+  const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
+  assert.deepEqual(lost, []);
+  assert.deepEqual(fromMarkdown(markdown), blocks);
+  const html = renderPortableDocument(blocks);
+  assert.equal(html, '<p><a href="https://example.com/build"><span>Build</span></a></p>');
 });
