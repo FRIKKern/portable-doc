@@ -5,6 +5,7 @@
 // {{groovy}}, { } < > and XWiki's marks in it stay text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { fromXWiki } from './xwiki-import.js';
 import { toXWiki, writer } from './writers/xwiki.js';
 
@@ -180,15 +181,15 @@ test('P2-4: normalizes CRLF and bare CR and preserves bold/emphasis across parag
 test('P2-5: escapes >> and ]] in link labels (including code labels), ~ as ~~ in URLs, and " and ]] in image alt', () => {
   assert.equal(
     toXWiki([p(t('a >> b ]] c', link('https://example.com/~alice')))]),
-    '[[a ~>~> b ~]~] c>>https://example.com/~~alice]]\n',
+    '[[a ~~~>~~~> b ~~~]~~~] c>>https://example.com/~~alice]]\n',
   );
   assert.equal(
     toXWiki([p(t('a >> b', ['code', ...link('https://example.com/~bob')]))]),
-    '[[##a ~>~> b##>>https://example.com/~~bob]]\n',
+    '[[##a ~~~>~~~> b##>>https://example.com/~~bob]]\n',
   );
   assert.equal(
     toXWiki([p({ type: 'link', href: 'https://example.com/~carol', children: [{ type: 'code', value: 'x]]y' }] })]),
-    '[[##x~]~]y##>>https://example.com/~~carol]]\n',
+    '[[##x~~~]~~~]y##>>https://example.com/~~carol]]\n',
   );
   assert.equal(
     toXWiki([{ type: 'image', src: 'https://example.com/~dan/pic.png', alt: 'say "hi" ]] now' }]),
@@ -321,4 +322,186 @@ test('P2-9: MAX_DEPTH is enforced across definition lists, image figures, and ne
   const secOut = toXWiki([secAtLimit]);
   assert.ok(secOut.includes('Nested too deep to show'), secOut);
   assert.ok(!secOut.includes('Too deep text'), secOut);
+});
+
+test('P2-v2-1: image alt and link anchor parameters neutralize enclosing callout closing macros', () => {
+  for (const [tone, macro] of [['warning', 'warning'], ['info', 'info'], ['danger', 'error'], ['success', 'success']]) {
+    const out = toXWiki([
+      {
+        type: 'callout',
+        tone,
+        slots: {
+          body: [
+            { type: 'image', src: 'https://example.com/a.png', alt: `pic {{/${macro}}} tail` },
+            p(t('jump', link(`./other.json#a{{/${macro}}}b`))),
+          ],
+        },
+      },
+    ]);
+    const closes = out.match(new RegExp(`\\{\\{/${macro}\\}\\}`, 'gi')) ?? [];
+    assert.equal(closes.length, 1, `${tone} callout must only close once: ${out}`);
+    assert.ok(out.includes(`~{~{/${macro}~}~}`), `parameter closing tag must be escaped: ${out}`);
+    assert.ok(out.endsWith(`{{/${macro}}}\n`), out);
+  }
+});
+
+test('P2-v2-2: fromXWiki tracks nesting depth for same-tone callouts without premature close', () => {
+  for (const [tone, macro, expectedTone] of [
+    ['warning', 'warning', 'warning'],
+    ['info', 'info', 'info'],
+    ['danger', 'error', 'danger'],
+    ['success', 'success', 'success'],
+  ]) {
+    const doc = [
+      {
+        type: 'callout',
+        tone,
+        content: [t('Outer lead')],
+        slots: {
+          body: [
+            { type: 'callout', tone, content: [t('Inner lead')] },
+            p(t('Outer tail')),
+          ],
+        },
+      },
+    ];
+    const xwiki = toXWiki(doc);
+    const { doc: back } = fromXWiki(xwiki);
+    assert.equal(validate(back).ok, true, macro);
+    assert.equal(back.blocks.length, 1, `${macro}: outer callout must remain a single block: ${JSON.stringify(back.blocks)}`);
+    assert.equal(back.blocks[0].type, 'callout');
+    assert.equal(back.blocks[0].tone, expectedTone);
+    const innerBlocks = back.blocks[0].slots?.body ?? [];
+    assert.ok(
+      innerBlocks.some((b) => b.type === 'callout' && b.tone === expectedTone),
+      `${macro}: inner callout must stay nested inside outer slots.body: ${JSON.stringify(back.blocks)}`,
+    );
+    assert.ok(
+      innerBlocks.some((b) => b.type === 'paragraph' && b.content.map((n) => n.value).join('') === 'Outer tail'),
+      `${macro}: trailing content after inner callout must remain inside outer callout: ${JSON.stringify(back.blocks)}`,
+    );
+  }
+});
+
+test('P2-v2-3: link label escaping survives XWiki escape-layer unwrap for **plain** and neutralizes || in code labels', () => {
+  const plainLink = toXWiki([p(t('**plain**', link('https://example.com')))]);
+  const m = /^\[\[(.*)>>https:\/\/example\.com\]\]\n$/.exec(plainLink);
+  assert.ok(m, plainLink);
+  // XWiki's link scanner unwraps one layer of ~ escapes before parsing the label as XWiki inline syntax.
+  const afterLinkUnwrap = m[1].replace(/~([^])/g, '$1');
+  const parsed = fromXWiki(afterLinkUnwrap).doc.blocks;
+  assert.deepEqual(parsed, [p(t('**plain**'))], `unwrapped label "${afterLinkUnwrap}" must stay plain text, not bold`);
+
+  const codePipeMark = toXWiki([p(t('a || b', ['code', ...link('https://example.com')]))]);
+  assert.ok(!codePipeMark.includes('||'), `inline code in link must not emit raw ||: ${codePipeMark}`);
+
+  const codePipeNode = toXWiki([p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'x || y' }] })]);
+  assert.ok(!codePipeNode.includes('||'), `code child in link must not emit raw ||: ${codePipeNode}`);
+});
+
+test('P2-v2-4: XWiki IdGenerator hex-encodes non-ASCII heading anchors and emits explicit ids on nested lists', () => {
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Café')] },
+    { type: 'heading', level: 2, content: [t('A & B')] },
+    {
+      type: 'list',
+      items: [
+        {
+          content: [t('Parent')],
+          children: [
+            { type: 'list', id: 'sub-list', items: [[t('Child')]] },
+          ],
+        },
+        [t('Sibling')],
+      ],
+    },
+    p(t('cafe', link('#café')), t(' '), t('ab', link('#a-b')), t(' '), t('sub', link('#sub-list'))),
+  ];
+  const out = toXWiki(doc);
+  assert.ok(out.includes('[[cafe>>||anchor="HCafE9"]]'), out);
+  assert.ok(out.includes('[[ab>>||anchor="HA26B"]]'), out);
+  assert.ok(out.includes('{{id name="sub-list"/}}'), `explicit id on nested list must be emitted: ${out}`);
+  assert.ok(out.includes('[[sub>>||anchor="sub-list"]]'), out);
+});
+
+test('P2-v2-5: nested definition lists stay inside ((( ... ))) and fromXWiki parses ((( ... ))) list item groups without splitting the list', () => {
+  const nestedDef = {
+    type: 'list',
+    items: [
+      {
+        content: [t('Glossary')],
+        children: [
+          {
+            type: 'list',
+            items: [
+              { content: [t('Cairn', ['bold'])], children: [p(t('A pile of stones'))] },
+            ],
+          },
+        ],
+      },
+      [t('Next item')],
+    ],
+  };
+  const defOut = toXWiki([nestedDef]);
+  assert.equal(defOut, '* (((\nGlossary\n\n; Cairn\n: A pile of stones\n)))\n* Next item\n');
+
+  const backDef = fromXWiki(defOut).doc;
+  assert.equal(validate(backDef).ok, true);
+  assert.equal(backDef.blocks.length, 1, `list must not split on ((( ... ))): ${JSON.stringify(backDef.blocks)}`);
+  assert.equal(backDef.blocks[0].type, 'list');
+  assert.equal(backDef.blocks[0].items.length, 2);
+  assert.deepEqual(backDef.blocks[0].items[0].content, [t('Glossary')]);
+  assert.ok(!JSON.stringify(backDef.blocks[0]).includes('((('), `((( must not become literal item text: ${JSON.stringify(backDef.blocks[0])}`);
+  assert.deepEqual(backDef.blocks[0].items[1], [t('Next item')]);
+
+  // Also round-trip a list item containing a code block inside ((( ... ))).
+  const withCode = {
+    type: 'list',
+    ordered: true,
+    items: [
+      {
+        content: [t('Run')],
+        children: [{ type: 'code', lang: 'js', value: 'const a = 1;\n\n  const b = 2;' }],
+      },
+      [t('Done')],
+    ],
+  };
+  const backCode = fromXWiki(toXWiki([withCode])).doc;
+  assert.equal(validate(backCode).ok, true);
+  assert.equal(backCode.blocks.length, 1, `ordered list with code child must stay one list: ${JSON.stringify(backCode.blocks)}`);
+  assert.equal(backCode.blocks[0].items.length, 2);
+  assert.deepEqual(backCode.blocks[0].items[0], {
+    content: [t('Run')],
+    children: [{ type: 'code', value: 'const a = 1;\n\n  const b = 2;', lang: 'js' }],
+  });
+  assert.deepEqual(backCode.blocks[0].items[1], [t('Done')]);
+});
+
+test('P2-v2-6: coalesces adjacent text runs before normalizing split CRLF', () => {
+  assert.equal(toXWiki([p(t('a\r'), t('\nb'))]), 'a\nb\n');
+  assert.equal(toXWiki([p(t('a\r'), t('\n\r'), t('\nb'))]), 'a\n\nb\n');
+  assert.equal(toXWiki([p({ type: 'strong', children: [t('a\r'), t('\nb')] })]), '**a\nb**\n');
+});
+
+test('P2-v2-7: fallback rendering respects MAX_DEPTH without restarting at depth 0', () => {
+  const wrapInExpandables = (leaf, n) => {
+    let cur = leaf;
+    for (let i = 0; i < n; i++) cur = { type: 'expandable', summary: '', blocks: [cur] };
+    return cur;
+  };
+  const termAtLimit = wrapInExpandables(
+    { type: 'terminal', title: 'Shell', children: [p(t('Hidden at depth 100'))] },
+    99,
+  );
+  const out = toXWiki([termAtLimit]);
+  assert.ok(out.includes('Nested too deep to show'), out);
+  assert.ok(!out.includes('Hidden at depth 100'), out);
+
+  const cardAtLimit = wrapInExpandables(
+    { type: 'card', slots: { body: [p(t('Hidden card child'))] } },
+    99,
+  );
+  const cardOut = toXWiki([cardAtLimit]);
+  assert.ok(cardOut.includes('Nested too deep to show'), cardOut);
+  assert.ok(!cardOut.includes('Hidden card child'), cardOut);
 });

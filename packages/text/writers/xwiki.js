@@ -38,28 +38,30 @@ const esc = (s, inHeading = false) => {
 const atStart = (l) => l.replace(/^(?:[=*;:]|(?=[*1]*(?:\*\.?|\.)(?:[ \t]|$))1)/, '~$&');
 const oneLine = (s) => norm(s).replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
-// A parameter's value between quotes in [[...||k="v"]]: ~, " and ] escaped with ~ as XWiki 2.1 reads them.
-const param = (s) => `"${oneLine(s).replace(/[~"\]]/g, '~$&')}"`;
-// A macro parameter's value between quotes in {{macro k="v"/}}: ~, " and } escaped with ~.
-const macroParam = (s) => `"${oneLine(s).replace(/[~"}]/g, '~$&')}"`;
+// A parameter's value between quotes in [[...||k="v"]]: ~, ", ], { and } escaped with ~ as XWiki 2.1 reads them,
+// so no parameter value (such as image alt or anchor) can close an enclosing macro like {{/warning}}.
+const param = (s) => `"${oneLine(s).replace(/[~"\]{}]/g, '~$&')}"`;
+// A macro parameter's value between quotes in {{macro k="v"/}}: ~, ", { and } escaped with ~.
+const macroParam = (s) => `"${oneLine(s).replace(/[~"{}]/g, '~$&')}"`;
 
 /* ── inline segments: raw text stays apart from emitted markup until line rendering ── */
 
 const rawSeg = (s) => {
-  const t = norm(s);
+  const t = str(s);
   return t === '' ? [] : [{ raw: true, text: t }];
 };
 const emitSeg = (text) => (text === '' ? [] : [{ raw: false, text }]);
 const PARA_SEP = /\n[ \t]*\n\s*/;
 const MARK_CHARS = new Set(['*', '/', '_', '#', '^', ',', '-']);
 
-function coalesce(segs) {
+function coalesce(segs, normalize = true) {
   const out = [];
   for (const seg of segs) {
     if (seg.text === '') continue;
     if (seg.raw && out.at(-1)?.raw) out[out.length - 1] = { raw: true, text: out[out.length - 1].text + seg.text };
-    else out.push(seg);
+    else out.push(seg.raw ? { raw: true, text: seg.text } : seg);
   }
+  if (normalize) for (const seg of out) if (seg.raw) seg.text = norm(seg.text);
   return out;
 }
 
@@ -182,8 +184,8 @@ function mono(v, { inLink = false, inHeading = false } = {}) {
   const s = oneLine(v);
   if (s === '') return str(v) === '' ? '' : ' ';
   const escaped = esc(s, inHeading);
-  if (escaped === s && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[>\]]/.test(s))) return `##${s}##`;
-  const verbatimOk = !s.includes('{{') && !s.includes('}}') && !s.startsWith('{') && !s.endsWith('}') && !(inLink && /[>\]]/.test(s)) && !(inHeading && s.includes('='));
+  if (escaped === s && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[>\]|[]/.test(s))) return `##${s}##`;
+  const verbatimOk = !s.includes('{{') && !s.includes('}}') && !s.startsWith('{') && !s.endsWith('}') && !(inLink && /[>\]|[]/.test(s)) && !(inHeading && s.includes('='));
   if (verbatimOk) return `{{{${s}}}}`;
   return renderOneLine(markSegs(['##'], [{ raw: true, text: s }]), inHeading);
 }
@@ -210,14 +212,17 @@ function target(href, c) {
   }
   return SCHEME.test(url) ? encode(url) : `attach:${encode(url.replace(/^\.\//, ''))}`;
 }
-// [[words>>reference]]: words are rendered in link context so no >> or ]] can end the link.
+// XWiki 2.1 link label escaping (XWikiSyntaxResourceRenderer.ESCAPE_LABEL): the link scanner strips one
+// escape layer before parsing the label as XWiki syntax, so ~, |, [, ] and > must be escaped once more.
+const escapeLinkLabel = (s) => s.replace(/[~|[\]>]/g, '~$&');
+// [[words>>reference]]: words are rendered in link context so no >>, || or ]] can end the link.
 function link(href, wordSegs, c) {
   const at = target(href, c);
   if (at === null) return wordSegs;
-  const { lead, mid, trail } = trimSegs(coalesce(wordSegs));
-  const words = renderOneLine(mid, c?.inHeading);
-  if (words === '') return wordSegs;
-  return [...rawSeg(lead), { raw: false, text: `[[${words}>>${at}]]` }, ...rawSeg(trail)];
+  const { lead, mid, trail } = trimSegs(coalesce(wordSegs, false));
+  const rawWords = renderOneLine(mid, c?.inHeading);
+  if (rawWords === '') return wordSegs;
+  return [...rawSeg(lead), { raw: false, text: `[[${escapeLinkLabel(rawWords)}>>${at}]]` }, ...rawSeg(trail)];
 }
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
@@ -314,9 +319,17 @@ function headingPlain(nodes, br = '', depth = 0) {
   return run ? headingPlain(run, br, depth + 1) : objectText(nodes);
 }
 
-// XWiki's DefaultIdGenerator for headings: "H" + allowed identifier chars, -1, -2 for repeats.
+const XWIKI_ID_ALLOWED = /^[0-9A-Za-z:_.-]$/;
+const JAVA_WS = /^[\t\n\x0B\f\r\x1C-\x1F \u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000]$/;
+// XWiki's org.xwiki.rendering.util.IdGenerator: "H" + ASCII [0-9A-Za-z:_.-] kept, Java whitespace stripped,
+// every other UTF-16 code unit upper-case hex; -1, -2 for repeats.
 function xwikiHeadingId(seenXWiki, text) {
-  const base = `H${text.replace(/[^\p{L}\p{N}_.:-]+/gu, '')}`;
+  let base = 'H';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (XWIKI_ID_ALLOWED.test(ch)) base += ch;
+    else if (!JAVA_WS.test(ch)) base += text.charCodeAt(i).toString(16).toUpperCase();
+  }
   let id = base;
   for (let n = 1; seenXWiki.has(id); n++) id = `${base}-${n}`;
   seenXWiki.add(id);
@@ -346,6 +359,7 @@ function heading(b, c) {
 // A list whose every item is a bold term over paragraphs, as importers write a definition list: ; term and : words.
 const isBoldRun = (n) => isMap(n) && (MARK_OF[str(n.type)] === BOLD || (n.type === 'text' && asList(n.marks).some((m) => MARK_OF[markName(m)] === BOLD)));
 const isTerm = (it) => isMap(it) && asList(itemContent(it)).length === 1 && isBoldRun(asList(itemContent(it))[0]) && asList(it.children).length > 0 && asList(it.children).every((k) => isMap(k) && k.type === 'paragraph');
+const isDefList = (b) => isMap(b) && LIST_TYPES.includes(str(b.type)) && !isOrdered(b) && b.task !== true && asList(b.items).length > 0 && asList(b.items).every(isTerm);
 function definitions(b, c) {
   return asList(b.items).flatMap((it) => [
     `; ${idMacro(it)}${oneLine(esc(inlineText(itemContent(it))))}`.trimEnd(),
@@ -364,7 +378,7 @@ function list(b, c, ordered, up = '') {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
     const prefix = `${idMacro(it)}${box}`;
     const kids = listChildren(it);
-    const hasBlock = kids.some((k) => !LIST_TYPES.includes(k.type));
+    const hasBlock = kids.some((k) => !LIST_TYPES.includes(k.type) || isDefList(k) || idMacro(k) !== '');
     if (!hasBlock) {
       const head = `${prefix}${renderOneLine(inlineSegs(itemContent(it), 0, c))}`.trimEnd();
       const out = [`${marker} ${head}`.trimEnd()];
@@ -423,7 +437,7 @@ function figure(b, c) {
 // |= head cells, then | body cells; a cell's | is escaped text.
 function table(b, c) {
   const parts = tableParts(b);
-  if (parts === null) return fallback(b);
+  if (parts === null) return fallback(b, c);
   const { head, cells, n } = parts;
   if (n === 0) return '';
   const row = (r, bar) => Array.from({ length: n }, (_, j) => `${bar} ${renderOneLine(inlineSegs(cellContent(r[j] ?? ''), 0, c))}`.trimEnd()).join(' ');
@@ -453,7 +467,7 @@ const noteList = (notes) => (notes.some(Boolean) ? notes.map((t) => `1. ${t ? es
 const notesOf = (b) => asList(b.notes).map((note) => (isMap(note) ? oneLine(str(note.text)) : ''));
 const footnote = (b, c) => (b === c.notesBlock ? '' : noteList(notesOf(b)));
 // Another block: its plain text as paragraphs, each equation in it kept as its TeX in code.
-const fallback = (b) => heldText(b, (t) => lines(t), mono);
+const fallback = (b, c) => heldText(b, (t) => lines(t), mono, c?.depth ?? 0);
 const toc = (b) => `{{toc${Number.isSafeInteger(b.depth) && b.depth >= 1 && b.depth <= 6 ? ` depth="${b.depth}"` : ''}/}}`;
 
 const HANDLERS = {
@@ -533,27 +547,31 @@ function collectAnchors(all, titleText, notesBlock) {
         if (!anchors.has(spacedAnchor)) anchors.set(spacedAnchor, targetId);
         if (explicit) anchors.set(explicit, explicit);
       } else {
-        recordId(explicit);
         const type = str(b.type);
         if (LIST_TYPES.includes(type)) {
-          for (const it of asList(b.items)) {
+          const items = asList(b.items);
+          if (items.length) recordId(explicit);
+          for (const it of items) {
             if (isMap(it)) recordId(it.id);
             walk(listChildren(it), depth + 1);
           }
-        } else if (type === 'callout') {
-          walk(isMap(b.slots) ? b.slots.body : [], depth + 1);
-        } else if (type === 'section') {
-          walk(b.blocks, depth + 1);
-        } else if (type === 'steps') {
-          for (const s of asList(b.steps)) if (isMap(s)) walk(itemOf(s, 'steps.steps[]', 'blocks'), depth + 1);
-        } else if (type === 'columns') {
-          for (const col of asList(b.columns)) walk(col, depth + 1);
-        } else if (type === 'expandable') {
-          walk(fieldOf(b, 'blocks'), depth + 1);
-        } else if (type === 'tabs') {
-          for (const t of asList(b.tabs)) if (isMap(t)) walk(t.blocks, depth + 1);
-        } else if (type === 'figure' && isMap(b.child)) {
-          walk([b.child], depth + 1);
+        } else {
+          recordId(explicit);
+          if (type === 'callout') {
+            walk(isMap(b.slots) ? b.slots.body : [], depth + 1);
+          } else if (type === 'section') {
+            walk(b.blocks, depth + 1);
+          } else if (type === 'steps') {
+            for (const s of asList(b.steps)) if (isMap(s)) walk(itemOf(s, 'steps.steps[]', 'blocks'), depth + 1);
+          } else if (type === 'columns') {
+            for (const col of asList(b.columns)) walk(col, depth + 1);
+          } else if (type === 'expandable') {
+            walk(fieldOf(b, 'blocks'), depth + 1);
+          } else if (type === 'tabs') {
+            for (const t of asList(b.tabs)) if (isMap(t)) walk(t.blocks, depth + 1);
+          } else if (type === 'figure' && isMap(b.child)) {
+            walk([b.child], depth + 1);
+          }
         }
       }
     }

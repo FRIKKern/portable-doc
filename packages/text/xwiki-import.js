@@ -40,13 +40,19 @@ const ROW = /^[ \t]*\|/;
 const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const QUOTE = /^>+[ \t]?/;
 const MACRO = /^[ \t]*\{\{([A-Za-z][\w.-]*)([^}]*)\}\}/;
-const CLOSES = /\{\{\/([A-Za-z][\w.-]*)[ \t]*\}\}/g;
+const MACRO_TAG = /\{\{(\/?)([A-Za-z][\w.-]*)([^}]*)\}\}/g;
+const GROUP_TAG = /\(\(\(|\)\)\)/g;
 const PARAM = /([\w-]+)[ \t]*=[ \t]*"((?:[^"\\]|\\.)*)"/g;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '**': 'strong', '//': 'em', __: 'underline', '--': 'strikethrough', '##': 'code', '^^': 'sup', ',,': 'sub' };
-const CALLOUTS = new Set(['info', 'warning', 'error']);
+const CALLOUTS = new Set(['info', 'warning', 'error', 'success']);
 const SCRIPTS = new Set(['velocity', 'groovy', 'python', 'html']);
+function escapedAt(s, i) {
+  let n = 0;
+  while (i - 1 - n >= 0 && s[i - 1 - n] === '~') n++;
+  return n % 2 === 1;
+}
 // A path that leaves the page's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 // The most lists built one in another, and the most macros read one in another.
@@ -273,25 +279,84 @@ export function fromXWiki(xwiki, limits) {
       for (; charged <= j && charged < lines.length; charged++) meter.spend(2 * (lines[charged].length + 2));
       return !meter.over;
     };
-    // Where each macro closes: the lines holding {{/name}}, read once when the first macro opens.
+    // Pre-scan macro open/close pairs (nesting-aware for callouts/container macros, first-close for code/scripts).
     let closes = null;
+    let macroMatches = null;
     const next = new Map();
-    const closeOf = (name, from) => {
-      if (!closes) {
-        closes = new Map();
-        for (let j = 0; j < lines.length; j++) {
-          meter.spend(lines[j].length + 1);
-          for (const m of lines[j].matchAll(CLOSES)) {
-            const at = closes.get(m[1]) ?? closes.set(m[1], []).get(m[1]);
-            if (at.at(-1) !== j) at.push(j);
+    const scanMacros = () => {
+      if (closes) return;
+      closes = new Map();
+      macroMatches = new Map();
+      const stacks = new Map();
+      for (let j = 0; j < lines.length; j++) {
+        if (!meter.spend(lines[j].length + 1)) break;
+        const row = lines[j];
+        for (const t of row.matchAll(MACRO_TAG)) {
+          if (escapedAt(row, t.index)) continue;
+          const isClose = t[1] === '/';
+          const lower = t[2].toLowerCase();
+          if (isClose) {
+            if (!/^[ \t]*$/.test(t[3])) continue;
+            const at = closes.get(lower) ?? closes.set(lower, []).get(lower);
+            at.push({ line: j, pos: t.index, len: t[0].length });
+            const st = stacks.get(lower);
+            if (st?.length) {
+              const open = st.pop();
+              macroMatches.set(`${open.line}:${open.pos}`, { line: j, pos: t.index, len: t[0].length });
+            }
+          } else if (!t[3].endsWith('/') && lower !== 'code' && !SCRIPTS.has(lower)) {
+            const st = stacks.get(lower) ?? stacks.set(lower, []).get(lower);
+            st.push({ line: j, pos: t.index });
           }
         }
       }
-      const at = closes.get(name) ?? [];
-      let p = next.get(name) ?? 0;
-      while (p < at.length && at[p] < from) p++;
-      next.set(name, p);
-      return p < at.length ? at[p] : -1;
+    };
+    const closeOf = (lower, fromLine, fromPos) => {
+      scanMacros();
+      const at = closes.get(lower) ?? [];
+      let p = next.get(lower) ?? 0;
+      while (p < at.length && (at[p].line < fromLine || (at[p].line === fromLine && at[p].pos < fromPos))) p++;
+      next.set(lower, p);
+      return p < at.length ? at[p] : null;
+    };
+    let groupMatches = null;
+    const scanGroups = () => {
+      if (groupMatches) return;
+      scanMacros();
+      groupMatches = new Map();
+      const stack = [];
+      const rawNext = new Map();
+      let startCol = 0;
+      for (let j = 0; j < lines.length; j++) {
+        if (!meter.spend(lines[j].length + 1)) break;
+        const row = lines[j];
+        const m = startCol === 0 ? MACRO.exec(row) : null;
+        if (m && !m[2].endsWith('/')) {
+          const lower = m[1].toLowerCase();
+          if (lower === 'code' || SCRIPTS.has(lower)) {
+            const at = closes.get(lower) ?? [];
+            let p = rawNext.get(lower) ?? 0;
+            while (p < at.length && (at[p].line < j || (at[p].line === j && at[p].pos < m[0].length))) p++;
+            rawNext.set(lower, p);
+            if (p < at.length) {
+              const end = at[p];
+              j = end.line - 1;
+              startCol = end.pos + end.len;
+              continue;
+            }
+          }
+        }
+        GROUP_TAG.lastIndex = startCol;
+        startCol = 0;
+        for (let t; (t = GROUP_TAG.exec(row));) {
+          if (escapedAt(row, t.index)) continue;
+          if (t[0] === '(((') stack.push({ line: j, pos: t.index });
+          else if (stack.length) {
+            const open = stack.pop();
+            groupMatches.set(`${open.line}:${open.pos}`, { line: j, pos: t.index });
+          }
+        }
+      }
     };
     const macro = (l) => {
       const m = depth < MOST_MACROS && MACRO.exec(l);
@@ -317,17 +382,24 @@ export function fromXWiki(xwiki, limits) {
       let c = -1;
       if (BLANK.test(l)) k++;
       else if ((m = macro(l))) {
-        // The body runs to the first {{/name}} after the opening tag, on its line or a later one.
+        // The body runs to its matching {{/name}} (tracking nesting depth for callouts and container macros).
         const name = m[1];
-        const tag = `{{/${name}}}`;
         const lower = name.toLowerCase();
-        c = (shut = l.indexOf(tag, m[0].length)) >= 0 ? k : closeOf(name, k + 1);
-        if (c === -1) {
+        const openPos = l.indexOf('{{');
+        let end = null;
+        if (lower === 'code' || SCRIPTS.has(lower)) {
+          end = closeOf(lower, k, m[0].length);
+        } else {
+          scanMacros();
+          end = macroMatches.get(`${k}:${openPos}`) ?? null;
+        }
+        if (!end) {
           paragraph(l, out);
           k++;
           continue;
         }
-        if (c !== k) shut = lines[c].indexOf(tag);
+        c = end.line;
+        shut = end.pos;
         const body = c === k ? [l.slice(m[0].length, shut)] : [l.slice(m[0].length), ...lines.slice(k + 1, c), lines[c].slice(0, shut)];
         while (body.length > 1 && BLANK.test(body[0])) body.shift();
         while (body.length > 1 && BLANK.test(body.at(-1))) body.pop();
@@ -347,7 +419,7 @@ export function fromXWiki(xwiki, limits) {
           note(name);
           for (const b of parse(body, line - 1, depth + 1)) out.push(b);
         }
-        const tail = lines[c].slice(shut + tag.length);
+        const tail = lines[c].slice(shut + end.len);
         if (!BLANK.test(tail)) paragraph(tail, out);
         k = c + 1;
       } else if ((h = heading(l))) {
@@ -381,9 +453,35 @@ export function fromXWiki(xwiki, limits) {
             }
             stack.push((last = { level, list }));
           }
-          const item = [];
-          last.list.items.push(item);
-          items.push({ item, words: lines[k].slice(m.length) });
+          const rest = lines[k].slice(m.length);
+          const gm = depth < MOST_MACROS && /^[ \t]*\(\(\(/.exec(rest);
+          let gEnd = null;
+          let openPos = -1;
+          if (gm) {
+            scanGroups();
+            openPos = m.length + gm[0].length - 3;
+            gEnd = groupMatches.get(`${k}:${openPos}`) ?? null;
+          }
+          if (gEnd) {
+            const endLine = gEnd.line;
+            const endPos = gEnd.pos;
+            const body = endLine === k
+              ? [lines[k].slice(openPos + 3, endPos)]
+              : [lines[k].slice(openPos + 3), ...lines.slice(k + 1, endLine), lines[endLine].slice(0, endPos)];
+            while (body.length > 1 && BLANK.test(body[0])) body.shift();
+            while (body.length > 1 && BLANK.test(body.at(-1))) body.pop();
+            const inner = parse(body, base + k, depth + 1);
+            const tail = lines[endLine].slice(endPos + 3);
+            if (!BLANK.test(tail)) paragraph(tail, inner);
+            const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
+            last.list.items.push(inner.length ? { content: lead, children: inner } : lead);
+            pay(endLine);
+            k = endLine;
+          } else {
+            const item = [];
+            last.list.items.push(item);
+            items.push({ item, words: rest });
+          }
         }
         for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
         for (const list of lists) out.push(list);
