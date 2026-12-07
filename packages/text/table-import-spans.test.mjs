@@ -13,15 +13,16 @@ const both = (html) =>
     assert.deepEqual(validate({ blocks: out.blocks }), { ok: true }, html);
     return { table: out.blocks[0], codes: out.notices.map((n) => n.code) };
   });
-const roundTripHtml = (html) => {
-  const first = readHtml(html);
-  assert.deepEqual(validate({ blocks: first.blocks }), { ok: true }, html);
-  const rendered = renderPortableDocument(first.blocks);
-  const again = readHtml(rendered);
-  assert.deepEqual(validate({ blocks: again.blocks }), { ok: true }, rendered);
-  assert.deepEqual(again.blocks, first.blocks, `round-trip mismatch for ${html}`);
-  assert.deepEqual(again.notices, [], `unexpected notices after round-trip for ${html}`);
-  return first;
+const roundTrip = (html) => {
+  for (const read of [readHtml, readMarkdown]) {
+    const first = read(html);
+    assert.deepEqual(validate({ blocks: first.blocks }), { ok: true }, html);
+    const rendered = renderPortableDocument(first.blocks);
+    const again = read(rendered);
+    assert.deepEqual(validate({ blocks: again.blocks }), { ok: true }, rendered);
+    assert.deepEqual(again.blocks, first.blocks, `round-trip mismatch for ${html}`);
+    assert.deepEqual(again.notices, [], `unexpected notices after round-trip for ${html}`);
+  }
 };
 
 const SALES =
@@ -94,14 +95,14 @@ test('a last-row rowspan cut to 1 emits no degenerate 1x1 span, keeps the notice
       assert.equal(Object.hasOwn(table, 'spans'), false, html);
       assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD], html);
     }
-    roundTripHtml(html);
+    roundTrip(html);
   }
   const wide = '<table><tr><th>H1</th><th>H2</th><th>H3</th></tr><tr><td>a</td><td rowspan="5" colspan="2">b</td></tr></table>';
   for (const { table, codes } of both(wide)) {
     assert.deepEqual(table.spans, [{ row: 0, col: 1, colspan: 2 }]);
     assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
   }
-  roundTripHtml(wide);
+  roundTrip(wide);
 });
 
 test('a rejected overlapping span does not poison taken for later valid body spans', () => {
@@ -121,18 +122,118 @@ test('a rejected overlapping span does not poison taken for later valid body spa
     ]);
     assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
   }
-  roundTripHtml(html);
+  roundTrip(html);
 });
 
 test('an unemitted head-row rowspan does not poison taken for a valid body span underneath it', () => {
-  const html = '<table><thead><tr><th>H1</th><th rowspan="2">H2</th></tr></thead><tbody><tr><td colspan="2">wide</td></tr></tbody></table>';
-  for (const { table, codes } of both(html)) {
-    assert.deepEqual(table.spans, [{ row: 0, col: 0, colspan: 2 }]);
-    assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+  for (const html of [
+    '<table><tr><th>H1</th><th rowspan="2">H2</th></tr><tr><td colspan="2">wide</td></tr></table>',
+    '<table><thead><tr><th>H1</th><th rowspan="2">H2</th></tr></thead><tbody><tr><td colspan="2">wide</td></tr></tbody></table>',
+  ]) {
+    for (const { table, codes } of both(html)) {
+      assert.deepEqual(table.spans, [{ row: 0, col: 0, colspan: 2 }]);
+      assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+    }
+    roundTrip(html);
   }
-  roundTripHtml(html);
 });
 
-test('valid body spans round-trip through renderPortableDocument and readHtml', () => {
-  roundTripHtml(SALES);
+test('a row fully covered by a rowspan (empty <tr></tr>) is preserved and round-trips through HTML and Markdown', () => {
+  const oneCol = '<table><thead><tr><th>H</th></tr></thead><tbody><tr><td rowspan="2">tall</td></tr><tr></tr><tr><td>after</td></tr></tbody></table>';
+  for (const { table, codes } of both(oneCol)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      head: [[t('H')]],
+      rows: [[[t('tall')]], [[]], [[t('after')]]],
+      spans: [{ row: 0, col: 0, rowspan: 2 }],
+    });
+    assert.deepEqual(codes, []);
+  }
+  roundTrip(oneCol);
+
+  const fullWidth = '<table><tr><td rowspan="2" colspan="2">all</td></tr><tr></tr><tr><td>x</td><td>y</td></tr></table>';
+  for (const { table, codes } of both(fullWidth)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      rows: [
+        [[t('all')], []],
+        [[], []],
+        [[t('x')], [t('y')]],
+      ],
+      spans: [{ row: 0, col: 0, rowspan: 2, colspan: 2 }],
+    });
+    assert.deepEqual(codes, []);
+  }
+  roundTrip(fullWidth);
+
+  // Uncovered empty <tr> rows before or after are ignored without faking a head row.
+  const extraEmpty = '<table><tr></tr><tr><td rowspan="2">tall</td></tr><tr></tr><tr></tr><tr><td>after</td></tr></table>';
+  for (const { table, codes } of both(extraEmpty)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      rows: [[[t('tall')]], [[]], [[t('after')]]],
+      spans: [{ row: 0, col: 0, rowspan: 2 }],
+    });
+    assert.deepEqual(codes, []);
+  }
+  roundTrip(extraEmpty);
+});
+
+test('a rowspan is confined to its row group (tbody/tbody, thead/tbody, tbody/tfoot) and notices when clamped', () => {
+  const twoBodies = '<table><tbody><tr><td rowspan="2">a</td><td>b</td></tr></tbody><tbody><tr><td>c</td><td>d</td></tr></tbody></table>';
+  for (const { table, codes } of both(twoBodies)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      rows: [
+        [[t('a')], [t('b')]],
+        [[t('c')], [t('d')]],
+      ],
+    });
+    assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+  }
+  roundTrip(twoBodies);
+
+  const multiRowBody = '<table><tbody><tr><td rowspan="4">a</td><td>b</td></tr><tr><td>c</td></tr></tbody><tbody><tr><td>d</td><td>e</td></tr></tbody></table>';
+  for (const { table, codes } of both(multiRowBody)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      rows: [
+        [[t('a')], [t('b')]],
+        [[], [t('c')]],
+        [[t('d')], [t('e')]],
+      ],
+      spans: [{ row: 0, col: 0, rowspan: 2 }],
+    });
+    assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+  }
+  roundTrip(multiRowBody);
+
+  const headToBody = '<table><thead><tr><th>H1</th><th rowspan="2">H2</th></tr></thead><tbody><tr><td>a</td><td>b</td></tr></tbody></table>';
+  for (const { table, codes } of both(headToBody)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      head: [[t('H1')], [t('H2')]],
+      rows: [[[t('a')], [t('b')]]],
+    });
+    assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+  }
+  roundTrip(headToBody);
+
+  const bodyToFoot = '<table><thead><tr><th>Item</th><th>Val</th></tr></thead><tbody><tr><td rowspan="2">a</td><td>1</td></tr></tbody><tfoot><tr><td>Total</td><td>1</td></tr></tfoot></table>';
+  for (const { table, codes } of both(bodyToFoot)) {
+    assert.deepEqual(table, {
+      type: 'table',
+      head: [[t('Item')], [t('Val')]],
+      rows: [
+        [[t('a')], [t('1')]],
+        [[t('Total')], [t('1')]],
+      ],
+    });
+    assert.deepEqual(codes, [HTML_TABLE_SPANS_SPREAD]);
+  }
+  roundTrip(bodyToFoot);
+});
+
+test('valid body spans round-trip through renderPortableDocument for HTML and Markdown', () => {
+  roundTrip(SALES);
 });

@@ -64,15 +64,17 @@ function trimmed(nodes) {
 }
 
 /**
- * The rows of one HTML <table> as [{ section, cells: [{ th, html, attrs }] }], or { why } when it
- * holds what a table block cannot ('nested_table', 'list', 'block', 'text_outside_cells'), or null
- * when the HTML is not one table.
+ * The rows of one HTML <table> as [{ section, group, cells: [{ th, html, attrs }] }], or { why }
+ * when it holds what a table block cannot ('nested_table', 'list', 'block', 'text_outside_cells'),
+ * or null when the HTML is not one table. Empty <tr> rows are kept here so a row fully covered by
+ * a rowspan above survives into grid resolution.
  */
 function rowsOf(html) {
   const src = str(html).trim();
   if (!/^<table(?=[\s>])/i.test(src) || !/<\/table\s*>$/i.test(src)) return null;
   const rows = [];
   let section = 'body';
+  let group = 0;
   let row = null;
   let cell = null;
   let opened = false;
@@ -109,13 +111,14 @@ function rowsOf(html) {
     }
     if (SECTIONS.has(name)) {
       section = close ? 'body' : name;
+      group++;
       row = null;
     } else if (name === 'tr') {
-      row = close ? null : { section, cells: [] };
+      row = close ? null : { section, group, cells: [] };
       if (row) rows.push(row);
     } else if (name === 'td' || name === 'th') {
       if (close) continue;
-      if (!row) rows.push((row = { section, cells: [] }));
+      if (!row) rows.push((row = { section, group, cells: [] }));
       cell = { th: name === 'th', html: '', attrs: attrsOf(m[3]) };
       row.cells.push(cell);
     } else if (name !== 'col' && name !== 'colgroup') {
@@ -123,21 +126,20 @@ function rowsOf(html) {
     }
   }
   if (!closed) return null;
-  const kept = rows.filter((r) => r.cells.length);
-  return kept.length ? kept : null;
+  return rows.some((r) => r.cells.length) ? rows : null;
 }
 
 // The merged cells kept as the table's spans: [{ row, col, rowspan?, colspan? }], row and col from 0
-// over the body rows, as the writers read them; covered cells stay empty. One cut at the table's
+// over the body rows, as the writers read them; covered cells stay empty. One cut at its row group's
 // last row or at MAX_SPAN is kept as cut unless cut to 1×1; one in the head row, or one whose cells
 // another cell or an emitted span holds, is only spread. Either way `spread` says so, for the
 // notice. Only emitted spans mark `taken`.
-function spansOf(merged, grid, width, top) {
+function spansOf(merged, grid, width, top, groupEnd) {
   const taken = new Uint8Array(grid.length * width);
   const spans = [];
   let spread = false;
   for (const m of merged) {
-    const rs = Math.min(m.rs, grid.length - m.r);
+    const rs = Math.min(m.rs, groupEnd.get(m.group) - m.r);
     if (m.r < top) {
       spread = true;
       continue;
@@ -174,14 +176,23 @@ export function htmlTable(html, level, past = undefined) {
   if (!read || read.why) return read;
   // thead first and tfoot last, as a browser shows them; source order within each.
   const ordered = read.map((r, i) => ({ r, i })).sort((a, b) => RANK[a.r.section] - RANK[b.r.section] || a.i - b.i).map((x) => x.r);
-  const hasHead = ordered[0].section === 'thead' || (ordered[0].section !== 'tfoot' && ordered[0].cells.every((c) => c.th));
-  // The grid: each row's cells by column, null where a span spreads.
+  // The grid: each row's cells by column, null where a span spreads. Each row group confines its
+  // own rowspans; an empty <tr> is kept only when a rowspan in the same group covers it.
   const grid = [];
-  const pending = []; // per column, the rows a rowspan above still covers
-  const merged = []; // each colspan or rowspan cell: { r, c, rs, cs, cut }
+  const groupEnd = new Map(); // group id → exclusive end row index in grid
+  let pending = []; // per column, the rows a rowspan above still covers in the current group
+  let prevGroup = null;
+  let firstRow = null;
+  const merged = []; // each colspan or rowspan cell: { r, c, rs, cs, cut, group }
   let cells = 0;
   let width = 0;
   for (const r of ordered) {
+    if (r.group !== prevGroup) {
+      pending = [];
+      prevGroup = r.group;
+    }
+    if (!r.cells.length && !pending.length) continue;
+    firstRow ??= r;
     const out = [];
     let c = 0;
     const fill = () => {
@@ -195,7 +206,7 @@ export function htmlTable(html, level, past = undefined) {
       fill();
       const cols = span(cell.attrs.colspan);
       const down = span(cell.attrs.rowspan);
-      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, cut: Math.max(asked(cell.attrs.colspan), asked(cell.attrs.rowspan)) > MAX_SPAN });
+      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, cut: Math.max(asked(cell.attrs.colspan), asked(cell.attrs.rowspan)) > MAX_SPAN, group: r.group });
       if (c + cols > MAX_CELLS) return { why: 'too_big' };
       for (let k = 0; k < cols; k++) {
         out.push(k ? null : cell);
@@ -207,11 +218,14 @@ export function htmlTable(html, level, past = undefined) {
       if (pending[c] > 0) pending[c]--;
       out.push(null);
     }
+    while (pending.length && !pending.at(-1)) pending.pop();
     grid.push(out);
+    groupEnd.set(r.group, grid.length);
     cells += out.length;
     width = Math.max(width, out.length);
     if (cells > MAX_CELLS || grid.length * width > MAX_CELLS) return { why: 'too_big' };
   }
+  const hasHead = firstRow.section === 'thead' || (firstRow.section !== 'tfoot' && firstRow.cells.every((c) => c.th));
   const aligns = Array.from({ length: width }, (_, j) => grid.map((r) => (r[j] ? alignOf(r[j].attrs) : null)).find((a) => a) ?? null);
   // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
   const cellOf = (cell, j, at) => {
@@ -221,7 +235,7 @@ export function htmlTable(html, level, past = undefined) {
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
   const rows = (hasHead ? grid.slice(1) : grid).map((r) => row(r, level + 3));
-  const { spans, spread } = spansOf(merged, grid, width, hasHead ? 1 : 0);
+  const { spans, spread } = spansOf(merged, grid, width, hasHead ? 1 : 0, groupEnd);
   const table = hasHead ? { type: 'table', head: row(grid[0], level + 2), rows } : { type: 'table', rows };
   return { table: spans.length ? { ...table, spans } : table, spread };
 }
