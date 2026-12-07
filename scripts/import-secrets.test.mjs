@@ -3,7 +3,7 @@
 // fields are planted (planted.mjs) in each place the format can carry one. A planted value found in the import's doc
 // or notices, as written or URL-encoded, is a leak; so is a key or token redact finds there (redactDoc, the one
 // redaction path). A format is found from the registry (import-formats.js), so a new one is in this test the day its
-// file lands: it brings a fixture (listed with its sorted @@name@@ markers in REQUIRED_FIXTURES), or a line in as-written.json saying it keeps text as written and hides nothing.
+// file lands: it brings a fixture (listed with every @@name@@ occurrence sorted in REQUIRED_FIXTURES), or a line in as-written.json saying it keeps text as written and hides nothing.
 // A leak already known waits in KNOWN_LEAKS, naming the task that fixes it, held to still leak; the fix takes its line out.
 // Not covered: DokuWiki pages, read by a branch of commands/import.js with no row in the registry (words only).
 import assert from 'node:assert/strict';
@@ -19,12 +19,13 @@ const dir = fileURLToPath(new URL('./fixtures/import-secrets/', import.meta.url)
 const AS_WRITTEN = JSON.parse(fs.readFileSync(path.join(dir, 'as-written.json'), 'utf8'));
 const FIXTURES = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f !== 'planted.mjs' && f !== 'as-written.json').sort();
 
-// Exact manifest of every fixture under fixtures/import-secrets/ and its sorted @@name@@ markers, independent of
-// KNOWN_LEAKS. Checked bidirectionally against disk so hiding a fixture, dropping a manifest entry, adding an
-// unlisted fixture, or removing/corrupting any @@name@@ marker fails loudly instead of shrinking the suite.
+// Exact occurrence-level manifest of every fixture under fixtures/import-secrets/ and every sorted @@name@@
+// occurrence planted in it (preserving duplicates for repeated markers), independent of KNOWN_LEAKS. Checked
+// bidirectionally against disk so hiding a fixture, dropping a manifest entry, adding an unlisted fixture, or
+// removing/corrupting even one occurrence of a repeated @@name@@ marker fails loudly instead of shrinking coverage.
 const REQUIRED_FIXTURES = {
   'brewfile.brewfile': ['password', 'tap-password'],
-  'bruno.bru': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'password', 'query-token'],
+  'bruno.bru': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'password', 'query-token', 'query-token'],
   'caddyfile.caddyfile': ['api-key', 'cookie', 'dsn-password', 'github-token', 'jwt'],
   'composer.json': ['api-key', 'bare-jwt', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'quoted-secret'],
   'crontab.crontab': ['api-key', 'dsn-password', 'github-token', 'password'],
@@ -34,7 +35,7 @@ const REQUIRED_FIXTURES = {
   'firebase.json': ['api-key', 'client-secret', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'query-token'],
   'gemfile.gemfile': ['github-token', 'password'],
   'gomod.mod': ['api-key', 'aws-key', 'client-secret', 'github-token', 'npm-token', 'password', 'plain-password', 'query-token', 'raw-body-password', 'response-password', 'session-id', 'tap-password'],
-  'har.har': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'github-token', 'jwt', 'password', 'plain-password', 'query-token', 'session-id'],
+  'har.har': ['api-key', 'api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'cookie', 'github-token', 'jwt', 'jwt', 'password', 'password', 'plain-password', 'query-token', 'query-token', 'session-id', 'session-id'],
   'http.http': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'password', 'query-token'],
   'insomnia.json': ['api-key', 'aws-key', 'client-secret', 'cookie', 'dsn-password', 'github-token', 'jwt', 'password', 'query-token'],
   'makefile-just.just': ['api-key', 'dsn-password', 'jwt', 'password'],
@@ -42,11 +43,11 @@ const REQUIRED_FIXTURES = {
   'nginx.nginx': ['api-key', 'cookie', 'dsn-password', 'github-token', 'jwt', 'password'],
   'packagejson.json': ['api-key', 'bare-jwt', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'quoted-secret'],
   'pom.pom': ['api-key', 'dsn-password', 'github-token', 'password'],
-  'postman.postman_collection.json': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'query-token', 'raw-body-password', 'response-password', 'variable-url-password'],
+  'postman.postman_collection.json': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'jwt', 'query-token', 'query-token', 'raw-body-password', 'response-password', 'variable-url-password'],
   'pyrequirements.in': ['api-key', 'dsn-password', 'github-token', 'password'],
   'redirects.redirects': ['api-key', 'cookie', 'password'],
   'renovate.json': ['api-key', 'dsn-password', 'github-token', 'jwt', 'npm-token', 'password', 'tap-password'],
-  'systemd-exec.service': ['api-key', 'aws-key', 'basic-auth', 'client-secret', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'plain-password', 'query-token', 'quoted-secret', 'raw-body-password', 'response-password', 'session-id', 'tap-password', 'variable-url-password'],
+  'systemd-exec.service': ['api-key', 'api-key', 'api-key', 'aws-key', 'aws-key', 'basic-auth', 'basic-auth', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'client-secret', 'cookie', 'cookie', 'cookie', 'dsn-password', 'dsn-password', 'flag-password', 'flag-password', 'github-token', 'github-token', 'github-token', 'jwt', 'jwt', 'jwt', 'npm-token', 'npm-token', 'password', 'password', 'password', 'password', 'plain-password', 'plain-password', 'plain-password', 'query-token', 'query-token', 'query-token', 'quoted-secret', 'quoted-secret', 'quoted-secret', 'raw-body-password', 'raw-body-password', 'raw-body-password', 'raw-body-password', 'response-password', 'response-password', 'response-password', 'session-id', 'session-id', 'session-id', 'tap-password', 'tap-password', 'tap-password', 'tap-password', 'variable-url-password', 'variable-url-password', 'variable-url-password'],
   'systemd.service': ['api-key', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'npm-token', 'password', 'query-token', 'quoted-secret', 'session-id', 'tap-password'],
   'turbo.json': ['api-key', 'aws-key', 'dsn-password', 'github-token', 'jwt', 'npm-token', 'password', 'query-token'],
   'vercel.json': ['api-key', 'aws-key', 'bare-jwt', 'client-secret', 'cookie', 'dsn-password', 'flag-password', 'github-token', 'jwt', 'npm-token', 'password', 'query-token', 'session-id'],
@@ -96,27 +97,38 @@ for (const file of FIXTURES) {
   const row = INPUT_FORMATS.find((r) => r.id === idOf(file));
   if (!row?.read) continue;
   const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-  const rawMarkers = [...new Set([...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]))].sort();
+  const rawMarkers = [...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]).sort();
   const text = plant(raw);
   const planted = Object.entries(PLANTED).filter(([, value]) => text.includes(value));
   const plantedNamesSorted = planted.map(([name]) => name).sort();
-  const expected = REQUIRED_FIXTURES[file] ?? [];
+  const expectedMarkers = REQUIRED_FIXTURES[file] ?? [];
+  const expectedUnique = [...new Set(expectedMarkers)].sort();
+  const expectedCounts = new Map();
+  for (const name of expectedMarkers) expectedCounts.set(name, (expectedCounts.get(name) ?? 0) + 1);
   const known = KNOWN_LEAKS[file] ?? {};
   let result;
   const out = () => (result ??= row.read(text, { name: file }));
 
   test(`${file}: the import reads it and plants every expected secret`, () => {
-    assert.ok(expected.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one expected @@name@@ marker`);
+    assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one expected @@name@@ marker`);
     assert.deepEqual(
       rawMarkers,
-      expected,
-      `Fix: @@name@@ markers in scripts/fixtures/import-secrets/${file} differ from REQUIRED_FIXTURES['${file}']; restore any missing marker or update REQUIRED_FIXTURES['${file}']`,
+      expectedMarkers,
+      `Fix: @@name@@ marker occurrences in scripts/fixtures/import-secrets/${file} differ from REQUIRED_FIXTURES['${file}']; restore any missing marker or update REQUIRED_FIXTURES['${file}']`,
     );
     assert.deepEqual(
       plantedNamesSorted,
-      expected,
+      expectedUnique,
       `Fix: planted secrets in scripts/fixtures/import-secrets/${file} differ from REQUIRED_FIXTURES['${file}']; restore any missing marker or update REQUIRED_FIXTURES['${file}']`,
     );
+    for (const [name, expectedCount] of expectedCounts) {
+      const value = PLANTED[name];
+      const actualCount = value ? text.split(value).length - 1 : 0;
+      assert.ok(
+        actualCount >= expectedCount,
+        `Fix: scripts/fixtures/import-secrets/${file} planted ${actualCount} occurrence(s) of ${name}, expected at least ${expectedCount}; restore the missing @@${name}@@ marker or update REQUIRED_FIXTURES['${file}']`,
+      );
+    }
     assert.ok(planted.length > 0, `Fix: ${file} plants no secret; write @@name@@ where the format carries one`);
     assert.equal(out().failure, undefined, `Fix: ${file} does not import: ${JSON.stringify(out().failure)}`);
   });
@@ -124,6 +136,12 @@ for (const file of FIXTURES) {
   for (const [name, value] of planted) {
     const why = known[name];
     test(why ? `${file}: the planted ${name} still leaks, as KNOWN_LEAKS says (${why})` : `${file}: the planted ${name} is not in the import`, () => {
+      const expectedCount = expectedCounts.get(name) ?? 1;
+      const actualCount = text.split(value).length - 1;
+      assert.ok(
+        actualCount >= expectedCount,
+        `Fix: scripts/fixtures/import-secrets/${file} planted ${actualCount} occurrence(s) of ${name}, expected at least ${expectedCount}; restore the missing @@${name}@@ marker or update REQUIRED_FIXTURES['${file}']`,
+      );
       const written = JSON.stringify({ doc: out().doc, notices: out().notices });
       const forms = [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)];
       const leaks = forms.some((form) => written.includes(form));
@@ -137,7 +155,7 @@ for (const file of FIXTURES) {
   }
 
   const plantedNames = new Set(plantedNamesSorted);
-  const expectedOrKnown = [...new Set([...expected, ...Object.keys(known)])];
+  const expectedOrKnown = [...new Set([...expectedUnique, ...Object.keys(known)])];
   for (const name of expectedOrKnown) {
     if (plantedNames.has(name)) continue;
     const why = known[name];
@@ -159,16 +177,16 @@ for (const file of FIXTURES) {
 }
 
 test('the fixtures name each planted secret they mean to, and the known leaks name planted ones', () => {
-  for (const [file, expected] of Object.entries(REQUIRED_FIXTURES)) {
+  for (const [file, expectedMarkers] of Object.entries(REQUIRED_FIXTURES)) {
     assert.ok(FIXTURES.includes(file), `Fix: REQUIRED_FIXTURES['${file}'] names a fixture that is gone`);
-    assert.ok(expected.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one @@name@@ marker`);
+    assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one @@name@@ marker`);
     const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-    const rawMarkers = [...new Set([...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]))].sort();
-    for (const name of expected) assert.ok(Object.hasOwn(PLANTED, name), `Fix: REQUIRED_FIXTURES['${file}'] names ${name}, which planted.mjs does not plant`);
+    const rawMarkers = [...raw.matchAll(/@@([a-z-]+)@@/g)].map((m) => m[1]).sort();
+    for (const name of expectedMarkers) assert.ok(Object.hasOwn(PLANTED, name), `Fix: REQUIRED_FIXTURES['${file}'] names ${name}, which planted.mjs does not plant`);
     assert.deepEqual(
       rawMarkers,
-      expected,
-      `Fix: @@name@@ markers in scripts/fixtures/import-secrets/${file} differ from REQUIRED_FIXTURES['${file}']; restore any missing marker or update REQUIRED_FIXTURES['${file}']`,
+      expectedMarkers,
+      `Fix: @@name@@ marker occurrences in scripts/fixtures/import-secrets/${file} differ from REQUIRED_FIXTURES['${file}']; restore any missing marker or update REQUIRED_FIXTURES['${file}']`,
     );
   }
   for (const [file, leaks] of Object.entries(KNOWN_LEAKS)) {
