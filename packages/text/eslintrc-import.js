@@ -77,8 +77,14 @@ const allYamlPrintable = (src) => {
   return true;
 };
 const validImplicitKey = (src, start, end) => {
-  if (end - start > MAX_IMPLICIT_KEY_CHARS) return false;
-  for (let k = start; k < end; k++) if (src[k] === '\n' || src[k] === '\r') return false;
+  let count = 0;
+  for (let k = start; k < end; ) {
+    const ch = src[k];
+    if (ch === '\n' || ch === '\r') return false;
+    count++;
+    if (count > MAX_IMPLICIT_KEY_CHARS) return false;
+    k += src.codePointAt(k) > 0xffff ? 2 : 1;
+  }
   return true;
 };
 const isDocMarkerAt = (src, pos) =>
@@ -88,7 +94,7 @@ const skipWsAndYamlComments = (src, start) => {
   let sawComment = false;
   while (i < src.length) {
     while (i < src.length && isSpace(src[i])) i++;
-    if (src[i] === '#' && (i === 0 || isSpace(src[i - 1]))) {
+    if (src[i] === '#') {
       sawComment = true;
       while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
     } else break;
@@ -101,11 +107,22 @@ const yamlDocStart = (src) => {
   let sawMarker = false;
   while (i < src.length && src[i] === '%') {
     if (!isAtLineStart(src, i) || sawDirective) return { invalid: true, index: i, sawYaml: false };
-    const m = /^%YAML[ \t]+1\.[12](?:[ \t]+#[^\r\n]*)?[ \t]*(?:\r\n?|\n)/.exec(src.slice(i, i + 128));
-    if (!m) return { invalid: true, index: i, sawYaml: false };
+    let j = i;
+    if (!src.startsWith('%YAML', j)) return { invalid: true, index: i, sawYaml: false };
+    j += 5;
+    let spaces = 0;
+    while (j < src.length && (src[j] === ' ' || src[j] === '\t')) {
+      j++;
+      spaces++;
+    }
+    if (!spaces || !src.startsWith('1.1', j)) return { invalid: true, index: i, sawYaml: false };
+    j += 3;
+    while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
+    if (src[j] === '#') while (j < src.length && src[j] !== '\r' && src[j] !== '\n') j++;
+    if (j >= src.length || (src[j] !== '\r' && src[j] !== '\n')) return { invalid: true, index: i, sawYaml: false };
+    j += src[j] === '\r' && src[j + 1] === '\n' ? 2 : 1;
     sawDirective = true;
-    i += m[0].length;
-    const after = skipWsAndYamlComments(src, i);
+    const after = skipWsAndYamlComments(src, j);
     i = after.next;
     sawComment = sawComment || after.sawComment;
   }
@@ -215,8 +232,8 @@ const readPlainScalar = (src, start) => {
   }
   if (end === start) return null;
   const token = src.slice(start, end);
-  // Keep closed C block comments like `/* c */` rejected as malformed JSONC while allowing YAML globs like `/**` and UNC paths like `//server/share`.
-  if (token.length >= 4 && token.startsWith('/*') && token.endsWith('*/')) return null;
+  // Keep closed C block comments like `/* c */` rejected as malformed JSONC while allowing YAML globs like `/**`, `/**/`, `/**/**/` and UNC paths like `//server/share`.
+  if (token.length > 4 && token.startsWith('/*') && token.endsWith('*/') && !/^[*\/]+$/.test(token)) return null;
   const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
   return { next: end, isJsonPrimitive };
 };
