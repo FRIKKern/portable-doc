@@ -5,6 +5,9 @@
 // PmWiki markup in it (and { } < >) stays text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { fromPmWiki } from './pmwiki-import.js';
+import { MAX_DEPTH, TOO_DEEP } from './util.js';
 import { keeps, toPmWiki, writer } from './writers/pmwiki.js';
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
@@ -112,6 +115,315 @@ test('the registry row writes the body without (:title:); keeps hold this one wr
   assert.equal(toPmWiki([h(9, 'Deep')]), '!!!!!! Deep\n');
   assert.equal(toPmWiki([{ type: 'list', items: [{ content: [t('One')], children: [h(2, 'Inner')] }] }]), "* One\\\\\n'''Inner'''\n");
   assert.equal(toPmWiki([{ type: 'image', src: 'https://example.com/a b.png', alt: 'Map' }]), "https://example.com/a%20b.png\\\\\n''Map''\n");
-  // A callout inside another is written as it is alone, its own >> << block in the outer one's.
-  assert.equal(toPmWiki([{ type: 'callout', tone: 'danger', title: 'Out', slots: { body: [{ type: 'callout', tone: 'info', title: 'In' }] } }]), ">>danger<<\n'''Danger — Out'''\n\n>>info<<\n'''Info — In'''\n>><<\n>><<\n");
+  // A callout inside another uses PmWiki numbered (:div1 class=tone:) ... (:div1end:) instead of nested unnumbered >>tone<< divs.
+  assert.equal(toPmWiki([{ type: 'callout', tone: 'danger', title: 'Out', slots: { body: [{ type: 'callout', tone: 'info', title: 'In' }] } }]), ">>danger<<\n'''Danger — Out'''\n\n(:div1 class=info:)\n'''Info — In'''\n(:div1end:)\n>><<\n");
+});
+
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+
+test('P1-1: escapes inline ^ _ + - quote markup in text and code, and protects cross-leaf directives and entities', () => {
+  const inlineOdd = "a '^sup^' '_sub_' '+big+' '-small-' b";
+  const outText = toPmWiki([p(t(inlineOdd))]);
+  assert.doesNotMatch(outText.replace(/\[=.*?=\]/gs, ''), /'[\^_+-]|[\^_+-]'/);
+  assert.equal(shown(outText), `${inlineOdd}\n`);
+  assert.equal(plain(fromPmWiki(outText).doc.blocks[0].content), inlineOdd);
+
+  const outCode = toPmWiki([p(t(inlineOdd, ['code'])), p(t('@edge@', ['code'])), p(t(']x[', ['code']))]);
+  const codeStripped = outCode.replace(/\[=.*?=\]/gs, '');
+  assert.doesNotMatch(codeStripped, /'[\^_+-]|[\^_+-]'|@@@|\[@|@\]/);
+  assert.equal(shown(outCode), `@@${inlineOdd}@@\n\n@@@edge@@@\n\n@@]x[@@\n`);
+
+  // Cross-leaf directive smuggling: adjacent leaves (including empty marked leaf or valueref) cannot form (:...:)
+  for (const leaves of [
+    [t('('), t(':title evil:)')],
+    [t('('), t(':divend'), t(':'), t(')')],
+    [t('('), t('', ['strong']), t(':title hidden:)')],
+    [t('('), { type: 'valueref', resolved: ':divend:)' }],
+  ]) {
+    const out = toPmWiki([p(...leaves)]);
+    assert.doesNotMatch(out.replace(/\[=.*?=\]/gs, ''), /\(:|:\)/, out);
+    const parsed = fromPmWiki(out);
+    assert.equal(parsed.doc.title, undefined, out);
+    assert.deepEqual(parsed.notices, [], out);
+  }
+  assert.equal(plain(fromPmWiki(toPmWiki([p(t('('), t(':title evil:)'))])).doc.blocks[0].content), '(:title evil:)');
+
+  // Cross-leaf HTML entities: adjacent leaves cannot form &amp; or &#60;
+  for (const [leaves, expected] of [
+    [[t('&'), t('amp;')], '&amp;'],
+    [[t('&a'), t('mp;')], '&amp;'],
+    [[t('&'), t('#'), t('60'), t(';')], '&#60;'],
+  ]) {
+    const out = toPmWiki([p(...leaves)]);
+    assert.doesNotMatch(out.replace(/\[=.*?=\]/gs, ''), /&(?=#?\w+;)/, out);
+    assert.equal(shown(out), `${expected}\n`);
+    assert.equal(plain(fromPmWiki(out).doc.blocks[0].content), expected);
+  }
+
+  // Cross-leaf quotes, @, brackets, and quote-adjacent punctuation
+  const crossEm = toPmWiki([p(t("'"), t("'not em'"), t("'"))]);
+  assert.doesNotMatch(crossEm.replace(/\[=.*?=\]/gs, ''), /''/);
+  assert.deepEqual(fromPmWiki(crossEm).doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: "''not em''" }] }]);
+
+  const crossCode = toPmWiki([p(t('@'), t('@not code@'), t('@'))]);
+  assert.doesNotMatch(crossCode.replace(/\[=.*?=\]/gs, ''), /@@/);
+  assert.deepEqual(fromPmWiki(crossCode).doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: '@@not code@@' }] }]);
+
+  const crossLink = toPmWiki([p(t('['), t('[NotLink]'), t(']'))]);
+  assert.doesNotMatch(crossLink.replace(/\[=.*?=\]/gs, ''), /\[\[|\]\]/);
+  assert.deepEqual(fromPmWiki(crossLink).doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: '[[NotLink]]' }] }]);
+
+  const boldPossessive = toPmWiki([p(t('Ada', ['strong']), t("'s"))]);
+  assert.doesNotMatch(boldPossessive.replace(/\[=.*?=\]/gs, ''), /'{4,}/);
+  assert.deepEqual(fromPmWiki(boldPossessive).doc.blocks[0].content, [
+    { type: 'strong', children: [{ type: 'text', value: 'Ada' }] },
+    { type: 'text', value: "'s" },
+  ]);
+
+  const boldHyphen = toPmWiki([p(t('a', ['strong']), t('-mid-'), t('b', ['strong']))]);
+  assert.doesNotMatch(boldHyphen.replace(/\[=.*?=\]/gs, ''), /'-|-'/);
+  assert.deepEqual(fromPmWiki(boldHyphen).doc.blocks[0].content, [
+    { type: 'strong', children: [{ type: 'text', value: 'a' }] },
+    { type: 'text', value: '-mid-' },
+    { type: 'strong', children: [{ type: 'text', value: 'b' }] },
+  ]);
+});
+
+test('P1-2: normalizes CRLF and bare CR across para, lines, list, quote and code', () => {
+  // para: bare CR cannot break out into heading, preformatted code, or split paragraphs
+  const paraOut = toPmWiki([p(t('ok\r ! heading\r  pre\r\rpara2'))]);
+  assert.ok(!paraOut.includes('\r'), paraOut);
+  const paraParsed = fromPmWiki(paraOut).doc.blocks;
+  assert.equal(paraParsed.length, 1, JSON.stringify(paraParsed));
+  assert.equal(paraParsed[0].type, 'paragraph');
+
+  // lines(): CRLF-CRLF and CR-CR preserve paragraph breaks, and bare CR cannot open a heading
+  const linesOut = toPmWiki([{ type: 'terminal', title: 'Run', footer: 'first\r\n\r\nsecond\r\rthird\r ! not heading' }]);
+  assert.ok(!linesOut.includes('\r'), linesOut);
+  assert.ok(linesOut.includes('first\n\nsecond\n\nthird\n[=!=] not heading'), linesOut);
+
+  // list: bare CR cannot break out into heading or preformatted code
+  const listOut = toPmWiki([{ type: 'list', items: [[t('one\r ! fake\r  pre')]] }]);
+  assert.ok(!listOut.includes('\r'), listOut);
+  const listParsed = fromPmWiki(listOut).doc.blocks;
+  assert.equal(listParsed.length, 1, JSON.stringify(listParsed));
+  assert.equal(listParsed[0].type, 'list');
+
+  // quote: bare CR and CRLF prefix every line with ->
+  const quoteOut = toPmWiki([{ type: 'blockquote', content: [t('a\rb\r\nc')], cite: 'Author\r!bad' }]);
+  assert.ok(!quoteOut.includes('\r'), quoteOut);
+  assert.equal(quoteOut, '->a\n->b\n->c\n->— Author !bad\n');
+  assert.equal(fromPmWiki(quoteOut).doc.blocks.length, 1);
+  assert.equal(fromPmWiki(quoteOut).doc.blocks[0].type, 'blockquote');
+
+  // code: normalizes CRLF / bare CR and strips trailing CR
+  assert.equal(toPmWiki([{ type: 'code', value: 'a\r\nb\r\r\n' }]), '[@\na\nb\n@]\n');
+  assert.equal(toPmWiki([{ type: 'code', value: 'hi\r' }]), '[@\nhi\n@]\n');
+});
+
+test('P2-3: prevents quote/@ delimiter collisions across nested marks, container headings, adjacent leaves and multiline marks', () => {
+  // Nested marks: sup/sub sit outside strong/em so quotes never merge into '''^ or ''''^
+  assert.equal(toPmWiki([p(t('2', ['em', 'sup']))]), "'^''2''^'\n");
+  assert.equal(toPmWiki([p({ type: 'em', children: [{ type: 'sup', children: [t('2')] }] })]), "'^''2''^'\n");
+  assert.equal(toPmWiki([p(t('2', ['em', 'sub']))]), "'_''2''_'\n");
+  assert.equal(toPmWiki([p(t('2', ['strong', 'sup']))]), "'^'''2'''^'\n");
+  assert.equal(toPmWiki([p(t('2', ['strong', 'sub']))]), "'_'''2'''_'\n");
+  assert.equal(toPmWiki([p(t('x', ['strong', 'em']))]), "'''''x'''''\n");
+
+  // Container headings (c.depth > 0): no '''''' or ''''^ collisions
+  const innerHeadings = toPmWiki([{
+    type: 'callout',
+    tone: 'info',
+    slots: {
+      body: [
+        { type: 'heading', level: 2, content: [t('Already bold', ['strong'])] },
+        { type: 'heading', level: 2, content: [t('x', ['sup'])] },
+        { type: 'heading', level: 2, content: [t('a', ['em']), t('b')] },
+      ],
+    },
+  }]);
+  assert.doesNotMatch(innerHeadings, /'{6,}|''''[\^_]/, innerHeadings);
+  assert.ok(innerHeadings.includes("\n'''Already bold'''\n"), innerHeadings);
+  assert.ok(innerHeadings.includes("\n'^'''x'''^'\n"), innerHeadings);
+  assert.ok(innerHeadings.includes("\n'''''a'''''[==]'''b'''\n"), innerHeadings);
+
+  // Adjacent marked leaves: same-mark leaves merge; distinct colliding quote marks separate with [==]
+  const emEm = toPmWiki([p(t('a', ['em']), t('b', ['em']))]);
+  assert.equal(emEm, "''ab''\n");
+  assert.deepEqual(fromPmWiki(emEm).doc.blocks[0].content, [{ type: 'em', children: [{ type: 'text', value: 'ab' }] }]);
+
+  const strongEm = toPmWiki([p(t('a', ['strong']), t('b', ['em']))]);
+  assert.equal(strongEm, "'''a'''[==]''b''\n");
+  assert.doesNotMatch(strongEm, /'{4,}/);
+
+  const codeCode = toPmWiki([p(t('a', ['code']), t('b', ['code']))]);
+  assert.equal(codeCode, '@@ab@@\n');
+  assert.deepEqual(fromPmWiki(codeCode).doc.blocks[0].content, [{ type: 'code', value: 'ab' }]);
+
+  const emSup = toPmWiki([p(t('a', ['em']), t('2', ['sup']))]);
+  assert.equal(emSup, "''a''[==]'^2^'\n");
+  assert.doesNotMatch(emSup, /'''/);
+
+  // Line-scoped marks close and reopen cleanly across raw \n and hardBreak
+  assert.equal(toPmWiki([p(t('line 1\nline 2', ['strong']))]), "'''line 1'''\n'''line 2'''\n");
+  assert.equal(toPmWiki([p({ type: 'em', children: [t('a'), { type: 'hardBreak' }, t('b')] })]), "''a''\\\\\n''b''\n");
+  assert.equal(toPmWiki([p(t('u1\nu2', ['underline']))]), '{+u1+}\n{+u2+}\n');
+  assert.equal(toPmWiki([p(t('s1\ns2', ['strike']))]), '{-s1-}\n{-s2-}\n');
+  assert.equal(toPmWiki([p(t('x1\nx2', ['sup']))]), "'^x1^'\n'^x2^'\n");
+});
+
+test('P2-4: nested callouts use numbered (:divN:)...(:divNend:) instead of nested unnumbered >>tone<< ... >><< divs', () => {
+  const out = toPmWiki([{
+    type: 'callout',
+    tone: 'warning',
+    title: 'Outer',
+    content: [t('Before')],
+    slots: {
+      body: [
+        { type: 'callout', tone: 'info', title: 'Mid', slots: { body: [{ type: 'callout', tone: 'danger', title: 'Deep', content: [t('Bottom')] }] } },
+        p(t('After')),
+      ],
+    },
+  }]);
+  assert.equal((out.match(/^>>\w+<<$/gm) ?? []).length, 1, out);
+  assert.equal((out.match(/^>><<$/gm) ?? []).length, 1, out);
+  assert.ok(out.includes('(:div1 class=info:)\n'), out);
+  assert.ok(out.includes('(:div2 class=danger:)\n'), out);
+  assert.ok(out.includes('(:div2end:)\n(:div1end:)\n'), out);
+  assert.ok(out.includes("'''Warning — Outer'''") && out.includes("'''Info — Mid'''") && out.includes("'''Danger — Deep'''") && out.includes('After'));
+});
+
+test('P2-5: multiline block children inside list items keep their block structure instead of flattening', () => {
+  const out = toPmWiki([{
+    type: 'list',
+    items: [
+      {
+        content: [t('With table')],
+        children: [{ type: 'table', head: [[t('A')], [t('B')]], rows: [[[t('1')], [t('2')]]] }],
+      },
+      {
+        content: [t('With code')],
+        children: [{ type: 'code', value: 'line 1\nline 2\n' }],
+      },
+      {
+        content: [t('With quote')],
+        children: [{ type: 'blockquote', content: [t('Quoted')], cite: 'Author' }],
+      },
+      {
+        content: [t('With divider')],
+        children: [{ type: 'divider' }],
+      },
+      {
+        content: [t('Next item')],
+      },
+    ],
+  }]);
+  assert.ok(out.includes('\n|| border=1\n||!A ||!B ||\n||1 ||2 ||\n'), out);
+  assert.ok(out.includes('\n[@\nline 1\nline 2\n@]\n'), out);
+  assert.ok(out.includes('\n->Quoted\n->— Author\n'), out);
+  assert.ok(out.includes('\n----\n'), out);
+  assert.doesNotMatch(out, /\[=----=\]|\[=->=\]/, out);
+
+  const types = fromPmWiki(out).doc.blocks.map((b) => b.type);
+  assert.ok(types.includes('table'), JSON.stringify(types));
+  assert.ok(types.includes('code'), JSON.stringify(types));
+  assert.ok(types.includes('blockquote'), JSON.stringify(types));
+  assert.ok(types.includes('divider'), JSON.stringify(types));
+  assert.equal(fromPmWiki(out).doc.blocks.find((b) => b.type === 'code').value, 'line 1\nline 2');
+});
+
+test('P2-6: quote with hardBreak does not emit trailing \\\\ that turns the next -> into literal text', () => {
+  const out = toPmWiki([{ type: 'blockquote', content: [t('First'), { type: 'hardBreak' }, t('Second')], cite: 'Ranger' }]);
+  assert.equal(out, '->First\n->Second\n->— Ranger\n');
+  assert.doesNotMatch(out, /\\\\\n->/);
+  const parsed = fromPmWiki(out).doc.blocks;
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].type, 'blockquote');
+  assert.equal(plain(parsed[0].content), 'First Second — Ranger');
+
+  // Escaped literal \\ at line end in a quote stays preserved.
+  const lit = toPmWiki([{ type: 'blockquote', content: [t('End \\\\'), { type: 'hardBreak' }, t('Next')] }]);
+  assert.equal(lit, '->End [=\\\\=]\n->Next\n');
+});
+
+test('P2-7: preserves rich inline children inside link labels and prevents invisible [[#anchor]] wikilinks', () => {
+  const richLink = toPmWiki([p({
+    type: 'link',
+    href: 'https://example.com/p',
+    children: [
+      t('See '),
+      { type: 'tag', name: 'urgent' },
+      t(' '),
+      { type: 'valueref', resolved: '42', fallback: '0' },
+      t(' '),
+      { type: 'blockref', anchor: 'b1' },
+      { type: 'hardBreak' },
+      t('bold', ['strong']),
+    ],
+  })]);
+  assert.equal(richLink, "[[https://example.com/p | See #urgent 42 ^b1 '''bold''']]\n");
+  const parsedLink = fromPmWiki(richLink).doc.blocks[0].content[0];
+  assert.equal(parsedLink.type, 'link');
+  assert.equal(parsedLink.href, 'https://example.com/p');
+  assert.equal(plain(parsedLink.children), 'See #urgent 42 ^b1 bold');
+
+  // In-doc anchor link still preserves rich children and hardBreak space
+  const hashLink = toPmWiki([p({ type: 'link', href: '#sec', children: [t('a'), { type: 'hardBreak' }, t('b'), t(' '), { type: 'tag', name: 'x' }] })]);
+  assert.equal(hashLink, 'a\\\\\nb #x\n');
+
+  // Wikilink with #anchor target and no alias must NOT emit invisible [[#section-1]]
+  const anchorWiki = toPmWiki([p(t('Jump '), { type: 'wikilink', target: '#section-1' })]);
+  assert.equal(anchorWiki, 'Jump #section-1\n');
+  assert.doesNotMatch(anchorWiki, /\[\[#section-1\]\]/);
+
+  const anchorWikiMark = toPmWiki([p(t('Jump '), t('#section-1', [{ type: 'wikilink', target: '#section-1' }]))]);
+  assert.equal(anchorWikiMark, 'Jump #section-1\n');
+  assert.doesNotMatch(anchorWikiMark, /\[\[#section-1\]\]/);
+
+  // Wikilink to Page#section-1 (non-empty page name) still links
+  assert.equal(toPmWiki([p({ type: 'wikilink', target: 'Guide#section-1' })]), '[[Guide#section-1]]\n');
+});
+
+test('P2-8: enforces MAX_DEPTH in figure and definition list, and rejects whitespace-only bold definition terms', () => {
+  const nestTo = (depth, leaf) => {
+    let b = leaf;
+    for (let i = 0; i < depth; i++) b = { type: 'expandable', summary: `L${i}`, blocks: [b] };
+    return b;
+  };
+  // figure at MAX_DEPTH - 1: its image or table child sits at MAX_DEPTH and must emit TOO_DEEP
+  const figImg = toPmWiki([nestTo(MAX_DEPTH - 1, { type: 'figure', caption: 'Cap', child: { type: 'image', src: 'a.png', alt: 'Alt' } })]);
+  assert.ok(figImg.includes(TOO_DEEP), figImg);
+  assert.doesNotMatch(figImg, /Attach:a\.png/, figImg);
+
+  const figTbl = toPmWiki([nestTo(MAX_DEPTH - 1, { type: 'figure', caption: 'Cap', child: { type: 'table', rows: [[[t('Cell')]]] } })]);
+  assert.ok(figTbl.includes(TOO_DEEP), figTbl);
+  assert.doesNotMatch(figTbl, /\|\| border=1/, figTbl);
+
+  // definition list at MAX_DEPTH - 1: its paragraph child sits at MAX_DEPTH and must emit TOO_DEEP
+  const defDeep = toPmWiki([nestTo(MAX_DEPTH - 1, { type: 'list', items: [{ content: [t('Term', ['strong'])], children: [p(t('Secret'))] }] })]);
+  assert.ok(defDeep.includes(TOO_DEEP), defDeep);
+  assert.doesNotMatch(defDeep, /Secret/, defDeep);
+
+  // whitespace-only bold term must not emit malformed ::Def
+  const wsDef = toPmWiki([{ type: 'list', items: [{ content: [t('   ', ['strong'])], children: [p(t('Def'))] }] }]);
+  assert.doesNotMatch(wsDef, /^::/m, wsDef);
+  assert.ok(wsDef.includes('Def'), wsDef);
+});
+
+test('ReDoS bounds: 50k adversarial inputs complete linearly well under budget', () => {
+  const N = 50_000;
+  const cases = [
+    [p(t('='.repeat(N) + 'x'))],
+    [p(t('x' + '='.repeat(N) + 'x'))],
+    [p(t('&' + 'a'.repeat(N)))],
+    [p(t("'".repeat(N) + 'x'))],
+    [p(t('-'.repeat(N) + 'x'))],
+    [p(t('^'.repeat(N) + 'x'))],
+    [p(t('('.repeat(N) + 'x'))],
+    [p(...Array.from({ length: 10_000 }, (_, i) => t(i % 2 ? 'a' : 'b', i % 2 ? ['strong'] : ['em'])))],
+  ];
+  for (const doc of cases) {
+    const out = underBudget(500, () => toPmWiki(doc));
+    assert.ok(out.length > 0);
+  }
 });

@@ -15,34 +15,114 @@ import { fieldOf, itemOf } from '../read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
-// Markup anywhere in a line ({ } < > | % ~ \ `, '' and @@, a bracket, =, ' or @ at a piece's edge, an
-// entity, a directive's (: :), a bracket that opens or ends [[ [= [@ [+ [-), and a mark at a line's
-// start (! * # : -> -< ----), with the marks that join a run's last character, so no cluster is cut.
-const MARKUP = /(?:[{}<>|%~\\`]|''+|@@+|^[\]=@']+|[[=@']+$|&(?=#?\w+;)|\(:|:\)|\[[[=@+-]|[\]=@+-]\])+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
+// Markup anywhere in a line ({ } < > | % ~ \ `, '' and @@, '^ ^' '_ _' '+ +' '- -', an entity,
+// a directive's (: :), a bracket that opens or ends [[ [= [@ [+ [-), with the marks that join a
+// run's last character, so no cluster is cut.
+const MARKUP = /(?:[{}<>|%~\\`]|''+|@@+|'[\^_+-]|[\^_+-]'|&(?=#?\w+;)|\(:|:\)|\[[[=@+-]|[\]=@+-]\])+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
 const LINE_MARK = /^([!*#:]+|-+[<>]|-{4,})/gm;
+const COMBINING = /^[\p{M}\u200c\u200d\ufe0e\ufe0f]$/u;
+const norm = (s) => str(s).replace(/\r\n?/g, '\n');
 // [= =] ends at the first =]: a run holding one is cut there into two.
 const keep = (r) => r.split(/(?<==)(?=\])/).map((x) => `[=${x}=]`).join('');
 const starts = (s) => s.replace(LINE_MARK, (m) => keep(m));
 /** Text as PmWiki shows it as written: the one escape every word of the doc goes through. */
 const esc = (s, whole = true) => {
-  const out = str(s).replace(MARKUP, keep);
+  const out = norm(s).replace(MARKUP, keep);
   return whole ? starts(out) : out;
 };
+// Protect a single leading or trailing character (with any combining marks) from merging with an
+// adjacent delimiter, without re-escaping an existing [=...=] boundary.
+function escStart(s, chars) {
+  if (s === '' || !chars.includes(s[0]) || (s[0] === '[' && s[1] === '=')) return s;
+  let i = 1;
+  while (i < s.length) {
+    const ch = String.fromCodePoint(s.codePointAt(i));
+    if (!COMBINING.test(ch)) break;
+    i += ch.length;
+  }
+  return keep(s.slice(0, i)) + s.slice(i);
+}
+function escEnd(s, chars) {
+  let i = s.length;
+  while (i > 0) {
+    const lo = s.charCodeAt(i - 1);
+    const step = lo >= 0xdc00 && lo <= 0xdfff && i >= 2 && s.charCodeAt(i - 2) >= 0xd800 && s.charCodeAt(i - 2) <= 0xdbff ? 2 : 1;
+    if (!COMBINING.test(s.slice(i - step, i))) break;
+    i -= step;
+  }
+  if (i === 0 || !chars.includes(s[i - 1])) return s;
+  if (s[i - 1] === ']' && s[i - 2] === '=') return s;
+  return s.slice(0, i - 1) + keep(s.slice(i - 1));
+}
 const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
 // Written inline markup on one line: a forced break (\\ at a line's end) becomes a space.
-const flat = (s) => oneLine(str(s).replace(/\\\\\n/g, ' '));
+const flat = (s) => oneLine(norm(s).replace(/\\\\\n/g, ' '));
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
 // Inline content as one paragraph: its lines trimmed (a line opening with a space is preformatted), a blank one dropped.
-const para = (s) => starts(s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
-const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map(para));
-function wrap([open, close], s) {
-  const core = s.trim();
-  if (!open || core === '') return s;
-  const lead = s.length - s.trimStart().length;
-  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+const para = (s) => starts(norm(s).split('\n').map((l) => l.trim()).filter(Boolean).join('\n'));
+const lines = (s) => join(norm(s).split(/\n[ \t]*\n\s*/).map(para));
+
+const M_BOLD = 1, M_ITALIC = 2, M_UNDER = 4, M_STRIKE = 8, M_SUP = 16, M_SUB = 32, M_CODE = 64;
+const BOLD = ["'''", "'''"], ITALIC = ["''", "''"], BOLD_ITALIC = ["'''''", "'''''"];
+const UNDER = ['{+', '+}'], STRIKE = ['{-', '-}'], SUP = ["'^", "^'"], SUB = ["'_", "_'"];
+const MARK_BIT = {
+  bold: M_BOLD, strong: M_BOLD,
+  italic: M_ITALIC, em: M_ITALIC, var: M_ITALIC,
+  underline: M_UNDER, u: M_UNDER,
+  strike: M_STRIKE, s: M_STRIKE, strikethrough: M_STRIKE,
+  sup: M_SUP, superscript: M_SUP,
+  sub: M_SUB, subscript: M_SUB,
+};
+
+// Canonical nesting order (innermost to outermost) so quote delimiters never merge:
+// code (@@) -> bold/italic (''' / '' / ''''') -> sup/sub ('^ / '_) -> underline/strike ({+ / {-).
+function wrapsOf(mask) {
+  const out = [];
+  if ((mask & (M_BOLD | M_ITALIC)) === (M_BOLD | M_ITALIC)) out.push(BOLD_ITALIC);
+  else if (mask & M_BOLD) out.push(BOLD);
+  else if (mask & M_ITALIC) out.push(ITALIC);
+  if (mask & M_SUP) out.push(SUP);
+  if (mask & M_SUB) out.push(SUB);
+  if (mask & M_UNDER) out.push(UNDER);
+  if (mask & M_STRIKE) out.push(STRIKE);
+  return out;
 }
-const BOLD = ["'''", "'''"];
-const bold = (s) => (nonblank(s) ? wrap(BOLD, esc(oneLine(s))) : '');
+
+function wrapOne(wraps, s, protectInner) {
+  const core = s.trim();
+  if (!wraps.length || core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  let inner = core;
+  if (protectInner) {
+    const [open, close] = wraps[0];
+    if (open.endsWith("'")) inner = escStart(inner, "'^_+-");
+    else if (open.endsWith('^') || open.endsWith('_')) inner = escStart(inner, "'");
+    if (close.startsWith("'")) inner = escEnd(inner, "'^_+-");
+    else if (close.startsWith('^') || close.startsWith('_')) inner = escEnd(inner, "'");
+  }
+  for (const [open, close] of wraps) inner = `${open}${inner}${close}`;
+  return `${s.slice(0, lead)}${inner}${s.slice(lead + core.length)}`;
+}
+
+// Render a text run with its mark bitmask; line-scoped marks close before \n and reopen after it.
+function renderText(text, mask) {
+  const t = norm(text);
+  if (mask & M_CODE) {
+    const s = oneLine(t);
+    if (s === '') return t === '' ? '' : ' ';
+    const lead = /^\s/.test(t) ? ' ' : '';
+    const trail = /\s$/.test(t) ? ' ' : '';
+    const inner = escEnd(escStart(esc(s, false), '@]'), '@[');
+    return `${lead}${wrapOne(wrapsOf(mask), `@@${inner}@@`, false)}${trail}`;
+  }
+  const escaped = esc(t, false);
+  const wraps = wrapsOf(mask);
+  if (!wraps.length) return escaped;
+  return escaped.split('\n').map((l) => wrapOne(wraps, l, true)).join('\n');
+}
+
+const bold = (s) => (nonblank(s) ? renderText(oneLine(s), M_BOLD) : '');
+const italic = (s) => (nonblank(s) ? renderText(oneLine(s), M_ITALIC) : '');
 // An address as one word PmWiki reads to its end: a space, quote, bracket or bar percent-encoded.
 const addr = (u) => u.replace(/[\s"'<>{}|\\^`()[\]]/gu, (c) => (c.charCodeAt(0) < 128 ? `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}` : encodeURIComponent(c)));
 // A page name: letters, digits, spaces and . _ / # - only.
@@ -50,34 +130,34 @@ const slug = (s) => oneLine(str(s).replace(/[^\p{L}\p{N} ._/#-]+/gu, ' '));
 
 /* ── inline ── */
 
-function docLink(page, label) {
-  const words = oneLine(label);
-  if (page === '') return esc(words);
-  return words === '' || words === page ? `[[${page}]]` : `[[${page} | ${esc(words)}]]`;
+// [[page | label]]; an empty page or a bare #anchor (which PmWiki reads as an invisible anchor
+// definition) is written as its label alone.
+function docLinkRaw(page, label, same = false, mask = 0) {
+  if (page === '' || page.startsWith('#')) return label;
+  const safe = escEnd(label, ']');
+  if (safe === '') return wrapOne(wrapsOf(mask), `[[${page}]]`, false);
+  return same ? `[[${page}]]` : `[[${page} | ${safe}]]`;
 }
-// [[address | words]]; a section of this doc or a refused address is its words alone; ./other.json is the doc other.
-function link(href, label) {
-  const words = oneLine(label);
-  const url = safeUrl(href);
-  if (url === null || /^[#?]/.test(url)) return esc(words);
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) return docLink(slug(url.replace(/[?#].*$/s, '').split('/').pop().replace(/\..*$/s, '')), words);
-  return words === '' || words === url ? `[[${addr(url)}]]` : `[[${addr(url)} | ${esc(words)}]]`;
+// [[address | label]]; a section of this doc or a refused address is its words alone; ./other.json is the doc other.
+function linkRaw(url, label, raw = null, mask = 0) {
+  if (url === null || /^[#?]/.test(url)) return label;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+    const page = slug(url.replace(/[?#].*$/s, '').split('/').pop().replace(/\..*$/s, ''));
+    return docLinkRaw(page, label, mask === 0 && (raw ?? label) === page, mask);
+  }
+  const safe = escEnd(label, ']');
+  if (safe === '') return wrapOne(wrapsOf(mask), `[[${addr(url)}]]`, false);
+  return mask === 0 && (raw ?? label) === url ? `[[${addr(url)}]]` : `[[${addr(url)} | ${safe}]]`;
 }
-const mono = (v) => {
-  const s = oneLine(v);
-  return s === '' ? (v === '' ? '' : ' ') : `@@${esc(s, false)}@@`;
-};
+const inlineMath = (tex) => renderText(tex, M_CODE);
 
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
-const ITALIC = ["''", "''"], UNDER = ['{+', '+}'], STRIKE = ['{-', '-}'], SUP = ["'^", "^'"], SUB = ["'_", "_'"];
-const MARK_OF = { bold: BOLD, strong: BOLD, italic: ITALIC, em: ITALIC, var: ITALIC, underline: UNDER, u: UNDER, strike: STRIKE, s: STRIKE, strikethrough: STRIKE, sup: SUP, superscript: SUP, sub: SUB, subscript: SUB };
 
-function leaf(n, linked) {
+function flattenLeaf(n, linked, inherited, out) {
   let value = leafValue(n);
-  let code = false;
-  const wraps = [];
+  let mask = inherited;
   let url;
   let page;
   const raw = asList(n.marks);
@@ -86,47 +166,134 @@ function leaf(n, linked) {
   for (let i = raw.length - 1; i >= 0; i--) {
     const m = raw[i];
     const name = markName(m);
-    if (Object.hasOwn(MARK_OF, name)) wraps.push(MARK_OF[name]);
-    else if (name === 'code') code = true;
+    if (Object.hasOwn(MARK_BIT, name)) mask |= MARK_BIT[name];
+    else if (name === 'code') mask |= M_CODE;
     else if (name === 'link') { if (i === firstLink && !linked) url = markAttr(m, 'href'); }
     else if (name === 'wikilink') { value = markAttr(m, 'alias') || value; if (!linked) page = slug(markAttr(m, 'target')); }
     else if (name === 'blockref') value = `^${markAttr(m, 'anchor')}`;
     else if (name === 'tag') value = `#${markAttr(m, 'name')}`;
     else if (name === 'valueref') value = markAttr(m, 'fallback');
   }
-  let out = url !== undefined ? link(url, value) : page !== undefined ? docLink(page, value) : code ? mono(value) : esc(value, false);
-  for (const w of [...new Set(wraps)]) out = wrap(w, out);
-  return out;
+  if (url !== undefined) {
+    const safe = safeUrl(url);
+    if (safe === null || /^[#?]/.test(safe)) return void out.push({ kind: 'text', text: value, m: mask });
+    const words = oneLine(value);
+    const label = renderText(words, mask);
+    return void out.push({ kind: 'raw', out: linkRaw(safe, label, words, mask) });
+  }
+  if (page !== undefined) {
+    if (page === '' || page.startsWith('#')) return void out.push({ kind: 'text', text: value, m: mask });
+    const words = oneLine(value);
+    const label = renderText(words, mask);
+    return void out.push({ kind: 'raw', out: docLinkRaw(page, label, mask === 0 && words === page, mask) });
+  }
+  out.push({ kind: 'text', text: value, m: mask });
+}
+
+function flatten(nodes, depth, linked, mask, out) {
+  if (depth >= MAX_VALUE_DEPTH) return void out.push({ kind: 'text', text: TOO_DEEP, m: mask });
+  if (typeof nodes === 'string' || typeof nodes === 'number') return void out.push({ kind: 'text', text: str(nodes), m: mask });
+  if (Array.isArray(nodes)) {
+    for (const n of unwrap(nodes)) flatten(n, depth + 1, linked, mask, out);
+    return;
+  }
+  if (!isMap(nodes)) return;
+  const n = nodes;
+  const type = str(n.type);
+  if (Object.hasOwn(MARK_BIT, type)) return void flatten(asList(n.children), depth + 1, linked, mask | MARK_BIT[type], out);
+  switch (type) {
+    case 'text': return void flattenLeaf(n, linked, mask, out);
+    case 'code': return void out.push({ kind: 'text', text: codeValue(n), m: mask | M_CODE });
+    case 'hardBreak': case 'break': return void out.push({ kind: 'break' });
+    case 'link': {
+      const safe = linked ? null : safeUrl(str(n.href));
+      if (safe === null || /^[#?]/.test(safe)) return void flatten(asList(n.children), depth + 1, true, mask, out);
+      const label = flat(inline(asList(n.children), depth + 1, true, mask));
+      return void out.push({ kind: 'raw', out: linkRaw(safe, label, null, mask) });
+    }
+    case 'wikilink': {
+      const page = slug(n.target);
+      const alias = str(n.alias).trim();
+      const children = asList(n.children);
+      if (linked || page === '' || page.startsWith('#')) {
+        if (alias) return void out.push({ kind: 'text', text: alias, m: mask });
+        if (children.length) return void flatten(children, depth + 1, true, mask, out);
+        return void out.push({ kind: 'text', text: str(n.target).trim(), m: mask });
+      }
+      let label = '';
+      let same = false;
+      if (alias) {
+        const words = oneLine(alias);
+        label = renderText(words, mask);
+        same = mask === 0 && words === page;
+      } else if (children.length) {
+        label = flat(inline(children, 0, true, mask));
+        same = label === page;
+      } else {
+        const words = oneLine(n.target);
+        label = renderText(words, mask);
+        same = mask === 0 && words === page;
+      }
+      return void out.push({ kind: 'raw', out: docLinkRaw(page, label, same, mask) });
+    }
+    case 'blockref': return void out.push({ kind: 'text', text: `^${str(n.anchor)}`, m: mask });
+    case 'tag': return void out.push({ kind: 'text', text: `#${str(n.name)}`, m: mask });
+    case 'chip': return void out.push({ kind: 'text', text: [str(n.text), str(n.note)].filter(Boolean).join(' — '), m: mask });
+    case 'valueref': return void out.push({ kind: 'text', text: typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), m: mask });
+    default: {
+      const run = unknownRun(n);
+      if (run) flatten(run, depth + 1, linked, mask, out);
+      else out.push({ kind: 'text', text: objectText(n), m: mask });
+    }
+  }
 }
 
 /** Inline content as PmWiki, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
-function inline(nodes, depth = 0, linked = false) {
-  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
-  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes), false);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
-  if (!isMap(nodes)) return '';
-  const n = nodes;
-  const kids = () => inline(asList(n.children), depth + 1, linked);
-  const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return wrap(MARK_OF[type], kids());
-  switch (type) {
-    case 'text': return leaf(n, linked);
-    case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)));
-    case 'hardBreak': case 'break': return '\\\\\n';
-    case 'wikilink': {
-      const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return linked ? esc(words, false) : docLink(slug(n.target), words);
-    }
-    case 'blockref': return esc(`^${str(n.anchor)}`, false);
-    case 'tag': return esc(`#${str(n.name)}`, false);
-    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '), false);
-    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), false);
-    default: {
-      const run = unknownRun(n);
-      return run ? inline(run, depth + 1, linked) : esc(objectText(n), false);
+function inline(nodes, depth = 0, linked = false, mask = 0) {
+  const rawTokens = [];
+  flatten(nodes, depth, linked, mask, rawTokens);
+  // Drop empty tokens and merge adjacent text runs sharing the same mark bitmask so cross-leaf
+  // sequences (directives, HTML entities, quotes, @) are escaped as one piece and identical marks merge.
+  const merged = [];
+  for (const tok of rawTokens) {
+    if (tok.kind === 'text') {
+      if (tok.text === '') continue;
+      const prev = merged.at(-1);
+      if (prev && prev.kind === 'text' && prev.m === tok.m) prev.text += tok.text;
+      else merged.push({ ...tok });
+    } else if (tok.kind === 'raw') {
+      if (tok.out !== '') merged.push(tok);
+    } else {
+      merged.push(tok);
     }
   }
+  const parts = merged.map((tok) => {
+    if (tok.kind === 'break') return { out: '\\\\\n', plain: false };
+    if (tok.kind === 'raw') return { out: tok.out, plain: false };
+    const out = renderText(tok.text, tok.m);
+    return { out, plain: tok.m === 0 || out.trim() === '' };
+  }).filter((p) => p.out !== '');
+
+  for (let i = 1; i < parts.length; i++) {
+    const prev = parts[i - 1];
+    const next = parts[i];
+    if (next.plain) {
+      const a = prev.out.at(-1);
+      if (a === "'") next.out = escStart(next.out, "'^_+-");
+      else if (a === '@') next.out = escStart(next.out, '@]');
+      else if (a === ']') next.out = escStart(next.out, ']');
+    } else if (prev.plain) {
+      const b = next.out[0];
+      if (b === "'") prev.out = escEnd(prev.out, "'^_+-");
+      else if (b === '@') prev.out = escEnd(prev.out, '@[');
+      else if (b === '[') prev.out = escEnd(prev.out, '[');
+    } else {
+      const a = prev.out.at(-1);
+      const b = next.out[0];
+      if ((a === "'" && b === "'") || (a === '@' && b === '@')) prev.out += '[==]';
+    }
+  }
+  return parts.map((p) => p.out).join('');
 }
 
 /* ── blocks ── */
@@ -138,58 +305,103 @@ function rankOf(b) {
 }
 // ! to !!!!!!, by level; inside another block, its words in bold.
 function heading(b, c) {
-  const words = flat(inline(body(b)));
+  const words = flat(inline(body(b), 0, false, c.depth > 0 ? M_BOLD : 0));
   if (words === '') return '';
-  return c.depth > 0 ? wrap(BOLD, words) : `${'!'.repeat(rankOf(b))} ${words}`;
+  return c.depth > 0 ? words : `${'!'.repeat(rankOf(b))} ${words}`;
 }
 
-// A list whose every item is a bold term over paragraphs, as importers write a definition list.
-const isBoldRun = (n) => isMap(n) && (MARK_OF[str(n.type)] === BOLD || (n.type === 'text' && asList(n.marks).some((m) => MARK_OF[markName(m)] === BOLD)));
-const isTerm = (it) => isMap(it) && asList(itemContent(it)).length === 1 && isBoldRun(asList(itemContent(it))[0]) && asList(it.children).length > 0 && asList(it.children).every((k) => isMap(k) && k.type === 'paragraph');
-// A colon in a term would end it.
-const term = (s) => oneLine(s).split(':').map((x) => esc(x, false)).join('[=:=]');
+// A list whose every item is a non-blank bold term over paragraphs, as importers write a definition list.
+const isBoldRun = (n) => isMap(n) && (MARK_BIT[str(n.type)] === M_BOLD || (n.type === 'text' && asList(n.marks).some((m) => MARK_BIT[markName(m)] === M_BOLD)));
+const isTerm = (it) => isMap(it) && asList(itemContent(it)).length === 1 && isBoldRun(asList(itemContent(it))[0]) && nonblank(inlineText(itemContent(it))) !== '' && asList(it.children).length > 0 && asList(it.children).every((k) => isMap(k) && k.type === 'paragraph');
+// A colon in a term would end it; a trailing ( would open (: with the delimiter colon.
+const term = (s) => escEnd(oneLine(s).split(':').map((x) => esc(x, false)).join('[=:=]'), '(');
+// A block child that carries its own PmWiki block syntax (table, code block, quote, divider, div, or multiple paragraphs).
+const BLOCK_CHILD = /(?:^|\n)(?:\|\||\[@|->|----|>>|\(:div\d* )|^\s*$/m;
 
-// * or # items, nested by repeating the marks; a block under an item continues it on a \\ line.
+// * or # items, nested by repeating the marks; inline children continue on a \\ line, block children keep their structure.
 function list(b, c, ordered, marks = '') {
   const items = asList(b.items);
   if (!items.length) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   if (!ordered && b.task !== true && items.every(isTerm)) {
-    return items.map((it) => `:${term(inlineText(itemContent(it)))}:${asList(it.children).map((k) => flat(inline(body(k)))).join(' ')}`.trimEnd()).join('\n');
+    return items.map((it) => {
+      const def = asList(it.children)
+        .map((k) => (c.depth + 1 >= MAX_DEPTH ? esc(TOO_DEEP) : flat(inline(body(k)))))
+        .filter(Boolean)
+        .join(' ');
+      return `:${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
+    }).join('\n');
   }
   const mark = marks + (ordered ? '#' : '*');
-  return items.map((it) => {
+  const built = items.map((it) => {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
     const words = para(inline(itemContent(it))).replace(/(?<!\\\\)\n/g, ' ');
-    const out = [`${mark} ${box}${words}`.trimEnd()];
+    const parts = [{ text: `${mark} ${box}${words}`.trimEnd(), block: false }];
     for (const k of asList(listChildren(it))) {
       const kid = { ...c, depth: c.depth + 1 };
-      if (isMap(k) && LIST_TYPES.includes(str(k.type))) out.push(list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', mark));
-      else {
-        const more = flat(block(k, kid));
-        if (more) out[out.length - 1] += `\\\\\n${starts(more)}`;
+      if (isMap(k) && LIST_TYPES.includes(str(k.type))) {
+        const sub = list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', mark);
+        if (sub) {
+          const lastLine = sub.split('\n').at(-1) ?? '';
+          parts.push({ text: sub, block: false, endsBlock: BLOCK_CHILD.test(lastLine) || lastLine === '@]' });
+        }
+      } else {
+        const more = block(k, kid);
+        if (!more) continue;
+        if (BLOCK_CHILD.test(more)) parts.push({ text: more, block: true, endsBlock: true });
+        else {
+          const last = parts.at(-1);
+          if (!last.block && !last.endsBlock) last.text += `\\\\\n${more}`;
+          else parts.push({ text: more, block: true, endsBlock: true });
+        }
       }
     }
-    return out.filter(Boolean).join('\n');
-  }).join('\n');
+    let text = '';
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) text += parts[i - 1].block || parts[i - 1].endsBlock || parts[i].block ? '\n\n' : '\n';
+      text += parts[i].text;
+    }
+    const tail = parts.at(-1);
+    return { text, endsBlock: tail.block || tail.endsBlock === true };
+  });
+  let out = '';
+  let prevBlock = false;
+  for (const item of built) {
+    if (!item.text) continue;
+    if (out !== '') out += prevBlock ? '\n\n' : '\n';
+    out += item.text;
+    prevBlock = item.endsBlock;
+  }
+  return out;
 }
 
-// -> before each line; a quote's source on a — line last.
-const indented = (s) => s.split('\n').filter((l) => l.trim() !== '').map((l) => `->${l.trim()}`).join('\n');
+// -> before each line; a quote's source on a — line last. Trailing \\ from hardBreak is stripped
+// so it cannot continue onto the next -> and make -> appear as literal text.
+const indented = (s) =>
+  norm(s)
+    .split('\n')
+    .map((l) => l.trim().replace(/\\\\$/, '').trimEnd())
+    .filter(Boolean)
+    .map((l) => `->${l}`)
+    .join('\n');
 const quote = (b, cite = nonblank(fieldOf(b, 'cite'))) => indented(join([para(inline(body(b))), cite ? `— ${esc(oneLine(cite), false)}` : ''], '\n'));
-// >>tone<< … >><< (a class the wiki's skin may style), the label and title in bold first; at the top and in
-// another callout's body (so a callout shows the same there as alone), else without the wrapper.
+// >>tone<< … >><< at the top level, and PmWiki numbered (:divN class=tone:) … (:divNend:) inside
+// another callout (unnumbered >>tone<< divs cannot nest in PmWiki without closing the outer div);
+// inside other blocks without a div wrapper.
 function callout(b, c) {
-  const inside = join([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1, inCallout: true }))]);
-  return inside === '' || (c.depth > 0 && c.inCallout !== true) ? inside : `>>${calloutTone(b.tone)}<<\n${inside}\n>><<`;
+  const level = c.calloutDepth ?? 0;
+  const inside = join([bold(calloutLabel(b)), para(inline(body(b))), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, { ...c, depth: c.depth + 1, calloutDepth: level + 1 }))]);
+  if (inside === '') return '';
+  const tone = calloutTone(b.tone);
+  if (level > 0) return `(:div${level} class=${tone}:)\n${inside}\n(:div${level}end:)`;
+  return c.depth > 0 ? inside : `>>${tone}<<\n${inside}\n>><<`;
 }
 
 // [@ … @], the source as written but for a @] that would end it, spaced; PmWiki's code has no language.
 function code(source) {
-  const src = str(source).replace(/\n+$/, '');
+  const src = norm(source).replace(/\n+$/, '');
   return src.trim() === '' ? '' : `[@\n${src.replace(/@\]/g, '@ ]')}\n@]`;
 }
-const inlineMath = (tex) => mono(tex);
 function equation(b) {
   const tex = str(b.tex).trim();
   return tex === '' ? '' : b.display === true ? code(tex) : inlineMath(tex);
@@ -204,13 +416,15 @@ function image(b, caption = '') {
   const name = url === null || remote ? '' : url.replace(/[?#].*$/s, '').split('/').pop().replace(/[^\w.-]+/g, '');
   const words = [oneLine(b.alt), oneLine(caption)].filter(Boolean);
   if (!remote && name.replace(/\./g, '') === '') return lines(esc(words.join('\n\n')));
-  return [remote ? addr(url) : `Attach:${name}`, ...words.map((w) => wrap(ITALIC, esc(w, false)))].join('\\\\\n');
+  return [remote ? addr(url) : `Attach:${name}`, ...words.map((w) => italic(w))].join('\\\\\n');
 }
 function figure(b, c) {
-  if (isMap(b.child) && b.child.type === 'image') return image(b.child, str(b.caption));
-  if (isMap(b.child) && b.child.type === 'table' && tableParts(b.child) !== null) return table(b.child, str(b.caption));
   const cap = oneLine(b.caption);
-  return join([isMap(b.child) ? block(b.child, { ...c, depth: c.depth + 1 }) : '', cap && wrap(ITALIC, esc(cap, false))]);
+  if (isMap(b.child) && c.depth + 1 < MAX_DEPTH) {
+    if (b.child.type === 'image') return image(b.child, str(b.caption));
+    if (b.child.type === 'table' && tableParts(b.child) !== null) return table(b.child, str(b.caption));
+  }
+  return join([isMap(b.child) ? block(b.child, { ...c, depth: c.depth + 1 }) : '', cap && italic(cap)]);
 }
 
 // || border=1, then a row a line: ||!cell for a head cell, ||cell for a body one; a caption in a ''caption'' line under it.
@@ -223,7 +437,7 @@ function table(b, caption = '') {
   const cell = (x) => flat(inline(cellContent(x ?? ''))).replace(/^!/, '[=!=]');
   const row = (r, h) => `${Array.from({ length: n }, (_, j) => `||${h}${cell(r[j])} `).join('')}||`;
   const cap = oneLine(caption);
-  return [`|| border=1`, ...(head.length ? [row(head, '!')] : []), ...cells.map((r) => row(r, '')), ...(cap ? [wrap(ITALIC, esc(cap, false))] : [])].join('\n');
+  return [`|| border=1`, ...(head.length ? [row(head, '!')] : []), ...cells.map((r) => row(r, '')), ...(cap ? [italic(cap)] : [])].join('\n');
 }
 
 // Another block: its plain text as paragraphs, each equation in it kept as @@code@@.
@@ -259,9 +473,7 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    // Only a callout right in a callout's body is wrapped; the blocks under another block are not.
-    const here = c.inCallout === true && type !== 'callout' ? { ...c, inCallout: false } : c;
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, here).replace(/^\n+|\s+$/g, '');
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^\n+|\s+$/g, '');
   } catch {
     return '';
   }
@@ -277,7 +489,7 @@ export function toPmWiki(doc, { body: bare = false } = {}) {
   const out = join(all.map((b) => block(b, c)));
   const meta = isMap(doc) && !Array.isArray(doc) && isMap(doc.meta) ? doc.meta : {};
   const title = bare || !isMap(doc) || Array.isArray(doc) ? '' : oneLine(doc.title) || (typeof meta.title === 'string' ? oneLine(meta.title) : '');
-  const text = join([title && `(:title ${esc(title, false)}:)`, out]);
+  const text = join([title && `(:title ${escEnd(esc(title, false), '(')}:)`, out]);
   return text === '' ? '' : `${text}\n`;
 }
 
