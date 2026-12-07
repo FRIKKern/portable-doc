@@ -31,9 +31,12 @@ const MAX_SPAN = 100;
 // spans in a short note could else ask for hundreds of millions of cells.
 const MAX_CELLS = 100_000;
 
+const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
+
 function attrsOf(raw) {
   const out = {};
-  for (const a of str(raw).matchAll(ATTR)) out[a[1].toLowerCase()] ??= a[2] ?? a[3] ?? a[4] ?? '';
+  for (const a of str(raw).matchAll(ATTR)) out[a[1].toLowerCase()] ??= decode(a[2] ?? a[3] ?? a[4] ?? '');
   return out;
 }
 
@@ -139,12 +142,14 @@ function spansOf(merged, grid, width, top, groupEnd) {
   const spans = [];
   let spread = false;
   for (const m of merged) {
-    const rs = Math.min(m.rs, groupEnd.get(m.group) - m.r);
+    const left = groupEnd.get(m.group) - m.r;
+    const rs = Math.min(m.rs, left);
+    const cut = m.cut || (m.toEnd ? left > MAX_SPAN : rs < m.rs);
     if (m.r < top) {
-      spread = true;
+      if (cut || rs > 1 || m.cs > 1) spread = true;
       continue;
     }
-    if (m.cut || rs < m.rs) spread = true;
+    if (cut) spread = true;
     if (rs <= 1 && m.cs <= 1) continue;
     let clear = true;
     for (let r = m.r; r < m.r + rs && clear; r++) {
@@ -204,9 +209,13 @@ export function htmlTable(html, level, past = undefined) {
     };
     for (const cell of r.cells) {
       fill();
+      const rawCols = asked(cell.attrs.colspan);
+      const rawDown = asked(cell.attrs.rowspan);
       const cols = span(cell.attrs.colspan);
-      const down = span(cell.attrs.rowspan);
-      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, cut: Math.max(asked(cell.attrs.colspan), asked(cell.attrs.rowspan)) > MAX_SPAN, group: r.group });
+      // Per HTML Standard, rowspan="0" spans to the end of its row group (capped at MAX_SPAN).
+      const toEnd = rawDown === 0;
+      const down = toEnd ? MAX_SPAN : span(cell.attrs.rowspan);
+      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, toEnd, cut: rawCols > MAX_SPAN || rawDown > MAX_SPAN, group: r.group });
       if (c + cols > MAX_CELLS) return { why: 'too_big' };
       for (let k = 0; k < cols; k++) {
         out.push(k ? null : cell);

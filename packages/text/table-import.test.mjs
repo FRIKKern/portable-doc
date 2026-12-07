@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { HTML_TABLE_KEPT_AS_TEXT, fromMarkdown, readMarkdown, toMarkdown } from './index.js';
+import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readHtml, readMarkdown, toMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -119,4 +119,116 @@ test('an HTML block that is more than one table reads as before, with no notice'
   const { blocks, notices } = read('<table><tr><td>x</td></tr></table><p>after</p>');
   assert.deepEqual(blocks, [{ type: 'paragraph', content: [t('x after')] }]);
   assert.deepEqual(notices, []);
+});
+
+test('rowspan="0" spans to the end of its row group in both HTML and Markdown, keeps covered empty rows, and respects MAX_SPAN', () => {
+  const both = (html) =>
+    [readHtml(html), readMarkdown(html)].map((out) => {
+      assert.deepEqual(validate({ blocks: out.blocks }), { ok: true }, html);
+      return out;
+    });
+
+  for (const out of both('<table><tbody><tr><td rowspan="0">A</td><td>B</td></tr><tr><td>C</td></tr></tbody></table>')) {
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [
+          [[t('A')], [t('B')]],
+          [[], [t('C')]],
+        ],
+        spans: [{ row: 0, col: 0, rowspan: 2 }],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  for (const out of both('<table><tbody><tr><td rowspan="0">A</td></tr><tr></tr></tbody></table>')) {
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [[[t('A')]], [[]]],
+        spans: [{ row: 0, col: 0, rowspan: 2 }],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  for (const out of both('<table><tbody><tr><td rowspan="0">A</td><td>B</td></tr><tr><td>C</td></tr></tbody><tbody><tr><td>D</td><td>E</td></tr></tbody></table>')) {
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [
+          [[t('A')], [t('B')]],
+          [[], [t('C')]],
+          [[t('D')], [t('E')]],
+        ],
+        spans: [{ row: 0, col: 0, rowspan: 2 }],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  for (const out of both('<table><tbody><tr><td rowspan="0">A</td><td>B</td></tr></tbody><tbody><tr><td>C</td><td>D</td></tr></tbody></table>')) {
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [
+          [[t('A')], [t('B')]],
+          [[t('C')], [t('D')]],
+        ],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  // colspan="0" stays 1 (HTML Standard: only rowspan="0" spans to end of row group).
+  for (const out of both('<table><tr><td colspan="0">A</td><td>B</td></tr></table>')) {
+    assert.deepEqual(out.blocks, [{ type: 'table', rows: [[[t('A')], [t('B')]]] }]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  // A row group taller than MAX_SPAN (100) clamps rowspan="0" at 100 with a notice.
+  const tall = `<table><tbody><tr><td rowspan="0">A</td><td>0</td></tr>${'<tr><td>x</td></tr>'.repeat(102)}</tbody></table>`;
+  for (const out of both(tall)) {
+    assert.equal(out.blocks[0].rows.length, 103);
+    assert.deepEqual(out.blocks[0].spans, [{ row: 0, col: 0, rowspan: 100 }]);
+    assert.deepEqual(out.notices.map((n) => n.code), [HTML_TABLE_SPANS_SPREAD]);
+  }
+});
+
+test('HTML character references in rowspan and colspan attributes decode before span parsing', () => {
+  const html = [
+    '<table><tbody>',
+    '<tr><td rowspan="&#50;">A</td><td colspan="&#x32;">B</td></tr>',
+    '<tr><td>C</td><td rowspan="&#48;">D</td></tr>',
+    '<tr><td colspan="&Tab;2">E</td></tr>',
+    '</tbody></table>',
+  ].join('');
+  for (const out of [readHtml(html), readMarkdown(html)]) {
+    assert.deepEqual(validate({ blocks: out.blocks }), { ok: true });
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [
+          [[t('A')], [t('B')], []],
+          [[], [t('C')], [t('D')]],
+          [[t('E')], [], []],
+        ],
+        spans: [
+          { row: 0, col: 0, rowspan: 2 },
+          { row: 0, col: 1, colspan: 2 },
+          { row: 1, col: 2, rowspan: 2 },
+          { row: 2, col: 0, colspan: 2 },
+        ],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  // Double-encoded entities do not double-decode.
+  for (const out of [readHtml('<table><tr><td colspan="&amp;#50;">A</td><td>B</td></tr></table>'), readMarkdown('<table><tr><td colspan="&amp;#50;">A</td><td>B</td></tr></table>')]) {
+    assert.deepEqual(validate({ blocks: out.blocks }), { ok: true });
+    assert.deepEqual(out.blocks, [{ type: 'table', rows: [[[t('A')], [t('B')]]] }]);
+    assert.deepEqual(out.notices, []);
+  }
 });
