@@ -55,11 +55,14 @@ const OPERATOR = /(?:=>|\|\|=|&&=|\+=|=(?![=~])|:(?!:))/y;
 // These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
 const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
 const OPEN_GROUP = new Set(['[', '(', '{']);
+const CLOSE_GROUP = new Set([']', ')', '}']);
 const REGEX_FLAG = /[imxoensu]/;
 // A command regex can be followed by a separator, a closing delimiter or an operator.
-const REGEX_FOLLOWER = /(?:[\t\v\f\r #;,.})\]+*%&|^<>?:-]|[!=][=~]|=>|\\?$)/y;
+const REGEX_FOLLOWER = /(?![\t\v\f\r ]+["'`])(?:[\t\v\f\r #;,.})\]+*%&|^<>?:-]|[!=][=~]|=>|\\?$)/y;
 const REGEX_PREFIX_END = /[^/\\#[\]}]*[\[}]/y;
-const PATH_SUFFIX = /[.-][A-Za-z0-9_.-]+/y;
+const PATH_SUFFIX = /(?:[./-][A-Za-z0-9_./-]+)?(?:\?[A-Za-z0-9_.~%&=+/-]+)?[ \t]*["'`]/y;
+const FIRST_HASH_LABEL = /[ \t]*[A-Za-z_][A-Za-z0-9_]*:[ \t]*/y;
+const HASH_DIVISION_END = /\/[imxoensu]*}[ \t]*}[ \t]*;/y;
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
 function percentLiteral(s, i) {
@@ -84,7 +87,7 @@ function regexContext(s, i) {
   while (p >= 0 && (s[p] === ' ' || s[p] === '\t')) p--;
   if (p < 0) return 'literal';
   const prev = s[p];
-  if ('([,{;=~!?:&|+-*<>^%'.includes(prev)) return 'literal';
+  if ('([,{;=~!?:&|+-*<>^%/'.includes(prev)) return 'literal';
   if (/[A-Za-z0-9_?!]/.test(prev)) {
     if (p === i - 1) return false;
     let start = p;
@@ -161,15 +164,11 @@ function scanRuby(s, scopes) {
       continue;
     }
     if (i === s.length) break;
-    const frame = stack.at(-1);
+    const frame = stack[stack.length - 1];
     const candidate = regex?.literal;
     let literal;
     let context;
-    if (frame === candidate && candidate.bracesLeft === 0
-        && (c === candidate.stringClose && c !== '}' && c !== frame.close || c === '#' && s[i + 1] === '{')) {
-      // An outer delimiter or another interpolation can disprove a slash that is still open.
-      retryAsDivision();
-    } else if (c === '\\') {
+    if (c === '\\') {
       const end = Math.min(i + 2, s.length);
       frame.tokens?.push({ kind: 'escape', start: i, end });
       i = end;
@@ -199,7 +198,7 @@ function scanRuby(s, scopes) {
         // subtraction. When that suffix runs into the original quote, use division.
         PATH_SUFFIX.lastIndex = i;
         if (frame.afterBrace && /["'`]/.test(frame.stringClose) && PATH_SUFFIX.test(input)
-            && s[PATH_SUFFIX.lastIndex] === frame.stringClose) {
+            && s[PATH_SUFFIX.lastIndex - 1] === frame.stringClose) {
           retryAsDivision();
           continue;
         }
@@ -243,10 +242,18 @@ function scanRuby(s, scopes) {
         // Reject an unclosable class or plain outer text followed by its delimiter.
         let division = s[end - 1] === '[' && end > (lastClassEnd ??= s.lastIndexOf(']'));
         const { stringClose } = frame;
-        if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
-          LITERAL_TEXT.lastIndex = end;
-          const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
-          division = s[afterText] === stringClose;
+        if (s[end - 1] === '}' && frame.depth === 1 && stringClose) {
+          if (stringClose !== '}' && stringClose !== '/') {
+            LITERAL_TEXT.lastIndex = end;
+            const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
+            division = s[afterText] === stringClose;
+          } else if (stringClose === '}' && stack.length === 3 && rootGroup?.close === '}') {
+            // A regex here would spend both braces closing the interpolation and
+            // percent literal, leaving the hash itself open at `;`.
+            HASH_DIVISION_END.lastIndex = end;
+            FIRST_HASH_LABEL.lastIndex = rootGroup.at + 1;
+            division = HASH_DIVISION_END.test(s) && FIRST_HASH_LABEL.test(s) && FIRST_HASH_LABEL.lastIndex === stack[1].at;
+          }
         }
         if (division) {
           frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
@@ -289,8 +296,12 @@ function scanRuby(s, scopes) {
       if (c === frame.open) frame.depth++;
       if (lastSlash !== -1 && frame === root && !comment) {
         // Each checkpoint can restore the group stack even after several pops.
-        if (OPEN_GROUP.has(c)) rootGroup = { close: PAIRS[c], parent: rootGroup };
+        if (OPEN_GROUP.has(c)) rootGroup = { at: i, close: PAIRS[c], parent: rootGroup };
         else if (c === rootGroup?.close) rootGroup = rootGroup.parent;
+        else if (regex && CLOSE_GROUP.has(c)) {
+          retryAsDivision();
+          continue;
+        }
       }
       if (!frame.tokens || c === ' ' || c === '\t') {
         i++;
@@ -298,10 +309,10 @@ function scanRuby(s, scopes) {
       }
       // Consume identifiers and operators as units. Keep ::, == and =~ from becoming labels or assignments.
       WORD.lastIndex = OPERATOR.lastIndex = i;
-      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.exec(regex?.input ?? s)?.[0];
+      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.test(regex?.input ?? s);
       const op = !word && OPERATOR.exec(s)?.[0];
       const other = !word && !op && (c === ':' && s[i + 1] === ':' || c === '=' && /[=~]/.test(s[i + 1] ?? ''));
-      const end = i + (word?.length || op?.length || (other ? 2 : 1));
+      const end = word ? WORD.lastIndex : i + (op?.length || (other ? 2 : 1));
       frame.tokens.push({ kind: word ? 'word' : op || (other ? 'other' : c), start: i, end });
       i = end;
     }
@@ -521,6 +532,7 @@ function quiet(line, state) {
   scanRuby(line, scopes);
   const edits = new Map();
   const cuts = new Set();
+  const hasUserinfo = line.includes('@');
   for (const tokens of scopes) {
     pairGroups(tokens);
     const root = tokens === scopes[0];
@@ -530,7 +542,7 @@ function quiet(line, state) {
       const at = secretValueAt(line, tokens, i);
       if (at === null) {
         const token = tokens[i];
-        if (quotedValue(token) || token.kind === '%') maskLiteralUrls(line, token, edits, cuts);
+        if (hasUserinfo && (quotedValue(token) || token.kind === '%')) maskLiteralUrls(line, token, edits, cuts);
         i++;
         continue;
       }

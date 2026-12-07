@@ -901,6 +901,81 @@ test('division before slash-like string text preserves surrounding groups and st
   assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
 });
 
+test('mismatched closing delimiters disprove command regexes that crossed an interpolation brace', () => {
+  const lines = [
+    'h = { a: %Q{#{a /b}/im}, api_key: "val_x", b: %q(}) }',
+    'foo(%Q{#{a /b}/im}, api_key: "val_x", b: %q(}))',
+    'arr = [%Q{#{a /b}/im}, MY_KEY = "val_x", %q(})]',
+    'puts %Q{#{a /b}/im}; MY_KEY = "val_x"; puts %q(})',
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    lines.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
+});
+
+test('query strings, path segments and spaces after slash-like text stay inside Ruby strings', () => {
+  const urls = ['i.txt?a=1', 'i.txt/v2', 'im '].map((path) =>
+    `puts "https://bot:#{a /b}val@example.invalid/${path}"; puts "}"`);
+  const assignments = ['im ', 'i.txt?a=1'].map((tail) =>
+    `puts "#{a /b}/${tail}"; MY_KEY = 'val_x'; puts "}"`);
+  const hook = [
+    'post_install do |i|',
+    '  items.grep "#{a /b}/im " do |x| # " } "',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...urls, ...assignments, hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    ...urls.map((line) => '`' + line.replace('bot:#{a /b}val', '(hidden)#{a /b}') + '`'),
+    ...assignments.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'),
+  ]);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('regex literals can follow a division operator', () => {
+  const line = `x = 1 / /'/.source.length; MY_KEY = 'val_x'`;
+  const hook = [
+    'post_install do |i|',
+    '  items.grep(1 / /#/.source.length) do |x|',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([line, hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), ['`' + line.replace('val_x', '(hidden)') + '`']);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('command regexes can interpolate after crossing a brace', () => {
+  const lines = [
+    `puts "#{grep /} #{pat}"/}"; MY_KEY = 'val_x'`,
+    `h = { path: %Q{#{grep /b}/im}} }; MY_KEY = 'val_x'`,
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')),
+    lines.map((line) => '`' + line.replace('val_x', '(hidden)') + '`'));
+});
+
+test('repeated division recovery leaves enough budget for a trailing command regex', () => {
+  const prefix = 'h = { path: %Q{#{a /b}/im} }; '.repeat(5_000);
+  const suffix = "grep /'#name/; MY_KEY = 'val_x'";
+  const { doc, notices } = fromPodfile(prefix + suffix, { budget: 2_000_000 });
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices.map(({ code }) => code), [RUNTIME]);
+  const [line] = short(doc.blocks.find((block) => block.type === 'list'));
+  assert.equal(line.endsWith(suffix.replace('val_x', '(hidden)') + '`'), true);
+  assert.equal(line.startsWith('`' + prefix), true);
+});
+
 test('backtick assignment values keep their delimiters when redacted', () => {
   const input = 'MY_KEY = `echo synth_cmd`; API_CMD = `echo visible`; puts "#{MY_KEY = `echo synth_nested`}"; MY_KEYS = [`echo synth_array`]';
   const { doc } = fromPodfile(input);
