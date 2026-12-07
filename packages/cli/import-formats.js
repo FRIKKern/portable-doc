@@ -22,7 +22,8 @@ export { FEED_ROOT, dokuPage, htmlDoc, markdownDoc } from './import-kit.js';
  *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
  * `root(text, end)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
  * feed, Confluence or DocBook, .txt for a Zim page) is told apart; a row whose root rule takes the text wins
- * its ending over one with none. A file no row takes imports as Markdown. `help`, when there, is its
+ * its ending over one with none. `names`, when there, lists exact lowercase file names (such as `.eslintrc.js`)
+ * that always dispatch to this row regardless of ending. A file no row takes imports as Markdown. `help`, when there, is its
  * paragraph in import --help; `sample`, a short text of it, which the MCP import tool's test imports.
  */
 export const INPUT_FORMATS = FORMAT_ROWS;
@@ -32,9 +33,13 @@ export const TEXT_READS = INPUT_FORMATS.filter((row) => row.read);
 
 /** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
 export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
+const baseOf = (name) => /([^/\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
 
-/** The first row of `rows` (no folder row) that has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
+/** The first row of `rows` (no folder row) that claims `name` by its exact file name (`names`), else has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
+  const base = baseOf(name);
+  const named = base ? rows.find((row) => !row.folder && row.names?.includes(base)) : undefined;
+  if (named) return named;
   const end = endingOf(name);
   const fits = rows.filter((row) => !row.folder && row.ends.includes(end));
   return fits.find((row) => row.root && row.root(text, end)) ?? fits.find((row) => !row.root);

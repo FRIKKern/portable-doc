@@ -114,6 +114,16 @@ test('a .txt is a Zim page only when it opens with its Content-Type line; any ot
   assert.equal(fileTypeOf('Home.txt').read(ROOTED.zim, 'Home.txt').from, 'the Zim wiki page');
 });
 
+test('a row with exact file names (.eslintrc.js, .eslintrc.cjs) dispatches by filename without claiming other .js files', () => {
+  for (const name of ['.eslintrc.js', 'config/.eslintrc.cjs', 'config/.ESLINTRC.MJS']) {
+    assert.equal(formatOf(name, 'module.exports = { rules: {} };\n')?.id, 'eslintrc', name);
+    const out = importText(name, 'module.exports = { rules: {} };\n');
+    assert.deepEqual(out.notices.map((n) => n.code), ['eslintrc_refused'], name);
+  }
+  assert.equal(formatOf('app.js', 'module.exports = { rules: {} };\n'), undefined);
+  assert.equal(formatOf('index.cjs', 'module.exports = { rules: {} };\n'), undefined);
+});
+
 test('a row added to the table is in import, convert, MCP import and the playground', () => {
   const read = (body) => ({ doc: { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: body.trim() }] }] }, notices: [] });
   const dummy = { id: 'dummy', name: 'Dummy note', ends: ['dummy'], browser: true, read };
