@@ -11,10 +11,16 @@ import { DEBOUNCE_MS } from './commands/watch.js';
 
 const exists = (file) => fs.existsSync(file) && !isFolder(file);
 
-/** Whether a changed path, relative to the watched folder, can be an input: dot folders, node_modules and editor temp names left out. */
-export const isInputPath = (rel) => {
+const isTempFile = (file) => /^[#~]|\.(?:swp|swo|tmp)$|~$/.test(file) || file.startsWith('.#');
+
+/** Whether a changed path, relative to the watched folder, can be an input: dot folders, node_modules and editor temp names left out; dotfile basenames only when `allowDotfile` is true. */
+export const isInputPath = (rel, allowDotfile = false) => {
   const parts = rel.split(/[\\/]/);
-  return !/^[#~]/.test(parts.at(-1)) && !parts.some((p) => p.startsWith('.') || p === 'node_modules');
+  const dirs = parts.slice(0, -1);
+  const file = parts.at(-1) ?? '';
+  if (!file || file === 'node_modules' || isTempFile(file)) return false;
+  if (dirs.some((p) => p.startsWith('.') || p === 'node_modules')) return false;
+  return allowDotfile || !file.startsWith('.');
 };
 
 /**
@@ -24,7 +30,7 @@ export const isInputPath = (rel) => {
  * clearTimeout: both replaceable in tests. `gone(input)`, when given, runs after a deleted input is handled; `command`
  * names the command in its messages. Resolves to the exit code.
  */
-export async function watchConvert({ command = 'convert', root, recursive, pick, inputs, target, reconvert, gone, prune, io, watch = fs.watch, clock = globalThis, stopped }) {
+export async function watchConvert({ command = 'convert', root, recursive, pick, allowDotfile = false, inputs, target, reconvert, gone, prune, io, watch = fs.watch, clock = globalThis, stopped }) {
   const known = new Set(inputs);
 
   async function changed(input) {
@@ -54,7 +60,7 @@ export async function watchConvert({ command = 'convert', root, recursive, pick,
   let queue = Promise.resolve(); // one conversion at a time, in save order
   const pending = new Map(); // input -> its debounce timer
   const saved = (_event, name) => {
-    if (name == null || !isInputPath(String(name))) return;
+    if (name == null || !isInputPath(String(name), allowDotfile)) return;
     const input = pick(String(name));
     if (input === undefined) return;
     clock.clearTimeout(pending.get(input));

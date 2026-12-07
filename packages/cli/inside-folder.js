@@ -4,6 +4,7 @@
 // (a file, or a folder on the way) is refused, and so is one that is not a plain file (a FIFO, /dev/zero)
 // or is bigger than the cap. inside-folder-arch.test.mjs keeps new code from reaching around it.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -67,6 +68,210 @@ export function insideFolder(root, p, { self = false } = {}) {
   const realRoot = realOrToBe(base);
   const real = realRoot === null ? null : realOrToBe(at);
   return real !== null && under(realRoot, real) && (self || real !== realRoot) ? real : null;
+}
+
+/** Whether any existing folder component of `p` strictly inside `root` is a symlink. */
+export function symlinkDirInside(root, p) {
+  if (typeof root !== 'string' || typeof p !== 'string' || root === '' || root.includes('\0') || p.includes('\0')) return false;
+  const base = path.resolve(root);
+  const realRoot = realPath(base);
+  if (realRoot === null) return false;
+  const at = path.resolve(base, p);
+  const rel = under(base, at) ? path.relative(base, at) : under(realRoot, at) ? path.relative(realRoot, at) : null;
+  if (rel === null || rel === '') return false;
+  const dir = path.dirname(rel);
+  if (dir === '.') return false;
+  let cur = realRoot;
+  for (const seg of dir.split(path.sep)) {
+    cur = path.join(cur, seg);
+    let st;
+    try {
+      st = fs.lstatSync(cur);
+    } catch {
+      break;
+    }
+    if (st.isSymbolicLink()) return true;
+    if (!st.isDirectory()) break;
+  }
+  return false;
+}
+
+/** The canonical real path `p` inside `root` has or would have (using native realpath for on-disk casing), else null. */
+export function canonicalInside(root, p, opts) {
+  const real = insideFolder(root, p, opts);
+  if (real === null) return null;
+  const native = fs.realpathSync.native ?? fs.realpathSync;
+  const tail = [];
+  for (let head = real; ; ) {
+    try {
+      let out = native(head);
+      for (const name of tail) out = path.join(out, name);
+      return out;
+    } catch (error) {
+      if (error.code !== 'ENOENT') return real;
+      const up = path.dirname(head);
+      if (up === head) return real;
+      tail.unshift(path.basename(head));
+      head = up;
+    }
+  }
+}
+
+/** The native real path of `p` (resolving symlinks and on-disk letter case), else null. */
+export function nativeRealPath(p) {
+  try {
+    return (fs.realpathSync.native ?? fs.realpathSync)(p);
+  } catch {
+    return null;
+  }
+}
+
+const swapAsciiCase = (name) => name.replace(/[A-Za-z]/g, (c) => (c >= 'a' ? c.toUpperCase() : c.toLowerCase()));
+
+function nearestExistingDir(dir) {
+  for (let cur = path.resolve(dir); ; ) {
+    try {
+      if (fs.statSync(cur).isDirectory()) return cur;
+    } catch {}
+    const up = path.dirname(cur);
+    if (up === cur) return null;
+    cur = up;
+  }
+}
+
+function lstatIdOf(p) {
+  try {
+    const s = fs.lstatSync(p, { bigint: true });
+    return `${s.dev}:${s.ino}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the volume holding `dir` (or its nearest existing ancestor directory) folds ASCII letter case.
+ * Probes an existing cased entry inside that folder first (read-only); if none exists, creates a unique
+ * probe file with O_EXCL and unlinks it in a finally block so nothing is left behind.
+ */
+export function isCaseInsensitiveDir(dir) {
+  const base = nearestExistingDir(dir);
+  if (base === null) return process.platform === 'darwin' || process.platform === 'win32';
+  try {
+    const names = fs.readdirSync(base);
+    const nameSet = new Set(names);
+    for (const name of names) {
+      const flipped = swapAsciiCase(name);
+      if (flipped === name) continue;
+      if (nameSet.has(flipped)) return false;
+      const id1 = lstatIdOf(path.join(base, name));
+      if (id1 === null) continue;
+      const id2 = lstatIdOf(path.join(base, flipped));
+      return id2 !== null && id1 === id2;
+    }
+  } catch {}
+  const tag = crypto.randomBytes(6).toString('hex');
+  const lower = path.join(base, `.pd-case-${process.pid}-${tag}-a`);
+  const upper = path.join(base, `.pd-case-${process.pid}-${tag}-A`);
+  let fd;
+  try {
+    fd = fs.openSync(lower, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+    fs.closeSync(fd);
+    fd = undefined;
+    const id1 = lstatIdOf(lower);
+    const id2 = lstatIdOf(upper);
+    return id1 !== null && id2 !== null && id1 === id2;
+  } catch {
+    return process.platform === 'darwin' || process.platform === 'win32';
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+    try {
+      fs.unlinkSync(lower);
+    } catch {}
+  }
+}
+
+/**
+ * Probes `entries` (`[{ segs, plan }]`) inside a short-lived temporary directory on the volume holding `dir`
+ * (always removed in a finally block) to detect OS-level Unicode/case filename or file-vs-directory collisions
+ * (such as `ſ.md`/`s.md`, `ς.md`/`σ.md`, `µ.md`/`μ.md`, or `ſ.md` vs `s.md/b.md` on APFS). Returns the first
+ * colliding `[planA, planB]` pair, `null` when probed cleanly with no collision, or `undefined` when probing
+ * could not run (e.g. unwritable directory).
+ */
+export function findFsPathCollision(dir, entries) {
+  const base = nearestExistingDir(dir);
+  if (base === null) return undefined;
+  let probeDir;
+  try {
+    probeDir = fs.mkdtempSync(path.join(base, '.pd-probe-'));
+  } catch {
+    return undefined;
+  }
+  const fileOwners = new Map();
+  const dirOwners = new Map();
+  let incomplete = false;
+  try {
+    for (const { segs, plan } of entries) {
+      let cur = probeDir;
+      for (let i = 0; i < segs.length - 1; i++) {
+        cur = path.join(cur, segs[i]);
+        let st = null;
+        try {
+          st = fs.lstatSync(cur);
+        } catch {}
+        if (st !== null) {
+          if (!st.isDirectory()) {
+            const id = lstatIdOf(cur);
+            return [(id !== null ? fileOwners.get(id) : undefined) ?? entries[0].plan, plan];
+          }
+        } else {
+          try {
+            fs.mkdirSync(cur);
+            const id = lstatIdOf(cur);
+            if (id !== null && !dirOwners.has(id)) dirOwners.set(id, plan);
+          } catch (error) {
+            if (error.code === 'EEXIST') {
+              const id = lstatIdOf(cur);
+              if (id !== null && fileOwners.has(id)) return [fileOwners.get(id), plan];
+            } else {
+              incomplete = true;
+            }
+          }
+        }
+      }
+      const at = path.join(cur, segs[segs.length - 1]);
+      let leaf = null;
+      try {
+        leaf = fs.lstatSync(at);
+      } catch {}
+      if (leaf !== null) {
+        const id = lstatIdOf(at);
+        const prev = id !== null ? (leaf.isDirectory() ? dirOwners.get(id) : fileOwners.get(id)) : undefined;
+        return [prev ?? entries[0].plan, plan];
+      }
+      try {
+        const fd = fs.openSync(at, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+        fs.closeSync(fd);
+        const id = lstatIdOf(at);
+        if (id !== null) fileOwners.set(id, plan);
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          const id = lstatIdOf(at);
+          const prev = id !== null ? (fileOwners.get(id) ?? dirOwners.get(id)) : undefined;
+          return [prev ?? entries[0].plan, plan];
+        }
+        incomplete = true;
+      }
+    }
+    return incomplete ? undefined : null;
+  } finally {
+    try {
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    } catch {}
+  }
 }
 
 /** The real path of `p` inside `root`, or throws EOUTSIDE. */
@@ -141,14 +346,17 @@ export function mkdirInside(root, p) {
 }
 
 /**
- * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a file or a folder on the
- * way that leads out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
- * never into a hard link's other name. Missing folders, `root` too, are made. With { exclusive: true } only a
- * new file is made: anything at `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created.
+ * Writes `data` to `p` inside `root`, making its folders; never through a symlink that leads out (EOUTSIDE) or
+ * a symlink at `p` itself (EOUTSIDE), never into a FIFO or a device (ENOTFILE), never into a hard link's other
+ * name. Missing folders, `root` too, are made. With { exclusive: true } only a new file is made: anything at
+ * `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created. With
+ * { rejectSymlinkDirs: true } a symlinked directory component strictly inside `root` is also refused (EOUTSIDE).
  */
-export function writeInside(root, p, data, { exclusive = false } = {}) {
+export function writeInside(root, p, data, { exclusive = false, rejectSymlinkDirs = false } = {}) {
+  if (rejectSymlinkDirs && symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const at = path.resolve(root, p);
   mkdirInside(root, path.dirname(at));
+  if (rejectSymlinkDirs && symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const real = parentInside(root, at);
   const was = fs.lstatSync(real, { throwIfNoEntry: false });
   if (exclusive) {
@@ -166,7 +374,7 @@ export function writeInside(root, p, data, { exclusive = false } = {}) {
   if (was && !was.isFile()) throw refused('ENOTFILE', 'not a plain file', p);
   // Into a new file beside it, then renamed over it: a hard link to a file elsewhere is replaced, never written
   // into, a FIFO is never opened, and the name never points anywhere half written.
-  const tmp = path.join(path.dirname(real), `.${path.basename(real)}.${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
+  const tmp = path.join(path.dirname(real), `.pd.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), was ? was.mode & 0o777 : 0o666);
   try {
     try {

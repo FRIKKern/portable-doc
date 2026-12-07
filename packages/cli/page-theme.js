@@ -8,8 +8,8 @@
 // so a team stylesheet (--css, inlined after this sheet) overrides any of them. --template pages get the
 // same sheet as {{themeCss}}.
 
-import fs from 'node:fs';
 import path from 'node:path';
+import { existsInside, readInside } from './inside-folder.js';
 import { printStyle } from './print-page.js';
 import { readWords } from './shared.js';
 import { shown } from './words.js';
@@ -118,25 +118,18 @@ export function themeError(opts, format) {
   return null;
 }
 
-const inside = (folder, file) => {
-  try {
-    const rel = path.relative(fs.realpathSync(folder), fs.realpathSync(file));
-    return rel !== '' && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel);
-  } catch {
-    return false;
-  }
-};
-
 /**
  * The --css file's text: { css } or { usage } (exit 2 as a usage error) or { failure } (exit 2). Only a file
  * inside the doc's folder or the working folder; one holding </style> is refused, as CSS cannot hold it safely.
  */
 export function teamCss(file, docFile) {
   const folders = [process.cwd(), ...(docFile && docFile !== '-' ? [path.dirname(path.resolve(docFile))] : [])];
-  if (!folders.some((folder) => inside(folder, file))) return { usage: `--css takes a stylesheet that exists inside the doc's folder or the working folder, not "${shown(file)}"` };
+  // There, inside one of them by real path (no ../ out, no symlink out); read through that folder.
+  const folder = folders.find((f) => existsInside(f, path.resolve(file)));
+  if (folder === undefined) return { usage: `--css takes a stylesheet that exists inside the doc's folder or the working folder, not "${shown(file)}"` };
   let css;
   try {
-    css = fs.readFileSync(file, 'utf8');
+    css = readInside(folder, path.resolve(file), { encoding: 'utf8' });
   } catch (error) {
     return { failure: `${shown(file)}: cannot read: ${readWords(error)}` };
   }

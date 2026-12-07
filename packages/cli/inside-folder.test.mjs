@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { existsInside, insideFolder, isFileInside, mkdirInside, moveInside, readInside, removeInside, statInside, writeInside } from './inside-folder.js';
+import { existsInside, findFsPathCollision, insideFolder, isCaseInsensitiveDir, isFileInside, mkdirInside, moveInside, readInside, removeInside, statInside, writeInside } from './inside-folder.js';
 
 const made = [];
 after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -135,4 +135,43 @@ test('writeInside { exclusive } makes only a new file; statInside stats only ins
   assert.equal(statInside(docs, 'away.txt'), null);
   assert.equal(statInside(docs, '../outside.txt'), null);
   assert.equal(statInside(docs, 'nothing.txt'), null);
+});
+
+test('writeInside gates internal directory symlinks behind rejectSymlinkDirs and handles 245-char ASCII stems without ENAMETOOLONG', () => {
+  const { docs } = tree();
+  fs.mkdirSync(path.join(docs, 'real-dir'), { recursive: true });
+  fs.symlinkSync('real-dir', path.join(docs, 'alias-dir'), 'dir');
+  assert.equal(code(() => writeInside(docs, 'alias-dir/page.md', 'nope', { rejectSymlinkDirs: true })), 'EOUTSIDE');
+  assert.equal(fs.existsSync(path.join(docs, 'real-dir', 'page.md')), false);
+  // Default writeInside allows in-folder directory aliases (e.g. publish --readme -o alias/README.md).
+  writeInside(docs, 'alias-dir/page.md', 'via alias');
+  assert.equal(fs.readFileSync(path.join(docs, 'real-dir', 'page.md'), 'utf8'), 'via alias');
+
+  const longName = `${'a'.repeat(245)}.html`;
+  writeInside(docs, longName, 'fits');
+  assert.equal(fs.readFileSync(path.join(docs, longName), 'utf8'), 'fits');
+  assert.deepEqual(fs.readdirSync(docs).filter((n) => n.endsWith('.tmp')), [], 'no temp file left');
+
+  // isCaseInsensitiveDir probes an empty dir cleanly without leaving files behind.
+  const emptyDir = path.join(docs, 'empty-probe');
+  fs.mkdirSync(emptyDir);
+  const expectedFold = fs.existsSync(path.join(docs, 'IN.TXT')) && fs.statSync(path.join(docs, 'IN.TXT')).ino === fs.statSync(path.join(docs, 'in.txt')).ino;
+  assert.equal(isCaseInsensitiveDir(emptyDir), expectedFold);
+  assert.deepEqual(fs.readdirSync(emptyDir), [], 'probe must leave empty dir clean');
+  assert.equal(isCaseInsensitiveDir(path.join(emptyDir, 'not-yet')), expectedFold);
+  assert.deepEqual(fs.readdirSync(emptyDir), [], 'probe on missing child must leave ancestor clean');
+
+  // findFsPathCollision directly detects OS Unicode/case collisions and file-vs-dir collisions with zero leftovers.
+  const planA = { target: 'a' };
+  const planB = { target: 'b' };
+  const fileHit = findFsPathCollision(emptyDir, [{ segs: ['\u017f.md'], plan: planA }, { segs: ['s.md'], plan: planB }]);
+  const dirHit = findFsPathCollision(emptyDir, [{ segs: ['\u017f.md'], plan: planA }, { segs: ['s.md', 'child.md'], plan: planB }]);
+  assert.deepEqual(fs.readdirSync(emptyDir), [], 'findFsPathCollision must remove its temporary probe directory');
+  if (expectedFold) {
+    assert.deepEqual(fileHit, [planA, planB]);
+    assert.deepEqual(dirHit, [planA, planB]);
+  } else {
+    assert.equal(fileHit, null);
+    assert.equal(dirHit, null);
+  }
 });
