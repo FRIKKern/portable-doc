@@ -70,8 +70,29 @@ const ids = new Set(INPUT_FORMATS.map((row) => row.id));
 const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file.startsWith(`${id}-`)).sort((a, b) => b.length - a.length)[0] ?? file.split('.')[0];
 // The planted secrets shaped as redact's patterns find them: a known leak of one of these also turns the redact check red.
 const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
-// Any @@...@@ placeholder token in a fixture (not just [a-z-]+), so typos like @@client_secret@@ fail loudly.
-const PLACEHOLDER_RE = /@@([^@\s]+)@@/g;
+// Boundary-strict placeholder scanner: valid tokens are @@name@@ (names in PLANTED), with a single trailing @ allowed
+// only as a URL/DSN host separator (@@name@@@host) and a single leading @ only inside a URL password holding @
+// (scheme://u:p@@@name@@@host). Any residual @@ after stripping valid tokens (@@client@secret@@, @@@password@@,
+// @@password@@@, @@client_secret@@, stray @@) fails loudly.
+const URL_PASS_BEFORE_AT_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`]+:[^\s@"'`]+$/i;
+const PLACEHOLDER_TOKEN_RE = /(@*)(@@([a-z-]+)@@)(@*)/g;
+function scanPlaceholders(raw) {
+  const markers = [];
+  const residual = raw.replace(PLACEHOLDER_TOKEN_RE, (full, lead, _token, name, trail, offset) => {
+    const afterChar = raw[offset + full.length] ?? '';
+    const trailOk = trail === '' || (trail === '@' && /[A-Za-z0-9]/.test(afterChar));
+    const leadOk = lead === '' || (lead === '@' && trail === '@' && /[A-Za-z0-9]/.test(afterChar) && URL_PASS_BEFORE_AT_RE.test(raw.slice(0, offset)));
+    if (!leadOk || !trailOk) return full;
+    markers.push(name);
+    return `${lead}X${trail}`;
+  });
+  markers.sort();
+  const badNames = markers.filter((name) => !Object.hasOwn(PLANTED, name));
+  const idx = residual.indexOf('@@');
+  const malformed =
+    idx === -1 ? null : residual.slice(Math.max(0, idx - 12), Math.min(residual.length, idx + 28)).replace(/\s+/g, ' ').trim();
+  return { markers, badNames, malformed };
+}
 
 test('every registered import format has a secrets fixture or says it keeps text as written, and nothing else is listed', () => {
   const fixed = new Set(FIXTURES.map(idOf));
@@ -99,8 +120,7 @@ for (const file of FIXTURES) {
   const row = INPUT_FORMATS.find((r) => r.id === idOf(file));
   if (!row?.read) continue;
   const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-  const rawMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).sort();
-  const badMarkers = rawMarkers.filter((name) => !Object.hasOwn(PLANTED, name));
+  const { markers: rawMarkers, badNames: badMarkers, malformed } = scanPlaceholders(raw);
   const text = plant(raw);
   const planted = Object.entries(PLANTED).filter(([, value]) => text.includes(value));
   const plantedNamesSorted = planted.map(([name]) => name).sort();
@@ -113,10 +133,15 @@ for (const file of FIXTURES) {
   const out = () => (result ??= row.read(text, { name: file }));
 
   test(`${file}: the import reads it and plants every expected secret`, () => {
+    assert.equal(
+      malformed,
+      null,
+      `Fix: scripts/fixtures/import-secrets/${file} contains a malformed @@ placeholder near "${malformed}"; use @@name@@ with a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
     assert.deepEqual(
       badMarkers,
       [],
-      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
     );
     assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one expected @@name@@ marker`);
     assert.deepEqual(
@@ -189,12 +214,16 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
     assert.ok(FIXTURES.includes(file), `Fix: REQUIRED_FIXTURES['${file}'] names a fixture that is gone`);
     assert.ok(expectedMarkers.length > 0, `Fix: REQUIRED_FIXTURES['${file}'] must list at least one @@name@@ marker`);
     const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-    const rawMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).sort();
-    const badMarkers = rawMarkers.filter((name) => !Object.hasOwn(PLANTED, name));
+    const { markers: rawMarkers, badNames: badMarkers, malformed } = scanPlaceholders(raw);
+    assert.equal(
+      malformed,
+      null,
+      `Fix: scripts/fixtures/import-secrets/${file} contains a malformed @@ placeholder near "${malformed}"; use @@name@@ with a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
     assert.deepEqual(
       badMarkers,
       [],
-      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
     );
     for (const name of expectedMarkers) assert.ok(Object.hasOwn(PLANTED, name), `Fix: REQUIRED_FIXTURES['${file}'] names ${name}, which planted.mjs does not plant`);
     assert.deepEqual(
@@ -216,11 +245,16 @@ test('the fixtures name each planted secret they mean to, and the known leaks na
   }
   for (const file of FIXTURES) {
     const raw = fs.readFileSync(path.join(dir, file), 'utf8');
-    const badMarkers = [...raw.matchAll(PLACEHOLDER_RE)].map((m) => m[1]).filter((name) => !Object.hasOwn(PLANTED, name));
+    const { badNames: badMarkers, malformed } = scanPlaceholders(raw);
+    assert.equal(
+      malformed,
+      null,
+      `Fix: scripts/fixtures/import-secrets/${file} contains a malformed @@ placeholder near "${malformed}"; use @@name@@ with a name from scripts/fixtures/import-secrets/planted.mjs`,
+    );
     assert.deepEqual(
       badMarkers,
       [],
-      `Fix: scripts/fixtures/import-secrets/${file} contains unknown or malformed placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
+      `Fix: scripts/fixtures/import-secrets/${file} contains unknown placeholder(s) (${badMarkers.map((n) => `@@${n}@@`).join(', ')}); use a name from scripts/fixtures/import-secrets/planted.mjs`,
     );
     assert.doesNotThrow(() => plant(raw), `Fix: ${file} names a secret planted.mjs does not plant`);
   }
