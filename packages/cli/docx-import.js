@@ -218,9 +218,12 @@ function table(tbl, ctx) {
       const content = [];
       cellWords(tc, ctx, content);
       const tcPr = child(tc, 'tcPr');
-      const span = Math.min(Number(attr(child(tcPr, 'gridSpan'), 'val')) || 1, 64);
-      const v = child(tcPr, 'vMerge');
-      merges.push([cells.length, span, v && (attr(v, 'val') === 'restart' ? 'restart' : 'continue')]);
+      const rawSpan = (attr(child(tcPr, 'gridSpan'), 'val') ?? '').trim();
+      const span = /^\d+$/.test(rawSpan) ? Math.min(Math.max(Number(rawSpan), 1), 64) : 1;
+      const vNode = child(tcPr, 'vMerge');
+      const vVal = attr(vNode, 'val');
+      const vMerge = !vNode ? undefined : vVal === 'restart' ? 'restart' : vVal === undefined || vVal === 'continue' ? 'continue' : undefined;
+      merges.push([cells.length, span, vMerge]);
       cells.push(content);
       for (let i = 1; i < span; i++) cells.push([]);
     }
@@ -230,13 +233,33 @@ function table(tbl, ctx) {
   if (!width) return null;
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
   const body = rows[0].head ? rows.slice(1) : rows;
-  const continues = body.map((r) => new Set(r.merges.filter((m) => m[2] === 'continue').map((m) => m[0])));
+  const continues = body.map((r) => new Map(r.merges.filter((m) => m[2] === 'continue').map((m) => [m[0], m[1]])));
+  const absorbed = body.map(() => new Set());
   const spans = [];
   body.forEach((r, row) => {
     for (const [col, colspan, v] of r.merges) {
-      if (v === 'continue') continue; // part of the merge above, its own gridSpan that merge's
+      if (v === 'continue') {
+        if (!absorbed[row].has(col) && colspan > 1) spans.push({ row, col, colspan });
+        continue;
+      }
       let rowspan = 1;
-      if (v === 'restart') while (row + rowspan < body.length && continues[row + rowspan].has(col)) rowspan++;
+      if (v === 'restart') {
+        const end = col + colspan;
+        while (row + rowspan < body.length) {
+          const next = continues[row + rowspan];
+          const matched = [];
+          let cur = col;
+          while (cur < end) {
+            const w = next.get(cur);
+            if (!w || cur + w > end || absorbed[row + rowspan].has(cur)) break;
+            matched.push(cur);
+            cur += w;
+          }
+          if (cur !== end) break;
+          for (const c of matched) absorbed[row + rowspan].add(c);
+          rowspan++;
+        }
+      }
       if (rowspan > 1 || colspan > 1) spans.push({ row, col, ...(rowspan > 1 ? { rowspan } : {}), ...(colspan > 1 ? { colspan } : {}) });
     }
   });

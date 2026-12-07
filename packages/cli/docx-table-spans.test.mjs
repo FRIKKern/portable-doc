@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
 import { toDocx } from './docx.js';
 import { readDocx } from './docx-import.js';
+import { renderHtml, stylesheet } from './shared.js';
 import { unzip, zip } from './zip.js';
 
 // Word merges a cell across columns with w:gridSpan and down rows with w:vMerge (restart, then continue below).
@@ -13,6 +15,7 @@ const span = (n) => `<w:gridSpan w:val="${n}"/>`;
 const restart = '<w:vMerge w:val="restart"/>';
 const read = (rows) => readDocx(zip([{ name: 'word/document.xml', data: `<?xml version="1.0"?><w:document ${W}><w:body><w:tbl>${rows.join('')}</w:tbl><w:sectPr/></w:body></w:document>` }]));
 const documentXml = (doc) => unzip(toDocx(doc, { files: false }).data).find((e) => e.name === 'word/document.xml').data.toString('utf8');
+const roundTrip = (doc) => readDocx(toDocx(doc, { files: false }).data).doc.blocks[0];
 
 test('Word import: a gridSpan cell and a vMerge down three rows are the table\'s spans over body rows, the header row not counted', () => {
   const { doc, notices } = read([
@@ -63,4 +66,162 @@ test('Word import: a cell merged both ways is one span; with no header row the f
   assert.equal('spans' in plain, false);
   // gridSpan stays capped at 64 columns.
   assert.deepEqual(read([tr([tc('x', span(1000))])]).doc.blocks[0].spans, [{ row: 0, col: 0, colspan: 64 }]);
+});
+
+test('Word import: malformed w:gridSpan values default to 1 with no fractional colspan or stray padded cells', () => {
+  for (const bad of ['1.5', '2.7', '0x10', '1e309', '1e2', 'Infinity', '-2', '0', 'abc', '']) {
+    const { doc } = read([tr([tc('A', span(bad)), tc('B')])]);
+    const tbl = doc.blocks[0];
+    assert.equal(validate(doc).ok, true, `validate failed for gridSpan=${bad}`);
+    assert.equal('spans' in tbl, false, `unexpected spans for gridSpan=${bad}`);
+    assert.deepEqual(tbl.rows, [[[text('A')], [text('B')]]], `unexpected padding for gridSpan=${bad}`);
+    assert.deepEqual(roundTrip(doc), tbl, `round-trip mismatch for gridSpan=${bad}`);
+  }
+  const trimmed = read([tr([tc('Wide', span(' 2 ')), tc('C')]), tr([tc('x'), tc('y'), tc('z')])]).doc;
+  assert.equal(validate(trimmed).ok, true);
+  assert.deepEqual(trimmed.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
+  assert.deepEqual(roundTrip(trimmed).spans, [{ row: 0, col: 0, colspan: 2 }]);
+
+  const huge = read([tr([tc('Big', span('9'.repeat(400)))])]).doc;
+  assert.equal(validate(huge).ok, true);
+  assert.deepEqual(huge.blocks[0].spans, [{ row: 0, col: 0, colspan: 64 }]);
+});
+
+test('Word import: vMerge continues only when continue cell(s) match the restart column width exactly', () => {
+  // Narrower continue (gridSpan=1 under gridSpan=2 restart) must not cover the sibling cell B.
+  const narrow = read([
+    tr([tc('Big', span(2) + restart), tc('R0C2')]),
+    tr([tc('', '<w:vMerge/>'), tc('B'), tc('R1C2')]),
+  ]).doc;
+  assert.equal(validate(narrow).ok, true);
+  assert.deepEqual(narrow.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
+  assert.deepEqual(narrow.blocks[0].rows[1], [[], [text('B')], [text('R1C2')]]);
+  assert.deepEqual(roundTrip(narrow), narrow.blocks[0]);
+
+  // Narrower continue followed by gridSpan=2 cell must not emit overlapping spans.
+  const overlap = read([
+    tr([tc('Big', span(2) + restart), tc('R0C2')]),
+    tr([tc('', '<w:vMerge/>'), tc('B', span(2))]),
+  ]).doc;
+  assert.equal(validate(overlap).ok, true);
+  assert.deepEqual(overlap.blocks[0].spans, [
+    { row: 0, col: 0, colspan: 2 },
+    { row: 1, col: 1, colspan: 2 },
+  ]);
+  assert.deepEqual(roundTrip(overlap), overlap.blocks[0]);
+
+  // Wider continue (gridSpan=2 under gridSpan=1 restart) does not extend the restart and keeps its horizontal colspan.
+  const wider = read([
+    tr([tc('A', restart), tc('B')]),
+    tr([tc('X', span(2) + '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(wider).ok, true);
+  assert.deepEqual(wider.blocks[0].spans, [{ row: 1, col: 0, colspan: 2 }]);
+  assert.deepEqual(roundTrip(wider), wider.blocks[0]);
+
+  // Adjacent continue cells partitioning [col, col + colspan) exactly are all absorbed without emitting overlapping spans.
+  const split = read([
+    tr([tc('Wide', span(3) + restart)]),
+    tr([tc('', span(2) + '<w:vMerge/>'), tc('', '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(split).ok, true);
+  assert.deepEqual(split.blocks[0].spans, [{ row: 0, col: 0, rowspan: 2, colspan: 3 }]);
+  assert.deepEqual(roundTrip(split), split.blocks[0]);
+});
+
+test('Word import: stray unabsorbed vMerge continue cells preserve their horizontal gridSpan', () => {
+  const stray = read([
+    tr([tc('A'), tc('B'), tc('C')]),
+    tr([tc('X', span(2) + '<w:vMerge/>'), tc('Y')]),
+  ]).doc;
+  assert.equal(validate(stray).ok, true);
+  assert.deepEqual(stray.blocks[0].rows[1], [[text('X')], [], [text('Y')]]);
+  assert.deepEqual(stray.blocks[0].spans, [{ row: 1, col: 0, colspan: 2 }]);
+  assert.deepEqual(roundTrip(stray), stray.blocks[0]);
+
+  // A continue below a header row's restart has no body restart above it and keeps its horizontal colspan.
+  const afterHead = read([
+    tr([tc('H1', span(2) + restart), tc('H2')], true),
+    tr([tc('X', span(2) + '<w:vMerge/>'), tc('Y')]),
+  ]).doc;
+  assert.equal(validate(afterHead).ok, true);
+  assert.deepEqual(afterHead.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
+  const afterHeadRt = roundTrip(afterHead);
+  assert.deepEqual(afterHeadRt.rows, afterHead.blocks[0].rows);
+  assert.deepEqual(afterHeadRt.spans, afterHead.blocks[0].spans);
+});
+
+test('Word import: w:vMerge with non-continue val (such as none) does not continue a vertical merge', () => {
+  const none = read([
+    tr([tc('Top', restart), tc('R0C1')]),
+    tr([tc('Below', '<w:vMerge w:val="none"/>'), tc('R1C1')]),
+    tr([tc('Third', '<w:vMerge w:val=""/>'), tc('R2C1')]),
+  ]).doc;
+  assert.equal(validate(none).ok, true);
+  assert.equal('spans' in none.blocks[0], false);
+  assert.deepEqual(roundTrip(none), none.blocks[0]);
+
+  // A w:vMerge val="none" cell with gridSpan > 1 still emits its horizontal colspan.
+  const noneWide = read([
+    tr([tc('Top', restart), tc('R0C1')]),
+    tr([tc('Wide', span(2) + '<w:vMerge w:val="none"/>')]),
+  ]).doc;
+  assert.equal(validate(noneWide).ok, true);
+  assert.deepEqual(noneWide.blocks[0].spans, [{ row: 1, col: 0, colspan: 2 }]);
+  assert.deepEqual(roundTrip(noneWide), noneWide.blocks[0]);
+});
+
+test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vMerge="none" render cleanly in @portable-doc/react', { skip: stylesheet() === null && '@portable-doc/react is not built' }, async () => {
+  // 1. Malformed gridSpan renders no colspan and keeps all cell text.
+  const frac = read([tr([tc('A', span('1.5')), tc('B')])]).doc;
+  const fracHtml = (await renderHtml(frac)).html;
+  assert.doesNotMatch(fracHtml, /colspan=/);
+  assert.match(fracHtml, /<td[^>]*><span>A<\/span><\/td><td[^>]*><span>B<\/span><\/td>/);
+
+  // 2a. Mismatched narrower continue keeps sibling cell B visible.
+  const narrow = read([
+    tr([tc('Big', span(2) + restart), tc('R0C2')]),
+    tr([tc('', '<w:vMerge/>'), tc('B'), tc('R1C2')]),
+  ]).doc;
+  const narrowHtml = (await renderHtml(narrow)).html;
+  assert.match(narrowHtml, /colspan="2"[^>]*><span>Big<\/span><\/td>/);
+  assert.doesNotMatch(narrowHtml, /rowspan=/);
+  assert.match(narrowHtml, /<span>B<\/span><\/td>/);
+  assert.match(narrowHtml, /<span>R1C2<\/span><\/td>/);
+
+  // 2b. Mismatched narrower continue + sibling gridSpan=2 renders both spans without an empty row.
+  const overlap = read([
+    tr([tc('Big', span(2) + restart), tc('R0C2')]),
+    tr([tc('', '<w:vMerge/>'), tc('B', span(2))]),
+  ]).doc;
+  const overlapHtml = (await renderHtml(overlap)).html;
+  assert.doesNotMatch(overlapHtml, /<tr><\/tr>/);
+  assert.match(overlapHtml, /colspan="2"[^>]*><span>Big<\/span><\/td>/);
+  assert.match(overlapHtml, /colspan="2"[^>]*><span>B<\/span><\/td>/);
+
+  // 2c. Split continues covering exact width render one combined span without overlap.
+  const split = read([
+    tr([tc('Wide', span(3) + restart)]),
+    tr([tc('', span(2) + '<w:vMerge/>'), tc('', '<w:vMerge/>')]),
+  ]).doc;
+  const splitHtml = (await renderHtml(split)).html;
+  assert.match(splitHtml, /colspan="3" rowspan="2"[^>]*><span>Wide<\/span><\/td>/);
+
+  // 3. Stray continue with gridSpan=2 renders colspan="2" with no stray empty cell after X.
+  const stray = read([
+    tr([tc('A'), tc('B'), tc('C')]),
+    tr([tc('X', span(2) + '<w:vMerge/>'), tc('Y')]),
+  ]).doc;
+  const strayHtml = (await renderHtml(stray)).html;
+  assert.match(strayHtml, /colspan="2"[^>]*><span>X<\/span><\/td><td[^>]*><span>Y<\/span><\/td>/);
+
+  // 4. w:vMerge val="none" renders no rowspan and keeps Below visible.
+  const none = read([
+    tr([tc('Top', restart), tc('R0C1')]),
+    tr([tc('Below', '<w:vMerge w:val="none"/>'), tc('R1C1')]),
+  ]).doc;
+  const noneHtml = (await renderHtml(none)).html;
+  assert.doesNotMatch(noneHtml, /rowspan=/);
+  assert.match(noneHtml, /<span>Top<\/span><\/td>/);
+  assert.match(noneHtml, /<span>Below<\/span><\/td>/);
 });
