@@ -434,17 +434,21 @@ test('DOCX round-trip keeps adjacent listings separate, preserves languages and 
   assert.equal('lang' in round.doc.blocks[2], false);
   assert.equal('lang' in round.doc.blocks[4], false);
 
-  // Empty code blocks emit nothing beyond the empty doc (matching writers-empty) and never merge neighbors.
+  // Unlabeled empty code blocks emit nothing beyond the empty doc (matching writers-empty) and never merge neighbors;
+  // styled (language-tagged) empty code blocks preserve their styled paragraph across DOCX export -> import.
   const emptyDoc = toDocx({ blocks: [] }).data;
   assert.deepEqual(toDocx({ blocks: [{ type: 'code', value: '' }] }).data, emptyDoc);
-  assert.deepEqual(toDocx({ blocks: [{ type: 'code', lang: 'python', value: '' }] }).data, emptyDoc);
+  assert.deepEqual(toDocx({ blocks: [{ type: 'code', lang: '', value: '' }] }).data, emptyDoc);
+  assert.deepEqual(readValid(toDocx({ blocks: [{ type: 'code', lang: 'python', value: '' }] }).data).doc.blocks, [
+    { type: 'code', lang: 'python', value: '' },
+  ]);
 
-  // Empty no-op blocks (empty paragraph or empty code block) between two code blocks still keep them separate.
+  // Empty no-op blocks (empty paragraph or unlabeled empty code block) between two code blocks still keep them separate.
   const withEmptyBlocks = {
     blocks: [
       { type: 'code', lang: 'python', value: 'first()' },
       { type: 'paragraph', content: [] },
-      { type: 'code', lang: 'python', value: '' },
+      { type: 'code', value: '' },
       { type: 'code', lang: 'python', value: 'second()' },
     ],
   };
@@ -723,4 +727,160 @@ test('DOCX round-trip follows string and object legacy children on inline code a
   const doc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(doc.blocks, expected);
+});
+
+test('P2-1: paragraph inline writer preserves legacy children, content, aliases, wikilinks, and marks in parity with packages/text', () => {
+  const input = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'code', children: 'echo code' }] },
+      { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', children: 'echo code' }] }] },
+      { type: 'paragraph', content: [{ type: 'strong', children: { type: 'code', children: 'echo obj' } }] },
+      { type: 'paragraph', content: [{ type: 'wikilink', target: 'Target', children: { type: 'text', value: 'wiki label' } }] },
+      { type: 'paragraph', content: [{ type: 'em', children: [{ type: 'wikilink', target: 'Target', children: { type: 'text', value: 'wiki label' } }] }] },
+      { type: 'paragraph', content: [{ type: 'wikilink', target: 'Target', alias: 'Alias', children: { type: 'text', value: 'Ignored' } }] },
+      { type: 'paragraph', content: [{ type: 'wikilink', target: 'Target', children: [{ type: 'text', value: '' }] }] },
+      { type: 'paragraph', content: [{ type: 'text', value: '', text: 'legacy text', marks: ['italic'] }] },
+      { type: 'paragraph', content: [{ type: 'code', text: 'wrong', children: 'expected' }] },
+      { type: 'paragraph', content: [{ type: 'strong', content: 'from content' }] },
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'blockref', anchor: 'sec-1' },
+          { type: 'text', value: ' ' },
+          { type: 'chip', text: 'Status', note: 'OK' },
+          { type: 'text', value: ' ' },
+          { type: 'valueref', resolved: '', fallback: '0' },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'code', value: 'echo code' }] },
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'echo code' }] }] },
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'echo obj' }] }] },
+    { type: 'paragraph', content: [text('wiki label')] },
+    { type: 'paragraph', content: [{ type: 'em', children: [text('wiki label')] }] },
+    { type: 'paragraph', content: [text('Alias')] },
+    { type: 'paragraph', content: [text('Target')] },
+    { type: 'paragraph', content: [{ type: 'em', children: [text('legacy text')] }] },
+    { type: 'paragraph', content: [{ type: 'code', value: 'expected' }] },
+    { type: 'paragraph', content: [{ type: 'strong', children: [text('from content')] }] },
+    { type: 'paragraph', content: [text('^sec-1 Status — OK 0')] },
+  ]);
+});
+
+test('P2-2 & P2-3: code block alias precedence matches packages/text and supports block-level children', () => {
+  const input = {
+    blocks: [
+      // P2-2: code.value has currentWhitespaceWins: false, so whitespace-only value falls back to non-whitespace alias.
+      { type: 'code', value: '   ', code: 'echo fallback' },
+      { type: 'code', value: '   ', content: 'from content' },
+      { type: 'code', value: '   ', text: 'from text' },
+      { type: 'code', value: '   ', code: '' },
+      { type: 'code', value: '   ', code: '  ' },
+      { type: 'code', value: '', code: '  ' },
+      // P2-2: inline:code ignores text and reads children (and whitespace value wins over children).
+      { type: 'code', value: [{ type: 'code', text: 'wrong', children: 'expected' }] },
+      { type: 'code', value: [{ type: 'code', value: '  ', children: 'ignored' }] },
+      // code.lang also has currentWhitespaceWins: false.
+      { type: 'code', lang: '  ', language: 'python', value: 'print(1)' },
+      // P2-3: block-level children (number 0, string, single object, non-empty array) and precedence behind value/code/content/text.
+      { type: 'code', children: 0 },
+      { type: 'code', children: 'echo string' },
+      { type: 'code', children: { type: 'text', value: 'echo object' } },
+      { type: 'code', children: [{ type: 'text', value: 'echo array' }] },
+      { type: 'code', value: '   ', children: 'echo child fallback' },
+      { type: 'code', value: '   ', children: 0 },
+      { type: 'code', text: 'from text', children: 'from children' },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'code', value: 'echo fallback' },
+    { type: 'code', value: 'from content' },
+    { type: 'code', value: 'from text' },
+    { type: 'code', value: '   ' },
+    { type: 'code', value: '   ' },
+    { type: 'code', value: '  ' },
+    { type: 'code', value: 'expected' },
+    { type: 'code', value: '  ' },
+    { type: 'code', lang: 'python', value: 'print(1)' },
+    { type: 'code', value: '0' },
+    { type: 'code', value: 'echo string' },
+    { type: 'code', value: 'echo object' },
+    { type: 'code', value: 'echo array' },
+    { type: 'code', value: 'echo child fallback' },
+    { type: 'code', value: '0' },
+    { type: 'code', value: 'from text' },
+  ]);
+});
+
+test('P2-4: empty styled code blocks round-trip through DOCX export and import without breaking adjacent separation', () => {
+  const input = {
+    blocks: [
+      { type: 'code', lang: 'python', value: '' },
+      { type: 'code', lang: 'python', value: [] },
+      { type: 'code', language: 'bash', value: '' },
+      { type: 'code', lang: 'python', value: 'print(1)' },
+    ],
+  };
+  const expected = [
+    { type: 'code', lang: 'python', value: '' },
+    { type: 'code', lang: 'python', value: '' },
+    { type: 'code', lang: 'bash', value: '' },
+    { type: 'code', lang: 'python', value: 'print(1)' },
+  ];
+  assert.deepEqual(validate(input), { ok: true });
+  const first = readValid(toDocx(input).data);
+  assert.deepEqual(first.doc.blocks, expected);
+  // Double round-trip stays identical.
+  assert.deepEqual(readValid(toDocx(first.doc).data).doc.blocks, expected);
+});
+
+test('P2-5: monospace listings preserve leading and trailing whitespace-only lines before prose and at EOF without turning spacers into code', () => {
+  // Leading and trailing whitespace-only Consolas paragraphs before prose.
+  const beforeProse =
+    p(r('  ', font('Consolas'))) +
+    p(r('x', font('Consolas'))) +
+    p(r('   ', font('Consolas'))) +
+    p(r('After.'));
+  assert.deepEqual(readValid(word(beforeProse)).doc.blocks, [
+    { type: 'code', value: '  \nx\n   ' },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
+
+  // Leading and trailing whitespace-only Consolas paragraphs at EOF.
+  const atEof =
+    p(r('  ', font('Consolas'))) +
+    p(r('x', font('Consolas'))) +
+    p(r('   ', font('Consolas')));
+  assert.deepEqual(readValid(word(atEof)).doc.blocks, [
+    { type: 'code', value: '  \nx\n   ' },
+  ]);
+
+  // Monospace paragraph style with leading and trailing whitespace-only lines before prose.
+  const styles = styleDef('Listing', 'Listing', `<w:rPr>${font('Inconsolata')}</w:rPr>`);
+  const styledMono =
+    styled('Listing', r('  ')) +
+    styled('Listing', r('alpha')) +
+    styled('Listing', r('   ')) +
+    p(r('After.'));
+  assert.deepEqual(readValid(word(styledMono, styles)).doc.blocks, [
+    { type: 'code', value: '  \nalpha\n   ' },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
+
+  // Empty and whitespace-only spacer paragraphs between normal prose never become code blocks.
+  const spacers =
+    p(r('Before.')) +
+    p('') +
+    p(r('   ')) +
+    p(r('  ', font('Consolas'))) +
+    styled('Listing', '') +
+    p(r('After.'));
+  assert.deepEqual(readValid(word(spacers, styles)).doc.blocks, [
+    { type: 'paragraph', content: [text('Before.')] },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
 });

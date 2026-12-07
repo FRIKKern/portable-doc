@@ -91,11 +91,21 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   const codeLangs = new Map(); // normalized lang -> styleId
   const rel = (type, target, external) => (rels.push({ id: `rId${rels.length + 3}`, type, target, external }), rels.at(-1).id);
   const linkId = (href) => linkIds.get(href) ?? (linkIds.set(href, rel('hyperlink', href, true)), linkIds.get(href));
-  const codeStyle = (rawLang) => {
-    const lang = str(rawLang)
+  const cleanLang = (raw) =>
+    str(raw)
       .replace(/[\x00-\x1f\x7f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
       .trim()
       .toLowerCase();
+  // code.lang alias precedence (currentWhitespaceWins: false): lang, else language.
+  const codeLang = (b) => {
+    for (const k of ['lang', 'language']) {
+      if (!Object.hasOwn(b, k)) continue;
+      const cleaned = cleanLang(b[k]);
+      if (cleaned) return cleaned;
+    }
+    return '';
+  };
+  const codeStyle = (lang) => {
     if (!lang) return 'Code';
     let id = codeLangs.get(lang);
     if (!id) {
@@ -105,16 +115,29 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     return id;
   };
   const FALLBACK = Symbol('fallback');
+  const ownProp = (obj, k) => (Object.hasOwn(obj, k) ? obj[k] : undefined);
   // inline:text alias precedence (currentWhitespaceWins: true): first non-empty own string/number across value, text.
-  const leafText = (n) => str(Object.hasOwn(n, 'value') ? n.value : undefined) || str(Object.hasOwn(n, 'text') ? n.text : undefined);
+  const leafText = (n) => str(ownProp(n, 'value')) || str(ownProp(n, 'text'));
   const hasNode = (v) =>
     (typeof v === 'string' && v !== '') ||
     (typeof v === 'number' && Number.isFinite(v)) ||
-    (Array.isArray(v) ? v.length > 0 : isMap(v));
-  const kidsOf = (n) => (hasNode(n.children) ? n.children : hasNode(n.content) ? n.content : null);
-  function inlinePlain(nodes) {
+    (Array.isArray(v) ? v.length > 0 : isMap(v) && Object.keys(v).length > 0);
+  const kidsOf = (n) => {
+    const ch = ownProp(n, 'children');
+    if (hasNode(ch)) return ch;
+    const co = ownProp(n, 'content');
+    return hasNode(co) ? co : null;
+  };
+  const objectText = (n) => {
+    for (const k of ['text', 'title', 'label', 'name', 'value']) {
+      const s = str(ownProp(n, k));
+      if (s) return s;
+    }
+    return '';
+  };
+  function inlinePlain(nodes, initialFlat = false, initialDepth = 0) {
     let out = '';
-    const stack = [[nodes, 0, false, false]];
+    const stack = [[nodes, initialDepth, false, initialFlat]];
     while (stack.length) {
       const frame = stack.pop();
       if (frame[0] === FALLBACK) {
@@ -176,7 +199,8 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         continue;
       }
       if (type === 'code') {
-        const v = leafText(cur);
+        // inline:code alias precedence (currentWhitespaceWins: true): value, else children read as flat text (never text).
+        const v = str(ownProp(cur, 'value'));
         if (v) out += v;
         else if (kids !== null) stack.push([kids, depth + 1, false, true]);
         continue;
@@ -195,20 +219,27 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         continue;
       }
       if (kids !== null) stack.push([kids, depth + 1, false, false]);
-      else out += leafText(cur);
+      else out += objectText(cur);
     }
     return out;
   }
+  // code.value alias precedence (currentWhitespaceWins: false): value, code, content, text, plus block-level children.
   const codeText = (b) => {
-    for (const k of ['value', 'code', 'content', 'text']) {
-      const s = str(b[k]);
-      if (s) return s;
-      if (hasNode(b[k])) {
-        const t = inlinePlain(b[k]);
+    let spaced = '';
+    for (const k of ['value', 'code', 'content', 'text', 'children']) {
+      if (!Object.hasOwn(b, k)) continue;
+      const v = b[k];
+      if (typeof v === 'string') {
+        if (/\S/.test(v)) return v;
+        if (v && !spaced) spaced = v;
+      } else if (typeof v === 'number' && Number.isFinite(v)) {
+        return String(v);
+      } else if (Array.isArray(v) ? v.length > 0 : k === 'children' && isMap(v) && Object.keys(v).length > 0) {
+        const t = inlinePlain(v);
         if (t) return t;
       }
     }
-    return '';
+    return spaced;
   };
 
   function run(text, m) {
@@ -220,38 +251,77 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     return m.href ? `<w:hyperlink r:id="${linkId(m.href)}">${r}</w:hyperlink>` : r;
   }
 
-  function inline(nodes, m = {}, depth = 0) {
-    if (depth >= MAX_DEPTH) return '';
-    if (typeof nodes === 'string' || typeof nodes === 'number') return run(str(nodes), m);
-    if (Array.isArray(nodes)) return nodes.map((n) => inline(n, m, depth + 1)).join('');
-    if (!isMap(nodes)) return '';
-    const n = nodes;
-    const kids = (extra) => inline(asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
-    switch (str(n.type)) {
-      case 'text': {
-        const own = { ...m };
-        let text = str(n.value ?? n.text);
-        for (const mark of asList(n.marks)) {
-          const name = markName(mark);
-          if (name === 'bold' || name === 'strong') own.bold = true;
-          else if (name === 'italic' || name === 'em') own.italic = true;
-          else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
-          else if (name === 'code') own.code = true;
-          else if (name === 'link' && !own.href) own.href = safeHref(markAttr(mark, 'href'));
-          else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-          else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
-        }
-        return run(text, own);
+  function inline(nodes, initialMarks = {}) {
+    let out = '';
+    const stack = [[nodes, initialMarks, 0, false]];
+    while (stack.length) {
+      const [cur, m, depth, fromArray] = stack.pop();
+      if (depth >= MAX_VALUE_DEPTH) continue;
+      if (typeof cur === 'string' || typeof cur === 'number') {
+        out += run(str(cur), m);
+        continue;
       }
-      case 'strong': case 'bold': return kids({ bold: true });
-      case 'em': case 'italic': return kids({ italic: true });
-      case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-      case 'code': return run(str(n.value ?? n.text), { ...m, code: true });
-      case 'link': return kids(m.href ? {} : { href: safeHref(n.href) });
-      case 'tag': return run(`#${str(n.name)}`, m);
-      case 'hardBreak': case 'break': return '<w:r><w:br/></w:r>';
-      default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : run(str(n.text ?? n.value), m);
+      if (Array.isArray(cur)) {
+        const nextDepth = fromArray ? depth + 1 : depth;
+        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], m, nextDepth, true]);
+        continue;
+      }
+      if (!isMap(cur)) continue;
+      const kids = kidsOf(cur);
+      const pushKids = (extra) => {
+        if (kids !== null) stack.push([kids, extra ? { ...m, ...extra } : m, depth + 1, false]);
+      };
+      switch (str(cur.type)) {
+        case 'text': {
+          const own = { ...m };
+          let text = leafText(cur);
+          const raw = asList(cur.marks);
+          const firstLink = raw.findIndex((mk) => markName(mk) === 'link');
+          for (let i = raw.length - 1; i >= 0; i--) {
+            const mark = raw[i];
+            const name = markName(mark);
+            if (name === 'bold' || name === 'strong') own.bold = true;
+            else if (name === 'italic' || name === 'em') own.italic = true;
+            else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
+            else if (name === 'code') own.code = true;
+            else if (name === 'link' && i === firstLink && !own.href) own.href = safeHref(markAttr(mark, 'href'));
+            else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+            else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+            else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
+            else if (name === 'valueref') text = markAttr(mark, 'fallback');
+          }
+          out += run(text, own);
+          break;
+        }
+        case 'strong': case 'bold': pushKids({ bold: true }); break;
+        case 'em': case 'italic': pushKids({ italic: true }); break;
+        case 'strike': case 's': case 'strikethrough': pushKids({ strike: true }); break;
+        case 'underline': pushKids(null); break;
+        case 'code': {
+          const v = str(ownProp(cur, 'value'));
+          const text = v || (kids !== null ? inlinePlain(kids, true, depth + 1) : '');
+          out += run(text, { ...m, code: true });
+          break;
+        }
+        case 'link': pushKids(m.href ? null : { href: safeHref(cur.href) }); break;
+        case 'wikilink': {
+          const text = str(cur.alias) || (kids !== null ? inlinePlain(kids, true, depth + 1) : '') || str(cur.target);
+          out += run(text, m);
+          break;
+        }
+        case 'blockref': out += run(`^${str(cur.anchor)}`, m); break;
+        case 'tag': out += run(`#${str(cur.name)}`, m); break;
+        case 'chip': out += run([str(cur.text), str(cur.note)].filter(Boolean).join(' — '), m); break;
+        case 'valueref': out += run(typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback), m); break;
+        case 'hardBreak': case 'hard_break': case 'break': case 'lineBreak': out += '<w:r><w:br/></w:r>'; break;
+        default: {
+          if (kids !== null) pushKids(null);
+          else out += run(objectText(cur), m);
+          break;
+        }
+      }
     }
+    return out;
   }
 
   // Each list block is its own numbering instance, so an ordered list starts at its own number.
@@ -371,10 +441,11 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     if (LIST_TYPES.includes(type)) return list(b, depth, level, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
     if (type === 'code') {
       const source = codeText(b);
-      if (!source) return '';
+      const lang = codeLang(b);
+      if (!source && !lang) return '';
       const prefix = lastWasCode ? '<w:p/>' : '';
       lastWasCode = true;
-      return `${prefix}${styled(codeStyle(b.lang), run(source, {}))}`;
+      return `${prefix}${styled(codeStyle(lang), run(source, {}))}`;
     }
     if (type === 'callout') {
       const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';

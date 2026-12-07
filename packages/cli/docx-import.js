@@ -455,14 +455,29 @@ function paragraph(p, ctx) {
   const add = (block) => {
     ctx.lists = [];
     ctx.code = null;
+    ctx.monoLead = [];
     if (block) ctx.blocks.push(block);
   };
   const isEmptyStyledCode = !words && !hasRef && !hasLink && Boolean(codeStyle) && !got.pictures.length && !got.boxes.length;
   if (!words && !hasRef && !isEmptyStyledCode) {
-    // An empty paragraph adds nothing and leaves an open list open; an unstyled blank monospace one inside a code block holds a pending blank line.
+    // An empty paragraph adds nothing and leaves an open list open; a blank monospace one extends an open
+    // unstyled monospace listing, holds a gap inside a styled code block, or buffers leading lines for a monospace listing.
     const blankMono = !heading && !isList && !hasLink && !got.pictures.length && !got.boxes.length && isBlankMono(got.pieces, pPr, paraMono);
-    if (blankMono && ctx.code) ctx.code.gap.push(raw);
-    else ctx.code = null;
+    if (blankMono) {
+      if (ctx.code) {
+        if (!ctx.code.styled) {
+          ctx.code.parts.push(`\n${raw}`);
+          ctx.code.block.value += `\n${raw}`;
+        } else {
+          ctx.code.gap.push(raw);
+        }
+      } else {
+        ctx.monoLead.push(raw);
+      }
+    } else {
+      ctx.code = null;
+      ctx.monoLead = [];
+    }
   } else if (heading === 'title' && ctx.title === undefined) {
     add();
     ctx.title = parts;
@@ -472,12 +487,14 @@ function paragraph(p, ctx) {
     add(block);
   } else if (isList) {
     ctx.code = null;
+    ctx.monoLead = [];
     item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces, ctx.refTargets));
   } else if (!hasLink && (codeStyle || allMono(got.pieces, paraMono))) {
     ctx.lists = [];
     const lang = codeStyle?.lang;
     const styled = Boolean(codeStyle);
     if (ctx.code && ctx.code.styled === styled && ctx.code.block.lang === lang) {
+      ctx.monoLead = [];
       for (const blank of ctx.code.gap) {
         ctx.code.parts.push(`\n${blank}`);
         ctx.code.block.value += `\n${blank}`;
@@ -488,8 +505,11 @@ function paragraph(p, ctx) {
       ctx.code.block.value += `\n${raw}`;
       if (hasRef) ctx.refTargets.set(ctx.code.block, ctx.code.parts);
     } else {
-      const block = { type: 'code', ...(lang ? { lang } : {}), value: raw };
-      const codeParts = [...parts];
+      const lead = !styled && ctx.monoLead.length ? ctx.monoLead : [];
+      ctx.monoLead = [];
+      const prefix = lead.map((line) => `${line}\n`).join('');
+      const block = { type: 'code', ...(lang ? { lang } : {}), value: `${prefix}${raw}` };
+      const codeParts = [...lead.map((line) => `${line}\n`), ...parts];
       ctx.blocks.push(block);
       ctx.code = { block, parts: codeParts, gap: [], styled };
       if (hasRef) ctx.refTargets.set(block, codeParts);
@@ -512,6 +532,7 @@ function paragraph(p, ctx) {
   }
   for (const box of got.boxes) {
     ctx.code = null;
+    ctx.monoLead = [];
     // A box inside a box inside a box: one nested deeper than a doc's blocks may is left out, with a notice.
     if (ctx.boxDepth >= MAX_DEPTH) {
       ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
@@ -521,6 +542,7 @@ function paragraph(p, ctx) {
     body(box.children, ctx);
     ctx.boxDepth--;
     ctx.code = null;
+    ctx.monoLead = [];
   }
 }
 
@@ -537,6 +559,7 @@ function body(nodes, ctx) {
     else if (name === 'tbl') {
       ctx.lists = [];
       ctx.code = null;
+      ctx.monoLead = [];
       const t = table(n, ctx);
       if (t) ctx.blocks.push(t);
     } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
@@ -661,7 +684,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
     return { k: kind[0], i: refs[kind].get(id) };
   };
-  const ctx = { files, stem, blocks: [], lists: [], code: null, refTargets: new Map(), images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], code: null, monoLead: [], refTargets: new Map(), images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };
