@@ -28,7 +28,7 @@ export const isFolder = (file) => {
  * and symlinked folders are skipped, and so is a symlinked file whose real path leaves `folder`, and a file `skip(path)` holds. None found is a usage error naming `what`,
  * and so is a folder on the way that cannot be read, in plain words rather than the engine's.
  */
-export function filesUnder(folder, endings, what, skip = () => false) {
+export function filesUnder(folder, endings, what, skip = () => false, names = []) {
   const found = [];
   const walk = (dir) => {
     let entries;
@@ -41,7 +41,7 @@ export function filesUnder(folder, endings, what, skip = () => false) {
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
-      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at) && insideFolder(folder, at) !== null)) && !skip(at)) found.push(at);
+      } else if ((names.includes(e.name.toLowerCase()) || endings.some((end) => e.name.endsWith(end))) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at) && insideFolder(folder, at) !== null)) && !skip(at)) found.push(at);
     }
   };
   walk(folder);

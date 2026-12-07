@@ -226,9 +226,8 @@ function tableChildren(parent, target) {
   return found;
 }
 
-// A table. A cell merged across columns (w:gridSpan) is padded with empty cells and one merged down rows
-// (w:vMerge restart, then continue in the cells below) keeps its empty continue cells; both are kept as the
-// table's spans, { row, col, rowspan, colspan } over body rows and grid columns, as the Word writer reads them.
+// A table keeps horizontal (w:gridSpan) and vertical (w:vMerge) merges as spans over body rows and grid
+// columns. Any content in absorbed continuations moves to the anchor cell because covered cells are hidden.
 function table(tbl, ctx) {
   const MAX_SPAN = 64;
   const MAX_TABLE_COLS = 1_000;
@@ -311,22 +310,33 @@ function table(tbl, ctx) {
       if (v === 'restart') {
         const end = col + colspan;
         const srcEnd = srcCol + srcSpan;
+        const anchor = r.cells[col];
         while (row + rowspan < body.length) {
-          const next = continues[row + rowspan];
+          const nextRow = row + rowspan;
+          const next = continues[nextRow];
+          const covered = absorbed[nextRow];
+          const cells = body[nextRow].cells;
           const matched = [];
           let cur = col;
           let curSrc = srcCol;
           while (curSrc < srcEnd) {
             const hit = next.get(curSrc);
-            if (!hit || absorbed[row + rowspan].has(curSrc)) break;
+            if (!hit || covered.has(curSrc)) break;
             const [cCol, cSpan, cSrcSpan] = hit;
             if (cCol !== cur || cur + cSpan > end || curSrc + cSrcSpan > srcEnd) break;
-            matched.push(curSrc);
+            matched.push([curSrc, cCol]);
             cur += cSpan;
             curSrc += cSrcSpan;
           }
           if (cur !== end || curSrc !== srcEnd) break;
-          for (const c of matched) absorbed[row + rowspan].add(c);
+          for (const [sourceCol, cellCol] of matched) {
+            covered.add(sourceCol);
+            const content = cells[cellCol];
+            if (!content.length) continue;
+            if (anchor.length) anchor.push({ type: 'text', value: '\n' });
+            for (const node of content) anchor.push(node);
+            cells[cellCol] = [];
+          }
           rowspan++;
         }
       }
