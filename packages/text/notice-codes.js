@@ -32,7 +32,7 @@ export const NOTICE_CODES = Object.freeze([
   row('fence_id_used', ['markdown'], 'a portabledoc fence with an id an earlier fence uses is kept as code'),
   row('fence_place', ['markdown'], 'a portabledoc fence where no blocks may sit is kept as code or text'),
   row('html_table_kept_as_text', ['markdown', 'html'], 'an HTML table that cannot be read keeps its words (`why`)'),
-  row('html_table_spans_spread', ['markdown', 'html'], 'colspan and rowspan cells are spread over empty cells'),
+  row('html_table_spans_spread', ['markdown', 'html'], 'colspan or rowspan cells that could not be kept as body spans are spread over empty cells'),
   row('iframe_not_embedded', ['markdown'], 'an `<iframe>` is kept as before, not embedded (`host`)'),
   row('shortcode_kept_as_text', ['markdown'], 'a Hugo shortcode with no doc form is kept as written'),
   row('shortcode_options_dropped', ['markdown'], 'a Hugo shortcode is read without some of its arguments (`options`)'),

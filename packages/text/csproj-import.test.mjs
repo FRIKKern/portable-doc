@@ -84,6 +84,14 @@ test('an SDK-style csproj imports to properties, package and project references,
   assert.match(fromCsproj('<Library/>').failure.message, /root element is <library>/);
 });
 
+test('a connection string keeps every part but its Password= or Pwd= value, quoted or not', () => {
+  const xml = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><ConnectionString>Server=db;User Id=app;Password=abc123;Database=x</ConnectionString><Other>Data Source=h;PWD = "q;q"</Other></PropertyGroup></Project>';
+  const json = JSON.stringify(fromCsproj(xml).doc);
+  assert.ok(!json.includes('abc123') && !json.includes('q;q'));
+  assert.match(json, /Server=db;User Id=app;Password=\(hidden\);Database=x/);
+  assert.match(json, /Data Source=h;PWD = \(hidden\)/);
+});
+
 test('an .fsproj imports its Compile items in order', () => {
   const fs = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="Types.fs" /><Compile Include="Program.fs" /></ItemGroup></Project>';
   const { doc } = formatOf('App.fsproj', fs).read(fs, { name: 'App.fsproj' });

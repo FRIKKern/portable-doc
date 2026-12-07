@@ -79,15 +79,15 @@ function notesDoc(n) {
 /**
  * Fails naming `name` when `write` on `big` takes GROWTH times or more its time on `small` (its first 1/SPREAD),
  * once over `floor` ms: the best time of each over up to ROUNDS rounds. `bigMs`, a time already
- * measured on `big`, is its first.
+ * measured on `big`, is its first. `measure` runs a write and returns its cost: CPU ms by default.
  */
-function nearLinear(name, write, small, big, { floor = FLOOR_MS, bigMs } = {}) {
+function nearLinear(name, write, small, big, { floor = FLOOR_MS, bigMs, measure = cpuMs } = {}) {
   write(small.slice(0, 500));
   let a = Infinity;
   let b = bigMs ?? Infinity;
   for (let round = 1; round <= ROUNDS; round++) {
-    a = Math.min(a, cpuMs(() => write(small)));
-    if (round > 1 || bigMs === undefined) b = Math.min(b, cpuMs(() => write(big)));
+    a = Math.min(a, measure(() => write(small)));
+    if (round > 1 || bigMs === undefined) b = Math.min(b, measure(() => write(big)));
     if (b < floor || b < GROWTH * a) return;
   }
   assert.fail(`${name}: ${Math.round(a)} ms of CPU on ${small.length} blocks, ${Math.round(b)} ms on ${big.length}; ${big.length / small.length} times the blocks may take under ${GROWTH} times as long`);
@@ -132,16 +132,34 @@ test('each LIMITS and EXCUSED row names a writer and says why, and each EXCUSED 
 });
 
 test('a writer that rebuilds its output per block fails, named', () => {
-  // Each block appended, then the whole output so far rewritten: the square of the doc.
-  const rebuilds = (blocks) => {
-    let out = '';
-    for (const b of blocks) out = `${out}${b.type} ${b.text ?? ''}\n`.replace(/\r/g, '');
-    return out;
+  // The check itself, fed a cost that does not move: each writer counts the characters it copies, so a square
+  // costs 16 times as much on 4 times the blocks on every run. Timed in CPU ms, the planted square took about 12
+  // to 16 times as long, and one round where a pause slowed the small doc put it under 8, which passes the check
+  // (a real writer gets the benefit of the doubt), so the planted square passed now and then and main went red.
+  let copied = 0;
+  const measure = (work) => {
+    copied = 0;
+    work();
+    return copied;
   };
   const para = (n) => Array.from({ length: n }, (_, i) => ({ type: 'paragraph', text: `Paragraph number ${i} of the planted doc, long enough to count.` }));
-  assert.throws(() => nearLinear('planted', rebuilds, para(4_000 / SPREAD), para(4_000), { floor: 20 }), /^AssertionError.*planted: .* 4 times the blocks may take under 8 times/s);
-  // The same doc written once, by a join, passes.
-  nearLinear('joined', (blocks) => blocks.map((b) => `${b.type} ${b.text}`).join('\n'), para(4_000 / SPREAD), para(4_000), { floor: 20 });
+  // Each block appended, then the whole output so far copied again: the square of the doc.
+  const rebuilds = (blocks) => {
+    let out = '';
+    for (const b of blocks) {
+      out = `${out}${b.type} ${b.text ?? ''}\n`;
+      copied += out.length;
+    }
+    return out;
+  };
+  assert.throws(() => nearLinear('planted', rebuilds, para(4_000 / SPREAD), para(4_000), { floor: 20, measure }), /^AssertionError.*planted: .* 4 times the blocks may take under 8 times/s);
+  // The same doc written once, by a join, copies each character once, and passes.
+  const joined = (blocks) => {
+    const out = blocks.map((b) => `${b.type} ${b.text}`).join('\n');
+    copied += out.length;
+    return out;
+  };
+  nearLinear('joined', joined, para(4_000 / SPREAD), para(4_000), { floor: 20, measure });
 });
 
 for (const writer of WRITERS) {

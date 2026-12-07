@@ -4,6 +4,7 @@
  "config": {"github-oauth": {"github.com": "@@github-token@@"}, "http-basic": {"repo.example.com": {"username": "deploy", "password": "@@password@@"}}},
  "extra": {"api_key": "@@api-key@@"},
  "scripts": {
+  "verify": "./verify --session @@bare-jwt@@",
   "deploy": "curl -H 'Authorization: Bearer @@jwt@@' https://example.com/hook",
   "login": "composer config --global bearer.repo.example.com _authToken=@@npm-token@@",
   "seed": "env \"APP_SECRET=@@quoted-secret@@\" php seed.php",

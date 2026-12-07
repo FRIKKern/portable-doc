@@ -60,7 +60,6 @@ export const keeps = {
     },
     'link-words': {
       excused: [
-        ['title', "no writer writes a link mark's title yet: the renderers read only its href; round-trip Markdown keeps it in its block's JSON"],
         ['marks', 'React writes a text leaf with a link mark and a code mark as the anchor alone, <a>code()</a>, the code lost; a link node keeps <code> inside'],
       ],
     },

@@ -697,7 +697,7 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * block that keeps it (the code block at block level, the list item or quote where it is inline
  * code, the block whose text holds it), the fence's source lines and the fix. A raw HTML <table> kept as its words adds one
  * { code: HTML_TABLE_KEPT_AS_TEXT, path, line, lines, why }, and one whose colspan or rowspan cells
- * were spread over empty cells one { code: HTML_TABLE_SPANS_SPREAD, path, line, lines }
+ * could not all be kept as body spans one { code: HTML_TABLE_SPANS_SPREAD, path, line, lines }
  * (table-import.js), and an <iframe> kept as before, not embedded, one { code: IFRAME_NOT_EMBEDDED, path, line, lines, host }
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),

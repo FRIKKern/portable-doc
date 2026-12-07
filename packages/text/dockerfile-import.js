@@ -5,13 +5,15 @@
 // FROM (--platform, AS), ARG, ENV (both forms), LABEL, EXPOSE, VOLUME, WORKDIR, USER, ENTRYPOINT, CMD,
 // HEALTHCHECK; RUN, COPY and ADD only counted per stage. Written: a Stages table, Build args, Environment
 // and Labels tables (a value whose name holds KEY, TOKEN, SECRET or PASSWORD shown as "(set)"), Ports,
-// Volumes, Workdir and User lines, and Entrypoint, Command and Healthcheck as code. Every line is drawn from
+// Volumes, Workdir and User lines, and Entrypoint, Command and Healthcheck as code; a URL's password is
+// (hidden) wherever it is shown (url-secret.js). Every line is drawn from
 // the import's work meter (import-work.js) before it is read, every table before it is written. Nothing is
 // run, expanded, pulled, fetched or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { numberText } from './number-text.js';
+import { hideUrlPassword } from './url-secret.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -23,7 +25,7 @@ const KNOWN = new Set(['SHELL', 'ONBUILD', 'STOPSIGNAL', 'MAINTAINER']);
 const HIDDEN = /KEY|TOKEN|SECRET|PASSWORD/i;
 const CODE = { ENTRYPOINT: 'Entrypoint', CMD: 'Command', HEALTHCHECK: 'Healthcheck' };
 
-const t = (value) => [{ type: 'text', value }];
+const t = (value) => [{ type: 'text', value: hideUrlPassword(value) }];
 const para = (value) => ({ type: 'paragraph', content: t(value) });
 const shown = (name, value) => (value && HIDDEN.test(name) ? '(set)' : value);
 
@@ -164,7 +166,10 @@ export function fromDockerfile(source, limits, { title } = {}) {
   const blocks = [];
   let cutAt = null;
   const cell = (s) => (s ? t(s.replace(/\s+/g, ' ').trim()) : []);
-  const linked = (s) => (/^https?:\/\//i.test(s) && safeUrl(s) ? [{ type: 'link', href: safeUrl(s), children: t(s) }] : cell(s));
+  const linked = (s) => {
+    const href = /^https?:\/\//i.test(s) && safeUrl(hideUrlPassword(s));
+    return href ? [{ type: 'link', href, children: t(s) }] : cell(s);
+  };
   const steps = (s) => ['RUN', 'COPY', 'ADD'].filter((k) => s[k]).map((k) => numberText(s[k]) + ' ' + k).join(', ');
   const many = stages.length > 1;
   const table = (heading, head, items, row) => {
@@ -192,7 +197,7 @@ export function fromDockerfile(source, limits, { title } = {}) {
     for (const c of list) {
       if (c.note) blocks.push(para(c.note));
       if (many) blocks.push(para(`Stage ${c.stage}:`));
-      blocks.push({ type: 'code', value: c.value, lang: c.value.startsWith('[') ? 'json' : 'shell' });
+      blocks.push({ type: 'code', value: hideUrlPassword(c.value), lang: c.value.startsWith('[') ? 'json' : 'shell' });
     }
   }
   if (stop !== null || cutAt !== null) {

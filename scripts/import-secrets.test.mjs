@@ -23,24 +23,11 @@ const FIXTURES = fs.readdirSync(dir).filter((f) => !f.startsWith('.') && f !== '
 // still leak: once its fix lands, the test fails until its line is taken out here (a stale entry would otherwise
 // let the leak come back unnoticed), and from then on the planted secret must stay hidden.
 const KNOWN_LEAKS = {
-  'makefile.mk': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'makefile-just.just': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'dotenv.env.example': {
-    jwt: 'a JWT under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
-    cookie: 'a cookie value under a name with no KEY, TOKEN or SECRET is kept; found by this guard, no task yet',
-    'dsn-password': 'a DSN keeps its password; found by this guard, no task yet',
-  },
-  'dockerfile.Dockerfile': { 'dsn-password': 'a DSN keeps its password; found by this guard, no task yet' },
-  'csproj.csproj': { 'dsn-password': 'a connection string keeps its Password=; found by this guard, no task yet' },
   'bruno.bru': { 'client-secret': 'a secret JSON body field is kept; found by this guard, no task yet' },
   'caddyfile.caddyfile': { 'dsn-password': 'a reverse_proxy address keeps its password; found by this guard, no task yet' },
   'insomnia.json': { 'dsn-password': 'an environment DSN keeps its password; found by this guard, no task yet' },
   'crontab.crontab': {
     'dsn-password': 'a DSN in the Environment table keeps its password; found by this guard, no task yet',
-  },
-  'nginx.nginx': {
-    'api-key': 'an X-Api-Key header value is kept; found by this guard, no task yet',
-    'dsn-password': 'a proxy_pass address keeps its password; found by this guard, no task yet',
   },
 };
 

@@ -1,0 +1,18 @@
+{
+  "title": "Getting started",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Getting started" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Write each page as a doc in this folder, then build the site to get one HTML page per doc." }] },
+    { "type": "heading", "id": "next", "level": 2, "text": "Next" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Read " },
+        { "type": "text", "value": "the options", "marks": [{ "type": "link", "href": "./b.json#options" }] },
+        { "type": "text", "value": ", or the " },
+        { "type": "text", "value": "format itself", "marks": [{ "type": "link", "href": "https://example.com/spec.json" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}
