@@ -147,7 +147,7 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.equal(rulesConv.status, 0, rulesConv.stderr);
     assert.match(fs.readFileSync(rulesMd, 'utf8'), /semi.*error/);
 
-    // Extensionless .eslintrc containing YAML flow mappings/sequences emits eslintrc_refused, while invalid inputs fail as JSON/non-object.
+    // Extensionless .eslintrc containing valid Psych-compatible YAML flow mappings/sequences emits eslintrc_refused.
     const flowRc = path.join(tmp, '.eslintrc');
     for (const flow of [
       '{rules: {semi: error}}\n',
@@ -156,14 +156,23 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       '{"rules": {"semi": [error, always]}}\n',
       '# header\n{\nextends: ./base,\nrules: {semi: error}\n}\n',
       '---\n{extends: ./base, rules: {semi: error}}\n...\n',
+      '%YAML 1.1\n---\n{extends: ./base, rules: {semi: error}}\n',
+      '%YAML 1.2\n---\n{extends: ./base, rules: {semi: error}}\n',
+      '# comment\n%YAML 1.1 # ver\n---\n{extends: ./base, rules: {semi: error}}\n',
       '{ignorePatterns: [dist/**], rules: {semi: error}}\n',
+      '{ignorePatterns: [/**], rules: {semi: error}}\n',
+      '{extends: //server/share, rules: {semi: error}}\n',
       '{"extends": ./shared config, "rules": {"semi": "error"}}\n',
       '{"extends": ./base, "rules": {"semi": "line1\n  line2"}}\n',
       '{"extends": ./base, "rules": {\'semi\': \'line1\n  line2\'}}\n',
-      '{a:, b: 1}\n',
+      '{a: , b: 1}\n',
       '{a: }\n',
+      '{"a":, "b": 1}\n',
       '[a: 1]\n',
+      '[a: ]\n',
       '[extends: ./base]\n',
+      `{${'a'.repeat(1024)}: 1, rules: {semi: error}}\n`,
+      `{"${'a'.repeat(1022)}": 1, rules: {semi: error}}\n`,
       '{"extends": ./base, "rules": {"semi": "\\U0010FFFF"}}\n',
     ]) {
       fs.writeFileSync(flowRc, flow);
@@ -180,8 +189,26 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.match(fromEslintrc('{"rules": {"semi": error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
 
-    // Malformed YAML/JSONC (leading comments before invalid flow, duplicate commas, out-of-range/surrogate escapes, literal NUL/control chars, reserved `@`) fail as JSON errors (exit 2), never eslintrc_refused.
+    // Invalid YAML/JSONC (bare colons, control chars in comments/scalars, multiline/>1024 implicit keys, indented ---/%YAML, duplicate commas, bad escapes) fails with exit 2 JSON error.
     for (const bad of [
+      '{a:, b: 1}\n',
+      '[a:]\n',
+      '{extends: [plugin:react/recommended], rules: {semi: error}}\n',
+      '# header\x00\n{extends: ./base, rules: {semi: error}}\n',
+      '{extends: ./base, # in-flow\x07\nrules: {semi: error}}\n',
+      '{extends: ./base, rules: {semi: error}} # trailing\x7f\n',
+      '{"ex\n tends": ./base, rules: {semi: error}}\n',
+      '{\'ex\n tends\': ./base, rules: {semi: error}}\n',
+      '{ex\n tends: ./base, rules: {semi: error}}\n',
+      `{${'a'.repeat(1025)}: 1, rules: {semi: error}}\n`,
+      `{"${'a'.repeat(1023)}": 1, rules: {semi: error}}\n`,
+      `[${'a'.repeat(1025)}: 1]\n`,
+      '  ---\n{extends: ./base, rules: {semi: error}}\n',
+      '  ---\n{\n  extends: ./base,\n  rules: {semi: error}\n}\n',
+      '%YAML 1.1\n{extends: ./base, rules: {semi: error}}\n',
+      '  %YAML 1.1\n---\n{extends: ./base, rules: {semi: error}}\n',
+      '%YAML 2.0\n---\n{extends: ./base, rules: {semi: error}}\n',
+      '---\n{extends: ./base}\n  ...\n',
       '# header\n{\nextends: ./base,,\nrules: {semi: error}\n}\n',
       '---\n{extends: ./base,, rules: {semi: error}}\n',
       '{"rules":{"semi":[2/*x*/,,]}}\n',
@@ -206,15 +233,15 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       assert.match(badOut.error?.message ?? '', /not JSON/, bad);
     }
 
-    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML (including path/quoted-scoped/plugin scalars) still emits eslintrc_refused quickly.
+    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML still emits eslintrc_refused quickly.
     const pad = ' '.repeat(2_000_000);
     for (const padded of [
       `{${pad}rules: {semi: error}}\n`,
       `{${pad}"rules": {"semi": error}}\n`,
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
-      `{${pad}extends: [../base, '@scope/pkg', plugin:foo/bar], rules: {semi: error}}\n`,
-      `[${pad}../base, '@scope/pkg', plugin:foo/bar]\n`,
+      `{${pad}extends: [../base, '@scope/pkg', 'plugin:foo/bar'], rules: {semi: error}}\n`,
+      `[${pad}../base, '@scope/pkg', 'plugin:foo/bar']\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
@@ -225,7 +252,7 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     for (const padded of [
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
-      `[${pad}../base, '@scope/pkg', plugin:foo/bar]\n`,
+      `[${pad}../base, '@scope/pkg', 'plugin:foo/bar']\n`,
     ]) {
       fs.writeFileSync(flowRc, padded);
       const cliRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });

@@ -62,10 +62,25 @@ const decodeKey = (raw) => {
   }
 };
 const YAML_SIMPLE_ESCAPES = new Set(['0', 'a', 'b', 't', 'n', 'v', 'f', 'r', 'e', ' ', '"', '/', '\\', 'N', '_', 'L', 'P']);
+const MAX_IMPLICIT_KEY_CHARS = 1024;
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\r' || c === '\n';
 const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+const isAtLineStart = (src, pos) => pos === 0 || src[pos - 1] === '\n' || src[pos - 1] === '\r';
 const isYamlPrintable = (c) =>
   c === 0x09 || c === 0x0a || c === 0x0d || (c >= 0x20 && c <= 0x7e) || c === 0x85 || (c >= 0xa0 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+const allYamlPrintable = (src) => {
+  for (let i = 0; i < src.length; ) {
+    const cp = src.codePointAt(i);
+    if (!isYamlPrintable(cp)) return false;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return true;
+};
+const validImplicitKey = (src, start, end) => {
+  if (end - start > MAX_IMPLICIT_KEY_CHARS) return false;
+  for (let k = start; k < end; k++) if (src[k] === '\n' || src[k] === '\r') return false;
+  return true;
+};
 const isDocMarkerAt = (src, pos) =>
   (src.startsWith('---', pos) || src.startsWith('...', pos)) && (pos + 3 >= src.length || isSpace(src[pos + 3]));
 const skipWsAndYamlComments = (src, start) => {
@@ -82,14 +97,28 @@ const skipWsAndYamlComments = (src, start) => {
 };
 const yamlDocStart = (src) => {
   let { next: i, sawComment } = skipWsAndYamlComments(src, 0);
+  let sawDirective = false;
   let sawMarker = false;
+  while (i < src.length && src[i] === '%') {
+    if (!isAtLineStart(src, i) || sawDirective) return { invalid: true, index: i, sawYaml: false };
+    const m = /^%YAML[ \t]+1\.[12](?:[ \t]+#[^\r\n]*)?[ \t]*(?:\r\n?|\n)/.exec(src.slice(i, i + 128));
+    if (!m) return { invalid: true, index: i, sawYaml: false };
+    sawDirective = true;
+    i += m[0].length;
+    const after = skipWsAndYamlComments(src, i);
+    i = after.next;
+    sawComment = sawComment || after.sawComment;
+  }
   if (src.startsWith('---', i) && (i + 3 >= src.length || isSpace(src[i + 3]))) {
+    if (!isAtLineStart(src, i)) return { invalid: true, index: i, sawYaml: false };
     sawMarker = true;
     const after = skipWsAndYamlComments(src, i + 3);
     i = after.next;
     sawComment = sawComment || after.sawComment;
+  } else if (sawDirective) {
+    return { invalid: true, index: i, sawYaml: false };
   }
-  return { index: i, sawYaml: sawComment || sawMarker };
+  return { invalid: false, index: i, sawYaml: sawComment || sawMarker || sawDirective };
 };
 const readDoubleQuoted = (src, start) => {
   let i = start + 1;
@@ -156,14 +185,16 @@ const readSingleQuoted = (src, start) => {
 const readPlainScalar = (src, start) => {
   const first = src[start];
   if ('{},[]:"\'#|>%`@&*!?'.includes(first)) return null;
-  if (first === '/' && (src[start + 1] === '*' || src[start + 1] === '/')) return null;
   if (first === '-' && (start + 1 >= src.length || isSpace(src[start + 1]) || '{},[]'.includes(src[start + 1]))) return null;
   let i = start;
   let end = start;
   while (i < src.length) {
     const ch = src[i];
     if (ch === '{' || ch === '}' || ch === '[' || ch === ']' || ch === ',') break;
-    if (ch === ':' && (i + 1 >= src.length || isSpace(src[i + 1]) || '{},[]'.includes(src[i + 1]))) break;
+    if (ch === ':') {
+      if (i + 1 < src.length && !isSpace(src[i + 1])) return null;
+      break;
+    }
     if (ch === '#' && i > start && isSpace(src[i - 1])) break;
     if (isSpace(ch)) {
       let j = i;
@@ -173,7 +204,7 @@ const readPlainScalar = (src, start) => {
           if (isDocMarkerAt(src, j)) return { next: end, isJsonPrimitive: false };
         } else j++;
       }
-      if (j >= src.length || '{},[]#'.includes(src[j]) || (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1]) || '{},[]'.includes(src[j + 1])))) break;
+      if (j >= src.length || '{},[]#'.includes(src[j]) || (src[j] === ':' && (j + 1 >= src.length || isSpace(src[j + 1])))) break;
       i = j;
       continue;
     }
@@ -184,19 +215,20 @@ const readPlainScalar = (src, start) => {
   }
   if (end === start) return null;
   const token = src.slice(start, end);
+  // Keep closed C block comments like `/* c */` rejected as malformed JSONC while allowing YAML globs like `/**` and UNC paths like `//server/share`.
+  if (token.length >= 4 && token.startsWith('/*') && token.endsWith('*/')) return null;
   const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
   return { next: end, isJsonPrimitive };
 };
-// Strict, iterative, bounded-depth O(N) YAML 1.2 flow recognizer for root `{...}` mappings and `[...]` sequences:
-// enforces exact state transitions (including omitted mapping values and single-pair sequence entries), validates
-// YAML 1.2 printable chars and double/single-quoted escapes, handles leading/trailing comments and `---`/`...` markers,
-// rejects malformed JSONC, and requires at least one YAML-only construct.
-const isYamlFlow = (src) => {
-  const startDoc = yamlDocStart(src);
+// Strict, iterative, bounded-depth O(N) YAML flow recognizer (Psych 3.1.0 parity) for root `{...}` mappings and `[...]` sequences:
+// enforces exact state transitions (including omitted mapping values, single-pair sequence entries, and <=1024-char single-line implicit keys),
+// validates printable chars across the full input and double/single-quoted escapes, handles column-0 `%YAML`/`---`/`...`, and rejects malformed JSONC.
+const isYamlFlow = (src, startDoc = yamlDocStart(src)) => {
+  if (startDoc.invalid) return false;
   let i = startDoc.index;
   const open = src[i];
   if (open !== '{' && open !== '[') return false;
-  const stack = [{ kind: open === '{' ? 'map' : 'seq', expect: open === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false }];
+  const stack = [{ kind: open === '{' ? 'map' : 'seq', expect: open === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' }];
   let yamlFeature = startDoc.sawYaml;
   i++;
   const readScalar = () => {
@@ -235,14 +267,17 @@ const isYamlFlow = (src) => {
           i++;
           continue;
         }
+        frame.keyStart = i;
         const kind = readScalar();
-        if (!kind) return false;
+        if (!kind || !validImplicitKey(src, frame.keyStart, i)) return false;
         if (kind === 'plain') yamlFeature = true;
+        frame.keyKind = kind;
         frame.expect = 'colon';
         continue;
       }
       if (frame.expect === 'colon') {
-        if (ch !== ':') return false;
+        if (ch !== ':' || !validImplicitKey(src, frame.keyStart, i)) return false;
+        if (frame.keyKind === 'plain' && i + 1 < src.length && !isSpace(src[i + 1])) return false;
         i++;
         frame.expect = 'val';
         continue;
@@ -276,7 +311,7 @@ const isYamlFlow = (src) => {
       if (ch === '{' || ch === '[') {
         if (stack.length >= MAX_VALUE_DEPTH) return false;
         frame.expect = 'commaOrEnd';
-        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false });
+        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' });
         i++;
         continue;
       }
@@ -295,11 +330,14 @@ const isYamlFlow = (src) => {
         if (stack.length >= MAX_VALUE_DEPTH) return false;
         frame.expect = 'commaOrEnd';
         frame.pairable = false;
-        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false });
+        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' });
         i++;
         continue;
       }
-      if (!readScalar()) return false;
+      frame.keyStart = i;
+      const kind = readScalar();
+      if (!kind) return false;
+      frame.keyKind = kind;
       frame.expect = 'commaOrEnd';
       frame.pairable = true;
       continue;
@@ -322,7 +360,7 @@ const isYamlFlow = (src) => {
         if (stack.length >= MAX_VALUE_DEPTH) return false;
         frame.expect = 'commaOrEnd';
         frame.pairable = false;
-        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false });
+        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd', pairable: false, keyStart: 0, keyKind: '' });
         i++;
         continue;
       }
@@ -333,6 +371,8 @@ const isYamlFlow = (src) => {
     }
     // frame.expect === 'commaOrEnd'
     if (ch === ':' && frame.pairable) {
+      if (!validImplicitKey(src, frame.keyStart, i)) return false;
+      if (frame.keyKind === 'plain' && i + 1 < src.length && !isSpace(src[i + 1])) return false;
       yamlFeature = true;
       i++;
       frame.expect = 'pairVal';
@@ -356,6 +396,7 @@ const isYamlFlow = (src) => {
   if (tail.sawComment) yamlFeature = true;
   let end = tail.next;
   if (src.startsWith('...', end) && (end + 3 >= src.length || isSpace(src[end + 3]))) {
+    if (!isAtLineStart(src, end)) return false;
     yamlFeature = true;
     end = skipWsAndYamlComments(src, end + 3).next;
   }
@@ -409,13 +450,15 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   try {
     config = JSON.parse(plain);
   } catch {
-    if (!isJsonName) {
-      const { index } = yamlDocStart(src);
-      const ch = src[index];
-      const isFlow = ch === '{' || ch === '[';
-      const isBlock = !isFlow && !(ch === '/' && (src[index + 1] === '*' || src[index + 1] === '/')) && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(src.slice(index)) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(index));
-      if (isFlow ? isYamlFlow(src) : isBlock) {
-        return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
+    if (!isJsonName && allYamlPrintable(src)) {
+      const startDoc = yamlDocStart(src);
+      if (!startDoc.invalid) {
+        const ch = src[startDoc.index];
+        const isFlow = ch === '{' || ch === '[';
+        const isBlock = !isFlow && !(ch === '/' && (src[startDoc.index + 1] === '*' || src[startDoc.index + 1] === '/')) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(startDoc.index));
+        if (isFlow ? isYamlFlow(src, startDoc) : isBlock) {
+          return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
+        }
       }
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
