@@ -407,3 +407,121 @@ test('an empty Consolas run preserves a blank line in a listing while unformatte
     { type: 'code', value: 'four' },
   ]);
 });
+
+test('DOCX round-trip keeps adjacent listings separate, preserves languages and trailing newlines/blank lines', () => {
+  // Exact P2 #1 repro: adjacent different-language blocks with trailing blank lines.
+  const repro = {
+    blocks: [
+      { type: 'code', lang: 'python', value: 'print(1)\n\n' },
+      { type: 'code', lang: 'bash', value: 'echo 2' },
+    ],
+  };
+  assert.deepEqual(readValid(toDocx(repro).data).doc.blocks, repro.blocks);
+
+  // Adjacent same-language blocks, adjacent unlabeled blocks, empty code blocks, and single/multiple trailing newlines.
+  const edges = {
+    blocks: [
+      { type: 'code', lang: 'python', value: 'a = 1' },
+      { type: 'code', lang: 'python', value: 'b = 2\n' },
+      { type: 'code', value: 'plain one\n  \n' },
+      { type: 'code', value: 'plain two\n\n\n' },
+      { type: 'code', value: '' },
+      { type: 'code', lang: 'python', value: '' },
+      { type: 'code', value: '\n' },
+      { type: 'code', value: '  ' },
+    ],
+  };
+  const round = readValid(toDocx(edges).data);
+  assert.deepEqual(round.doc.blocks, edges.blocks);
+  assert.equal('lang' in round.doc.blocks[2], false);
+  assert.equal('lang' in round.doc.blocks[4], false);
+
+  // An empty no-op paragraph between two code blocks still does not merge them on export.
+  const withEmptyPara = {
+    blocks: [
+      { type: 'code', lang: 'python', value: 'first()' },
+      { type: 'paragraph', content: [] },
+      { type: 'code', lang: 'python', value: 'second()' },
+    ],
+  };
+  assert.deepEqual(readValid(toDocx(withEmptyPara).data).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'first()' },
+    { type: 'code', lang: 'python', value: 'second()' },
+  ]);
+});
+
+test('DOCX round-trip and import preserve special-character language names without collisions, and omit empty lang', () => {
+  const langs = ['c', 'c++', 'c#', 'objective-c', 'f#', 'vb.net', 'x86_64', 'c/c++', 'text'];
+  const input = {
+    blocks: [
+      ...langs.map((lang) => ({ type: 'code', lang, value: `// ${lang}` })),
+      { type: 'code', lang: '', value: 'empty lang' },
+      { type: 'code', lang: '   ', value: 'blank lang' },
+      { type: 'code', value: 'missing lang' },
+    ],
+  };
+  const round = readValid(toDocx(input).data);
+  assert.deepEqual(round.doc.blocks, [
+    ...langs.map((lang) => ({ type: 'code', lang, value: `// ${lang}` })),
+    { type: 'code', value: 'empty lang' },
+    { type: 'code', value: 'blank lang' },
+    { type: 'code', value: 'missing lang' },
+  ]);
+  for (const b of round.doc.blocks.slice(-3)) assert.equal('lang' in b, false);
+
+  // External Word documents with symbol-containing Code <Lang> style names also import accurately.
+  const extStyles =
+    styleDef('CodeCpp', 'Code C++') +
+    styleDef('CodeCSharp', 'Code C#') +
+    styleDef('CodeObjC', 'Code Objective-C') +
+    styleDef('CodeAsm', 'Code x86_64');
+  const extBody =
+    styled('CodeCpp', r('int main() {}')) +
+    styled('CodeCSharp', r('var x = 1;')) +
+    styled('CodeObjC', r('@interface A @end')) +
+    styled('CodeAsm', r('mov eax, 1'));
+  assert.deepEqual(readValid(word(extBody, extStyles)).doc.blocks, [
+    { type: 'code', lang: 'c++', value: 'int main() {}' },
+    { type: 'code', lang: 'c#', value: 'var x = 1;' },
+    { type: 'code', lang: 'objective-c', value: '@interface A @end' },
+    { type: 'code', lang: 'x86_64', value: 'mov eax, 1' },
+  ]);
+});
+
+test('Word import preserves trailing blank and whitespace-only styled Code paragraphs before prose, at EOF, and across double round-trip', () => {
+  const codeStyle = styleDef('Code', 'Code') + styleDef('CodePython', 'Code Python') + styleDef('CodeBash', 'Code Bash');
+
+  // Exact P2 #2 repro: trailing whitespace-only Code paragraph before normal prose.
+  const beforeProse = styled('Code', r('a()')) + styled('Code', r('  ')) + p(r('After.'));
+  assert.deepEqual(readValid(word(beforeProse, codeStyle)).doc.blocks, [
+    { type: 'code', value: 'a()\n  ' },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
+
+  // Trailing whitespace-only and empty Code paragraphs at EOF.
+  const atEofSpace = styled('Code', r('a()')) + styled('Code', r('  '));
+  assert.deepEqual(readValid(word(atEofSpace, codeStyle)).doc.blocks, [{ type: 'code', value: 'a()\n  ' }]);
+
+  const atEofBlank = styled('Code', r('a()')) + styled('Code', '') + styled('Code', '');
+  assert.deepEqual(readValid(word(atEofBlank, codeStyle)).doc.blocks, [{ type: 'code', value: 'a()\n\n' }]);
+
+  // Trailing blank styled paragraph before another language listing and before an unstyled separator.
+  const multi =
+    styled('CodePython', r('print(1)')) +
+    styled('CodePython', '') +
+    styled('CodeBash', r('echo 2')) +
+    styled('CodeBash', r('  ')) +
+    p('') +
+    styled('CodeBash', r('echo 3'));
+  const firstImport = readValid(word(multi, codeStyle));
+  const expected = [
+    { type: 'code', lang: 'python', value: 'print(1)\n' },
+    { type: 'code', lang: 'bash', value: 'echo 2\n  ' },
+    { type: 'code', lang: 'bash', value: 'echo 3' },
+  ];
+  assert.deepEqual(firstImport.doc.blocks, expected);
+
+  // Full DOCX -> portable-doc -> DOCX -> portable-doc double round-trip.
+  const secondImport = readValid(toDocx(firstImport.doc).data);
+  assert.deepEqual(secondImport.doc.blocks, expected);
+});

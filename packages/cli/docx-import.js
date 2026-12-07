@@ -27,7 +27,7 @@ const MONO = /\b(?:consolas|courier(?:\s*new)?|menlo|monaco|lucida\s+console|sou
 // and language-named styles such as "Code Python" (generic suffixes like "Code Block" keep no language).
 const CODE_WORD = '(?:block|listing|snippet|sample|example|paragraph|text|style|char|inline)';
 const CODE_STYLE = new RegExp(`^(?:(?:source\\s*)?code(?:[\\s:_-]*${CODE_WORD})?|html\\s*preformatted|preformatted(?:\\s*text)?|macro(?:\\s*text)?|verbatim)$`, 'i');
-const CODE_LANG = /^(?:code|source\s*code)[\s:_-]+([a-z][a-z0-9+#.-]*)$/i;
+const CODE_LANG = /^(?:code|source\s*code)[\s:_-]+([a-z][a-z0-9+#._/-]*)$/i;
 // Character styles explicitly marking inline code (never promoted to a code block by monospace font inference).
 const INLINE_CODE_STYLE = /^(?:inline\s*code|code\s*char|verbatim\s*char)$/i;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
@@ -108,6 +108,10 @@ const rFont = (rPr) => {
 function codeStyleOf(styles, id) {
   for (let n = 0; id !== undefined && n < 10; n++) {
     const s = styles.get(id);
+    if (/^CodeLang_/.test(id) && s?.name) {
+      const m = /^code\s+(.+)$/i.exec(s.name.trim());
+      if (m) return { lang: m[1].trim().toLowerCase() };
+    }
     for (const said of [s?.name ?? '', id]) {
       const t = said.trim();
       if (!t) continue;
@@ -453,10 +457,11 @@ function paragraph(p, ctx) {
     ctx.code = null;
     if (block) ctx.blocks.push(block);
   };
-  if (!words && !hasRef) {
-    // An empty paragraph adds nothing and leaves an open list open; a blank code or monospace one inside a code block holds its blank line.
-    const blankCode = !heading && !isList && !hasLink ? codeStyle ?? (isBlankMono(got.pieces, pPr, paraMono) ? {} : null) : null;
-    if (blankCode && ctx.code && (blankCode.lang === undefined || ctx.code.block.lang === blankCode.lang)) ctx.code.gap.push(raw);
+  const isEmptyStyledCode = !words && !hasRef && !hasLink && Boolean(codeStyle) && !got.pictures.length && !got.boxes.length;
+  if (!words && !hasRef && !isEmptyStyledCode) {
+    // An empty paragraph adds nothing and leaves an open list open; an unstyled blank monospace one inside a code block holds a pending blank line.
+    const blankMono = !heading && !isList && !hasLink && !got.pictures.length && !got.boxes.length && isBlankMono(got.pieces, pPr, paraMono);
+    if (blankMono && ctx.code) ctx.code.gap.push(raw);
     else ctx.code = null;
   } else if (heading === 'title' && ctx.title === undefined) {
     add();

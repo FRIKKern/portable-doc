@@ -87,8 +87,31 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   const imageIds = new Map();
   let pictures = 0;
   let inlineCode = false;
+  let lastWasCode = false;
+  const codeLangs = new Map(); // normalized lang -> styleId
   const rel = (type, target, external) => (rels.push({ id: `rId${rels.length + 3}`, type, target, external }), rels.at(-1).id);
   const linkId = (href) => linkIds.get(href) ?? (linkIds.set(href, rel('hyperlink', href, true)), linkIds.get(href));
+  const codeStyle = (rawLang) => {
+    const lang = str(rawLang)
+      .replace(/[\x00-\x1f\x7f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+      .trim()
+      .toLowerCase();
+    if (!lang) return 'Code';
+    let id = codeLangs.get(lang);
+    if (!id) {
+      id = `CodeLang_${lang.replace(/[^a-z0-9]/gu, (ch) => `_${ch.codePointAt(0).toString(16)}_`)}`;
+      codeLangs.set(lang, id);
+    }
+    return id;
+  };
+  const codeText = (b) => {
+    for (const k of ['value', 'code', 'content', 'text']) {
+      if (typeof b[k] === 'string') return b[k];
+      if (typeof b[k] === 'number' && Number.isFinite(b[k])) return String(b[k]);
+      if (Array.isArray(b[k])) return toPlainText([b]);
+    }
+    return '';
+  };
 
   function run(text, m) {
     const body = text.split(/\r\n?|\n/).map((line) => line.split('\t').map((t) => (t ? `<w:t xml:space="preserve">${esc(t)}</w:t>` : '')).join('<w:tab/>')).join('<w:br/>');
@@ -140,6 +163,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       const head = inline(isMap(item) ? bodyOf(item) : item);
       const kids = isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string') : [];
       const numPr = `<w:numPr><w:ilvl w:val="${Math.min(level, 8)}"/><w:numId w:val="${numId}"/></w:numPr>`;
+      lastWasCode = false;
       return styled('ListParagraph', head, numPr) + kids.map((c) => block(c, depth + 1, level + 1)).join('');
     }).join('');
   }
@@ -237,12 +261,32 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     const type = str(b.type);
     const kids = (children) => asList(children).map((c) => block(c, depth + 1, level)).join('');
     const text = () => inline(bodyOf(b));
+    const emit = (xml) => {
+      if (xml) lastWasCode = false;
+      return xml;
+    };
     if (type === 'heading' || /^h[1-6]$/.test(type)) {
       const raw = type === 'heading' ? (typeof b.level === 'string' && /^\d+$/.test(b.level) ? Number(b.level) : b.level) : Number(type[1]);
       const words = text();
-      return words && styled(`Heading${Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2}`, words);
+      return words ? emit(styled(`Heading${Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2}`, words)) : '';
     }
     if (LIST_TYPES.includes(type)) return list(b, depth, level, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
+    if (type === 'code') {
+      const prefix = lastWasCode ? '<w:p/>' : '';
+      lastWasCode = true;
+      return `${prefix}${styled(codeStyle(b.lang), run(codeText(b), {}))}`;
+    }
+    if (type === 'callout') {
+      const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
+      const head = emit(para(run(label, { bold: true })) + (text() && para(text())));
+      return head + kids(isMap(b.slots) ? b.slots.body : []);
+    }
+    if (type === 'figure') {
+      const childOut = block(b.child, depth + 1, level);
+      const cap = str(b.caption) ? emit(styled('Caption', run(str(b.caption), {}))) : '';
+      const out = childOut + cap;
+      return out || emit(plain(b));
+    }
     let out = '';
     switch (type) {
       case 'paragraph': out = text() && para(text()); break;
@@ -256,23 +300,12 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         out = words && styled('Quote', words);
         break;
       }
-      case 'callout': {
-        const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
-        out = para(run(label, { bold: true })) + (text() && para(text())) + kids(isMap(b.slots) ? b.slots.body : []);
-        break;
-      }
-      case 'code': {
-        const source = (str(b.value) || str(b.code) || str(b.content) || str(b.text)).replace(/\n+$/, '');
-        out = source && styled('Code', run(source, {}));
-        break;
-      }
-      case 'divider': return para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A0A0A0"/></w:pBdr>');
+      case 'divider': return emit(para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A0A0A0"/></w:pBdr>'));
       case 'image': out = str(b.src).trim() ? image(b) : ''; break;
-      case 'figure': out = block(b.child, depth + 1, level) + (str(b.caption) ? styled('Caption', run(str(b.caption), {})) : ''); break;
       case 'table': out = table(b); break;
       default: break;
     }
-    return out || plain(b);
+    return emit(out || plain(b));
   }
 
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
@@ -297,7 +330,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRels.join('')}</Relationships>` },
     // meta.lang, a language tag, is the language of every run, for Word's spelling and hyphenation.
-    { name: 'word/styles.xml', data: stylesXml(lang, inlineCode) },
+    { name: 'word/styles.xml', data: stylesXml(lang, inlineCode, codeLangs) },
     { name: 'word/numbering.xml', data: numbering(nums) },
     ...media.map((m) => ({ name: `word/media/${m.name}`, data: m.data })),
   ];
@@ -325,8 +358,13 @@ ${[1, 2, 3, 4, 5, 6].map(heading).join('')}\
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="35"/><w:qFormat/><w:rPr><w:i/><w:color w:val="595959"/><w:sz w:val="18"/></w:rPr></w:style>\
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>`;
 const INLINE_CODE_STYLE = '<w:style w:type="character" w:styleId="InlineCode"><w:name w:val="Inline Code"/><w:uiPriority w:val="99"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>';
-function stylesXml(lang, inlineCode) {
+const codeLangStyle = (id, lang) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="Code ${esc(lang)}"/><w:basedOn w:val="Code"/><w:qFormat/></w:style>`;
+function stylesXml(lang, inlineCode, codeLangs) {
   let xml = lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES;
-  if (inlineCode) xml = xml.replace('</w:styles>', `${INLINE_CODE_STYLE}</w:styles>`);
+  const extra = [
+    ...(codeLangs ? [...codeLangs].map(([name, id]) => codeLangStyle(id, name)) : []),
+    ...(inlineCode ? [INLINE_CODE_STYLE] : []),
+  ].join('');
+  if (extra) xml = xml.replace('</w:styles>', `${extra}</w:styles>`);
   return xml;
 }
