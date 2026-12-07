@@ -643,33 +643,25 @@ export function fromXWiki(xwiki, limits) {
       macroMatches = new Map();
       groupMatches = new Map();
       const allClosesByLine = new Map();
-      const closeCounts = new Map();
-      for (let j = 0; j < lines.length; j++) {
-        if (!meter.spend(lines[j].length + 1)) break;
-        const row = lines[j];
-        for (let p = row.indexOf('{{/'); p !== -1; p = row.indexOf('{{/', p + 3)) {
-          if (escapedAt(row, p)) continue;
+      const allGroupClosesByLine = new Map();
+      const macroTokens = new Map();
+      const groupTokens = [];
+      for (let rj = 0; rj < lines.length; rj++) {
+        if (meter.over) break;
+        const rrow = lines[rj];
+        for (let p = rrow.indexOf('{{/'); p !== -1; p = rrow.indexOf('{{/', p + 3)) {
+          if (escapedAt(rrow, p)) continue;
           RAW_CLOSE_AT.lastIndex = p;
-          const m = RAW_CLOSE_AT.exec(row);
+          const m = RAW_CLOSE_AT.exec(rrow);
           if (m) {
             const lower = m[1].toLowerCase();
             if (RAW_MACROS.has(lower)) {
               const at = rawCloses.get(lower) ?? rawCloses.set(lower, []).get(lower);
-              at.push({ line: j, pos: p, len: m[0].length });
-            } else {
-              const ord = closeCounts.get(lower) ?? 0;
-              closeCounts.set(lower, ord + 1);
-              const lc = allClosesByLine.get(j) ?? allClosesByLine.set(j, []).get(j);
-              lc.push({ pos: p, lower, ord });
+              at.push({ line: rj, pos: p, len: m[0].length });
             }
           }
         }
       }
-      const macroStacks = new Map();
-      let activeMacroCount = 0;
-      let stackVer = 0;
-      const groupStack = [];
-      const rawCursor = new Map();
       let verbCacheLine = Infinity;
       let verbCacheCol = Infinity;
       const verbCache = new Map();
@@ -708,6 +700,146 @@ export function fromXWiki(xwiki, limits) {
         }
         return null;
       };
+      // Pre-pass: index real non-verbatim, non-escaped, non-raw macro and group closers and
+      // compute how many unmatched closers remain after each closer (`availAfter`).
+      let pj = 0;
+      let pi = 0;
+      let prow = lines[0] ?? '';
+      let preMacroCache = null;
+      let preLinkCache = null;
+      const preRawCursor = new Map();
+      const preJumpTo = (lineIdx, colIdx) => {
+        if (lineIdx !== pj) {
+          pj = lineIdx;
+          prow = lines[pj] ?? '';
+          preMacroCache = null;
+          preLinkCache = null;
+        }
+        pi = colIdx;
+      };
+      while (pj < lines.length) {
+        if (pi === 0 && !meter.spend(prow.length + 1)) break;
+        if (pi >= prow.length) {
+          preJumpTo(pj + 1, 0);
+          continue;
+        }
+        const ch = prow.charCodeAt(pi);
+        if (ch === 126) {
+          pi = skipEscape(prow, pi);
+          continue;
+        }
+        if (ch === 123 && prow.charCodeAt(pi + 1) === 123) {
+          if (prow.charCodeAt(pi + 2) === 123) {
+            const end = matchVerbatimFrom(pj, pi);
+            if (end) {
+              preJumpTo(end.line, end.pos + 3);
+              continue;
+            }
+            pi += 3;
+            continue;
+          }
+          TAG_HEAD.lastIndex = pi + 2;
+          const hm = TAG_HEAD.exec(prow);
+          if (hm) {
+            const isClose = hm[1] === '/';
+            const lower = hm[2].toLowerCase();
+            const afterName = TAG_HEAD.lastIndex;
+            if (isClose) {
+              let p = afterName;
+              while (p < prow.length && (prow.charCodeAt(p) === 32 || prow.charCodeAt(p) === 9)) p++;
+              if (prow.charCodeAt(p) === 125 && prow.charCodeAt(p + 1) === 125) {
+                if (!RAW_MACROS.has(lower)) {
+                  const cl = { pos: pi, lower, availAfter: 0 };
+                  const lc = allClosesByLine.get(pj) ?? allClosesByLine.set(pj, []).get(pj);
+                  lc.push(cl);
+                  const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
+                  toks.push(cl);
+                }
+                pi = p + 2;
+                continue;
+              }
+            } else {
+              if (!preMacroCache) preMacroCache = newMacroCache();
+              const end = scanMacroEnd(prow, afterName, preMacroCache);
+              if (end !== -1) {
+                const selfClosing = end > afterName && prow.charCodeAt(end - 1) === 47;
+                const tagEnd = end + 2;
+                if (!selfClosing && RAW_MACROS.has(lower)) {
+                  const at = rawCloses.get(lower) ?? [];
+                  let p = preRawCursor.get(lower) ?? 0;
+                  while (p < at.length && (at[p].line < pj || (at[p].line === pj && at[p].pos < tagEnd))) p++;
+                  preRawCursor.set(lower, p);
+                  if (p < at.length) {
+                    const cEnd = at[p];
+                    preJumpTo(cEnd.line, cEnd.pos + cEnd.len);
+                    continue;
+                  }
+                } else if (!selfClosing) {
+                  const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
+                  toks.push(null);
+                }
+                pi = tagEnd;
+                continue;
+              }
+            }
+          }
+          pi += 2;
+          continue;
+        }
+        if (ch === 91 && prow.charCodeAt(pi + 1) === 91) {
+          if (!preLinkCache) preLinkCache = newLinkCache();
+          const span = scanLinkSpan(prow, pi + 2, preLinkCache);
+          if (span) {
+            pi = span.end + 2;
+            continue;
+          }
+          pi += 2;
+          continue;
+        }
+        if (ch === 40 && prow.charCodeAt(pi + 1) === 40 && prow.charCodeAt(pi + 2) === 40) {
+          groupTokens.push(null);
+          pi += 3;
+          continue;
+        }
+        if (ch === 41 && prow.charCodeAt(pi + 1) === 41 && prow.charCodeAt(pi + 2) === 41) {
+          const cl = { pos: pi, availAfter: 0 };
+          const lc = allGroupClosesByLine.get(pj) ?? allGroupClosesByLine.set(pj, []).get(pj);
+          lc.push(cl);
+          groupTokens.push(cl);
+          pi += 3;
+          continue;
+        }
+        pi++;
+      }
+      for (const toks of macroTokens.values()) {
+        let avail = 0;
+        for (let t = toks.length - 1; t >= 0; t--) {
+          const tok = toks[t];
+          if (tok === null) {
+            if (avail > 0) avail--;
+          } else {
+            tok.availAfter = avail;
+            avail++;
+          }
+        }
+      }
+      {
+        let avail = 0;
+        for (let t = groupTokens.length - 1; t >= 0; t--) {
+          const tok = groupTokens[t];
+          if (tok === null) {
+            if (avail > 0) avail--;
+          } else {
+            tok.availAfter = avail;
+            avail++;
+          }
+        }
+      }
+      const macroStacks = new Map();
+      let activeMacroCount = 0;
+      let stackVer = 0;
+      const groupStack = [];
+      const rawCursor = new Map();
       let monoPosLine = -1;
       let monoPosCol = -1;
       let monoLimitLine = -1;
@@ -752,19 +884,41 @@ export function fromXWiki(xwiki, limits) {
           const cl = lineCloses[idx];
           if (limitCol !== -1 && cl.pos >= limitCol) break;
           const depth = macroStacks.get(cl.lower)?.length ?? 0;
-          if (depth > 0) {
-            if (limitCol === -1) return cl.pos;
-            const remaining = (closeCounts.get(cl.lower) ?? 0) - (cl.ord + 1);
-            if (remaining < depth) return cl.pos;
-          }
+          if (depth > 0 && cl.availAfter < depth) return cl.pos;
         }
         return -1;
+      };
+      const activeGroupCloserBefore = (r, fromCol, limitCol) => {
+        const groupDepth = groupStack.length;
+        if (groupDepth === 0) return -1;
+        const lineCloses = allGroupClosesByLine.get(r);
+        if (!lineCloses) return -1;
+        let lo = 0;
+        let hi = lineCloses.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (lineCloses[mid].pos < fromCol) lo = mid + 1;
+          else hi = mid;
+        }
+        for (let idx = lo; idx < lineCloses.length; idx++) {
+          const cl = lineCloses[idx];
+          if (limitCol !== -1 && cl.pos >= limitCol) break;
+          if (cl.availAfter < groupDepth) return cl.pos;
+        }
+        return -1;
+      };
+      const activeCloserBefore = (r, fromCol, limitCol) => {
+        const mPos = activeMacroCloserBefore(r, fromCol, limitCol);
+        const gPos = activeGroupCloserBefore(r, fromCol, limitCol);
+        if (mPos === -1) return gPos;
+        if (gPos === -1) return mPos;
+        return mPos < gPos ? mPos : gPos;
       };
       const findMonoCloseMulti = (startLine, startCol, singleLine, inQuote) => {
         if (singleLine) {
           const at = findMonoClose(lines[startLine], startCol, monoState);
           if (at === -1) return null;
-          return activeMacroCloserBefore(startLine, startCol, at) !== -1 ? null : { line: startLine, pos: at };
+          return activeCloserBefore(startLine, startCol, at) !== -1 ? null : { line: startLine, pos: at };
         }
         if (monoQuoteMode === inQuote && monoStackVer === stackVer) {
           if (monoPosLine !== -1) {
@@ -802,7 +956,7 @@ export function fromXWiki(xwiki, limits) {
           const rRow = lines[r];
           let at = rRow.indexOf('##', c);
           while (at !== -1 && escapedAt(rRow, at)) at = rRow.indexOf('##', at + 1);
-          const closePos = activeMacroCloserBefore(r, c, at);
+          const closePos = activeCloserBefore(r, c, at);
           if (closePos !== -1) {
             monoPosLine = -1;
             monoPosCol = -1;
@@ -938,12 +1092,14 @@ export function fromXWiki(xwiki, limits) {
         }
         if (ch === 40 && row.charCodeAt(i + 1) === 40 && row.charCodeAt(i + 2) === 40) {
           groupStack.push({ line: j, pos: i });
+          stackVer++;
           i += 3;
           continue;
         }
         if (ch === 41 && row.charCodeAt(i + 1) === 41 && row.charCodeAt(i + 2) === 41) {
           if (groupStack.length) {
             const open = groupStack.pop();
+            stackVer++;
             groupMatches.set(`${open.line}:${open.pos}`, { line: j, pos: i });
           }
           i += 3;

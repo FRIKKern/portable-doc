@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { anchor } from './heading-anchors.js';
 import { fromXWiki } from './xwiki-import.js';
 import { toXWiki, writer } from './writers/xwiki.js';
 
@@ -1198,6 +1199,128 @@ test('P2-v6-3: heading anchor deduplication preserves mixed collision order and 
   assert.ok(mixedOut.includes('[[b>>||anchor="HOverview-1"]]'), mixedOut);
   assert.ok(mixedOut.includes('[[c>>||anchor="HOverview-2"]]'), mixedOut);
   assert.ok(mixedOut.includes('[[d>>||anchor="HOverview-3"]]'), mixedOut);
+
+  const manyHeadings = Array.from({ length: 8_000 }, () => ({ type: 'heading', level: 2, content: [t('Overview')] }));
+  manyHeadings.push(p(t('first', link('#overview')), t(' '), t('last', link('#overview-8000'))));
+  const out = underBudget(200, () => toXWiki(manyHeadings));
+  assert.ok(out.includes('[[first>>||anchor="HOverview"]]'));
+  assert.ok(out.includes('[[last>>||anchor="HOverview-7999"]]'));
+});
+
+test('P2-v7-1: macro closer pre-pass skips verbatim, ~-escapes, and raw macro bodies while preserving inline ##{{/macro}}##', () => {
+  const verbCloser = '{{warning}}\n##unclosed {{/warning}} tail ##code##\n{{{literal {{/warning}} end}}}\n';
+  const { doc: verbDoc } = fromXWiki(verbCloser);
+  assert.equal(validate(verbDoc).ok, true);
+  assert.deepEqual(verbDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail '), { type: 'code', value: 'code' }),
+    p({ type: 'code', value: 'literal {{/warning}} end' }),
+  ]);
+
+  const codeCloser = '{{warning}}\n##unclosed {{/warning}} tail ##code##\n{{code}}\n{{/warning}}\n{{/code}}\n';
+  const { doc: codeDoc } = fromXWiki(codeCloser);
+  assert.equal(validate(codeDoc).ok, true);
+  assert.deepEqual(codeDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail '), { type: 'code', value: 'code' }),
+    { type: 'code', value: '{{/warning}}' },
+  ]);
+
+  const verbatimMacroCloser = '{{warning}}\n##unclosed {{/warning}} tail ##code##\n{{verbatim}}\n{{/warning}}\n{{/verbatim}}\n';
+  const { doc: verbatimMacroDoc } = fromXWiki(verbatimMacroCloser);
+  assert.equal(validate(verbatimMacroDoc).ok, true);
+  assert.deepEqual(verbatimMacroDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail '), { type: 'code', value: 'code' }),
+    p(t('{{/warning}}')),
+  ]);
+
+  const escCloser = '{{warning}}\n##unclosed {{/warning}} tail ##code##\n~{{/warning}}\n';
+  const { doc: escDoc } = fromXWiki(escCloser);
+  assert.equal(validate(escDoc).ok, true);
+  assert.deepEqual(escDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail '), { type: 'code', value: 'code' }),
+    p(t('{{/warning}}')),
+  ]);
+
+  // Valid ##{{/warning}}## inside a callout continues to work.
+  const validMono = '{{warning}}\n##{{/warning}}##\n{{/warning}}\n';
+  const { doc: validMonoDoc } = fromXWiki(validMono);
+  assert.equal(validate(validMonoDoc).ok, true);
+  assert.deepEqual(validMonoDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: '{{/warning}}' }] },
+  ]);
+});
+
+test('P2-v7-2: unclosed ## stops at active mid-line grouped-list closer while preserving literal ))) inside closed ##...##', () => {
+  const midLineGroup = '* (((\n##unclosed))) tail\nNext ##code##\n';
+  const { doc: midDoc } = fromXWiki(midLineGroup);
+  assert.equal(validate(midDoc).ok, true);
+  assert.equal(midDoc.blocks.length, 2);
+  assert.equal(midDoc.blocks[0].type, 'list');
+  assert.deepEqual(midDoc.blocks[0].items, [{ content: [t('##unclosed')], children: [p(t('tail'))] }]);
+  assert.deepEqual(midDoc.blocks[1], p(t('Next '), { type: 'code', value: 'code' }));
+
+  const midLineVerbGroup = '* (((\n##unclosed))) tail\n{{{literal ))) end}}}\nNext ##code##\n';
+  const { doc: verbDoc } = fromXWiki(midLineVerbGroup);
+  assert.equal(validate(verbDoc).ok, true);
+  assert.equal(verbDoc.blocks.length, 2);
+  assert.equal(verbDoc.blocks[0].type, 'list');
+  assert.deepEqual(verbDoc.blocks[0].items, [{ content: [t('##unclosed')], children: [p(t('tail'))] }]);
+  assert.deepEqual(verbDoc.blocks[1], p({ type: 'code', value: 'literal ))) end' }, t('\nNext '), { type: 'code', value: 'code' }));
+
+  const midLineFollowedByGroup = '* (((\n##unclosed))) tail\nNext ##code##\n\n* (((\nsecond\n)))\n';
+  const { doc: followedDoc } = fromXWiki(midLineFollowedByGroup);
+  assert.equal(validate(followedDoc).ok, true);
+  assert.equal(followedDoc.blocks.length, 3);
+  assert.equal(followedDoc.blocks[0].type, 'list');
+  assert.deepEqual(followedDoc.blocks[0].items, [{ content: [t('##unclosed')], children: [p(t('tail'))] }]);
+  assert.deepEqual(followedDoc.blocks[1], p(t('Next '), { type: 'code', value: 'code' }));
+  assert.deepEqual(followedDoc.blocks[2].items, [[t('second')]]);
+
+  // Closed multi-line ##...## containing literal ))) inside a grouped list still stays in one group.
+  const closedMonoGroup = '* (((\n##first\nliteral ))) text##\n)))\n* Next\n';
+  const { doc: closedDoc } = fromXWiki(closedMonoGroup);
+  assert.equal(validate(closedDoc).ok, true);
+  assert.equal(closedDoc.blocks.length, 1);
+  assert.deepEqual(closedDoc.blocks[0].items, [[{ type: 'code', value: 'first\nliteral ))) text' }], [t('Next')]]);
+});
+
+test('P2-v7-3: later explicit IDs do not overwrite earlier heading anchors in collectAnchors', () => {
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Overview')] },
+    { type: 'heading', level: 2, content: [t('Overview')] },
+    { type: 'heading', level: 2, id: 'overview-2', content: [t('Custom')] },
+    { type: 'paragraph', id: 'overview', content: [t('Shadow paragraph')] },
+    p(
+      t('first', link('#overview')),
+      t(' '),
+      t('second', link('#overview-2')),
+      t(' '),
+      t('custom', link('#overview-2-2')),
+    ),
+  ];
+  const out = toXWiki(doc);
+  assert.ok(out.includes('[[first>>||anchor="HOverview"]]'), `first #overview must link to HOverview: ${out}`);
+  assert.ok(out.includes('[[second>>||anchor="HOverview-1"]]'), `second #overview-2 must link to HOverview-1, not overview-2: ${out}`);
+  assert.ok(out.includes('[[custom>>||anchor="overview-2"]]'), `deduplicated #overview-2-2 must link to explicit overview-2: ${out}`);
+});
+
+test('P2-v7-4: 3-arg anchor() recovers freed suffixes after delete/clear while toXWiki stays O(N) on 8,000 identical headings', () => {
+  const seen = new Set();
+  assert.equal(anchor(seen, '', 'Overview'), 'overview');
+  assert.equal(anchor(seen, '', 'Overview'), 'overview-2');
+  assert.equal(anchor(seen, '', 'Overview'), 'overview-3');
+
+  // Deleting a suffix must allow 3-arg anchor() to reuse it instead of skipping via a stale WeakMap.
+  seen.delete('overview-2');
+  assert.equal(anchor(seen, '', 'Overview'), 'overview-2');
+
+  // Clearing and repopulating must also recover overview-2.
+  seen.clear();
+  seen.add('overview');
+  assert.equal(anchor(seen, '', 'Overview'), 'overview-2');
 
   const manyHeadings = Array.from({ length: 8_000 }, () => ({ type: 'heading', level: 2, content: [t('Overview')] }));
   manyHeadings.push(p(t('first', link('#overview')), t(' '), t('last', link('#overview-8000'))));

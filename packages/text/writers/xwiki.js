@@ -521,7 +521,9 @@ const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth:
 function collectAnchors(all, titleText, notesBlock) {
   const anchors = new Map();
   const seenStrict = new Set();
+  const nextStrict = new Map();
   const seenSpaced = new Set();
+  const nextSpaced = new Map();
   const seenXWiki = { used: new Set(), next: new Map() };
 
   if (titleText) {
@@ -532,7 +534,7 @@ function collectAnchors(all, titleText, notesBlock) {
 
   const recordId = (id) => {
     const clean = typeof id === 'string' ? id.trim() : '';
-    if (clean !== '') anchors.set(clean, clean);
+    if (clean !== '' && !anchors.has(clean)) anchors.set(clean, clean);
   };
 
   const walk = (list, depth) => {
@@ -545,12 +547,12 @@ function collectAnchors(all, titleText, notesBlock) {
         const spacedText = oneLine(headingPlain(body(b), ' '));
         if (strictText === '' && spacedText === '') continue;
         const xid = xwikiHeadingId(seenXWiki, strictText);
-        const strictAnchor = anchor(seenStrict, explicit, strictText);
-        const spacedAnchor = anchor(seenSpaced, explicit, spacedText);
+        const strictAnchor = anchor(seenStrict, explicit, strictText, nextStrict);
+        const spacedAnchor = anchor(seenSpaced, explicit, spacedText, nextSpaced);
         const targetId = explicit || xid;
-        anchors.set(strictAnchor, targetId);
+        if (!anchors.has(strictAnchor)) anchors.set(strictAnchor, targetId);
         if (!anchors.has(spacedAnchor)) anchors.set(spacedAnchor, targetId);
-        if (explicit) anchors.set(explicit, explicit);
+        if (explicit && !anchors.has(explicit)) anchors.set(explicit, explicit);
       } else {
         const type = str(b.type);
         if (LIST_TYPES.includes(type)) {
