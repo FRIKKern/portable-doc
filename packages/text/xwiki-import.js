@@ -95,21 +95,48 @@ function unescapeParam(s, quote) {
   return out;
 }
 // Build a map of openPos -> closePos for all balanced {{{...}}} verbatim spans in `s`.
-// Outside verbatim, ~ escapes the next character (so ~{{{ does not open verbatim); inside verbatim,
-// content is literal (~ does not escape }}} or {{{) while nested {{{...}}} balances in one O(N) pass.
-function buildVerbatimMap(s) {
+// Outside verbatim, ~ escapes the next character (so ~{{{ does not open verbatim); when `skipSpans`
+// is true, closed [[...]] links and {{...}} macro tags are also skipped so literal {{{ inside them
+// cannot desync verbatim nesting. Inside verbatim, content is literal while nested {{{...}}} balances in O(N).
+function buildVerbatimMap(s, skipSpans = true) {
   const map = new Map();
   const st = [];
+  let macroCache = null;
+  let linkCache = null;
   for (let i = 0; i < s.length; ) {
     const c = s.charCodeAt(i);
-    if (c === 126 && st.length === 0) i = skipEscape(s, i);
-    else if (c === 123 && s.charCodeAt(i + 1) === 123 && s.charCodeAt(i + 2) === 123) {
+    if (st.length === 0) {
+      if (c === 126) {
+        i = skipEscape(s, i);
+      } else if (c === 123 && s.charCodeAt(i + 1) === 123) {
+        if (s.charCodeAt(i + 2) === 123) {
+          st.push(i);
+          i += 3;
+        } else if (skipSpans) {
+          if (!macroCache) macroCache = newMacroCache();
+          const mEnd = scanMacroEnd(s, i + 2, macroCache);
+          i = mEnd !== -1 ? mEnd + 2 : i + 2;
+        } else {
+          i += 2;
+        }
+      } else if (skipSpans && c === 91 && s.charCodeAt(i + 1) === 91) {
+        if (!linkCache) linkCache = newLinkCache();
+        const span = scanLinkSpan(s, i + 2, linkCache);
+        i = span ? span.end + 2 : i + 2;
+      } else if (c === 125 && s.charCodeAt(i + 1) === 125 && s.charCodeAt(i + 2) === 125) {
+        i += 3;
+      } else {
+        i++;
+      }
+    } else if (c === 123 && s.charCodeAt(i + 1) === 123 && s.charCodeAt(i + 2) === 123) {
       st.push(i);
       i += 3;
     } else if (c === 125 && s.charCodeAt(i + 1) === 125 && s.charCodeAt(i + 2) === 125) {
-      if (st.length) map.set(st.pop(), i);
+      map.set(st.pop(), i);
       i += 3;
-    } else i++;
+    } else {
+      i++;
+    }
   }
   return map;
 }
@@ -247,7 +274,7 @@ function scanLinkSpan(s, start, cache) {
       if (c === 126) {
         j = skipEscape(s, j);
       } else if (c === 123 && s.charCodeAt(j + 1) === 123 && s.charCodeAt(j + 2) === 123) {
-        if (!cache.verbRef.map) cache.verbRef.map = buildVerbatimMap(s);
+        if (!cache.verbRef.map) cache.verbRef.map = buildVerbatimMap(s, false);
         const vEnd = cache.verbRef.map.get(j) ?? -1;
         j = vEnd !== -1 ? vEnd + 3 : j + 3;
       } else if (c === 62 && s.charCodeAt(j + 1) === 62) {
@@ -422,11 +449,12 @@ export function fromXWiki(xwiki, limits) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
     const verbRef = { map: null };
+    const linkVerbRef = { map: null };
     const getVerbEnd = (pos) => {
       if (!verbRef.map) verbRef.map = buildVerbatimMap(s);
       return verbRef.map.get(pos) ?? -1;
     };
-    const linkCache = newLinkCache(verbRef);
+    const linkCache = newLinkCache(linkVerbRef);
     const macroCache = newMacroCache();
     const closerLinkCaches = new Map();
     const closerMonoStates = new Map();
@@ -455,7 +483,7 @@ export function fromXWiki(xwiki, limits) {
               }
             } else if (ch === 91 && s.charCodeAt(p + 1) === 91) {
               let lc = closerLinkCaches.get(m);
-              if (!lc) closerLinkCaches.set(m, (lc = newLinkCache(verbRef)));
+              if (!lc) closerLinkCaches.set(m, (lc = newLinkCache(linkVerbRef)));
               const span = scanLinkSpan(s, p + 2, lc);
               p = span ? span.end + 2 : p + 2;
             } else if (ch === 35 && s.charCodeAt(p + 1) === 35) {
@@ -592,7 +620,7 @@ export function fromXWiki(xwiki, limits) {
     const s = row.trim().slice(1);
     const parts = [];
     const verbRef = { map: null };
-    const linkCache = newLinkCache(verbRef);
+    const linkCache = newLinkCache();
     const macroCache = newMacroCache();
     let start = 0;
     for (let i = 0; i < s.length; i++) {
@@ -684,22 +712,105 @@ export function fromXWiki(xwiki, limits) {
         if (!verbMap) {
           verbMap = new Map();
           const st = [];
-          for (let lj = 0; lj < lines.length && !meter.over; lj++) {
-            const lrow = lines[lj];
-            if (!meter.spend(lrow.length + 1)) break;
-            for (let li = 0; li < lrow.length; ) {
-              const c = lrow.charCodeAt(li);
-              if (c === 126 && st.length === 0) li = skipEscape(lrow, li);
-              else if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
-                st.push({ line: lj, pos: li });
-                li += 3;
-              } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
-                if (st.length) {
-                  const open = st.pop();
-                  verbMap.set(`${open.line}:${open.pos}`, { line: lj, pos: li });
+          const verbRawCursor = new Map();
+          let lj = 0;
+          let li = 0;
+          let lrow = lines[0] ?? '';
+          let verbMacroCache = null;
+          let verbLinkCache = null;
+          let spentLine = -1;
+          const vJumpTo = (lineIdx, colIdx) => {
+            if (lineIdx !== lj) {
+              lj = lineIdx;
+              lrow = lines[lj] ?? '';
+              verbMacroCache = null;
+              verbLinkCache = null;
+            }
+            li = colIdx;
+          };
+          while (lj < lines.length && !meter.over) {
+            if (lj !== spentLine) {
+              spentLine = lj;
+              if (!meter.spend(lrow.length + 1)) break;
+            }
+            if (li >= lrow.length) {
+              vJumpTo(lj + 1, 0);
+              continue;
+            }
+            const c = lrow.charCodeAt(li);
+            if (st.length === 0) {
+              if (c === 126) {
+                li = skipEscape(lrow, li);
+                continue;
+              }
+              if (c === 123 && lrow.charCodeAt(li + 1) === 123) {
+                if (lrow.charCodeAt(li + 2) === 123) {
+                  st.push({ line: lj, pos: li });
+                  li += 3;
+                  continue;
                 }
+                TAG_HEAD.lastIndex = li + 2;
+                const hm = TAG_HEAD.exec(lrow);
+                if (hm) {
+                  const isClose = hm[1] === '/';
+                  const lower = hm[2].toLowerCase();
+                  const afterName = TAG_HEAD.lastIndex;
+                  if (isClose) {
+                    let p = afterName;
+                    while (p < lrow.length && (lrow.charCodeAt(p) === 32 || lrow.charCodeAt(p) === 9)) p++;
+                    if (lrow.charCodeAt(p) === 125 && lrow.charCodeAt(p + 1) === 125) {
+                      li = p + 2;
+                      continue;
+                    }
+                  } else {
+                    if (!verbMacroCache) verbMacroCache = newMacroCache();
+                    const end = scanMacroEnd(lrow, afterName, verbMacroCache);
+                    if (end !== -1) {
+                      const selfClosing = end > afterName && lrow.charCodeAt(end - 1) === 47;
+                      const tagEnd = end + 2;
+                      if (!selfClosing && RAW_MACROS.has(lower)) {
+                        const at = rawCloses.get(lower) ?? [];
+                        let p = verbRawCursor.get(lower) ?? 0;
+                        while (p < at.length && (at[p].line < lj || (at[p].line === lj && at[p].pos < tagEnd))) p++;
+                        verbRawCursor.set(lower, p);
+                        if (p < at.length) {
+                          const cEnd = at[p];
+                          vJumpTo(cEnd.line, cEnd.pos + cEnd.len);
+                          continue;
+                        }
+                      }
+                      li = tagEnd;
+                      continue;
+                    }
+                  }
+                }
+                li += 2;
+                continue;
+              }
+              if (c === 91 && lrow.charCodeAt(li + 1) === 91) {
+                if (!verbLinkCache) verbLinkCache = newLinkCache();
+                const span = scanLinkSpan(lrow, li + 2, verbLinkCache);
+                if (span) {
+                  li = span.end + 2;
+                  continue;
+                }
+                li += 2;
+                continue;
+              }
+              if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
                 li += 3;
-              } else li++;
+                continue;
+              }
+              li++;
+            } else if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
+              st.push({ line: lj, pos: li });
+              li += 3;
+            } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
+              const open = st.pop();
+              verbMap.set(`${open.line}:${open.pos}`, { line: lj, pos: li });
+              li += 3;
+            } else {
+              li++;
             }
           }
         }

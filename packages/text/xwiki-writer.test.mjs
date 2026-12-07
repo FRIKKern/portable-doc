@@ -1653,3 +1653,142 @@ test('P2-v10-4: URL_RUN matches importer WEB across ~ and \\ while escaping haza
   const normalTildeOut = toXWiki(normalTilde);
   assert.equal(normalTildeOut, 'Visit https://example.com/~name today\n');
 });
+
+test('P2-v11-1: verbMap stays synchronized across raw macros, macro tags, and link spans in O(N)', () => {
+  const codeRepro = '{{warning}}\n{{code}}\n{{{\n{{/code}}\n~{{{{x {{/warning}} y}}}\n{{/warning}}';
+  const { doc: codeDoc, notices: codeNotices } = fromXWiki(codeRepro);
+  assert.equal(validate(codeDoc).ok, true);
+  assert.deepEqual(codeNotices, []);
+  assert.deepEqual(codeDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [],
+      slots: {
+        body: [
+          { type: 'code', value: '{{{' },
+          p(t('{'), { type: 'code', value: 'x {{/warning}} y' }),
+        ],
+      },
+    },
+  ]);
+
+  const otherCases = [
+    ['verbatim macro', '{{warning}}\n{{verbatim}}\n{{{\n{{/verbatim}}\n~{{{{x {{/warning}} y}}}\n{{/warning}}'],
+    ['script macro', '{{warning}}\n{{groovy}}\n{{{\n{{/groovy}}\n~{{{{x {{/warning}} y}}}\n{{/warning}}'],
+    ['macro tag param', '{{warning title="{{{"}}\n~{{{{x {{/warning}} y}}}\n{{/warning}}'],
+    ['link target', '{{warning}}\n[[lbl>>target{{{]]\n\n~{{{{x {{/warning}} y}}}\n{{/warning}}'],
+    ['link param', '{{warning}}\n[[lbl||alt="{{{"]]\n\n~{{{{x {{/warning}} y}}}\n{{/warning}}'],
+  ];
+  for (const [label, input] of otherCases) {
+    const { doc } = fromXWiki(input);
+    assert.equal(validate(doc).ok, true, label);
+    assert.equal(doc.blocks.length, 1, `${label}: expected single callout, got ${JSON.stringify(doc.blocks)}`);
+    assert.equal(doc.blocks[0].type, 'callout', label);
+    const bodyBlocks = doc.blocks[0].slots?.body ?? [];
+    const lastInline = bodyBlocks.length ? bodyBlocks.at(-1).content : doc.blocks[0].content;
+    assert.deepEqual(lastInline, [t('{'), { type: 'code', value: 'x {{/warning}} y' }], label);
+  }
+
+  // Same-paragraph link target containing literal {{{ also keeps the following verbatim code intact.
+  const sameParaLink = '{{warning}}\n[[lbl>>target{{{]]\n~{{{{x {{/warning}} y}}}\n{{/warning}}';
+  const { doc: sameParaDoc } = fromXWiki(sameParaLink);
+  assert.equal(validate(sameParaDoc).ok, true);
+  assert.equal(sameParaDoc.blocks.length, 1);
+  assert.equal(sameParaDoc.blocks[0].type, 'callout');
+  assert.deepEqual(sameParaDoc.blocks[0].content.at(-1), { type: 'code', value: 'x {{/warning}} y' });
+
+  for (const n of [2000, 4000, 8000]) {
+    const input = `{{warning}}\n{{code}}\n${'{{{\n'.repeat(n)}{{/code}}\n~{{{{x {{/warning}} y}}}\n{{/warning}}`;
+    const { doc, notices } = underBudget(50, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, `n=${n}`);
+    assert.deepEqual(notices, [], `n=${n}`);
+    assert.equal(doc.blocks.length, 1, `n=${n}`);
+    assert.equal(doc.blocks[0].type, 'callout', `n=${n}`);
+    assert.deepEqual(doc.blocks[0].slots?.body?.at(-1)?.content, [t('{'), { type: 'code', value: 'x {{/warning}} y' }], `n=${n}`);
+  }
+});
+
+test('P2-v11-2: mono() never exempts bare URLs in paragraphs, headings, or links', () => {
+  const values = [
+    'https://example.com/~name',
+    'https://example.com/~',
+    '{{https://example.com/~}}',
+    '{{https://example.com/~name}}',
+    '#{{https://example.com/~}}#',
+  ];
+  for (const value of values) {
+    const paraDoc = { blocks: [p({ type: 'code', value })] };
+    const paraXw = toXWiki(paraDoc);
+    const { doc: paraBack } = fromXWiki(paraXw);
+    assert.equal(validate(paraBack).ok, true, `para ${value}`);
+    assert.deepEqual(paraBack.blocks, paraDoc.blocks, `para round-trip failed for ${value} via ${JSON.stringify(paraXw)}`);
+
+    const headDoc = { blocks: [{ type: 'heading', level: 2, content: [{ type: 'code', value }] }] };
+    const headXw = toXWiki(headDoc);
+    const { doc: headBack } = fromXWiki(headXw);
+    assert.equal(validate(headBack).ok, true, `heading ${value}`);
+    assert.deepEqual(headBack.blocks, headDoc.blocks, `heading round-trip failed for ${value} via ${JSON.stringify(headXw)}`);
+
+    const linkDoc = { blocks: [p({ type: 'link', href: 'https://example.com/ref', children: [{ type: 'code', value }] })] };
+    const linkXw = toXWiki(linkDoc);
+    const { doc: linkBack } = fromXWiki(linkXw);
+    assert.equal(validate(linkBack).ok, true, `link ${value}`);
+    assert.deepEqual(linkBack.blocks, linkDoc.blocks, `link round-trip failed for ${value} via ${JSON.stringify(linkXw)}`);
+  }
+
+  assert.equal(toXWiki({ blocks: [p({ type: 'code', value: 'https://example.com/~name' })] }), '{{{https://example.com/~name}}}\n');
+  assert.equal(toXWiki({ blocks: [p({ type: 'code', value: 'https://example.com/~' })] }), '{{{https://example.com/~}}}\n');
+  assert.equal(toXWiki({ blocks: [p({ type: 'code', value: '{{https://example.com/~}}' })] }), '##~{~{https:~/~/example.com/~~~}~}##\n');
+});
+
+test('P2-v11-3: bare URLs never absorb a following escaped tilde or adjacent markup segment', () => {
+  for (const value of [
+    'https://example.com/name[foo]',
+    'https://example.com/name{bar}',
+    'https://example.com/name|baz',
+    'https://example.com/name<x>',
+    'https://example.com/name]foo',
+    'https://example.com/name}bar',
+    'https://example.com/name>baz',
+    'https://example.com/name~[foo]',
+  ]) {
+    const paraDoc = { blocks: [p(t(value))] };
+    const paraXw = toXWiki(paraDoc);
+    const { doc: paraBack } = fromXWiki(paraXw);
+    assert.equal(validate(paraBack).ok, true, value);
+    assert.deepEqual(paraBack.blocks, paraDoc.blocks, `para failed for ${value} via ${JSON.stringify(paraXw)}`);
+
+    const headDoc = { blocks: [{ type: 'heading', level: 2, content: [t(value)] }] };
+    const headXw = toXWiki(headDoc);
+    const { doc: headBack } = fromXWiki(headXw);
+    assert.equal(validate(headBack).ok, true, `heading ${value}`);
+    assert.deepEqual(headBack.blocks, headDoc.blocks, `heading failed for ${value} via ${JSON.stringify(headXw)}`);
+  }
+
+  const spacedXw = toXWiki({ blocks: [p(t('https://example.com/name [foo]'))] });
+  assert.equal(spacedXw, 'https://example.com/name ~[foo~]\n');
+  const { doc: spacedBack } = fromXWiki(spacedXw);
+  assert.deepEqual(spacedBack.blocks, [
+    p({ type: 'link', href: 'https://example.com/name', children: [t('https://example.com/name')] }, t(' [foo]')),
+  ]);
+
+  // Cross-segment adjacency in renderLine(): trailing bare URL before mark / code / hardBreak.
+  const adjacentCases = [
+    ['URL + bold', [t('https://example.com/name'), t('bold', ['bold'])], [t('https://example.com/name'), { type: 'strong', children: [t('bold')] }]],
+    ['URL + code', [t('https://example.com/name'), { type: 'code', value: 'x' }], [t('https://example.com/name'), { type: 'code', value: 'x' }]],
+    ['URL + hardBreak', [t('https://example.com/name'), { type: 'hardBreak' }, t('next')], [t('https://example.com/name\nnext')]],
+    ['bold(URL*)', [t('https://example.com/name*', ['bold'])], [{ type: 'strong', children: [t('https://example.com/name*')] }]],
+    ['URL* + bold', [t('https://example.com/name*'), t('bold', ['bold'])], [t('https://example.com/name*'), { type: 'strong', children: [t('bold')] }]],
+    ['URL + link', [t('https://example.com/name'), { type: 'link', href: 'https://b.example', children: [t('b')] }], [
+      { type: 'link', href: 'https://example.com/name', children: [t('https://example.com/name')] },
+      { type: 'link', href: 'https://b.example', children: [t('b')] },
+    ]],
+  ];
+  for (const [label, inputContent, expectedContent] of adjacentCases) {
+    const xw = toXWiki({ blocks: [{ type: 'paragraph', content: inputContent }] });
+    const { doc: back } = fromXWiki(xw);
+    assert.equal(validate(back).ok, true, label);
+    assert.deepEqual(back.blocks, [{ type: 'paragraph', content: expectedContent }], `${label} failed via ${JSON.stringify(xw)}`);
+  }
+});

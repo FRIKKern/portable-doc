@@ -19,23 +19,29 @@ const norm = (s) => str(s).replace(/\r\n?/g, '\n');
 // Each ~ [ ] { } | \ < >, each character of a doubled ** // __ -- ## ^^ ,, run, ((( / ))), and the ( or ) of a (% %).
 const MARKUP = /[~[\]{}|\\<>]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
 const MARKUP_HEADING = /[~[\]{}|\\<>=]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
+const MARKUP_AT = new RegExp(MARKUP.source, 'y');
+const MARKUP_HEADING_AT = new RegExp(MARKUP_HEADING.source, 'y');
 // A web address in text stays as written, so XWiki links it; it ends where XWiki's would.
 const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|]+/gu;
 const URL_HAZARD = /\\|\({3,}|\){3,}|\(%|%\)|([*/_#^,-])\1+/;
 const tilde = (run) => run.replace(/[^]/g, '~$&');
 /** Text as XWiki shows it as written: the one escape every word of the doc outside code goes through. */
-const esc = (s, inHeading = false) => {
+const esc = (s, inHeading = false, trailHazard = false) => {
   const t = norm(s);
   const re = inHeading ? MARKUP_HEADING : MARKUP;
+  const reAt = inHeading ? MARKUP_HEADING_AT : MARKUP_AT;
   let out = '';
   let at = 0;
   for (const m of t.matchAll(URL_RUN)) {
+    const end = m.index + m[0].length;
     const body = m[0].slice(m[0].indexOf('://') + 3);
-    const run = URL_HAZARD.test(body) || (inHeading && body.includes('='))
+    reAt.lastIndex = end;
+    const nextEscaped = end < t.length ? reAt.test(t) : trailHazard;
+    const run = URL_HAZARD.test(body) || (inHeading && body.includes('=')) || nextEscaped
       ? `~${m[0][0]}${m[0].slice(1).replace(re, tilde)}`
       : m[0];
     out += t.slice(at, m.index).replace(re, tilde) + run;
-    at = m.index + m[0].length;
+    at = end;
   }
   return out + t.slice(at).replace(re, tilde);
 };
@@ -153,10 +159,13 @@ function markSegs([m], segs) {
 function renderLine(segs, { inHeading = false, oneLineMode = false } = {}) {
   const { mid } = trimSegs(coalesce(segs));
   if (!mid.length) return '';
-  const escaped = mid.map((seg) => ({
-    raw: seg.raw,
-    text: seg.raw ? esc(oneLineMode ? seg.text.replace(/\s+/g, ' ') : seg.text, inHeading) : seg.text,
-  }));
+  const escaped = mid.map((seg, i) => {
+    if (!seg.raw) return { raw: false, text: seg.text };
+    const text = oneLineMode ? seg.text.replace(/\s+/g, ' ') : seg.text;
+    const next = mid[i + 1];
+    const trailHazard = Boolean(next && !next.raw && !/^[\s<>"'[\]{}|]/.test(next.text));
+    return { raw: true, text: esc(text, inHeading, trailHazard) };
+  });
   for (let i = 0; i < escaped.length; i++) {
     if (!escaped[i].raw) continue;
     const prev = escaped[i - 1];
@@ -188,11 +197,16 @@ const bold = (s) => (nonblank(s) ? renderOneLine(markSegs(BOLD, rawSeg(oneLine(s
 function mono(v, { inLink = false, inHeading = false } = {}) {
   const s = oneLine(v);
   if (s === '') return str(v) === '' ? '' : ' ';
-  const escaped = esc(s, inHeading);
-  if (escaped === s && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[~>\]|[]/.test(s))) return `##${s}##`;
+  const re = inHeading ? MARKUP_HEADING : MARKUP;
+  re.lastIndex = 0;
+  const plainOk = !re.test(s);
+  if (plainOk && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[~>\]|[]/.test(s))) return `##${s}##`;
   const verbatimOk = !s.includes('{{') && !s.includes('}}') && !s.startsWith('{') && !s.endsWith('}') && !(inLink && /[~>\]|[]/.test(s)) && !(inHeading && s.includes('='));
   if (verbatimOk) return `{{{${s}}}}`;
-  return renderOneLine(markSegs(['##'], [{ raw: true, text: s }]), inHeading);
+  let body = s.replace(re, tilde);
+  if (body.startsWith('#')) body = `~${body}`;
+  if (body.endsWith('#') && body.slice(0, -1).match(/~*$/)[0].length % 2 === 0) body = `${body.slice(0, -1)}~#`;
+  return `##${body}##`;
 }
 
 /* ── inline ── */
@@ -457,7 +471,7 @@ function table(b, c) {
 function code(b, c) {
   const text = norm(codeSource(b)).replace(/\n+$/, '').replace(/^\n+/, '');
   if (text.trim() === '') return '';
-  if (closesMacro(text, c?.macros)) return text.split('\n').map((l) => atStart(esc(l))).join('\\\\\n');
+  if (closesMacro(text, c?.macros)) return text.split('\n').map((l, i, arr) => atStart(esc(l, false, i + 1 < arr.length))).join('\\\\\n');
   const lang = str(fieldOf(b, 'lang')).trim();
   return `{{code${/^[\w+#.-]+$/.test(lang) ? ` language=${macroParam(lang)}` : ''}}}\n${text}\n{{/code}}`;
 }
