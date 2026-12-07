@@ -121,6 +121,200 @@ test('an unsafe address, or a file or image out of the folder, is kept as words,
   assert.equal(strings(doc.blocks[0]).join(''), 'bad up [../x.png] [/etc/x.png] data');
 });
 
+test('percent-encoded .. steps, encoded escapes, and malformed sequences never become image src or link href', () => {
+  const refusedImages = [
+    '[a/%2e%2e/%2e%2e/secret.png]',
+    '[%2e%2e/secret.png]',
+    '[%2E%2E/secret.png]',
+    '[./%2e%2e/secret.png]',
+    '[a/%2e./secret.png]',
+    '[a/.%2e/secret.png]',
+    '[%2e%2e%2fsecret.png]',
+    '[%2e%2e%5csecret.png]',
+    '[a%2f%2e%2e%2fsecret.png]',
+    '[a%5c%2e%2e%5csecret.png]',
+    '[%2fetc/passwd.png]',
+    '[%5cwindows/win.png]',
+    '[%5c%5cevil.example/share.png]',
+    '[C:/windows/win.png]',
+    '[C%3a/windows/win.png]',
+    '[C%3A/secret.png]',
+    '[javascript%3aalert(1).png]',
+    '[file%3a///etc/passwd.png]',
+    '[data%3atext/html,x.png]',
+    '[%6aavascript%3aalert(1).png]',
+    '[a/%3f/%2e%2e/secret.png]',
+    '[a/%23/%2e%2e/secret.png]',
+    '[?/%2e%2e/secret.png]',
+    '[#/%2e%2e/secret.png]',
+    '[%2e%2e/bad%ZZ.png]',
+    '[a/%2e%2e/bad%2.png]',
+    '[<a.png>]',
+    '[a/%3cscript%3e.png]',
+    '[a/%00secret.png]',
+    '[\x01../secret.png]',
+    '[\u00a0../secret.png]',
+    '[\u00a0/etc/x.png]',
+    '[\u00a0%2e%2e/secret.png]',
+    '[https:../secret.png]',
+    '[https://example.com/a/%2e%2e/secret.png]',
+  ];
+  const refusedLinks = [
+    '[label a/%2E%2E/x.html]',
+    '[lower %2e%2e/x.html]',
+    '[dotrel ./%2e%2e/x.html]',
+    '[mixeda a/%2e./x.html]',
+    '[mixedb a/.%2e/x.html]',
+    '[encslash %2e%2e%2fx.html]',
+    '[encbslash %2e%2e%5cx.html]',
+    '[midslash a%2f%2e%2e%2fx.html]',
+    '[midbslash a%5c%2e%2e%5cx.html]',
+    '[taildot a/%2e%2e]',
+    '[tailq a/%2e%2e?v=1]',
+    '[tailh a/%2e%2e#sec]',
+    '[root %2fetc/passwd.html]',
+    '[bslash %5cwindows/win.ini]',
+    '[drive C:/windows/win.ini]',
+    '[encdrive C%3a/windows/win.ini]',
+    '[encjs javascript%3aalert(1).html]',
+    '[encfile file%3a///etc/passwd.html]',
+    '[encdata data%3atext/html,x.html]',
+    '[qbypass a/%3f/%2e%2e/x.html]',
+    '[hbypass a/%23/%2e%2e/x.html]',
+    '[badpct %2e%2e/bad%ZZ.html]',
+    '[truncpct a/%2e%2e/bad%.html]',
+    '[angle <a.html>]',
+    '[encangle a/%3cscript%3e.html]',
+    '[ctrl a/%00x.html]',
+    '[leadctrl \x01../x.html]',
+    '[leadnbsp \u00a0../x.html]',
+    '[schemerel https:../secret.html]',
+    '[schemerelenc https:a/%2e%2e/x.html]',
+    '[webtrav https://example.com/a/%2e%2e/x.html]',
+    '[wwwtrav www.example.com/a/%2e%2e/x.html]',
+  ];
+  const input = [
+    '',
+    ...refusedImages,
+    ...refusedLinks,
+    '[[a/%2e%2e/secret.png] a/%2E%2E/x.html]',
+    'https://example.com/a/%2e%2e/x.html',
+    'https://example.test/docs/%2e.',
+    'https://example.test/docs/%2e.)',
+    'https://example.test/docs/.%2e',
+    'https://example.test/docs/%2e%2e',
+    'https://example.test/docs/..',
+    'https://example.test/docs/..)',
+    'www.example.test/docs/%2e.',
+    '= Heading [a/%2e%2e/secret.png] [hlink a/%2E%2E/x.html] =',
+    '- [a/%2e%2e/secret.png] [llink a/%2E%2E/x.html]',
+    '| [a/%2e%2e/secret.png] | [tlink a/%2E%2E/x.html] |',
+    '\t[a/%2e%2e/secret.png] [qlink a/%2E%2E/x.html]',
+    '**[a/%2e%2e/secret.png] [blink a/%2E%2E/x.html]**',
+  ].join('\n\n');
+  const { doc } = fromTxt2tags(input);
+  assert.equal(validate(doc).ok, true);
+  assert.equal(JSON.stringify(doc).includes('"href"'), false);
+  assert.equal(JSON.stringify(doc).includes('"src"'), false);
+  assert.equal(doc.blocks.some((b) => b.type === 'image'), false);
+  const allWords = strings(doc).join(' ');
+  assert.ok(allWords.includes('[a/%2e%2e/%2e%2e/secret.png]'));
+  assert.ok(allWords.includes('label'));
+});
+
+test('legitimate percent-encoded filenames and safe addresses stay images and links without over-decoding', () => {
+  const input = [
+    '',
+    '[resources/my%20map.png]',
+    '[resources/100%25.png]',
+    '[resources/100%.png]',
+    '[resources/a..b.png]',
+    '[%252e%252e/chart.png]',
+    '[edition%23..%23draft.png]',
+    '[edition%3f..%3fdraft.png]',
+    '[%23draft.png]',
+    '[%3fdraft.png]',
+    '[./local.png]',
+    '[.assets/logo.png]',
+    '[./.assets/logo.png]',
+    '[././map.png]',
+    '[%2Eassets/logo.png]',
+    '[https://example.com/map.png]',
+    '[spaced resources/my%20page.html] [pct resources/100%25.html] [rawpct resources/100%.html] [dots resources/a..b.html] [litdots %252e%252e/notes.html] [enchash edition%23..%23draft.html] [encq edition%3f..%3fdraft.html] [leadhash %23draft.html] [leadq %3fdraft.html] [wellknown .well-known/security.txt] [dotasset ./.assets/logo.png] [multirel ././map.png] [encdot %2Eassets/logo.png] [rel ./notes.html#sec] [relq notes.html?v=1] [web https://example.com/a?next=../b] [anchor #set-up] [mail mailto:user@example.com]',
+  ].join('\n\n');
+  const { doc, notices } = fromTxt2tags(input);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(notices, []);
+  const images = doc.blocks.filter((b) => b.type === 'image').map((b) => b.src);
+  assert.deepEqual(images, [
+    'resources/my%20map.png',
+    'resources/100%25.png',
+    'resources/100%.png',
+    'resources/a..b.png',
+    '%252e%252e/chart.png',
+    'edition%23..%23draft.png',
+    'edition%3f..%3fdraft.png',
+    '%23draft.png',
+    '%3fdraft.png',
+    './local.png',
+    './.assets/logo.png',
+    './.assets/logo.png',
+    '././map.png',
+    '%2Eassets/logo.png',
+    'https://example.com/map.png',
+  ]);
+  const para = doc.blocks.at(-1);
+  assert.equal(para.type, 'paragraph');
+  const links = para.content.filter((n) => n.type === 'link').map((n) => [n.children[0].value, n.href]);
+  assert.deepEqual(links, [
+    ['spaced', './resources/my%20page.html'],
+    ['pct', './resources/100%25.html'],
+    ['rawpct', './resources/100%.html'],
+    ['dots', './resources/a..b.html'],
+    ['litdots', './%252e%252e/notes.html'],
+    ['enchash', './edition%23..%23draft.html'],
+    ['encq', './edition%3f..%3fdraft.html'],
+    ['leadhash', './%23draft.html'],
+    ['leadq', './%3fdraft.html'],
+    ['wellknown', './.well-known/security.txt'],
+    ['dotasset', './.assets/logo.png'],
+    ['multirel', '././map.png'],
+    ['encdot', './%2Eassets/logo.png'],
+    ['rel', './notes.html#sec'],
+    ['relq', './notes.html?v=1'],
+    ['web', 'https://example.com/a?next=../b'],
+    ['anchor', '#set-up'],
+    ['mail', 'mailto:user@example.com'],
+  ]);
+});
+
+test('inline markup and later links after a rejected bare URL stay intact without stray emphasis', () => {
+  const { doc } = fromTxt2tags([
+    '',
+    'ftp://example.test**bold**',
+    'https://example.test/a/../b**strong**',
+    'https://example.test/a/../b//italic//',
+    'https://example.test/a/../b https://example.test/notes',
+  ].join('\n\n'));
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks[0].content, [
+    t('ftp://example.test'),
+    { type: 'strong', children: [t('bold')] },
+  ]);
+  assert.deepEqual(doc.blocks[1].content, [
+    t('https://example.test/a/../b'),
+    { type: 'strong', children: [t('strong')] },
+  ]);
+  assert.deepEqual(doc.blocks[2].content, [
+    t('https://example.test/a/../b'),
+    { type: 'em', children: [t('italic')] },
+  ]);
+  assert.deepEqual(doc.blocks[3].content, [
+    t('https://example.test/a/../b '),
+    { type: 'link', href: 'https://example.test/notes', children: [t('https://example.test/notes')] },
+  ]);
+});
+
 test('{ } < > in the text stay text, as written', () => {
   const { doc, notices } = fromTxt2tags('<b>{x}</b>\n\n\n= A <script>{y}</script> =\n\nA { brace } and <i>a < b > c</i> and **<u>**.\n\n| {z} | <w> |\n');
   assert.equal(validate(doc).ok, true);
@@ -156,6 +350,13 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
   for (const unit of ['**a ', '//a ', '__a ', '--a ', '``a ', '""a ', '[a ', '[a b ', 'a.', 'http:// ', '= a ', '| a ', ' - **a\n', '"""\n', '*']) {
     const { doc } = underBudget(1000, () => fromTxt2tags(`\n${unit.repeat(Math.ceil(300_000 / unit.length))}`));
     assert.equal(validate(doc).ok, true, unit);
+  }
+  // Repeated scheme markers ending in .. stay linear time (no quadratic rescanning on rejected bare URLs).
+  for (const repeated of [`\n${'https://a/'.repeat(20_000)}../x\n`, `\n${'www.a/'.repeat(20_000)}../x\n`]) {
+    const { doc: bareDoc, notices: bareNotices } = underBudget(1000, () => fromTxt2tags(repeated));
+    assert.equal(validate(bareDoc).ok, true);
+    assert.deepEqual(bareNotices, []);
+    assert.equal(JSON.stringify(bareDoc).includes('"href"'), false);
   }
 });
 

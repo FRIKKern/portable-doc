@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BARKPARK_PACK, BARKPARK_REPO, hashes, sha256 } from './lib/pack.mjs';
+import { BARKPARK_PACK, BARKPARK_REPO, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
-import { editor, pack, write } from './lib/synthetic.mjs';
+import { editor, pack, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack test-'));
@@ -59,13 +59,8 @@ function editReport(root, renderer, edit) {
 
 const resynced = (edit) => (root) => { edit(root); source(root); };
 
-function scripted(dir) {
-  fs.cpSync(scripts, path.join(dir, 'scripts'), { recursive: true, filter: (f) => !f.endsWith('.test.mjs') });
-  return dir;
-}
-
 function repo(opts) {
-  const root = pack(scripted(path.join(tmp, `repo-${n++}`)), opts);
+  const root = pack(syncScripts(path.join(tmp, `repo-${n++}`)), opts);
   editor(path.join(root, EDITOR_DIR));
   return source(root);
 }
@@ -142,7 +137,7 @@ for (const [name, [mutate, message]] of Object.entries(mutants)) {
 }
 
 test('only goldens/blocks/*.golden.json are pack types, and only conformance/*.json are reports', () => {
-  const root = scripted(path.join(tmp, `extras-${n++}`));
+  const root = syncScripts(path.join(tmp, `extras-${n++}`));
   write(path.join(root, 'goldens/blocks/README.txt'), 'not a golden\n');
   write(path.join(root, 'goldens/blocks/b1.golden.json.orig'), '{}\n');
   write(path.join(root, 'conformance/CONFORMANCE.md'), '# notes\n');
@@ -214,7 +209,7 @@ test('sync copies Barkpark, records the commit, and names old and new stamp', ()
   const text = fs.readFileSync(body, 'utf8');
   assert.match(text, new RegExp(`Old stamp \\| \`${oldStamp}\``));
   assert.match(text, new RegExp(`New stamp \\| \`${newStamp}\``));
-  assert.match(text, /### Added\n- `goldens\/blocks\/b80.golden.json`\n\n### Changed/);
+  assert.match(text, /### Added\n- `goldens\/blocks\/b80.golden.json`\n- `examples\/vscode\/portable-doc.schema.json`\n\n### Changed/);
   assert.match(text, /### Changed\n(- .*\n)*- `spec\/blocks.schema.json`/);
   assert.match(text, /### Removed\n- `goldens\/locales\/nb.golden.json`\n/);
   assert.equal(fs.existsSync(path.join(root, 'goldens/locales/nb.golden.json')), false);
@@ -232,6 +227,28 @@ test('sync refuses a broken Barkpark pack and leaves the repo as it was', () => 
   assert.deepEqual(hashes(root), before);
 });
 
+test('sync refreshes the VS Code schema from the incoming block schema and leaves it alone on repeat', () => {
+  const root = repo();
+  const bp = barkpark({ spec: { $comment: 'source', definitions: { inline: { type: 'string' } }, items: { $ref: '#' } } });
+  const file = path.join(root, VSCODE_SCHEMA);
+  write(file, '{}\n');
+  const body = path.join(tmp, `body-${n++}.md`);
+  const runSync = () => run(root, 'sync-from-barkpark.mjs', bp, '--pr-body', body);
+  const first = runSync();
+  assert.equal(first.code, 0, first.out);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).definitions, {
+    inline: { type: 'string' },
+    block: { items: { $ref: '#/definitions/block' } },
+  });
+  assert.ok(fs.readFileSync(body, 'utf8').includes(`- \`${VSCODE_SCHEMA}\`\n`));
+  const oldTime = new Date('2020-01-01T00:00:00Z');
+  fs.utimesSync(file, oldTime, oldTime);
+  const second = runSync();
+  assert.equal(second.code, 0, second.out);
+  assert.equal(fs.statSync(file).mtimeMs, oldTime.getTime());
+  assert.match(fs.readFileSync(body, 'utf8'), /### Changed\n- none/);
+});
+
 test('sync refuses a Barkpark pack whose reports are stale or short, and leaves the repo as it was', () => {
   const root = repo();
   const bp = barkpark({ tag: 'b' });
@@ -247,12 +264,12 @@ test('sync refuses a Barkpark pack whose reports are stale or short, and leaves 
 });
 
 test('a first sync into an empty repo says none for what did not change', () => {
-  const root = scripted(path.join(tmp, `empty-${n++}`));
+  const root = syncScripts(path.join(tmp, `empty-${n++}`));
   const body = path.join(tmp, `body-${n++}.md`);
   const r = run(root, 'sync-from-barkpark.mjs', barkpark(), '--pr-body', body);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /: stamp none → [0-9a-f]{12}\n$/);
-  assert.match(fs.readFileSync(body, 'utf8'), /### Added\n(- `.+`\n){88}\n### Changed\n- none\n\n### Removed\n- none\n$/);
+  assert.match(fs.readFileSync(body, 'utf8'), /### Added\n(- `.+`\n){89}\n### Changed\n- none\n\n### Removed\n- none\n$/);
   assert.equal(check(root).code, 0);
 });
 
@@ -341,6 +358,7 @@ test('sync-pr opens one PR on main, and pushes and updates it on every run, so t
   assert.match(first.out, /opened https:\/\/example.test\/pull\/7: Sync from Barkpark/);
   assert.match(gh.log(), /^pr create --head sync\/barkpark --base main --title Sync from Barkpark /m);
   const pushed = c.head();
+  assert.equal(c.git('show', `${pushed}:${VSCODE_SCHEMA}`), fs.readFileSync(path.join(c.work, VSCODE_SCHEMA), 'utf8').trim());
 
   const same = workflowRun(c, barkpark({ tag: 'b' }), gh);
   assert.equal(same.code, 0, same.out);
@@ -444,7 +462,7 @@ function prFiles(c) {
 
 test('sync-pr refuses to run, and touches nothing, when its root is not the top of a git repo', () => {
   const c = clone();
-  const nested = scripted(path.join(c.work, 'nested'));
+  const nested = syncScripts(path.join(c.work, 'nested'));
   const inside = node(path.join(nested, 'scripts/sync-pr.mjs'), prFiles(c), ghStub().env);
   assert.equal(inside.code, 1, inside.out);
   assert.match(inside.out, /nested\/ is not the top of a git repo \(git says .*repo-\d+\); nothing done/);

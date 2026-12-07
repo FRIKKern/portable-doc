@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listFiles, sha256 } from './pack.mjs';
 
 export const RENDERERS = [{ renderer: 'ref', compare: 'dom', reference: true }, { renderer: 'text-b', compare: 'text' }];
@@ -7,6 +8,18 @@ export const RENDERERS = [{ renderer: 'ref', compare: 'dom', reference: true }, 
 export function write(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
+}
+
+// The sync runs without npm install, including in the synthetic checkouts.
+export function syncScripts(root) {
+  const scripts = fileURLToPath(new URL('../', import.meta.url));
+  fs.cpSync(scripts, path.join(root, 'scripts'), { recursive: true, filter: (f) => !f.endsWith('.test.mjs') });
+  const cli = path.join(root, 'packages', 'cli');
+  fs.mkdirSync(cli, { recursive: true });
+  for (const file of ['doc-schema.js', 'json.js']) {
+    fs.copyFileSync(new URL(`../../packages/cli/${file}`, import.meta.url), path.join(cli, file));
+  }
+  return root;
 }
 
 export function stamp(packRoot) {

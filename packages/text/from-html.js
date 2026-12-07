@@ -17,7 +17,7 @@ import { levelHeadings, numberAnchors } from './import-tidy.js';
 import { budgetNotice, meterFor } from './import-work.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
-import { safeUrl, str } from './util.js';
+import { linkTitle, safeUrl, str } from './util.js';
 
 // The deepest element kept: past it a tag is dropped and its words stay in the element above,
 // so a doc stays within validate's block and value depths.
@@ -252,10 +252,11 @@ function inlineNode(node, state) {
   if (name === 'a') {
     const href = state.link ? null : safeUrl(node.attrs.get('href'));
     if (href === null) return inline(node.children, state);
+    const title = linkTitle(node.attrs.get('title'));
     state.link = true;
     const children = inline(node.children, state);
     state.link = false;
-    return [{ type: 'link', href, children: children.length ? children : [text(href)] }];
+    return [{ type: 'link', href, ...(title ? { title } : {}), children: children.length ? children : [text(href)] }];
   }
   if (!BLOCK.has(name)) return inline(node.children, state);
   // A block among words (a <p> in a <blockquote>, a list in a link) is apart from its neighbours.
