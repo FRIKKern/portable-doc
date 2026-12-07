@@ -40,10 +40,10 @@ test('a doc with headings, every mark, each link kind, an image, nested and term
       '{{toc/}}',
       '== Setup ==',
       // An address safeUrl refuses is its words alone.
-      'Bring **water**, //cold//, __wet__, --old--, ##rake##, x^^2^^ and H,,2,,O; see [[the trail>>trail]], [[the wiki>>https://example.com/wiki]], [[setup>>||anchor="setup"]] and bad.',
+      'Bring **water**, //cold//, __wet__, --old--, ##rake##, x^^2^^ and H,,2,,O; see [[the trail>>trail]], [[the wiki>>https://example.com/wiki]], [[setup>>||anchor="HSetup"]] and bad.',
       '====== Packing ======',
       '[[image:https://example.com/map.png||alt="The map"]]',
-      '* Food\n*1. bread\n*1* rye\n*1. cheese\n* Tent',
+      '* Food\n*1. bread\n*1*. rye\n*1. cheese\n* Tent',
       '; Cairn\n: A pile of stones\n; Blaze\n: A painted mark',
       '|= Item |= Weight\n| Tent | 2 kg\n| Stove | 1 kg',
       '{{code language="ruby"}}\nputs "{x}"\n\nexit\n{{/code}}',
@@ -106,10 +106,219 @@ test('text holding { } < > and XWiki marks stays text, through the one escape', 
   assert.equal(toXWiki([{ type: 'code', value: 'a {{/code}}\n= b' }]), 'a ~{~{/code~}~}\\\\\n~= b\n');
   // Inline code holding markup is verbatim; image alt text and anchor ids are quoted parameters.
   assert.equal(toXWiki([p(t('a**b', ['code']))]), '{{{a**b}}}\n');
-  assert.equal(toXWiki([{ type: 'image', src: './a b.png', alt: 'say "hi"' }]), '[[image:a%20b.png||alt="say \\"hi\\""]]\n');
+  assert.equal(toXWiki([{ type: 'image', src: './a b.png', alt: 'say "hi"' }]), '[[image:a%20b.png||alt="say ~"hi~""]]\n');
 });
 
 test('the same doc writes the same bytes twice', () => {
   assert.equal(toXWiki(GUIDE), toXWiki(structuredClone(GUIDE)));
   assert.equal(toXWiki([]), '');
+});
+
+test('P2-1: inline code, code blocks, and callouts neutralize {{{/}}}, {{code}}/{{/code}}, and callout closing macros', () => {
+  const inlineTriple = toXWiki([p(t('{{{open', ['code']), t(' '), t('close}}}', ['code']), t(' '), t('{{/warning}}', ['code']))]);
+  assert.ok(!inlineTriple.includes('{{{'), `must not leave raw {{{: ${inlineTriple}`);
+  assert.ok(!inlineTriple.includes('}}}'), `must not leave raw }}}: ${inlineTriple}`);
+  assert.ok(!inlineTriple.includes('{{/warning}}'), `must not leave raw {{/warning}}: ${inlineTriple}`);
+
+  const openCodeInCode = toXWiki([{ type: 'code', value: 'before\n{{code language="js"}}\nafter' }]);
+  assert.ok(!/\{\{\s*code\b/i.test(openCodeInCode), `must not leave raw {{code}} in code block: ${openCodeInCode}`);
+  assert.ok(!openCodeInCode.includes('{{/code}}'));
+
+  for (const [tone, macro] of [['warning', 'warning'], ['info', 'info'], ['danger', 'error'], ['success', 'success']]) {
+    const out = toXWiki([
+      {
+        type: 'callout',
+        tone,
+        content: [t(`inline {{/${macro}}}`, ['code'])],
+        slots: {
+          body: [
+            { type: 'code', value: `inside {{/${macro}}} code` },
+            { type: 'callout', tone, content: [t('nested same tone')] },
+          ],
+        },
+      },
+    ]);
+    const opens = out.match(new RegExp(`\\{\\{${macro}\\}\\}`, 'gi')) ?? [];
+    const closes = out.match(new RegExp(`\\{\\{/${macro}\\}\\}`, 'gi')) ?? [];
+    assert.equal(opens.length, 2, `${tone} callout must have 2 balanced opens: ${out}`);
+    assert.equal(closes.length, 2, `${tone} callout must have 2 balanced closes (none from code/inline): ${out}`);
+    assert.ok(out.includes(`~{~{/${macro}~}~}`), `inline/code closing tag must be escaped: ${out}`);
+    assert.ok(out.endsWith(`{{/${macro}}}\n`));
+    assert.ok(out.includes('nested same tone'));
+  }
+});
+
+test('P2-2: heading text escapes = everywhere while keeping link URLs intact', () => {
+  assert.equal(toXWiki([{ type: 'heading', level: 2, content: [t('Cost = 3')] }]), '== Cost ~= 3 ==\n');
+  assert.equal(toXWiki([{ type: 'heading', level: 1, content: [t('a == b')] }]), '= a ~=~= b =\n');
+  assert.equal(
+    toXWiki([{ type: 'heading', level: 2, content: [t('Cost = 3 '), t('ref', link('https://example.com/?a=1'))] }]),
+    '== Cost ~= 3 [[ref>>https://example.com/?a=1]] ==\n',
+  );
+  const { doc } = fromXWiki(toXWiki([{ type: 'heading', level: 2, content: [t('Cost = 3')] }]));
+  assert.deepEqual(doc.blocks, [{ type: 'heading', level: 2, content: [t('Cost = 3')] }]);
+});
+
+test('P2-3: raw-only line-start escaping preserves leading bold, prevents adjacent plain runs from forming marks, and escapes ((( / )))', () => {
+  assert.equal(toXWiki([p(t('Bold start', ['bold']), t(' and rest'))]), '**Bold start** and rest\n');
+  assert.equal(toXWiki([p(t('line 1\n'), t('Bold line 2', ['bold']))]), 'line 1\n**Bold line 2**\n');
+  assert.equal(toXWiki([p(t('a*'), t('*b*'), t('*c'))]), 'a~*~*b~*~*c\n');
+  assert.equal(toXWiki([p(t('a/'), t('/b'))]), 'a~/~/b\n');
+  assert.equal(toXWiki([p(t('a*'), t('bold', ['bold']))]), 'a~***bold**\n');
+  assert.equal(toXWiki([p(t('(((group)))'))]), '~(~(~(group~)~)~)\n');
+  assert.equal(toXWiki([p(t('(('), t('(split)'), t('))'))]), '~(~(~(split~)~)~)\n');
+});
+
+test('P2-4: normalizes CRLF and bare CR and preserves bold/emphasis across paragraph breaks', () => {
+  assert.equal(toXWiki([p(t('one\r= still prose'))]), 'one\n~= still prose\n');
+  assert.equal(toXWiki([p(t('one\r\n\r\nsecond'))]), 'one\n\nsecond\n');
+  assert.equal(toXWiki([p(t('first\n\nsecond', ['bold']))]), '**first**\n\n**second**\n');
+  assert.equal(toXWiki([p(t('first\r\n\r\nsecond', ['italic']))]), '//first//\n\n//second//\n');
+  assert.equal(toXWiki([p(t('first\n= still bold', ['bold']))]), '**first\n~= still bold**\n');
+});
+
+test('P2-5: escapes >> and ]] in link labels (including code labels), ~ as ~~ in URLs, and " and ]] in image alt', () => {
+  assert.equal(
+    toXWiki([p(t('a >> b ]] c', link('https://example.com/~alice')))]),
+    '[[a ~>~> b ~]~] c>>https://example.com/~~alice]]\n',
+  );
+  assert.equal(
+    toXWiki([p(t('a >> b', ['code', ...link('https://example.com/~bob')]))]),
+    '[[##a ~>~> b##>>https://example.com/~~bob]]\n',
+  );
+  assert.equal(
+    toXWiki([p({ type: 'link', href: 'https://example.com/~carol', children: [{ type: 'code', value: 'x]]y' }] })]),
+    '[[##x~]~]y##>>https://example.com/~~carol]]\n',
+  );
+  assert.equal(
+    toXWiki([{ type: 'image', src: 'https://example.com/~dan/pic.png', alt: 'say "hi" ]] now' }]),
+    '[[image:https://example.com/~~dan/pic.png||alt="say ~"hi~" ~]~] now"]]\n',
+  );
+});
+
+test('P2-6: emits {{id name="..."/}} for explicit ids and resolves same-page #anchor links consistently including hard-break headings', () => {
+  const doc = [
+    { type: 'heading', level: 2, id: 'custom-setup', content: [t('Setup')] },
+    { type: 'heading', level: 2, content: [t('Getting Started')] },
+    { type: 'heading', level: 2, content: [t('Line one'), { type: 'hardBreak' }, t('Line two')] },
+    { type: 'heading', level: 2, content: [t('Notes')] },
+    { type: 'heading', level: 2, content: [t('Notes')] },
+    p(
+      t('a', link('#custom-setup')),
+      t(' '),
+      t('b', link('#getting-started')),
+      t(' '),
+      t('c', link('#line-one-line-two')),
+      t(' '),
+      t('d', link('#line-oneline-two')),
+      t(' '),
+      t('e', link('#notes')),
+      t(' '),
+      t('f', link('#notes-2')),
+    ),
+  ];
+  const out = toXWiki(doc);
+  assert.ok(out.includes('{{id name="custom-setup"/}}\n== Setup =='));
+  assert.ok(out.includes('[[a>>||anchor="custom-setup"]]'));
+  assert.ok(out.includes('[[b>>||anchor="HGettingStarted"]]'));
+  assert.ok(out.includes('== Line one\\\\Line two =='));
+  assert.ok(out.includes('[[c>>||anchor="HLineoneLinetwo"]]'));
+  assert.ok(out.includes('[[d>>||anchor="HLineoneLinetwo"]]'));
+  assert.ok(out.includes('[[e>>||anchor="HNotes"]]'));
+  assert.ok(out.includes('[[f>>||anchor="HNotes-1"]]'));
+});
+
+test('P2-7: mixed nested list markers follow XWiki 2.1 (1*. and *1.) and code children preserve blank lines', () => {
+  const mixed = {
+    type: 'list',
+    ordered: true,
+    items: [
+      {
+        content: [t('Ordered')],
+        children: [{ type: 'list', items: [[t('Bullet inside ordered')]] }],
+      },
+      [t('Second')],
+    ],
+  };
+  assert.equal(toXWiki([mixed]), '1. Ordered\n1*. Bullet inside ordered\n1. Second\n');
+
+  const withCode = {
+    type: 'list',
+    ordered: true,
+    items: [
+      {
+        content: [t('Run')],
+        children: [{ type: 'code', lang: 'js', value: 'const a = 1;\n\n  const b = 2;' }],
+      },
+      [t('Done')],
+    ],
+  };
+  const out = toXWiki([withCode]);
+  assert.ok(out.includes('{{code language="js"}}\nconst a = 1;\n\n  const b = 2;\n{{/code}}'), out);
+  assert.ok(out.includes('1. Done'), out);
+});
+
+test('P2-8: section and steps render child headings and callouts as proper XWiki blocks', () => {
+  const sec = {
+    type: 'section',
+    title: 'Part one',
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Details')] },
+      { type: 'callout', tone: 'warning', title: 'Careful', content: [t('Hot surface')] },
+    ],
+  };
+  assert.equal(
+    toXWiki([sec]),
+    '**Part one**\n\n== Details ==\n\n{{warning}}\n**Warning — Careful**\n\nHot surface\n{{/warning}}\n',
+  );
+
+  const st = {
+    type: 'steps',
+    steps: [
+      {
+        title: 'Prepare',
+        blocks: [
+          { type: 'heading', level: 3, content: [t('Check gear')] },
+          { type: 'callout', tone: 'warning', content: [t('Mind the edge')] },
+        ],
+      },
+      { title: 'Go' },
+    ],
+  };
+  const stOut = toXWiki([st]);
+  assert.ok(stOut.includes('=== Check gear ==='), stOut);
+  assert.ok(stOut.includes('{{warning}}\n**Warning**\n\nMind the edge\n{{/warning}}'), stOut);
+  assert.ok(stOut.includes('1. **Go**'), stOut);
+});
+
+test('P2-9: MAX_DEPTH is enforced across definition lists, image figures, and nested sections without restarting depth', () => {
+  // Wrap a leaf block in `n` nested expandables (depths 0..n-1); leaf sits at depth n.
+  const wrapInExpandables = (leaf, n) => {
+    let cur = leaf;
+    for (let i = 0; i < n; i++) cur = { type: 'expandable', summary: '', blocks: [cur] };
+    return cur;
+  };
+  // Definition list at depth 99 -> its paragraph child is at depth 100 (MAX_DEPTH).
+  const defAtLimit = wrapInExpandables(
+    { type: 'list', items: [{ content: [t('Term', ['bold'])], children: [p(t('Hidden definition'))] }] },
+    99,
+  );
+  const defOut = toXWiki([defAtLimit]);
+  assert.ok(defOut.includes('Nested too deep to show'), defOut);
+  assert.ok(!defOut.includes('Hidden definition'), defOut);
+
+  // Image figure at depth 99 -> its image child is at depth 100 (MAX_DEPTH).
+  const figAtLimit = wrapInExpandables(
+    { type: 'figure', child: { type: 'image', src: 'https://example.com/deep.png', alt: 'Deep' }, caption: 'Cap' },
+    99,
+  );
+  const figOut = toXWiki([figAtLimit]);
+  assert.ok(figOut.includes('Nested too deep to show'), figOut);
+  assert.ok(!figOut.includes('deep.png'), figOut);
+
+  // Section at depth 99 -> its child paragraph is at depth 100 (MAX_DEPTH) and must not restart depth.
+  const secAtLimit = wrapInExpandables({ type: 'section', blocks: [p(t('Too deep text'))] }, 99);
+  const secOut = toXWiki([secAtLimit]);
+  assert.ok(secOut.includes('Nested too deep to show'), secOut);
+  assert.ok(!secOut.includes('Too deep text'), secOut);
 });

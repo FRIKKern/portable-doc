@@ -28,7 +28,14 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^[ \t]*(={1,6})(?!=)/;
-const ITEM = /^[ \t]*([*1]*)(\*|1\.)[ \t]+/;
+const ITEM = /^[ \t]*([*1]+)(\.?)[ \t]+/;
+function itemOf(l) {
+  const m = ITEM.exec(l);
+  if (!m) return null;
+  const hasOne = m[1].includes('1');
+  if (hasOne ? m[2] !== '.' : m[2] !== '') return null;
+  return { length: m[0].length, level: Math.min(MOST_LISTS, m[1].length), ordered: m[1].endsWith('1') };
+}
 const ROW = /^[ \t]*\|/;
 const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const QUOTE = /^>+[ \t]?/;
@@ -290,7 +297,7 @@ export function fromXWiki(xwiki, limits) {
       const m = depth < MOST_MACROS && MACRO.exec(l);
       return m && !m[2].endsWith('/') ? m : null;
     };
-    const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || ITEM.test(l) || QUOTE.test(l) || MACRO.test(l);
+    const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || itemOf(l) !== null || QUOTE.test(l) || MACRO.test(l);
 
     for (let k = 0; k < lines.length;) {
       line = base + k + 1;
@@ -355,13 +362,12 @@ export function fromXWiki(xwiki, limits) {
         for (; k < lines.length && pay(k) && QUOTE.test(lines[k]); k++) said.push(lines[k].replace(QUOTE, ''));
         const content = flat(inline(said.join('\n')));
         if (content.length) out.push({ type: 'blockquote', content });
-      } else if (ITEM.test(l)) {
+      } else if (itemOf(l)) {
         const lists = [];
         const stack = [];
         const items = [];
-        for (; k < lines.length && pay(k) && (m = ITEM.exec(lines[k])); k++) {
-          const level = Math.min(MOST_LISTS, m[1].length + 1);
-          const ordered = m[2] === '1.';
+        for (; k < lines.length && pay(k) && (m = itemOf(lines[k])); k++) {
+          const { level, ordered } = m;
           while (stack.length && stack.at(-1).level > level) stack.pop();
           let last = stack.at(-1);
           if (!last || last.level < level || last.list.ordered !== ordered) {
@@ -377,7 +383,7 @@ export function fromXWiki(xwiki, limits) {
           }
           const item = [];
           last.list.items.push(item);
-          items.push({ item, words: lines[k].slice(m[0].length) });
+          items.push({ item, words: lines[k].slice(m.length) });
         }
         for (const { item, words } of items) for (const n of flat(inline(words))) item.push(n);
         for (const list of lists) out.push(list);
