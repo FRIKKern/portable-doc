@@ -13,7 +13,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
 import { BARKPARK_PACK, BARKPARK_REPO, hashes } from './lib/pack.mjs';
-import { editor, pack, write } from './lib/synthetic.mjs';
+import { editor, pack, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.dirname(scripts);
@@ -110,8 +110,7 @@ fs.writeFileSync(path.join(tmp, 'gitconfig'), '');
 const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CEILING_DIRECTORIES: path.dirname(tmp), GIT_TERMINAL_PROMPT: '0' };
 
 test("the sync's own SOURCE.json passes", () => {
-  const root = pack(path.join(tmp, 'repo'));
-  fs.cpSync(scripts, path.join(root, 'scripts'), { recursive: true, filter: (f) => !f.endsWith('.test.mjs') });
+  const root = pack(syncScripts(path.join(tmp, 'repo')));
   editor(path.join(root, EDITOR_DIR));
   write(path.join(root, 'SOURCE.json'), JSON.stringify({ repo: BARKPARK_REPO, commit: 'a'.repeat(40), path: BARKPARK_PACK, files: hashes(root), editor: { path: BARKPARK_EDITOR, files: editorHashes(root) } }));
   const bp = path.join(tmp, 'barkpark');
