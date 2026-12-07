@@ -72,14 +72,13 @@ const idOf = (file) => [...ids].filter((id) => file.startsWith(`${id}.`) || file
 const REDACT_SHAPED = new Set(['github-token', 'aws-key', 'api-key', 'jwt']);
 // Boundary-strict placeholder scanner: valid tokens are @@name@@ (names in PLANTED), with a single trailing @ allowed
 // only as a URL/DSN credential-to-host separator (validated via WHATWG URL parsing, or bare user:@@name@@@host DSN)
-// anchored to the enclosing token, and a single leading @ only inside a URL password holding @
-// (scheme://user:pass@@@name@@@host). Any residual @@ after stripping valid tokens (@@client@secret@@, @@@password@@,
-// @@password@@@x, @@client_secret@@, stray @@) fails loudly.
+// anchored to the enclosing token, and a single leading @ only inside URL userinfo holding @
+// (scheme://[user[:pass]]@@@name@@@host). Any residual @@ after stripping valid tokens (@@client@secret@@,
+// @@@password@@, @@password@@@x, @@client_secret@@, stray @@) fails loudly.
 const TOKEN_BOUNDARY_RE = /[\s"'`<>]/;
 const LEADING_ASSIGNMENT_RE = /^(?:(?:--?)?[A-Za-z0-9_.-]+=){1,2}/;
 const GOPROXY_ASSIGN_RE = /(?:^|=)GOPROXY=$/;
 const BARE_DSN_PREFIX_RE = /^[A-Za-z0-9._-]+:$/;
-const URL_PASS_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:[\]]+:[^\s/"'`?#@[\]]+$/i;
 const URL_PASS_SLASH_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\/[^\s/"'`?#@:[\]]+:\d*[^\d\s/"'`?#@[\]][^\s/"'`?#@[\]]*\/$/i;
 const PLACEHOLDER_TOKEN_RE = /(@*)(@@([a-z-]+)@@)(@*)/g;
 function isValidUrlOrDsnPlaceholder(raw, full, lead, trail, offset) {
@@ -121,23 +120,20 @@ function isValidUrlOrDsnPlaceholder(raw, full, lead, trail, offset) {
   }
   let segPrefix = segment.slice(0, relOff);
   const segSuffix = segment.slice(relOff + full.length);
-  if (lead === '@') {
-    if (!URL_PASS_PREFIX_RE.test(segPrefix)) return false;
-  } else if (URL_PASS_SLASH_PREFIX_RE.test(segPrefix)) {
+  if (/[[\]]/.test(segPrefix)) return false;
+  if (URL_PASS_SLASH_PREFIX_RE.test(segPrefix)) {
     segPrefix = `${segPrefix.slice(0, -1)}%2F`;
   }
   let marker = '__PD_MARKER__';
   while (segment.includes(marker)) marker = `${marker}_`;
+  const want = `${lead === '@' ? '%40' : ''}${marker}`;
   let u;
   try {
-    u = new URL(`${segPrefix}${lead === '@' ? '%40' : ''}${marker}@${segSuffix}`);
+    u = new URL(`${segPrefix}${want}@${segSuffix}`);
   } catch {
     return false;
   }
-  if (u.hostname === '') return false;
-  return lead === '@'
-    ? u.password.endsWith(`%40${marker}`)
-    : u.password.endsWith(marker) || (u.password === '' && u.username.endsWith(marker));
+  return u.hostname !== '' && (u.password.endsWith(want) || (u.password === '' && u.username.endsWith(want)));
 }
 function scanPlaceholders(raw) {
   const markers = [];
@@ -324,6 +320,10 @@ test('scanPlaceholders accepts URL/DSN credential separators and rejects malform
   for (const [sample, expected] of [
     ['https://u:@@password@@@[::1]/', ['password']],
     ['https://u:p@@@password@@@[::1]/', ['password']],
+    ['https://u:@@@password@@@[::1]/', ['password']],
+    ['https://:@@@password@@@[::1]/', ['password']],
+    ['https://@@@password@@@[::1]/', ['password']],
+    ['https://u:pa/@@@password@@@[::1]/', ['password']],
     ['postgres://app:pa/@@npm-token@@@db.example.com:5432/app', ['npm-token']],
     ['https://u:pa/@@session-id@@@mirror.example.com/x?token=@@cookie@@', ['cookie', 'session-id']],
     ['postgres://app:p@@@basic-auth@@@db.example.com:5432/app', ['basic-auth']],
@@ -343,21 +343,29 @@ test('scanPlaceholders accepts URL/DSN credential separators and rejects malform
   }
   for (const bad of [
     'https://[::1]:8080/@@password@@@x',
+    'https://[::1]:8080/@@@password@@@x',
     'https://[::1]/@@password@@@x',
+    'https://[::1]:@@password@@@x',
     'https://[::1]:p@@@password@@@x',
     'https://u:@@password@@@[:::]/',
+    'https://u:p@@@password@@@[:::]/',
     'https://u:@@password@@@[::1]x/',
     'https://u:@@password@@@[::1]:99999/',
     'https://u:@@password@@@[bad',
     'https://u:@@password@@@[bad]/',
     'https://u:@@password@@@',
+    'https://u:@@@password@@',
+    'https://example.com:8080/@@@password@@@x',
     'https://example.com/,https://u:@@password@@@x',
+    'https://example.com/,https://u:p@@@password@@@x',
     'https://example.com/|https://u:@@password@@@x',
     'https://example.com/https://u:@@password@@@x',
     'https://example.com/https://u:p@@@password@@@x',
     'https://example.com/?u=https://u:@@password@@@x',
     'https://example.com#https://u:@@password@@@x',
     'https://u:__PD_MARKER__@host/@@password@@@x',
+    '@@@password@@@x',
+    'u:@@@password@@@x',
     '"value": "https://example.com:8080/@@password@@@x"',
     '"value": "https://example.com:/@@password@@@x"',
     '"value": "https://example.com/@@password@@@x"',
