@@ -475,3 +475,30 @@ test('Word import: gridBefore and gridAfter above 64 are preserved when they fit
   assert.equal(wideAfterRt.rows[0].length, 66);
   assert.deepEqual(wideAfterRt, wideAfter.blocks[0]);
 });
+
+test('Word import: tables exceeding the column or expanded cell budget fail with a clear import error before padding', () => {
+  // Huge tblGrid + large gridBefore exceeds the 1,000-column budget.
+  const tooWideBefore = read([
+    grid(1002),
+    `<w:tr><w:trPr><w:gridBefore w:val="1000"/></w:trPr>${tc('X')}</w:tr>`,
+  ]);
+  assert.equal(tooWideBefore.doc, undefined);
+  assert.match(tooWideBefore.error, /table is too wide/);
+
+  // Huge tblGrid + large gridAfter exceeds the 1,000-column budget.
+  const tooWideAfter = read([
+    grid(1002),
+    `<w:tr><w:trPr><w:gridAfter w:val="1000"/></w:trPr>${tc('X')}</w:tr>`,
+  ]);
+  assert.equal(tooWideAfter.doc, undefined);
+  assert.match(tooWideAfter.error, /table is too wide/);
+
+  // Moderate 500-column grid across 251 rows (125,500 expanded cells) exceeds the 100,000-cell budget before padding.
+  const tooManyCells = read([
+    grid(500),
+    `<w:tr><w:trPr><w:gridBefore w:val="499"/></w:trPr>${tc('Wide')}</w:tr>`,
+    ...Array.from({ length: 250 }, () => tr([tc('x')])),
+  ]);
+  assert.equal(tooManyCells.doc, undefined);
+  assert.match(tooManyCells.error, /table has too many cells/);
+});
