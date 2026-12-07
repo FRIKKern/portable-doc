@@ -50,6 +50,19 @@ test('nesting pairs by depth, and a tag never closed in its run keeps the text',
   assert.deepEqual(content('a <script><b></script> b</b> z'), [t('a  b z')]);
 });
 
+test('nested links in inline HTML drop the inner link href and title, keeping only the outer link', () => {
+  const outer = { type: 'link', href: '/outer', title: 'Outer', children: [t('word')] };
+  assert.deepEqual(content('<a href="/outer" title="Outer"><a href="/inner" title="Inner">word</a></a>'), [outer]);
+  assert.deepEqual(content('<a href="/outer" title="Outer"><b><a href="/inner" title="Inner">word</a></b></a>'), [
+    { type: 'link', href: '/outer', title: 'Outer', children: [{ type: 'strong', children: [t('word')] }] },
+  ]);
+  assert.deepEqual(content('<a href="/outer" title="Outer">[word](/inner "Inner")</a>'), [outer]);
+  assert.deepEqual(content('[<a href="/inner" title="Inner">word</a>](/outer "Outer")'), [outer]);
+  assert.deepEqual(content('<a href="javascript:alert(1)" title="Bad"><a href="/inner" title="Good">word</a></a>'), [
+    { type: 'link', href: '/inner', title: 'Good', children: [t('word')] },
+  ]);
+});
+
 test('in a table cell and a heading too; an HTML block is still its visible text', () => {
   const [table] = read('| a |\n| - |\n| <b>x</b> |');
   assert.ok(JSON.stringify(table).includes('{"type":"strong","children":[{"type":"text","value":"x"}]}'), JSON.stringify(table));

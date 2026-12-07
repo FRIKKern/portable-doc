@@ -125,6 +125,44 @@ test('link titles survive HTML export and reimport with special characters escap
   assert.deepEqual(read(exported), blocks);
 });
 
+test('nested links in HTML prose and table cells keep only the outer link and drop the inner href and title', () => {
+  const prose = read('<p><a href="/outer" title="Outer"><a href="/inner" title="Inner">word</a></a></p>');
+  assert.deepEqual(prose, [{ type: 'paragraph', content: [{ type: 'link', href: '/outer', title: 'Outer', children: [t('word')] }] }]);
+  assert.equal(JSON.stringify(prose).includes('/inner'), false);
+  assert.equal(JSON.stringify(prose).includes('Inner'), false);
+
+  const table = read('<table><tr><td><a href="/outer" title="Outer"><a href="/inner" title="Inner">word</a></a></td><td><a href="/outer" title="Outer"><b><a href="/inner" title="Inner">bold</a></b></a></td></tr></table>');
+  assert.deepEqual(table, [
+    {
+      type: 'table',
+      rows: [[
+        [{ type: 'link', href: '/outer', title: 'Outer', children: [t('word')] }],
+        [{ type: 'link', href: '/outer', title: 'Outer', children: [{ type: 'strong', children: [t('bold')] }] }],
+      ]],
+    },
+  ]);
+  assert.equal(JSON.stringify(table).includes('/inner'), false);
+  assert.equal(JSON.stringify(table).includes('Inner'), false);
+
+  // An unsafe outer href drops the outer link, so a safe inner link still survives.
+  const unsafeOuter = read('<table><tr><td><a href="javascript:alert(1)" title="Bad"><a href="/inner" title="Good">word</a></a></td></tr></table>');
+  assert.deepEqual(unsafeOuter, [
+    { type: 'table', rows: [[[{ type: 'link', href: '/inner', title: 'Good', children: [t('word')] }]]] },
+  ]);
+
+  // HTML export and reimport keep the single outer link and its title in both prose and table cells.
+  const exportedProse = renderPortableDocument(prose);
+  assert.equal(exportedProse, '<p><a href="/outer" title="Outer">word</a></p>');
+  assert.deepEqual(read(exportedProse), prose);
+
+  const plainTable = read('<table><tr><td><a href="/outer" title="Outer"><a href="/inner" title="Inner">word</a></a></td></tr></table>');
+  const exportedTable = renderPortableDocument(plainTable);
+  assert.equal(exportedTable.includes('title="Inner"'), false);
+  assert.equal(exportedTable.includes('href="/inner"'), false);
+  assert.equal(exportedTable.includes('href="/outer" title="Outer"'), true);
+  assert.deepEqual(read(exportedTable), plainTable);
+});
+
 test('image title attributes remain ignored on standalone and inline images', () => {
   assert.deepEqual(read('<img src="https://example.com/a.png" alt="Chart" title="Tooltip">'), [
     { type: 'image', src: 'https://example.com/a.png', alt: 'Chart' },

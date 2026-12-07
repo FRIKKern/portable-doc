@@ -520,12 +520,12 @@ function link(href, children, rawTitle = undefined) {
 // in the source (its address, or its label). It keeps its shape while its children stay within
 // MAX_VALUE_DEPTH; past that it is its plain text, and every word is kept. `level` is the level of
 // the list the node goes into.
-function inlineNode(node, level, past) {
+function inlineNode(node, level, past, inLink) {
   if ((node.children.length || ['link', 'image', 'wikilink'].includes(node.type)) && level + 3 > MAX_VALUE_DEPTH) {
     if (past) past.past = true;
     return [text(flattenText([node]))];
   }
-  const inner = () => inline(node.children, level + 2, past);
+  const inner = (linked = inLink) => inline(node.children, level + 2, past, linked);
   const wrap = (type) => {
     const children = inner();
     return children.length ? [{ type, children }] : [];
@@ -544,19 +544,27 @@ function inlineNode(node, level, past) {
     }
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
-    case 'link': return link(attr(node, 'href'), inner(), attr(node, 'title'));
+    case 'link': {
+      const url = inLink ? null : safeUrl(attr(node, 'href'));
+      if (url === null) return inner();
+      return link(url, inner(true), attr(node, 'title'));
+    }
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
       const e = node.tok.meta.embed;
-      if (e && e.kind !== 'note') return link(srcOfEmbed(e), [text(str(node.tok.content))]);
+      if (e && e.kind !== 'note') {
+        const label = [text(str(node.tok.content))];
+        return inLink ? label : link(srcOfEmbed(e), label);
+      }
       return [{ type: 'wikilink', target: node.tok.meta.target, ...(e ? { embed: true } : {}), children: [text(str(node.tok.content))] }];
     }
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.
       const label = imageAlt(node) || imageSrc(node);
-      return link(attr(node, 'src'), label ? [text(label)] : []);
+      const labelNodes = label ? [text(label)] : [];
+      return inLink ? labelNodes : link(attr(node, 'src'), labelNodes);
     }
     // An inline tag not paired (inline-html.js) is dropped, but a <br> is a hard break; the text
     // around it is a token of its own.
@@ -570,7 +578,7 @@ function inlineNode(node, level, past) {
  * list at value level `level` of the doc object ({ blocks }). Marks kept as text past
  * MAX_VALUE_DEPTH set `past.past`, when `past` is given.
  */
-export function inline(nodes, level, past = undefined) {
+export function inline(nodes, level, past = undefined, inLink = false) {
   const out = [];
   let skipping = null;
   let gap = false; // a block tag (isGap) since the last node
@@ -585,7 +593,7 @@ export function inline(nodes, level, past = undefined) {
       continue;
     }
     if (skipping) continue;
-    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) {
+    for (const node of n.type === 'inline' ? inline(n.children, level, past, inLink) : inlineNode(n, level, past, inLink)) {
       if (node.type === 'text' && node.value === '') continue;
       if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
       gap = false;
