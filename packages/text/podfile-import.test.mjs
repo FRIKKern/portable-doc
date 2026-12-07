@@ -1352,3 +1352,145 @@ test('backslash-escaped whitespace before // in raw double-quoted Ruby strings h
   assert.deepEqual(items, lines.map((line) =>
     line.replace('bot:p@#{part}S3CRET', '(hidden)#{part}').replace('bot:p@S3CRET', '(hidden)')));
 });
+
+test('SCHEME_SEP and PATH_SUFFIX stay strictly linear on 80k-char ReDoS payloads', () => {
+  const cases = [
+    `source '${'\\t'.repeat(80_000)}x'`,
+    `puts "${'\\t'.repeat(80_000)}x@h"`,
+    `puts "#{a /b}x/im?${' '.repeat(80_000)}}"`,
+    `source '${'\\x09'.repeat(80_000)}x'`,
+    `puts "${'\\u0009'.repeat(80_000)}x@h"`,
+    `puts "${'\\u{9}'.repeat(80_000)}x@h"`,
+    `puts "${'\\011'.repeat(80_000)}x@h"`,
+    `puts "see ssh://u:${'\\'.repeat(80_000)}@h"`,
+  ];
+  for (const input of cases) {
+    const { doc } = underBudget(200, () => fromPodfile(input, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+  }
+});
+
+test('innerStack rollback clears nested specStack entries and dead confirmedSlashes', () => {
+  const lines = [
+    `puts "#{grep /'a}/}", (foo /"#{bar /x}a/im.foo"), MY_KEY = 'S3CRET'`,
+    `puts "#{grep /'a}/}", (foo /"#{bar /x}a/im.foo"); MY_KEY = 'S3CRET'`,
+    `puts "#{grep /'a}/}", (foo /"x[https://u:]#{bar /x}S3CRET@example.invalid/im + 1")`,
+    `puts "#{grep /'a}/}", foo /"#{bar /x}a/im.foo", MY_KEY = 'S3CRET'`,
+    `puts "#{grep /'a}/}", foo /)"#{bar /x}a/im.foo", MY_KEY = 'S3CRET'`,
+    `puts("#{grep /'a}/}", (foo /"#{bar /x}a/im.foo"), MY_KEY = 'S3CRET')`,
+    `puts "#{grep /'a}/}" + (foo /"#{bar /x}a/im.foo"); MY_KEY = 'S3CRET'`,
+    `puts "#{grep /'a}/}" + (foo /"x[https://u:]#{bar /x}S3CRET@example.invalid/im + 1")`,
+    `(foo /"#{bar /x}a/im.foo"); MY_KEY = 'S3CRET'`,
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  const items = doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value);
+  for (const item of items) assert.equal(item.includes('S3CRET'), false, item);
+});
+
+test('inAuthority check skips balanced secondary interpolations before @', () => {
+  const lines = [
+    'puts "https://bot:#{a /b}S3CRET#{x}@example.invalid/im + 1"; puts "}"',
+    'puts "see https://bot:#{a /b}S3CRET#{x}@example.invalid/im + 1"; puts "}"',
+    'puts %Q{https://bot:#{a /b}S3CRET#{x}@example.invalid/im + 1}; puts %q{}}',
+    'puts `https://bot:#{a /b}S3CRET#{x}@example.invalid/im + 1`; puts `}`',
+    'puts "https://bot:#{a /b}S3CRET#{x ? 1 : 2}@example.invalid/im + 1"; puts "}"',
+    'puts "https://bot:#{a /b}S3CRET#{x + 1}@example.invalid/im + 1"; puts "}"',
+    'puts "see https://bot:#{a /b}S3CRET#{x + 1}@example.invalid/im + 1"; puts "}"',
+    'puts "https://bot:#{a /b}S3CRET#{x || "}"}@example.invalid/im + 1"; puts "}"',
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  const items = doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value);
+  for (const item of items) assert.equal(item.includes('S3CRET'), false, item);
+});
+
+test('groupDrop and frameDrop memoization isolate expression stringClose and inAuthority', () => {
+  const lines = [
+    `(foo /"#{ "#{real /'x}/}"; grep /}a/im.foo"); puts "}"; MY_KEY = 'S3CRET'`,
+    `"#{"#{(foo /"#{ "#{real /'x}/}"; grep /}a/im.foo")}"}"; MY_KEY = 'S3CRET'`,
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  const items = doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value);
+  for (const item of items) assert.equal(item.includes('S3CRET'), false, item);
+});
+
+test('root-level multiline Ruby calls memoize in O(W) and preserve post_install hooks and secrets', () => {
+  const hookLines = [
+    `${'foo("#{a /b}x/im}a") + '.repeat(50)}grep /'#${'a'.repeat(70)}/, MY_KEY = 'S3CRET') do |x|`,
+    `${'%Q{#{a /b}/im} + %Q{}}, '.repeat(50)}grep /'#${'a'.repeat(70)}/, MY_KEY = 'S3CRET') do |x|`,
+  ];
+  for (const closing of hookLines) {
+    const podfile = [
+      'post_install do |i|',
+      '  items.grep(',
+      `    ${closing}`,
+      '    puts x',
+      '  end',
+      "  pod 'HookOnly'",
+      'end',
+      "pod 'Outside'",
+    ].join('\n');
+    const { doc } = underBudget(500, () => fromPodfile(podfile, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.equal(JSON.stringify(doc).includes('S3CRET'), false);
+    const tables = doc.blocks.filter((b) => b.type === 'table');
+    assert.equal(tables.length, 1);
+    assert.deepEqual(tables[0].rows.map((row) => words(row[0])), ['`Outside`']);
+    assert.equal(doc.blocks.find((b) => b.type === 'code').value.includes("pod 'HookOnly'"), true);
+  }
+
+  // Stress tests: D=2000 nested groups, W=1000 root-level multiline repetitions, and combined D=2000 W=1000 stay under 500 ms.
+  const deepInput = 'a = b = 1; h = ' + '{ a: '.repeat(2_000) + 'p: %Q{#{a /b}/im}' + ' }'.repeat(2_000) + "; MY_KEY = 'S3CRET'";
+  const wideInput = '    ' + 'foo("#{a /b}x/im}a") + '.repeat(1_000) + `grep /'#${'a'.repeat(70)}/, MY_KEY = 'S3CRET')`;
+  const combinedInput = 'a = b = 1; h = ' + '{ a: '.repeat(2_000) + '{ ' + 'p: %Q{#{a /b}/im}, '.repeat(1_000) + '}' + ' }'.repeat(2_000) + "; grep /'#name/; MY_KEY = 'S3CRET'";
+  for (const stress of [deepInput, wideInput, combinedInput]) {
+    const res = underBudget(500, () => fromPodfile(stress, { budget: 2_000_000 }));
+    assert.ok(validate(res.doc).ok);
+    assert.equal(JSON.stringify(res.doc).includes('S3CRET'), false);
+  }
+});
+
+test('bounded-probe regex flag truncation never poisons frameDrop cache', () => {
+  const deep = '"#{'.repeat(4) + '1' + '}"'.repeat(4) + '; ';
+  const exhaust = 'a /['.repeat(25) + ' '.repeat(500) + ']/z; ';
+  const payload = `foo /"#{ bar /'#{ y = /#{1}${'a'.repeat(39)}/in /1 }/ }"; MY_KEY = 'S3CRET'`;
+  const { doc } = fromPodfile(deep + exhaust + payload, { budget: 2_000_000 });
+  assert.ok(validate(doc).ok);
+  assert.equal(JSON.stringify(doc).includes('S3CRET'), false);
+});
+
+test('Ruby double-quoted C0/whitespace escapes and non-HTTP TEXT_URL userinfo redact secrets cleanly', () => {
+  const lines = [
+    String.raw`source "https:\x09//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\u0009//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\u{9}//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\011//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\v//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\f//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\s//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`source "https:\0//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\x09//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\x20//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\u0009//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\u0020//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\u{9}//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\u{0009 20}//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\011//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\040//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\0//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\v//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\f//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "https:\s//bot:p@S3CRET@example.invalid/specs"`,
+    String.raw`puts "see ssh://user:S3CRET\t\\\\q@example.invalid/specs"`,
+    String.raw`puts "see ssh://user:p@S3CRET\t\\q@example.invalid/specs"`,
+    'puts "see ssh://user:S3CRET\t\\\\\\\\q@example.invalid/specs"',
+    'puts "see ssh://user:p@S3CRET\t\\\\q@example.invalid/specs"',
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.equal(JSON.stringify(doc).includes('S3CRET'), false, JSON.stringify(doc));
+  // Sources with C0/whitespace escapes must not become clickable links.
+  assert.equal(JSON.stringify(doc).includes('"type":"link"'), false);
+});
