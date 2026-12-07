@@ -574,7 +574,6 @@ test('DOCX round-trip preserves code stored as inline arrays without trailing ne
     { type: 'code', value: 'echo hello' },
     { type: 'code', value: '  ' },
     { type: 'code', value: '  ' },
-    { type: 'code', value: 'echo legacy' },
     { type: 'code', value: 'echo fallback' },
     { type: 'code', value: 'a\nb' },
     { type: 'code', value: 'const x = 1;' },
@@ -882,5 +881,95 @@ test('P2-5: monospace listings preserve leading and trailing whitespace-only lin
   assert.deepEqual(readValid(word(spacers, styles)).doc.blocks, [
     { type: 'paragraph', content: [text('Before.')] },
     { type: 'paragraph', content: [text('After.')] },
+  ]);
+});
+
+test('P2-1 (re-review): direct marks on legacy inline code, wikilink, and wrapper nodes are preserved in DOCX paragraphs', () => {
+  const input = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'code', children: 'echo code', marks: ['bold'] }] },
+      { type: 'paragraph', content: [{ type: 'wikilink', target: 'Target', children: { type: 'text', value: 'wiki label' }, marks: ['italic'] }] },
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'wikilink',
+            target: 'Target',
+            children: { type: 'text', value: 'styled link' },
+            marks: ['italic', 'strike', 'code', { type: 'link', href: 'https://example.com/wiki' }],
+          },
+        ],
+      },
+      { type: 'paragraph', content: [{ type: 'strong', marks: ['italic'], children: { type: 'text', value: 'both' } }] },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'echo code' }] }] },
+    { type: 'paragraph', content: [{ type: 'em', children: [text('wiki label')] }] },
+    {
+      type: 'paragraph',
+      content: [
+        {
+          type: 'link',
+          href: 'https://example.com/wiki',
+          children: [{ type: 'em', children: [{ type: 'strikethrough', children: [{ type: 'code', value: 'styled link' }] }] }],
+        },
+      ],
+    },
+    { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'em', children: [text('both')] }] }] },
+  ]);
+});
+
+test('P2-2/P2-3 (re-review): selected non-empty array or object code field returns immediately without falling through to lower-priority aliases', () => {
+  const input = {
+    blocks: [
+      { type: 'code', value: [{ type: 'text', value: '' }], code: 'obsolete' },
+      { type: 'code', value: [{ type: 'text', value: '' }], children: 0 },
+      { type: 'code', lang: 'python', value: [{ type: 'text', value: '' }], code: 'obsolete' },
+      { type: 'code', lang: 'bash', value: [{ type: 'text', value: '' }], children: 0 },
+      { type: 'code', code: [{ type: 'text', value: '' }], text: 'obsolete', children: 'obsolete' },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  assert.deepEqual(readValid(toDocx(input).data).doc.blocks, [
+    { type: 'code', lang: 'python', value: '' },
+    { type: 'code', lang: 'bash', value: '' },
+  ]);
+});
+
+test('P2-5 (re-review): blank Consolas paragraph after styled Code Python preserves leading line for immediately following Consolas listing', () => {
+  const styles = styleDef('CodePython', 'Code Python') + styleDef('CodeBash', 'Code Bash');
+  const body =
+    styled('CodePython', r('a')) +
+    p(r('  ', font('Consolas'))) +
+    p(r('x', font('Consolas'))) +
+    p(r('   ', font('Consolas')));
+  assert.deepEqual(readValid(word(body, styles)).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'a' },
+    { type: 'code', value: '  \nx\n   ' },
+  ]);
+
+  // Same before trailing prose.
+  assert.deepEqual(readValid(word(body + p(r('After.')), styles)).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'a' },
+    { type: 'code', value: '  \nx\n   ' },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
+
+  // Discarded when prose, EOF, or another styled block follows instead of an unstyled monospace listing.
+  const beforeProse = styled('CodePython', r('a')) + p(r('  ', font('Consolas'))) + p(r('After.'));
+  assert.deepEqual(readValid(word(beforeProse, styles)).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'a' },
+    { type: 'paragraph', content: [text('After.')] },
+  ]);
+  const atEof = styled('CodePython', r('a')) + p(r('  ', font('Consolas')));
+  assert.deepEqual(readValid(word(atEof, styles)).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'a' },
+  ]);
+  const beforeOtherStyled = styled('CodePython', r('a')) + p(r('  ', font('Consolas'))) + styled('CodeBash', r('b'));
+  assert.deepEqual(readValid(word(beforeOtherStyled, styles)).doc.blocks, [
+    { type: 'code', lang: 'python', value: 'a' },
+    { type: 'code', lang: 'bash', value: 'b' },
   ]);
 });

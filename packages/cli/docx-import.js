@@ -470,6 +470,7 @@ function paragraph(p, ctx) {
           ctx.code.block.value += `\n${raw}`;
         } else {
           ctx.code.gap.push(raw);
+          ctx.monoLead.push(raw);
         }
       } else {
         ctx.monoLead.push(raw);

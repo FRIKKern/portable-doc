@@ -235,8 +235,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       } else if (typeof v === 'number' && Number.isFinite(v)) {
         return String(v);
       } else if (Array.isArray(v) ? v.length > 0 : k === 'children' && isMap(v) && Object.keys(v).length > 0) {
-        const t = inlinePlain(v);
-        if (t) return t;
+        return inlinePlain(v);
       }
     }
     return spaced;
@@ -250,6 +249,23 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     const r = `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
     return m.href ? `<w:hyperlink r:id="${linkId(m.href)}">${r}</w:hyperlink>` : r;
   }
+
+  const applyMarks = (m, marks) => {
+    const raw = asList(marks);
+    if (!raw.length) return m;
+    const own = { ...m };
+    const firstLink = raw.findIndex((mk) => markName(mk) === 'link');
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const mark = raw[i];
+      const name = markName(mark);
+      if (name === 'bold' || name === 'strong') own.bold = true;
+      else if (name === 'italic' || name === 'em') own.italic = true;
+      else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
+      else if (name === 'code') own.code = true;
+      else if (name === 'link' && i === firstLink && !own.href) own.href = safeHref(markAttr(mark, 'href'));
+    }
+    return own;
+  };
 
   function inline(nodes, initialMarks = {}) {
     let out = '';
@@ -268,29 +284,23 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       }
       if (!isMap(cur)) continue;
       const kids = kidsOf(cur);
+      const st = applyMarks(m, cur.marks);
       const pushKids = (extra) => {
-        if (kids !== null) stack.push([kids, extra ? { ...m, ...extra } : m, depth + 1, false]);
+        if (kids !== null) stack.push([kids, extra ? { ...st, ...extra } : st, depth + 1, false]);
       };
       switch (str(cur.type)) {
         case 'text': {
-          const own = { ...m };
           let text = leafText(cur);
           const raw = asList(cur.marks);
-          const firstLink = raw.findIndex((mk) => markName(mk) === 'link');
           for (let i = raw.length - 1; i >= 0; i--) {
             const mark = raw[i];
             const name = markName(mark);
-            if (name === 'bold' || name === 'strong') own.bold = true;
-            else if (name === 'italic' || name === 'em') own.italic = true;
-            else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
-            else if (name === 'code') own.code = true;
-            else if (name === 'link' && i === firstLink && !own.href) own.href = safeHref(markAttr(mark, 'href'));
-            else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+            if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
             else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
             else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
             else if (name === 'valueref') text = markAttr(mark, 'fallback');
           }
-          out += run(text, own);
+          out += run(text, st);
           break;
         }
         case 'strong': case 'bold': pushKids({ bold: true }); break;
@@ -300,23 +310,23 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         case 'code': {
           const v = str(ownProp(cur, 'value'));
           const text = v || (kids !== null ? inlinePlain(kids, true, depth + 1) : '');
-          out += run(text, { ...m, code: true });
+          out += run(text, { ...st, code: true });
           break;
         }
-        case 'link': pushKids(m.href ? null : { href: safeHref(cur.href) }); break;
+        case 'link': pushKids(m.href ? null : { href: safeHref(cur.href) || st.href }); break;
         case 'wikilink': {
           const text = str(cur.alias) || (kids !== null ? inlinePlain(kids, true, depth + 1) : '') || str(cur.target);
-          out += run(text, m);
+          out += run(text, st);
           break;
         }
-        case 'blockref': out += run(`^${str(cur.anchor)}`, m); break;
-        case 'tag': out += run(`#${str(cur.name)}`, m); break;
-        case 'chip': out += run([str(cur.text), str(cur.note)].filter(Boolean).join(' — '), m); break;
-        case 'valueref': out += run(typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback), m); break;
+        case 'blockref': out += run(`^${str(cur.anchor)}`, st); break;
+        case 'tag': out += run(`#${str(cur.name)}`, st); break;
+        case 'chip': out += run([str(cur.text), str(cur.note)].filter(Boolean).join(' — '), st); break;
+        case 'valueref': out += run(typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback), st); break;
         case 'hardBreak': case 'hard_break': case 'break': case 'lineBreak': out += '<w:r><w:br/></w:r>'; break;
         default: {
           if (kids !== null) pushKids(null);
-          else out += run(objectText(cur), m);
+          else out += run(objectText(cur), st);
           break;
         }
       }
