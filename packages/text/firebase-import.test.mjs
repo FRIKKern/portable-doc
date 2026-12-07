@@ -431,3 +431,137 @@ test('pre-parse budget rejection counts newlines in O(1) extra memory without sp
   assert.equal(notices[0].lines, 4_100_002);
   assert.ok(delta < 20 * 1024 * 1024, `expected < 20 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
 });
+
+test('escaped top-level keys detect as firebase.json and match --from firebase while rejecting invalid escapes and unknown escaped keys', () => {
+  const escaped = '{"\\u0068osting":{"public":"dist"}}';
+  assert.equal(firebaseRoot(escaped), true);
+  assert.equal(formatOf('firebase.json', escaped)?.id, 'firebase');
+  const autoRes = importText('firebase.json', escaped);
+  const directRes = fromFirebase(escaped, undefined, { title: 'firebase.json' });
+  assert.deepEqual(autoRes, directRes);
+  assert.deepEqual(autoRes.notices, []);
+  assert.ok(validate(autoRes.doc).ok);
+  assert.equal(autoRes.doc.blocks.filter((b) => b.type === 'heading').length, 1);
+
+  const validEscaped = [
+    '{"\\u0068\\u006f\\u0073\\u0074\\u0069\\u006e\\u0067":{"public":"dist"}}',
+    '{"\\u0024schema":"https://example.com","\\u0066unctions":[{"source":"fn"}]}',
+    '{"\\u0072\\u0065\\u006d\\u006f\\u0074\\u0065\\u0063\\u006f\\u006e\\u0066\\u0069\\u0067":{},"hosting":{}}',
+  ];
+  for (const text of validEscaped) {
+    assert.equal(firebaseRoot(text), true, text);
+    assert.equal(formatOf('firebase.json', text)?.id, 'firebase', text);
+    assert.ok(!fromFirebase(text).failure, text);
+  }
+
+  const invalidEscaped = [
+    '{"\\u123x":{"public":"dist"}}',
+    '{"\\u123":{"public":"dist"}}',
+    '{"\\q":{"public":"dist"}}',
+    '{"hosting\n":{"public":"dist"}}',
+    '{"\\\\u0068osting":{"public":"dist"}}',
+    '{"\\u0065xtensions":{}}',
+    '{"hosting":{},"\\u006eame":"unrelated"}',
+    `{"${'\\u0061'.repeat(25)}":{}}`,
+  ];
+  for (const text of invalidEscaped) {
+    assert.equal(firebaseRoot(text), false, text);
+    assert.notEqual(formatOf('firebase.json', text)?.id, 'firebase', text);
+  }
+});
+
+test('nested JSONC validation rejects malformed nested containers, numbers, literals and strings while keeping parity with fromFirebase', () => {
+  const missingComma = '{"hosting":{"public":"dist" "cleanUrls":true}}';
+  assert.equal(firebaseRoot(missingComma), false);
+  assert.notEqual(formatOf('firebase.json', missingComma)?.id, 'firebase');
+  assert.ok(fromFirebase(missingComma).failure);
+  // Auto-import does not misclassify malformed JSON as Firebase and throw a Firebase usage failure.
+  const fallback = importText('firebase.json', missingComma);
+  assert.ok(fallback.doc && !fallback.failure);
+
+  const malformed = [
+    '{"hosting":[1 2]}',
+    '{"hosting":{"a":}}',
+    '{"hosting":{"a":]}}',
+    '{"hosting":{"a":1,,}}',
+    '{"hosting":[1,,]}',
+    '{"hosting":{,}}',
+    '{"hosting":[,]}',
+    '{"hosting":{"a":{} "b":1}}',
+    '{"hosting":[{} []]}',
+    '{"hosting":{"a":1]}}',
+    '{"hosting":[1}}',
+    '{"hosting":{a:1}}',
+    '{"hosting":{1:2}}',
+    '{"hosting":{"a" 1}}',
+    '{"hosting":{"a":01}}',
+    '{"hosting":{"a":-01}}',
+    '{"hosting":{"a":1.}}',
+    '{"hosting":{"a":.5}}',
+    '{"hosting":{"a":+1}}',
+    '{"hosting":{"a":-}}',
+    '{"hosting":{"a":1e}}',
+    '{"hosting":{"a":1e+}}',
+    '{"hosting":{"a":1.2.3}}',
+    '{"hosting":01}',
+    '{"hosting":1.}',
+    '{"hosting":-}',
+    '{"hosting":{"a":tru}}',
+    '{"hosting":{"a":truee}}',
+    '{"hosting":{"a":fals}}',
+    '{"hosting":{"a":nul}}',
+    '{"hosting":tru}',
+    '{"hosting":truee}',
+    '{"hosting":{"a":"\\u123x"}}',
+    '{"hosting":{"a":"\\u123"}}',
+    '{"hosting":{"a":"\\q"}}',
+    '{"hosting":{"a":"\\x41"}}',
+    '{"hosting":{"a":"raw\nline"}}',
+    '{"hosting":{"a":"raw\ttab"}}',
+    '{"hosting":{"a":"raw\u0000nul"}}',
+    '{"hosting":{"a":"raw\u001fctl"}}',
+    '{"hosting":{"a":"unterminated}}',
+    '{"hosting":"\\u123x"}',
+    '{"hosting":1/2}',
+    '{"hosting":{/*/}}',
+    '{"hosting":/* open}',
+    '{"hosting":{} // c\r}',
+  ];
+  for (const text of malformed) {
+    assert.equal(firebaseRoot(text), false, text);
+    assert.notEqual(formatOf('firebase.json', text)?.id, 'firebase', text);
+    // All malformed cases except leading-comma empty container artifacts fail downstream parsing too.
+    if (text !== '{"hosting":{,}}' && text !== '{"hosting":[,]}') {
+      assert.ok(fromFirebase(text).failure, text);
+    }
+  }
+
+  const validJsonc = [
+    '{"hosting":{"a":0,"b":-0,"c":123,"d":-45.67,"e":1e0,"f":1E+05,"g":-1.2e-3,"h":true,"i":false,"j":null}}',
+    '{"hosting":{"esc":"\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\\u00ff\\uABCD"}}',
+    '{"hosting":{"arr":[1, /* comment */ 2, // line\n],"obj":{"k":"v",},},}',
+    '{"hosting":{/*/*/ "public": "dist" /*/*/}}',
+  ];
+  for (const text of validJsonc) {
+    assert.equal(firebaseRoot(text), true, text);
+    assert.equal(formatOf('firebase.json', text)?.id, 'firebase', text);
+    assert.ok(!fromFirebase(text).failure, text);
+  }
+});
+
+test('iterative nested validator handles 7.99M-depth and 16M-char inputs linearly with low heap', () => {
+  const deepArrays = `{"hosting":${'['.repeat(7_990_000)}${']'.repeat(7_990_000)}}`;
+  const deepObjects = `{"hosting":${'{"a":'.repeat(2_600_000)}1${'}'.repeat(2_600_000)}}`;
+  const flat16m = `{"hosting":{"ignore":["${'x'.repeat(15_999_900)}"]}}`;
+  // Flatten V8 ConsStrings before measuring heap growth.
+  assert.equal(deepArrays.charCodeAt(0), 123);
+  assert.equal(deepObjects.charCodeAt(0), 123);
+  assert.equal(flat16m.charCodeAt(0), 123);
+
+  const before = process.memoryUsage().heapUsed;
+  assert.equal(underBudget(500, () => firebaseRoot(deepArrays)), true);
+  assert.equal(underBudget(500, () => firebaseRoot(deepObjects)), true);
+  assert.equal(underBudget(500, () => firebaseRoot(flat16m)), true);
+  const delta = process.memoryUsage().heapUsed - before;
+  assert.ok(delta < 8 * 1024 * 1024, `expected < 8 MiB heap growth, got ${(delta / 1024 / 1024).toFixed(1)} MiB`);
+});
