@@ -711,6 +711,104 @@ test('division inside Ruby interpolation leaves following code and nested blocks
   ]);
 });
 
+test('division inside interpolation recovers before trailing text and chained calls', () => {
+  const lines = [
+    `puts "#{a /b} items"; if line =~ /'/; API_TOKEN = 'synth_tail'; end`,
+    `puts "#{a /b}".strip; if line =~ /'/; API_TOKEN = 'synth_chain'; end`,
+    `puts "#{s =~ /}/}"; API_TOKEN = 'synth_after_brace'`,
+    `puts "#{s =~ /'/}"; API_TOKEN = 'synth_after_quote'`,
+    `puts "#{grep /} items/}"; API_TOKEN = 'synth_after_command_regex'`,
+  ];
+  const nested = [
+    '  items.grep("#{a /b} tail") do |x| # a/b',
+    '    puts x',
+    '  end',
+    '  pod "NestedOnly"',
+  ];
+  const hook = ['post_install do |installer|', ...nested, 'end'].join('\n');
+  const conditional = ['if enabled', ...nested, 'end'];
+  const { doc } = fromPodfile([...lines, hook, ...conditional, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    ...lines.map((line) => '`' + line.replace(/'synth_[a-z_]+'/, "'(hidden)'") + '`'),
+    ...conditional.map((line) => '`' + line.trim() + '`'),
+  ]);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('multiline secret arrays stay masked across blank and comment lines', () => {
+  const array = [
+    'API_TOKENS = [',
+    '  "synth_arr_1",',
+    '',
+    '  "synth_arr_2",',
+    '  # Between elements',
+    '  ["synth_arr_3"],',
+    ']',
+    'puts "visible"',
+  ];
+  const conditional = ['if enabled', ...array, 'end'];
+  const hook = ['post_install do |installer|', ...array, 'end'];
+  const maskElements = (line) => line.replace(/synth_arr_[1-3]/g, '(hidden)');
+  const { doc } = fromPodfile([...array, ...conditional, ...hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    ...array.filter((line) => !line.trimStart().startsWith('#')),
+    ...conditional,
+  ].filter(Boolean).map((line) => '`' + maskElements(line.trim()) + '`'));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook.map(maskElements).join('\n'));
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('percent literal URLs hide entire userinfo and preserve the outer delimiters', () => {
+  const literals = [
+    ['%q~', '~', '//', 'bot:p@synth_tilde'],
+    ['%q~', '~', '//', 'bot\t:synth_tab'],
+    ['%q-', '-', '//', 'bot:p@synth_dash'],
+    ['%q(', ')', '//', 'bot:space synth_relative'],
+    ['%q(', ')', 'https://', 'bot:space synth_https'],
+    ['%Q(', ')', '//', 'bot:(space synth_capital)'],
+    ['%(', ')', 'https://', 'bot:space synth_untyped'],
+  ];
+  const render = ([open, close, scheme, userinfo], masked = false) =>
+    `puts ${open}${scheme}${masked ? '(hidden)' : userinfo}@example.invalid/specs${close}; puts 'visible'`;
+  const { doc } = fromPodfile(literals.map((literal) => render(literal)).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), literals.map((literal) => '`' + render(literal, true) + '`'));
+});
+
+test('long interpolation retries, array trivia and percent literal credentials stay within the CPU budget', () => {
+  const tail = 'x'.repeat(150_000);
+  const trivia = '\n# Between elements\n'.repeat(7_500);
+  const credential = 'x '.repeat(75_000) + 'synth_long_url';
+  const retry = 'puts "#{a /b} tail"; ';
+  const retries = retry.repeat(Math.floor(150_000 / retry.length));
+  const suffix = "if line =~ /'/; API_TOKEN = 'synth_long_retry'; end";
+  const maskedSuffix = suffix.replace('synth_long_retry', '(hidden)');
+  const inputs = [
+    [
+      `puts "#{a /b} ${tail}"; ${suffix}`,
+      ['`puts "#{a /b} ' + tail + '"; ' + maskedSuffix + '`'],
+    ],
+    [retries + suffix, ['`' + retries + maskedSuffix + '`']],
+    [
+      `API_TOKENS = [${trivia}\n  'synth_long_array',\n]`,
+      ['`API_TOKENS = [`', "`'(hidden)',`", '`]`'],
+    ],
+    [
+      `puts %q~//bot:${credential}@example.invalid~`,
+      ['`puts %q~//(hidden)@example.invalid~`'],
+    ],
+  ];
+  for (const [input, expected] of inputs) {
+    const { doc, notices } = underBudget(100, () => fromPodfile(input, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+    assert.deepEqual(notices.map((notice) => notice.code), [RUNTIME]);
+    assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), expected);
+  }
+});
+
 test('assignments inside interpolated Ruby strings are hidden', () => {
   const literals = [
     ['"set #{c.build_settings[:API_TOKEN] = \'synth_interp\'}"', '"set #{c.build_settings[:API_TOKEN] = \'(hidden)\'}"'],

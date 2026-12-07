@@ -47,10 +47,13 @@ const TEXT_SCHEME = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:
 const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
 const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
+const URL_SEPARATORS = /[/\\][\t\n\r]*[/\\]/;
 const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
 
 const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
 const OPERATOR = /(?:=>|\|\|=|&&=|\+=|=(?![=~])|:(?!:))/y;
+// These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
+const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
 const OPEN_GROUP = new Set(['[', '(', '{']);
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
@@ -103,9 +106,12 @@ function scanRuby(s, scopes) {
   let comment = false;
   let i = 0;
   const pushLiteral = (frame, start, kind, literal) => {
-    const token = { kind, start, end: s.length };
-    frame.tokens?.push(token);
-    stack.push({ ...literal, token });
+    literal.at = start;
+    if (frame.tokens) {
+      literal.token = { kind, start, end: s.length, bodyStart: (literal.start ?? start) + 1 };
+      frame.tokens.push(literal.token);
+    }
+    stack.push(literal);
   };
   const retryAsDivision = (until) => {
     // Treat an unterminated regex as division. Suppress speculation across the part already scanned
@@ -143,18 +149,15 @@ function scanRuby(s, scopes) {
       i++;
     } else if (c === frame.close && !frame.inClass && (!frame.open || --frame.depth === 0)) {
       stack.pop();
+      if (frame.token) frame.token.bodyEnd = i;
       i++;
       if (frame.flags) while (i < s.length && /[a-z]/i.test(s[i])) i++;
-      if (frame.token) {
-        frame.token.end = i;
-        frame.token.closed = true;
-      }
+      if (frame.token) frame.token.end = i;
       if (regex?.level === stack.length) regex = null;
-    } else if (frame.stringClose && !frame.inClass && regex?.level === stack.length - 1 && c === '}' &&
-      s[i + 1] === frame.stringClose && (i + 2 === s.length || /[\s;,)\]}]/.test(s[i + 2]))) {
-      // A slash after a word could be division. Keep the interpolation's closing brace and string
-      // delimiter together so a later regex in the surrounding code cannot close that slash.
-      retryAsDivision(i + 2);
+    } else if (frame.afterBrace && !frame.inClass && c === frame.stringClose && regex?.level === stack.length - 1) {
+      // A command slash may be division. Once both enclosing delimiters have passed, a slash in
+      // the surrounding code cannot terminate the candidate regex.
+      retryAsDivision(i + 1);
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
       if (frame.token) frame.token.interpolated = true;
       const tokens = scopes && [];
@@ -163,7 +166,9 @@ function scanRuby(s, scopes) {
       i += 2;
     } else if (!frame.expression) {
       if (c === frame.open) frame.depth++;
-      i++;
+      if (frame.stringClose && !frame.inClass && c === '}') frame.afterBrace = true;
+      LITERAL_TEXT.lastIndex = i;
+      i = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : i + 1;
     } else if (c === '"' || c === "'" || c === '`') {
       pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
     } else if (c === '%' && (literal = percentLiteral(s, i))) {
@@ -204,7 +209,7 @@ function scanRuby(s, scopes) {
       i = end;
     }
   }
-  return stack[1]?.token.start ?? i;
+  return stack[1]?.at ?? i;
 }
 
 // Normalize [\t\n\r] and URL separators before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@.
@@ -242,13 +247,15 @@ function scrubUrl(s) {
   return [hidden, tainted || separated !== s || scrubbed !== separated || hidden !== out];
 }
 
-const scrubUrlsInText = (text) =>
-  text.replace(TEXT_URL, (m) => {
+function scrubUrlsInText(text) {
+  if (!URL_SEPARATORS.test(text)) return text;
+  return text.replace(TEXT_URL, (m) => {
     if (!m.includes('@')) return m;
     let end = m.length;
     while (end > 0 && '\t\n\r'.includes(m[end - 1])) end--;
     return scrubAuthority(m.slice(0, end))[0] + m.slice(end);
   });
+}
 
 const hideText = (s, opts) => hideSecrets(scrubUrlsInText(s), opts);
 
@@ -332,10 +339,10 @@ function maskCodeSecrets(line, state) {
       const at = secretValueAt(line, tokens, i);
       if (at === null) {
         const token = tokens[i];
-        if (quoted(token) && token.closed && !token.interpolated) {
-          const inner = line.slice(token.start + 1, token.end - 1);
+        if ((quoted(token) || token.kind === '%') && token.bodyEnd !== undefined && !token.interpolated) {
+          const inner = line.slice(token.bodyStart, token.bodyEnd);
           if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
-            edits.set(token.start, { end: token.end, text: token.kind + scrubUrl(inner)[0] + token.kind });
+            edits.set(token.bodyStart, { end: token.bodyEnd, text: scrubUrl(inner)[0] });
           }
         }
         i++;
@@ -376,13 +383,12 @@ function doIn(s) {
     if (open === -1) return null;
     end = s.slice(0, open).trimEnd().length;
   }
-  return /\sdo$/.exec(s.slice(0, end));
+  const at = end - 3;
+  return at >= 0 && s.startsWith('do', at + 1) && /\s/.test(s[at]) ? at : null;
 }
-const doAt = (bare) => doIn(codeOf(bare));
-const opens = (bare) => {
-  const s = codeOf(bare);
-  return s !== '' && (/^(?:if|unless|case|while|until|begin|def|class|module|for)\b/.test(s) || doIn(s) !== null);
-};
+const BLOCK_WORD = /^(?:if|unless|case|while|until|begin|def|class|module|for)\b/;
+const doAt = (bare) => (bare.includes('do') ? doIn(codeOf(bare)) : null);
+const opens = (bare) => BLOCK_WORD.test(bare) || doAt(bare) !== null;
 
 const hideValue = (s) => (SCHEME_SEP.test(s.replace(/[\t\n\r]/g, '')) ? scrubUrl(s)[0] : hideText(s));
 const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideValue(v.text));
@@ -529,6 +535,8 @@ export function fromPodfile(source, limits, { title } = {}) {
       }
       continue;
     }
+    const isComment = bare.startsWith('#');
+    if (runtimeSecrets.depth && lineNo === runtimeEnd + 1 && (!bare || (isComment && !block))) runtimeEnd = lineNo;
     if (!bare) {
       note = [];
       continue;
@@ -539,7 +547,7 @@ export function fromPodfile(source, limits, { title } = {}) {
       keep([line], lineNo);
       continue;
     }
-    if (bare.startsWith('#')) {
+    if (isComment) {
       note.push(bare.replace(/^#+\s?/, '').trim());
       continue;
     }
@@ -548,14 +556,14 @@ export function fromPodfile(source, limits, { title } = {}) {
       continue;
     }
     const word = /^([a-z_]+!?)(?=[\s"':]|$)/.exec(bare)?.[1];
-    const hasDo = doAt(bare);
-    if (HOOKS.has(word) && hasDo) {
+    const doStart = doAt(bare);
+    if (HOOKS.has(word) && doStart !== null) {
       const secrets = { depth: 0 };
       hooks.push((hook = { name: word, lines: [quiet(line, secrets)], depth: 1, secrets })), (note = []);
       continue;
     }
-    const nest = (word === 'target' || word === 'abstract_target') && hasDo;
-    const tk = (nest || WORDS.has(word) || word?.endsWith('!')) && tokens(bare.slice(word.length, nest ? hasDo.index : bare.length));
+    const nest = (word === 'target' || word === 'abstract_target') && doStart !== null;
+    const tk = (nest || WORDS.has(word) || word?.endsWith('!')) && tokens(bare.slice(word.length, nest ? doStart : bare.length));
     if (nest && tk) {
       const got = args(tk);
       if (got?.more.length === 1 && got.more[0].kind === 's' && !got.opts.length && meter.spend(CELL_WORK + got.more[0].text.length)) {
@@ -568,8 +576,9 @@ export function fromPodfile(source, limits, { title } = {}) {
         break;
       }
     }
-    if (!tk || nest || opens(bare)) {
-      if (opens(bare)) block++;
+    const opensBlock = doStart !== null || BLOCK_WORD.test(bare);
+    if (!tk || nest || opensBlock) {
+      if (opensBlock) block++;
       keep([line], lineNo);
       continue;
     }
