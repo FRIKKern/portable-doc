@@ -50,6 +50,48 @@ test('Word import: a gridSpan cell and a vMerge down three rows are the table\'s
   assert.deepEqual(read([xml.slice(xml.indexOf('<w:tr>'), xml.lastIndexOf('</w:tr>') + 7)]).doc.blocks[0].spans, doc.blocks[0].spans);
 });
 
+const readWithContinuationText = () => read([
+  tr([tc('Top', span(2) + restart), tc('One')]),
+  tr([tc('First', span(2) + '<w:vMerge/>'), tc('Two')]),
+  tr([tc('Middle', '<w:vMerge/>'), tc('Last', '<w:vMerge w:val="continue"/>'), tc('Three')]),
+  tr([tc('', span(2) + '<w:vMerge/>'), tc('Four')]),
+]);
+
+test('Word import: vMerge moves continuation text into the spanning cell in row and column order', () => {
+  const { doc, notices } = readWithContinuationText();
+  assert.deepEqual(notices, []);
+  assert.equal(validate(doc).ok, true);
+  assert.deepEqual(doc.blocks[0].spans, [{ row: 0, col: 0, rowspan: 4, colspan: 2 }]);
+  assert.deepEqual(doc.blocks[0].rows, [
+    [[text('Top'), text('\n'), text('First'), text('\n'), text('Middle'), text('\n'), text('Last')], [], [text('One')]],
+    [[], [], [text('Two')]],
+    [[], [], [text('Three')]],
+    [[], [], [text('Four')]],
+  ]);
+});
+
+test('Word import: vMerge continuation text renders inside the cell with rowspan', async () => {
+  const { doc } = readWithContinuationText();
+  const { html, missing } = await renderHtml(doc);
+  assert.ok(html, missing);
+  assert.match(html, /<td[^>]* colspan="2" rowspan="4"><span>Top<\/span><span>\n<\/span><span>First<\/span><span>\n<\/span><span>Middle<\/span><span>\n<\/span><span>Last<\/span><\/td>/);
+  assert.match(html, /<tr><td[^>]*><span>Three<\/span><\/td><\/tr>/);
+});
+
+test('Word import: vMerge continuation text survives DOCX export and reimport', () => {
+  const { doc } = readWithContinuationText();
+  const result = readDocx(toDocx(doc, { files: false }).data);
+  assert.deepEqual(result.notices, []);
+  assert.equal(validate(result.doc).ok, true);
+  assert.deepEqual(result.doc.blocks[0].spans, [{ row: 0, col: 0, rowspan: 4, colspan: 2 }]);
+  assert.deepEqual(result.doc.blocks[0].rows, [
+    [[text('Top\nFirst\nMiddle\nLast')], [], [text('One')]],
+    [[], [], [text('Two')]],
+    [[], [], [text('Three')]],
+    [[], [], [text('Four')]],
+  ]);
+});
+
 test('Word import: a cell merged both ways is one span; with no header row the first row is row 0; no merge, no spans', () => {
   const both = read([
     tr([tc('a'), tc('Big', span(2) + restart)]),
@@ -96,11 +138,11 @@ test('Word import: vMerge continues only when continue cell(s) match the restart
   // Narrower continue (gridSpan=1 under gridSpan=2 restart) must not cover the sibling cell B.
   const narrow = read([
     tr([tc('Big', span(2) + restart), tc('R0C2')]),
-    tr([tc('', '<w:vMerge/>'), tc('B'), tc('R1C2')]),
+    tr([tc('Partial', '<w:vMerge/>'), tc('B'), tc('R1C2')]),
   ]).doc;
   assert.equal(validate(narrow).ok, true);
   assert.deepEqual(narrow.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
-  assert.deepEqual(narrow.blocks[0].rows[1], [[], [text('B')], [text('R1C2')]]);
+  assert.deepEqual(narrow.blocks[0].rows[1], [[text('Partial')], [text('B')], [text('R1C2')]]);
   assert.deepEqual(roundTrip(narrow), narrow.blocks[0]);
 
   // Narrower continue followed by gridSpan=2 cell must not emit overlapping spans.
@@ -176,7 +218,8 @@ test('Word import: w:vMerge with non-continue val (such as none) does not contin
   assert.deepEqual(roundTrip(noneWide), noneWide.blocks[0]);
 });
 
-test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vMerge="none" render cleanly in @portable-doc/react', { skip: stylesheet() === null && '@portable-doc/react is not built' }, async () => {
+test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vMerge="none" render cleanly in @portable-doc/react', async () => {
+  assert.ok(stylesheet(), '@portable-doc/react is not built. Run npm run react:build first.');
   // 1. Malformed gridSpan renders no colspan and keeps all cell text.
   const frac = read([tr([tc('A', span('1.5')), tc('B')])]).doc;
   const fracHtml = (await renderHtml(frac)).html;
