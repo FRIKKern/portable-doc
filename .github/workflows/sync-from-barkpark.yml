@@ -7,8 +7,8 @@
 # - check (contents: read) applies that patch to the same commit and runs npm ci and npm run check, the
 #   suite, builder code included. It hands nothing on: it passes or fails.
 # - merge (contents: write, pull-requests: write) runs no node and no npm. It applies the patch, refuses it
-#   unless every path is a regular file under the synced paths and every file is the same blob Barkpark holds
-#   at the synced commit (SOURCE.json checked too), writes the title and body itself, and pushes and merges
+#   unless the Barkpark files match their original blobs, SOURCE.json matches them, and the example schema
+#   matches the checked block schema. It writes the title and body itself, and pushes and merges
 #   with git and gh. The token is passed per command and never stored in .git/config.
 # scripts/workflow-write-jobs.test.mjs holds this shape in place.
 name: sync-from-barkpark
@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/sync-from-barkpark.mjs .barkpark
-          git add -A -- spec goldens conformance packages/editor SOURCE.json
+          git add -A -- spec goldens conformance packages/editor SOURCE.json examples/vscode/portable-doc.schema.json
           mkdir -p "$RUNNER_TEMP/sync"
           git diff --cached --binary --no-renames > "$RUNNER_TEMP/sync/sync.patch"
           test -s "$RUNNER_TEMP/sync/sync.patch"
@@ -135,6 +135,7 @@ jobs:
           BRANCH=sync/barkpark
           PACK=api/priv/portable_doc
           EDITOR=api/assets/paper-editor
+          SCHEMA=examples/vscode/portable-doc.schema.json
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BARKPARK" =~ ^[0-9a-f]{40}$ ]] || fail "sync gave no commit shas"
           [ "$(git rev-parse HEAD)" = "$BASE" ] || fail "the checkout is not $BASE"
           [ "$(git -C .barkpark rev-parse HEAD)" = "$BARKPARK" ] || fail "the Barkpark checkout is not $BARKPARK"
@@ -151,7 +152,7 @@ jobs:
           git apply --index -- "$ART/sync.patch"
 
           # Every changed path sits under the synced paths, and every file there is a regular file.
-          bad=$(git diff --cached --no-renames --name-only | grep -vE '^(spec|goldens|conformance|packages/editor)/[^"]+$|^SOURCE\.json$' || true)
+          bad=$(git diff --cached --no-renames --name-only | grep -vE '^(spec|goldens|conformance|packages/editor)/[^"]+$|^SOURCE\.json$|^examples/vscode/portable-doc\.schema\.json$' || true)
           [ -z "$bad" ] || fail "the patch changes paths outside the synced ones: $bad"
           bad=$(git ls-files -s -- spec goldens conformance packages/editor SOURCE.json | awk '$1 != "100644" && $1 != "100755"')
           [ -z "$bad" ] || fail "the synced paths hold something other than regular files: $bad"
@@ -179,10 +180,24 @@ jobs:
           [ "$(git ls-files -s -- SOURCE.json | cut -d' ' -f1)" = 100644 ] || fail "SOURCE.json is not a plain 100644 file"
           cmp -s SOURCE.json <(jq --indent 2 . SOURCE.json) || fail "SOURCE.json is not in the form the sync writes"
           jq -e --arg c "$BARKPARK" --slurpfile f "$RUNNER_TEMP/files.json" --slurpfile e "$RUNNER_TEMP/editor.json" \
-            '(keys == ["commit","editor","files","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
+            '(keys == ["commit","editor","files","license","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
+             and .license == "Apache-2.0"
              and .path == "api/priv/portable_doc" and .files == $f[0]
              and (.editor | keys == ["files","path"]) and .editor.path == "api/assets/paper-editor" and .editor.files == $e[0]' \
             SOURCE.json > /dev/null || fail "SOURCE.json does not match the files and Barkpark commit"
+
+          # Keep the base's document wrapper and derive its definitions from the verified Barkpark block schema.
+          # Compare JSON streams so duplicate keys also fail and JSON string escapes may differ.
+          [ "$(git ls-files -s -- "$SCHEMA" | cut -d' ' -f1)" = 100644 ] || fail "$SCHEMA is not a plain 100644 file"
+          git show "HEAD:$SCHEMA" > "$RUNNER_TEMP/schema-base.json"
+          jq -e --slurpfile base "$RUNNER_TEMP/schema-base.json" '
+            def retarget: walk(if type == "object" and .["$ref"] == "#" then .["$ref"] = "#/definitions/block" else . end);
+            (.definitions // {}) + {block: del(."$schema", ."$comment", .definitions)} | retarget as $definitions
+            | $base[0] | .definitions = $definitions
+          ' spec/blocks.schema.json > "$RUNNER_TEMP/schema-expected.json"
+          jq --stream -c . "$RUNNER_TEMP/schema-expected.json" > "$RUNNER_TEMP/schema-expected.stream"
+          jq --stream -c . "$SCHEMA" > "$RUNNER_TEMP/schema.stream"
+          cmp -s "$RUNNER_TEMP/schema-expected.stream" "$RUNNER_TEMP/schema.stream" || fail "$SCHEMA does not match the verified block schema"
 
           # Title and body, from the checked tree only.
           if git cat-file -e HEAD:goldens/stamp.json 2>/dev/null; then old=$(git show HEAD:goldens/stamp.json | sha256sum | cut -c1-12); else old=none; fi

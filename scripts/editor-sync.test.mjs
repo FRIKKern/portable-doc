@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
 import { BARKPARK_PACK, BARKPARK_REPO, hashes } from './lib/pack.mjs';
-import { editor, pack, write } from './lib/synthetic.mjs';
+import { editor, pack, syncScripts, write } from './lib/synthetic.mjs';
 import { TREE_CHECK_LIMITS } from './lib/tree-check-limits.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -51,8 +51,7 @@ fs.writeFileSync(path.join(tmp, 'gitconfig'), '');
 Object.assign(process.env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CEILING_DIRECTORIES: path.dirname(tmp), GIT_TERMINAL_PROMPT: '0' });
 
 function repo() {
-  const root = pack(path.join(tmp, `repo-${n++}`));
-  fs.cpSync(scripts, path.join(root, 'scripts'), { recursive: true, filter: (f) => !f.endsWith('.test.mjs') });
+  const root = pack(syncScripts(path.join(tmp, `repo-${n++}`)));
   editor(path.join(root, EDITOR_DIR));
   write(path.join(root, 'SOURCE.json'), JSON.stringify({ repo: BARKPARK_REPO, commit: 'a'.repeat(40), path: BARKPARK_PACK, files: hashes(root), editor: { path: BARKPARK_EDITOR, files: editorHashes(root) } }));
   return root;

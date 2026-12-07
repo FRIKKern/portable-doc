@@ -6,13 +6,16 @@
 // Documentation as links; [Service] split into its facts, the Exec* lines as code, Environment as a table (an
 // EnvironmentFile named, never read) and the hardening keys as their own table; [Timer] with OnCalendar and the
 // On*Sec spans in words beside the raw value. Credentials in a URL, values whose name holds KEY, TOKEN, SECRET or
-// PASSWORD (in Environment also COOKIE, SESSION, SID or AUTH), the value after --token, --password, --secret,
-// --api-key, --auth or -p on an Exec line, and any JWT or cookie-shaped value (name=value; pairs) are "(hidden)",
+// PASSWORD (in Environment also COOKIE, SESSION, SID or AUTH), an inline credential, and on an Exec line (in any
+// section) a secret flag's value, a user:password, a cookie, a secret header's value, mysql's -pPASSWORD, a secret
+// NAME=value and the same in a sh -c script (shell-secrets.js, one linear pass over shell words), and any JWT or
+// cookie-shaped value (name=value; pairs) are "(hidden)",
 // with one notice counting them. Every line is drawn from the import's work meter
 // (import-work.js) before it is read, every table before it is written. Text only: nothing is started or read.
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideShellSecrets, hideValueSecrets, holdsJwt, secretName, shellWords, urlCredentials } from './shell-secrets.js';
 import { safeUrl } from './util.js';
 
 /** The work of one line over its length. */
@@ -28,16 +31,14 @@ const HARDENING = /^(?:Protect|Private|Restrict)|^(?:NoNewPrivileges|CapabilityB
 const FACTS = ['Type', 'User', 'WorkingDirectory', 'Restart', 'RestartSec'];
 const SECRET_KEY = /(?:Key|Token|Secret|Password)(?![a-z])|KEY|TOKEN|SECRET|PASSWORD/;
 const SECRET_VAR = /KEY|TOKEN|SECRET|PASSWORD/i;
-const SECRET_ARG = /([\w.-]*(?:key|token|secret|password|cookie|session)[\w.-]*=)("[^"]*"|'[^']*'|\S+)/gi;
-/** A secret flag on an Exec line and its value, in the --flag=value or --flag value form; a next flag is no value. */
-const SECRET_FLAG = /(^|\s)(--(?:token|password|passwd|secret|api-key|apikey|auth)|-p)(=|\s+)(?!-)("[^"]*"|'[^']*'|\S+)/gi;
-/** A JWT: three base64url parts, the first a JSON header ({" is eyJ). */
-const JWT = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
 const COOKIE_VAR = /COOKIE|SESSION|SID|AUTH/i;
 /** A cookie or session value: name=value pairs joined by ;, or one pair whose name is a cookie or session's. */
 const COOKIE_PAIRS = /^[\w.-]+=[^;\s]*(?:;\s*[\w.-]+=[^;\s]*)*;?$/;
-const cookieLike = (v) => COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.split('=')[0]));
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
+// A cookie jar: name=value pairs joined by ;. Judged by the pattern up to 4 KB; a longer value holding both = and ;
+// is taken as one too (a long cookie jar is hidden whole), so no long value is scanned by the pattern.
+const cookieLike = (v) => (v.length > 4096 ? v.includes('=') && v.includes(';') : COOKIE_PAIRS.test(v) && (v.includes(';') || COOKIE_VAR.test(v.slice(0, v.indexOf('=')))));
+// A NAME=value pair as [name, value, whether it has an =]; one indexOf, so a value of a million = is one slice.
+const splitPair = (p) => (p.indexOf('=') === -1 ? [p, '', false] : [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1), true]);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const SHORT = { minutely: 'every minute', hourly: 'every hour', daily: 'every day at 00:00', weekly: 'every Monday at 00:00', monthly: 'on the first of every month at 00:00', yearly: 'every 1 January at 00:00', annually: 'every 1 January at 00:00', quarterly: 'on the first of every third month at 00:00', semiannually: 'on 1 January and 1 July at 00:00' };
 const SPAN = { us: 'microsecond', usec: 'microsecond', ms: 'millisecond', msec: 'millisecond', s: 'second', sec: 'second', second: 'second', seconds: 'second', m: 'minute', min: 'minute', minute: 'minute', minutes: 'minute', h: 'hour', hr: 'hour', hour: 'hour', hours: 'hour', d: 'day', day: 'day', days: 'day', w: 'week', week: 'week', weeks: 'week', M: 'month', month: 'month', months: 'month', y: 'year', year: 'year', years: 'year' };
@@ -111,7 +112,9 @@ export function calendarWords(value) {
 }
 
 /** The parts of an Environment= value: NAME=value words, each in "" or '' quotes or bare. */
-const envPairs = (value) => (value.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => (/^["']/.test(w) ? w.slice(1, -1) : w));
+// An Environment line's pairs as the shell reads them: quotes anywhere in a word (DB_PASSWORD="a b", "A=a b") keep it one
+// pair, and are taken off. One pass (shellWords).
+const envPairs = (value) => shellWords(value).map((w) => w.value);
 
 /**
  * A unit file's text as { doc, notices }, by the rules above; `name` the file's name. `limits` are the import's
@@ -148,7 +151,10 @@ export function fromSystemd(source, limits, { name } = {}) {
     }
     const text = parts.map((p, i) => (i ? p.trim() : p.trimEnd())).join(' ').trim();
     const head = /^\[([^\]]+)\]$/.exec(text);
-    const kv = /^([A-Za-z0-9_.@-]+)[ \t]*=[ \t]*(.*)$/.exec(text);
+    // Key=Value by one indexOf, not a regex that backtracks over a long run of spaces.
+    const eqAt = text.indexOf('=');
+    const kvKey = eqAt > 0 ? text.slice(0, eqAt).trimEnd() : '';
+    const kv = kvKey && /^[A-Za-z0-9_.@-]+$/.test(kvKey) ? [text, kvKey, text.slice(eqAt + 1).trimStart()] : null;
     if (!text) note = [];
     else if (text[0] === '#' || text[0] === ';') {
       const c = words(text.replace(/^[#;]+/, ''));
@@ -178,14 +184,37 @@ export function fromSystemd(source, limits, { name } = {}) {
   const readOver = meter.over;
   const pay = (n) => readOver || meter.spend(n);
   let hidden = 0;
+  // Every value is charged to the work meter by its length before it is read; one the meter cannot pay for is
+  // hidden whole, never shown unread. The secrets in it are found by one linear pass (shell-secrets.js).
+  const paid = (v) => pay(v.length) || ((hidden++, false));
   const hide = (v) => {
-    const out = v.replace(URL_CREDENTIALS, '$1(hidden)@');
+    const out = urlCredentials(v);
     if (out !== v) hidden++;
     return out;
   };
+  const counted = ({ text, hidden: n }) => ((hidden += n), text);
+  const shownExec = (v) => (paid(v) ? counted(hideShellSecrets(v)) : '(hidden)');
+  // A credential set inline (SetCredential=id:data) shows its id only.
+  const shownValue = (k) => (!paid(k.value) ? '(hidden)' : /^SetCredential/.test(k.key) && k.value.includes(':') ? ((hidden++), `${k.value.slice(0, k.value.indexOf(':'))}:(hidden)`) : counted(hideValueSecrets(k.value)));
+  // An Environment pair's value: null when it is secret as a whole (by its name or shape, or unpaid), else its words
+  // with any secret among them hidden (OPTS=--token X, JAVA_OPTS=-Dapp.password=X).
+  const envValue = (n, value, has) => {
+    if (!has) return value;
+    if (!paid(value) || SECRET_VAR.test(n) || secretName(n) || holdsJwt(value) || cookieLike(value)) return hidden++, null;
+    return counted(hideShellSecrets(value));
+  };
   const valueCell = (k) => {
     if (SECRET_KEY.test(k.key)) return hidden++, t('(hidden)');
-    if (k.key !== 'Documentation') return code(hide(k.value));
+    // An Exec line in any section ([Socket], [Path]) is hidden as [Service]'s are.
+    if (/^Exec/.test(k.key)) return code(shownExec(k.value));
+    // An Environment line outside [Service] keeps each quoted pair whole, as [Service]'s table does.
+    if (k.key === 'Environment')
+      return code(envPairs(k.value).map((p) => {
+        const [n, value, has] = splitPair(p);
+        const shown = envValue(n, value, has);
+        return has ? `${n}=${shown ?? '(hidden)'}` : p;
+      }).join(' '));
+    if (k.key !== 'Documentation') return code(shownValue(k));
     return k.value.split(/\s+/).flatMap((w, i) => {
       const shown = hide(w);
       const href = safeUrl(shown);
@@ -218,17 +247,13 @@ export function fromSystemd(source, limits, { name } = {}) {
       table(HEAD, rest.map((k, i) => [k, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([k]) => row(k)));
       if (exec.length) {
         blocks.push({ type: 'heading', level: 2, content: t('Runs') });
-        // Each value hidden once: one already (hidden) by an earlier rule is not counted again.
-        const once = (whole, before, value) => (value === '(hidden)' ? whole : (hidden++, `${before}(hidden)`));
-        const shown = (v) => hide(v).replace(JWT, () => (hidden++, '(hidden)')).replace(SECRET_FLAG, (m, s, f, eq, v) => once(m, s + f + eq, v)).replace(SECRET_ARG, (m, n, v) => once(m, n, v));
-        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shown(k.value)}`).join('\n') });
+        blocks.push({ type: 'code', lang: 'ini', value: exec.map((k) => `${k.key}=${shownExec(k.value)}`).join('\n') });
       }
       if (env.length || files.length) blocks.push({ type: 'heading', level: 2, content: t('Environment') });
       table(['Name', 'Value', 'Note'].map(t), env.flatMap((k) => envPairs(k.value).map((p) => {
-        const [n, ...v] = p.split('=');
-        const value = v.join('=');
-        const secret = v.length && (SECRET_VAR.test(n) || COOKIE_VAR.test(n) || new RegExp(JWT.source).test(value) || cookieLike(value)) && (hidden++, true);
-        return [code(n), secret ? t('(hidden)') : code(hide(value)), said(k.note)];
+        const [n, value, has] = splitPair(p);
+        const shown = envValue(n, value, has);
+        return [code(n), shown === null ? t('(hidden)') : code(shown), said(k.note)];
       })));
       for (const f of files) blocks.push({ type: 'paragraph', content: [...t('Also reads its environment from '), ...code(f.value.replace(/^-/, '')), ...t(f.value.startsWith('-') ? ' when it exists (not read by this import).' : ' (not read by this import).')] });
       if (hard.length) blocks.push({ type: 'heading', level: 2, content: t('Hardening') });

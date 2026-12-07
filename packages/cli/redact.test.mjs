@@ -210,6 +210,14 @@ test('a folder with one doc refused writes none of its docs', async () => {
   assert.ok(!fs.existsSync(path.join(out, 'a.json')) && !fs.existsSync(path.join(out, 'b.json')), 'nothing is written');
 });
 
+test("a URL's password is a secret, found by the importers' masker; one shown hidden already is left", () => {
+  const pass = ['s3c', 'ret!', 'x'].join('');
+  const doc = { blocks: [{ type: 'paragraph', text: `DSN postgres://app:${pass}@localhost:5432/db, then redis://app:(hidden)@localhost/0` }] };
+  const { doc: out, findings } = redactDoc(doc);
+  assert.equal(out.blocks[0].text, 'DSN postgres://app:[redacted secret]@localhost:5432/db, then redis://app:(hidden)@localhost/0');
+  assert.deepEqual(findings, [{ path: '/blocks/0/text', kind: 'secret', length: pass.length }]);
+});
+
 test('a 4 MB run is scanned in linear time', () => {
   const MB = 1024 * 1024;
   const runs = ['a'.repeat(MB), `${'a.'.repeat(MB / 4)}@${'b-'.repeat(MB / 4)}`, '+1 '.repeat(MB / 3), `eyJ${'a'.repeat(MB)}`, 'http://'.repeat(MB / 7)];
