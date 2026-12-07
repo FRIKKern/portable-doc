@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MAX_DEPTH } from '@portable-doc/validate';
+import { analyzeTuiSurface } from './tui-surface.js';
+
+const text = (value) => ({ type: 'text', value });
+const heading = (level, title) => ({ type: 'heading', level, content: [text(title)] });
+const paragraph = (id, words = id) => ({ type: 'paragraph', id, text: words });
+const find = (viewport, path) => viewport.checks.find((check) => check.path === path);
+
+test('audits the three standard widths with one authored reading order and no edits', () => {
+  const blocks = [heading(1, 'Dispatch'), {
+    type: 'section', layout: { mode: 'grid' }, blocks: [
+      { ...heading('2', 'Preparation'), order: 2 },
+      { type: 'columns', columns: [[paragraph('left')], [paragraph('right')]] },
+      {
+        type: 'card', id: 'bound-card', slots: {
+          action: [paragraph('link')], body: [heading(3, 'Checklist')], title: [paragraph('title')],
+          media: [{ id: 'diagram-image', alt: 'Routing diagram', src: 'routing.png' }],
+        },
+      },
+      { type: 'callout', id: 'notice', collapsed: true, content: [text('Read this first')], slots: { body: [paragraph('more')] } },
+    ],
+  }];
+  const original = structuredClone(blocks);
+  const result = analyzeTuiSurface({ format: 'portableDoc', blocks });
+  assert.equal(result.stage1.ok, true);
+  assert.deepEqual(result, analyzeTuiSurface(blocks));
+  const slots = blocks[1].blocks[2].slots;
+  const reordered = structuredClone(blocks);
+  reordered[1].blocks[2].slots = { media: slots.media, title: slots.title, body: slots.body, action: slots.action };
+  assert.deepEqual(analyzeTuiSurface(reordered), result);
+  assert.deepEqual(blocks, original);
+  assert.deepEqual(result.stage1.viewports.map(({ columns, rows, kin }) => [columns, rows, kin]), [
+    [80, 24, 'compact'], [100, 32, 'wide'], [160, 48, 'wide'],
+  ]);
+  assert.deepEqual(result.stage1.readingOrder.map(({ path, type, id }) => [path, type, id]), [
+    ['/blocks/0', 'heading', undefined],
+    ['/blocks/1', 'section', undefined],
+    ['/blocks/1/blocks/0', 'heading', undefined],
+    ['/blocks/1/blocks/1', 'columns', undefined],
+    ['/blocks/1/blocks/1/columns/0/0', 'paragraph', 'left'],
+    ['/blocks/1/blocks/1/columns/1/0', 'paragraph', 'right'],
+    ['/blocks/1/blocks/2', 'card', 'bound-card'],
+    ['/blocks/1/blocks/2/slots/media/0', 'image', 'diagram-image'],
+    ['/blocks/1/blocks/2/slots/title/0', 'paragraph', 'title'],
+    ['/blocks/1/blocks/2/slots/body/0', 'heading', undefined],
+    ['/blocks/1/blocks/2/slots/action/0', 'paragraph', 'link'],
+    ['/blocks/1/blocks/3', 'callout', 'notice'],
+    ['/blocks/1/blocks/3/slots/body/0', 'paragraph', 'more'],
+  ]);
+});
+
+test('walks figure, list, tabs, steps and legacy children without visiting inline nodes or alias copies', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'figure', child: { type: 'image', alt: 'Badge' } },
+    { type: 'ordered-list', items: [{ content: [text('One')], children: [paragraph('nested')] }] },
+    { type: 'tabs', tabs: [{ blocks: [paragraph('first')] }, { blocks: [paragraph('second')] }] },
+    { type: 'steps', steps: [{ blocks: [], children: [paragraph('legacy')] }] },
+    { type: 'expandable', children: [paragraph('inside')] },
+    { type: 'terminal', children: [paragraph('current')], blocks: [paragraph('alias')] },
+  ]);
+  assert.deepEqual(stage1.readingOrder.map(({ path }) => path), [
+    '/blocks/0', '/blocks/0/child', '/blocks/1', '/blocks/1/items/0/children/0',
+    '/blocks/2', '/blocks/2/tabs/0/blocks/0', '/blocks/2/tabs/1/blocks/0',
+    '/blocks/3', '/blocks/3/steps/0/children/0', '/blocks/4', '/blocks/4/children/0',
+    '/blocks/5', '/blocks/5/children/0',
+  ]);
+  assert.deepEqual(stage1.images, [{ path: '/blocks/0/child', kind: 'alt', text: '[Image] Badge' }]);
+});
+
+test('checks heading levels across containers and allows a fragment to start below level one', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'h2', level: 6, text: 'Fragment' },
+    { type: 'callout', slots: { body: [heading(4, 'Skipped')] } },
+    heading(2, 'Reset'),
+    heading(3, ' '),
+    heading('5', 'Still skipped'),
+    heading('0x2', 'Invalid level'),
+    { type: 'heading', content: [{ type: 'link', href: '#heading', children: [text('Default level')] }] },
+    { type: 'h3', text: 'Next level' },
+  ]);
+  assert.equal(stage1.ok, false);
+  assert.deepEqual(stage1.headings.map(({ level, text: title }) => [level, title]), [
+    [2, 'Fragment'], [4, 'Skipped'], [2, 'Reset'], [3, ''], [5, 'Still skipped'],
+    [2, 'Invalid level'], [2, 'Default level'], [3, 'Next level'],
+  ]);
+  assert.deepEqual(stage1.issues, [
+    { rule: 'heading-jump', path: '/blocks/1/slots/body/0', from: 2, to: 4 },
+    { rule: 'heading-empty', path: '/blocks/3' },
+    { rule: 'heading-jump', path: '/blocks/4', from: 2, to: 5 },
+    { rule: 'heading-level', path: '/blocks/5' },
+  ]);
+});
+
+test('budgets tables, literal code, callout prose and nested callout insets at each width', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'table', head: ['Name', 'Details'], rows: [['Item', 'word '.repeat(20)]] },
+    { type: 'table', head: ['A', 'B'], rows: [{ cells: [{ text: 'x'.repeat(50) }, [text('y'.repeat(47))]] }] },
+    { type: 'callout', title: 'Budget', content: [text('words '.repeat(20))], slots: { body: [
+      { type: 'code', value: `\t${'x'.repeat(67)}\r\nshort` },
+      { type: 'callout', text: 'z'.repeat(75) },
+    ] } },
+  ]);
+  const { viewports } = stage1;
+  assert.equal(stage1.ok, false);
+  assert.deepEqual(viewports.map(({ ok }) => ok), [false, false, true]);
+  assert.deepEqual(viewports.map(({ issues }) => issues.map(({ rule }) => rule)), [
+    ['table-overflow', 'code-overflow', 'callout-overflow'], ['table-overflow'], [],
+  ]);
+  assert.deepEqual(viewports.map((v) => v.checks.map((c) => c.status)), [
+    ['wraps', 'overflows', 'wraps', 'overflows', 'overflows'],
+    ['wraps', 'overflows', 'wraps', 'fits', 'fits'],
+    ['fits', 'fits', 'fits', 'fits', 'fits'],
+  ]);
+  assert.deepEqual(find(viewports[0], '/blocks/0'), {
+    path: '/blocks/0', type: 'table', availableCells: 78, naturalCells: 110, minimumCells: 18,
+    status: 'wraps', columnCount: 2,
+  });
+  assert.deepEqual(find(viewports[0], '/blocks/2/slots/body/0'), {
+    path: '/blocks/2/slots/body/0', type: 'code', availableCells: 74, naturalCells: 75, minimumCells: 75, status: 'overflows',
+  });
+});
+
+test('counts terminal cells for wide and combining graphemes, code tabs and escaped controls', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'code', code: `界e\u0301👨‍👩‍👧‍👦\t${'a'.repeat(68)}` },
+    { type: 'code', content: [text(`${'a'.repeat(71)}\x1b`)] },
+    { type: 'code-tabs', tabs: [{ value: '🇳🇴' }, { code: '1️⃣' }] },
+    { type: 'callout', content: [text('漢'.repeat(40))] },
+  ]);
+  const compact = stage1.viewports[0];
+  assert.deepEqual(compact.checks.map(({ path, naturalCells, minimumCells, status }) => [path, naturalCells, minimumCells, status]), [
+    ['/blocks/0', 76, 76, 'fits'], ['/blocks/1', 77, 77, 'overflows'],
+    ['/blocks/2/tabs/0', 2, 2, 'fits'], ['/blocks/2/tabs/1', 2, 2, 'fits'],
+    ['/blocks/3', 80, 4, 'wraps'],
+  ]);
+});
+
+test('measures legacy table headers, sparse keyed rows and ragged rows', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'table', header: ['Key', 'Value'], rows: [[1, 'yes'], ['solo']] },
+    { type: 'table', columns: [{ key: 'a', label: 'A' }, { key: 'b', text: 'B' }, { key: 'c' }], rows: [{ b: 'large', c: 'end', ignored: 'x'.repeat(200) }] },
+    { type: 'table', header: true, rows: [['Col', 'Label'], { cells: ['x', 'y', 'extra'] }] },
+  ]);
+  assert.equal(stage1.ok, true);
+  assert.deepEqual(stage1.viewports[0].checks.map(({ columnCount, naturalCells }) => [columnCount, naturalCells]), [[2, 16], [3, 19], [3, 23]]);
+});
+
+test('keeps image alt available and distinguishes missing alt, decoration and overflow', () => {
+  const { stage1, stage2 } = analyzeTuiSurface([
+    { type: 'image', src: 'routes.png', alt: '  路線\n map  \x1b\u202e ' },
+    { type: 'image', src: 'ornament.png', alt: '\u200b', role: 'presentation' },
+    { type: 'image', src: 'unknown.png', alt: '   ' },
+    { type: 'image', src: 'label.png', role: 'presentation', alt: 'Readable description' },
+    { type: 'image', alt: 'x'.repeat(79) },
+    { type: 'image', alt: '🖼️' },
+    { type: 'image', alt: 'long label '.repeat(10) },
+  ]);
+  assert.deepEqual(stage1.images.map(({ kind, text: fallback }) => [kind, fallback]), [
+    ['alt', '[Image] 路線 map \\u001b\\u202e'], ['decorative', ''], ['missing-alt', '[Image]'],
+    ['alt', '[Image] Readable description'], ['alt', `[Image] ${'x'.repeat(79)}`],
+    ['missing-alt', '[Image] 🖼️'], ['alt', `[Image] ${'long label '.repeat(10).trim()}`],
+  ]);
+  assert.deepEqual(stage1.issues.map(({ rule, path }) => [rule, path]), [['image-alt', '/blocks/2'], ['image-alt', '/blocks/5']]);
+  assert.deepEqual(stage1.viewports[0].issues, [{ rule: 'image-overflow', path: '/blocks/4', availableCells: 78, minimumCells: 79 }]);
+  assert.equal(find(stage1.viewports[0], '/blocks/6').status, 'wraps');
+  assert.equal(find(stage1.viewports[1], '/blocks/4').status, 'fits');
+  assert.deepEqual(stage2.hints.map(({ path, action, treatment }) => [path, action, treatment]), [
+    ['/blocks/0', 'reinterpret', 'half-block-art'], ['/blocks/1', 'omit', 'spacing'], ['/blocks/3', 'reinterpret', 'half-block-art'],
+  ]);
+});
+
+test('suggests box art and clean omissions without changing the checkpoint', () => {
+  const blocks = [{ type: 'divider' }, { type: 'diagram', source: 'a -> b', caption: 'Flow' }, { type: 'callout', tone: 'warn', title: 'Careful' }];
+  const result = analyzeTuiSurface(blocks);
+  assert.deepEqual(result.stage2.hints, [
+    { path: '/blocks/0', feature: 'ornamental-rule', action: 'omit', treatment: 'spacing', preserve: 'Keep the section break.' },
+    { path: '/blocks/1', feature: 'diagram', action: 'reinterpret', treatment: 'box-art', preserve: 'Keep the labels, connections and caption.' },
+    { path: '/blocks/2', feature: 'callout-chrome', action: 'reinterpret', treatment: 'box-art', preserve: 'Keep the text tone, title and body within the width budget.' },
+  ]);
+  assert.equal(result.stage1.ok, true);
+  assert.equal(find(result.stage1.viewports[0], '/blocks/2').naturalCells, 17);
+  assert.deepEqual(result.stage1.readingOrder.map(({ type }) => type), ['divider', 'diagram', 'callout']);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
+});
+
+test('does not pass empty input, malformed blocks or a walk truncated at the depth limit', () => {
+  for (const [doc, issues] of [
+    [null, [{ rule: 'not-a-doc', path: '/blocks' }]],
+    [[], [{ rule: 'empty-doc', path: '/blocks' }]],
+    [[null, {}, paragraph('valid')], [{ rule: 'invalid-block', path: '/blocks/0' }, { rule: 'invalid-block', path: '/blocks/1' }]],
+  ]) {
+    const { stage1 } = analyzeTuiSurface(doc);
+    assert.equal(stage1.ok, false);
+    assert.deepEqual(stage1.issues, issues);
+  }
+  let deep = paragraph('deep');
+  for (let i = 0; i < MAX_DEPTH; i++) deep = { type: 'section', blocks: [deep] };
+  const { stage1 } = analyzeTuiSurface([deep]);
+  assert.equal(stage1.ok, false);
+  assert.equal(stage1.readingOrder.length, MAX_DEPTH);
+  assert.deepEqual(stage1.issues, [{ rule: 'block-depth', path: '/blocks/0'.repeat(MAX_DEPTH + 1), limit: MAX_DEPTH }]);
+});
