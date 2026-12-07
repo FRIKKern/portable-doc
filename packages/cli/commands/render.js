@@ -511,9 +511,10 @@ async function renderFolder(folder, opts, io) {
       referencesCache.set(key, { target, name, doc: loaded.doc });
     }
   }
+  const outRoot = path.resolve(out);
   let worst = 0;
   for (const { file, rel, target } of plans) {
-    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel, outPath: path.resolve(target), wikiPages: preloadedWikiPages, plannedOutputOf, referencesCache });
+    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, outRoot, rel, outPath: path.resolve(target), wikiPages: preloadedWikiPages, plannedOutputOf, referencesCache });
     if (code === 0 || code === 3) io.stdout(`wrote ${shown(target)}\n`);
     if (SEVERITY.indexOf(code) > SEVERITY.indexOf(worst)) worst = code;
   }
@@ -671,9 +672,10 @@ async function renderFile(files, opts, io, parsed, folderOut) {
     const currentOut = folderOut?.outPath ?? null;
     const hrefOf = (p) => {
       if (p.file === '-') return null;
-      if (currentOut !== null && folderOut?.plannedOutputOf) {
-        const targetOut = folderOut.plannedOutputOf(p.file);
-        if (targetOut !== null) return pathHref(path.relative(path.dirname(currentOut), targetOut).split(path.sep));
+      if (currentOut !== null) {
+        const targetOut = folderOut?.plannedOutputOf?.(p.file)
+          ?? path.resolve(folderOut.outRoot, path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext));
+        return pathHref(path.relative(path.dirname(currentOut), targetOut).split(path.sep));
       }
       return pathHref(path.relative(opts.wikilinks, p.file).replace(/\.json$/i, ext).split(path.sep));
     };

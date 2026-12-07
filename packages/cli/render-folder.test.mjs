@@ -982,3 +982,32 @@ test('render of a folder resolves nested --wikilinks targets relative to each ou
   assert.match(setupMd, /\[Index\]\(\.\.\/index\.md\)/);
   assert.doesNotMatch(setupMd, /docs\/index\.md/);
 });
+
+test('render of a folder rebases nested --wikilinks to targets rendered separately (Markdown and HTML)', () => {
+  const work = path.join(tmp, 'p2-wikilinks-separate-render');
+  fs.mkdirSync(path.join(work, 'docs', 'guide'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'extra'), { recursive: true });
+  const linkDoc = (title, target) => JSON.stringify({
+    title,
+    blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See ' }, { type: 'wikilink', target, children: [] }, { type: 'text', value: '.' }] }],
+  });
+  fs.writeFileSync(path.join(work, 'docs', 'index.json'), linkDoc('Index', 'Glossary'));
+  fs.writeFileSync(path.join(work, 'docs', 'guide', 'setup.json'), linkDoc('Setup', 'Glossary'));
+  fs.writeFileSync(path.join(work, 'extra', 'glossary.json'), doc('Glossary', 'Terms.'));
+
+  // Markdown: render extra -> out/extra, then docs -> out with --wikilinks .
+  const extraMd = spawnSync(process.execPath, [bin, 'render', 'extra', '-o', 'out/extra'], { cwd: work, encoding: 'utf8' });
+  assert.equal(extraMd.status, 0, extraMd.stderr);
+  const docsMd = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+  assert.equal(docsMd.status, 0, docsMd.stderr);
+  assert.match(fs.readFileSync(path.join(work, 'out', 'index.md'), 'utf8'), /\[Glossary\]\(extra\/glossary\.md\)/);
+  assert.match(fs.readFileSync(path.join(work, 'out', 'guide', 'setup.md'), 'utf8'), /\[Glossary\]\(\.\.\/extra\/glossary\.md\)/);
+
+  // HTML: render extra -> out-html/extra, then docs -> out-html with --wikilinks .
+  const extraHtml = spawnSync(process.execPath, [bin, 'render', 'extra', '-o', 'out-html/extra', '--format', 'html'], { cwd: work, encoding: 'utf8' });
+  assert.equal(extraHtml.status, 0, extraHtml.stderr);
+  const docsHtml = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out-html', '--format', 'html', '--wikilinks', '.'], { cwd: work, encoding: 'utf8' });
+  assert.equal(docsHtml.status, 0, docsHtml.stderr);
+  assert.match(fs.readFileSync(path.join(work, 'out-html', 'index.html'), 'utf8'), /href="extra\/glossary\.html"/);
+  assert.match(fs.readFileSync(path.join(work, 'out-html', 'guide', 'setup.html'), 'utf8'), /href="\.\.\/extra\/glossary\.html"/);
+});
