@@ -740,3 +740,205 @@ test('P2-v3-5: nonbreaking spaces in headings normalize identically between head
   assert.ok(out.includes('[[narrow>>||anchor="HNarrowSpace"]]'), out);
   assert.ok(out.includes('[[code>>||anchor="HCodeHead"]]'), out);
 });
+
+test('P2-v4-1: link scanning stays strictly O(N) with quoted [[/]] inside parameters', () => {
+  const cases = [
+    ['16,000 unfinished [[a + ||alt="[[]]"', `${'[[a '.repeat(16_000)}||alt="[[]]"`],
+    ['8,000 unfinished [[a || + alt="[[]]"', `${'[[a || '.repeat(8_000)}alt="[[]]"`],
+    ['8,000 unfinished [[a >> + ||alt="[[]]"', `${'[[a >> '.repeat(8_000)}||alt="[[]]"`],
+  ];
+  for (const [label, input] of cases) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+  const { doc: validImg } = fromXWiki('[[image:pic.png||alt="[[]]"]]\n');
+  assert.deepEqual(validImg.blocks, [{ type: 'image', src: 'pic.png', alt: '[[]]' }]);
+  const { doc: quotedInner } = fromXWiki('[[a ||alt="[[b]]"\n');
+  assert.equal(validate(quotedInner).ok, true);
+  assert.ok(JSON.stringify(quotedInner).includes('"href":"./b.json"'), JSON.stringify(quotedInner));
+});
+
+test('P2-v4-2: odd-~-escaped closers do not truncate raw macros while even-~ closers close cleanly', () => {
+  const escapedCode = '{{code language="xwiki"}}\nfirst\n~{{/code}}\nsecond\n~~~{{/code}}\nthird\n{{/code}}\n';
+  const { doc: codeDoc } = fromXWiki(escapedCode);
+  assert.equal(validate(codeDoc).ok, true);
+  assert.deepEqual(codeDoc.blocks, [
+    { type: 'code', lang: 'xwiki', value: 'first\n~{{/code}}\nsecond\n~~~{{/code}}\nthird' },
+  ]);
+
+  const evenCode = '{{code}}\nkeep~~{{/code}}\n\nAfter\n';
+  const { doc: evenDoc } = fromXWiki(evenCode);
+  assert.equal(validate(evenDoc).ok, true);
+  assert.deepEqual(evenDoc.blocks, [
+    { type: 'code', value: 'keep~~' },
+    p(t('After')),
+  ]);
+
+  const escapedVerbatim = '{{verbatim}}\nline1\n~{{/verbatim}}\nline2\n{{/verbatim}}\n';
+  const { doc: verbDoc } = fromXWiki(escapedVerbatim);
+  assert.equal(validate(verbDoc).ok, true);
+  assert.deepEqual(verbDoc.blocks, [p(t('line1\n~{{/verbatim}}\nline2'))]);
+
+  const escapedGroovy = '{{groovy}}\nprintln "~{{/groovy}}"\nprintln "still"\n{{/groovy}}\n';
+  const { doc: groovyDoc } = fromXWiki(escapedGroovy);
+  assert.equal(validate(groovyDoc).ok, true);
+  assert.deepEqual(groovyDoc.blocks, [p(t('println "~{{/groovy}}"\nprintln "still"'))]);
+});
+
+test('P2-v4-3: nested and ~-escaped verbatim spans stay intact inside grouped lists and run in O(N)', () => {
+  const nestedVerb = '* (((\n{{{outer {{{inner}}} ))) kept}}}\n)))\n* Next\n';
+  const { doc: nestedDoc } = fromXWiki(nestedVerb);
+  assert.equal(validate(nestedDoc).ok, true);
+  assert.equal(nestedDoc.blocks.length, 1, `nested verbatim must not split list: ${JSON.stringify(nestedDoc.blocks)}`);
+  assert.equal(nestedDoc.blocks[0].type, 'list');
+  assert.equal(nestedDoc.blocks[0].items.length, 2);
+  assert.deepEqual(nestedDoc.blocks[0].items[0], [{ type: 'code', value: 'outer {{{inner}}} ))) kept' }]);
+  assert.deepEqual(nestedDoc.blocks[0].items[1], [t('Next')]);
+
+  const escapedVerb = '* (((\n{{{before ~}}} ))) after}}}\n)))\n* Next\n';
+  const { doc: escDoc } = fromXWiki(escapedVerb);
+  assert.equal(validate(escDoc).ok, true);
+  assert.equal(escDoc.blocks.length, 1, `~}}} inside verbatim must not split list: ${JSON.stringify(escDoc.blocks)}`);
+  assert.equal(escDoc.blocks[0].items.length, 2);
+  assert.deepEqual(escDoc.blocks[0].items[0], [{ type: 'code', value: 'before ~}}} ))) after' }]);
+  assert.deepEqual(escDoc.blocks[0].items[1], [t('Next')]);
+
+  const escapedOpen = '* (((\n{{{before ~{{{ ))) after}}}\n)))\n* Next\n';
+  const { doc: openDoc } = fromXWiki(escapedOpen);
+  assert.equal(validate(openDoc).ok, true);
+  assert.equal(openDoc.blocks.length, 1, `~{{{ inside verbatim must not keep depth open: ${JSON.stringify(openDoc.blocks)}`);
+  assert.deepEqual(openDoc.blocks[0].items[0], [{ type: 'code', value: 'before ~{{{ ))) after' }]);
+  assert.deepEqual(openDoc.blocks[0].items[1], [t('Next')]);
+
+  const evenEscClose = '* (((\n{{{keep~~}}}\n)))\n* Next\n';
+  const { doc: evenDoc } = fromXWiki(evenEscClose);
+  assert.equal(validate(evenDoc).ok, true);
+  assert.equal(evenDoc.blocks.length, 1);
+  assert.deepEqual(evenDoc.blocks[0].items[0], [{ type: 'code', value: 'keep~~' }]);
+  assert.deepEqual(evenDoc.blocks[0].items[1], [t('Next')]);
+
+  for (const [label, input] of [
+    ['8,000 unfinished {{{', '{{{a '.repeat(8_000)],
+    ['8,000 unfinished {{{ inside grouped list', `* (((\n${'{{{a '.repeat(8_000)}\n)))\n* Next\n`],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v4-4: monospace ##...## spans protect grouped lists and macros and run in O(N) when unmatched', () => {
+  const monoGroup = '* (((\n##https://example.com/a)))##\n)))\n* Next\n';
+  const { doc: groupDoc } = fromXWiki(monoGroup);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.equal(groupDoc.blocks.length, 1, `##...## containing ))) must not split list: ${JSON.stringify(groupDoc.blocks)}`);
+  assert.equal(groupDoc.blocks[0].type, 'list');
+  assert.equal(groupDoc.blocks[0].items.length, 2);
+  assert.deepEqual(groupDoc.blocks[0].items[0], [{ type: 'code', value: 'https://example.com/a)))' }]);
+  assert.deepEqual(groupDoc.blocks[0].items[1], [t('Next')]);
+
+  const monoEscaped = '* (((\n##a ~## )))##\n)))\n* Next\n';
+  const { doc: escDoc } = fromXWiki(monoEscaped);
+  assert.equal(validate(escDoc).ok, true);
+  assert.equal(escDoc.blocks.length, 1);
+  assert.deepEqual(escDoc.blocks[0].items[0], [{ type: 'code', value: 'a ## )))' }]);
+  assert.deepEqual(escDoc.blocks[0].items[1], [t('Next')]);
+
+  const monoInCallout = '{{warning}}\n##{{/warning}}##\n{{/warning}}\n';
+  const { doc: calloutDoc } = fromXWiki(monoInCallout);
+  assert.equal(validate(calloutDoc).ok, true);
+  assert.deepEqual(calloutDoc.blocks, [{ type: 'callout', tone: 'warning', content: [{ type: 'code', value: '{{/warning}}' }] }]);
+
+  for (const [label, input] of [
+    ['8,000 unmatched ## with ~##', `##a ${'~## '.repeat(8_000)}`],
+    ['8,000 unmatched ## inside grouped list', `* (((\n##a ${'~## '.repeat(8_000)}\n)))\n* Next\n`],
+    ['8,000 lines starting with ##', '##a\n'.repeat(8_000)],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v4-5: closer() skips verbatim, links, monospace, and ~-escapes so bold verbatim labels round-trip in O(N)', () => {
+  const { doc: boldVerb } = fromXWiki('**{{{**plain**}}}**\n');
+  assert.equal(validate(boldVerb).ok, true);
+  assert.deepEqual(boldVerb.blocks, [p({ type: 'strong', children: [{ type: 'code', value: '**plain**' }] })]);
+
+  const boldLinkInput = [p(t('**plain**', ['bold', 'code', ...link('https://example.com')]))];
+  const boldLinkXWiki = toXWiki(boldLinkInput);
+  const { doc: boldLinkBack } = fromXWiki(boldLinkXWiki);
+  assert.equal(validate(boldLinkBack).ok, true);
+  assert.deepEqual(boldLinkBack.blocks, [
+    p({ type: 'link', href: 'https://example.com', children: [{ type: 'strong', children: [{ type: 'code', value: '**plain**' }] }] }),
+  ]);
+
+  const { doc: nestedBoldVerb } = fromXWiki('**{{{outer {{{**inner**}}} kept}}}**\n');
+  assert.deepEqual(nestedBoldVerb.blocks, [p({ type: 'strong', children: [{ type: 'code', value: 'outer {{{**inner**}}} kept' }] })]);
+
+  const { doc: boldMono } = fromXWiki('**##**code**##**\n');
+  assert.deepEqual(boldMono.blocks, [p({ type: 'strong', children: [{ type: 'code', value: '**code**' }] })]);
+
+  const { doc: boldLink } = fromXWiki('**[[**lbl**>>https://example.com]]**\n');
+  assert.deepEqual(boldLink.blocks, [
+    p({ type: 'strong', children: [{ type: 'link', href: 'https://example.com', children: [{ type: 'strong', children: [t('lbl')] }] }] }),
+  ]);
+
+  const { doc: boldEsc } = fromXWiki('**a ~** b**\n');
+  assert.deepEqual(boldEsc.blocks, [p({ type: 'strong', children: [t('a ** b')] })]);
+
+  for (const [label, input] of [
+    ['8,000 unfinished ** with ~**', `**a ${'~** '.repeat(8_000)}`],
+    ['8,000 repeated **a ', '**a '.repeat(8_000)],
+    ['4,000 repeated ****', '****'.repeat(4_000)],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v4-6: quoted braces in macro openers parse cleanly and unfinished quoted openers stay O(N)', () => {
+  const { doc: oneBrace } = fromXWiki('{{warning title="a } b"}}Body{{/warning}}\n');
+  assert.equal(validate(oneBrace).ok, true);
+  assert.deepEqual(oneBrace.blocks, [{ type: 'callout', tone: 'warning', title: 'a } b', content: [t('Body')] }]);
+
+  const { doc: twoBraces } = fromXWiki('{{warning title="a }} b"}}Body{{/warning}}\n');
+  assert.equal(validate(twoBraces).ok, true);
+  assert.deepEqual(twoBraces.blocks, [{ type: 'callout', tone: 'warning', title: 'a }} b', content: [t('Body')] }]);
+
+  const { doc: singleQuoted } = fromXWiki("{{warning title='a } b'}}Body{{/warning}}\n");
+  assert.equal(validate(singleQuoted).ok, true);
+  assert.deepEqual(singleQuoted.blocks, [{ type: 'callout', tone: 'warning', title: 'a } b', content: [t('Body')] }]);
+
+  const { doc: escQuotes } = fromXWiki('{{warning title="say \\"}} hi"}}One{{/warning}}\n\n{{info title="say ~"}} hi"}}Two{{/info}}\n');
+  assert.equal(validate(escQuotes).ok, true);
+  assert.deepEqual(escQuotes.blocks, [
+    { type: 'callout', tone: 'warning', title: 'say "}} hi', content: [t('One')] },
+    { type: 'callout', tone: 'info', title: 'say "}} hi', content: [t('Two')] },
+  ]);
+
+  for (const [label, input] of [
+    ['8,000 unfinished {{warning title="', '{{warning title="'.repeat(8_000)],
+    ['8,000 unfinished {{warning title="a" + y="}}"', `${'{{warning title="a" '.repeat(8_000)}y="}}"`],
+    ['8,000 unfinished {{warning title=" inside {{warning}}', `{{warning}}\n${'{{warning title="a" '.repeat(8_000)}y="}}"`],
+  ]) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v4-7: parameter values support both backslash-escapes and ~-escapes cleanly', () => {
+  const { doc: bsQuote } = fromXWiki('[[image:pic.png||alt="say \\"hi\\""]]\n');
+  assert.equal(validate(bsQuote).ok, true);
+  assert.deepEqual(bsQuote.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
+
+  const { doc: bsSlash } = fromXWiki('[[image:pic.png||alt="a \\\\ b"]]\n');
+  assert.deepEqual(bsSlash.blocks, [{ type: 'image', src: 'pic.png', alt: 'a \\ b' }]);
+
+  const { doc: bsBrackets } = fromXWiki('[[image:pic.png||alt="say \\"hi\\" ]] now"]]\n');
+  assert.deepEqual(bsBrackets.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi" ]] now' }]);
+
+  const { doc: tildeEsc } = fromXWiki('[[image:pic.png||alt="say ~"hi~" ~{~} ~~"]]\n');
+  assert.deepEqual(tildeEsc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi" {} ~' }]);
+
+  const { doc: winPath } = fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n');
+  assert.deepEqual(winPath.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:\\path\\file.png' }]);
+});

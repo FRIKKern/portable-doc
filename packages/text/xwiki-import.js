@@ -41,13 +41,14 @@ const RULE = /^[ \t]*-{4,}[ \t]*$/;
 const QUOTE = /^>+[ \t]?/;
 const TAG_HEAD = /(\/?)([A-Za-z][\w.-]*)/y;
 const RAW_CLOSE_AT = /\{\{\/([A-Za-z][\w.-]*)[ \t]*\}\}/y;
-const PARAM = /([\w-]+)[ \t]*=[ \t]*"((?:[^"~]|~[\s\S])*)"/g;
+const PARAM = /([\w-]+)[ \t]*=[ \t]*(?:"((?:[^"~\\]|~[\s\S]|\\["\\]|\\(?![\\"]))*)"|'((?:[^'~\\]|~[\s\S]|\\['\\]|\\(?![\\']))*)')/g;
 const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '**': 'strong', '//': 'em', __: 'underline', '--': 'strikethrough', '##': 'code', '^^': 'sup', ',,': 'sub' };
 const CALLOUTS = new Set(['info', 'warning', 'error', 'success']);
 const SCRIPTS = new Set(['velocity', 'groovy', 'python', 'html']);
 const RAW_MACROS = new Set(['code', 'verbatim', 'velocity', 'groovy', 'python', 'html']);
+const skipEscape = (s, i) => (i + 1 < s.length ? i + 1 + (s.codePointAt(i + 1) > 0xffff ? 2 : 1) : i + 1);
 function escapedAt(s, i) {
   let n = 0;
   while (i - 1 - n >= 0 && s[i - 1 - n] === '~') n++;
@@ -65,14 +66,83 @@ function unescapeTilde(s) {
   }
   return out;
 }
+function unescapeParam(s, quote) {
+  if (!s.includes('~') && !s.includes('\\')) return s;
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '~' && i + 1 < s.length) {
+      const next = String.fromCodePoint(s.codePointAt(i + 1));
+      out += next;
+      i += next.length;
+    } else if (ch === '\\' && (s[i + 1] === quote || s[i + 1] === '\\')) {
+      out += s[i + 1];
+      i++;
+    } else out += ch;
+  }
+  return out;
+}
+// Build a map of openPos -> closePos for all balanced {{{...}}} verbatim spans in `s`,
+// tracking nesting depth and skipping odd-~-escaped ~{{{ / ~}}} in a single O(N) pass.
+function buildVerbatimMap(s) {
+  const map = new Map();
+  const st = [];
+  for (let i = 0; i < s.length; ) {
+    const c = s.charCodeAt(i);
+    if (c === 126) i = skipEscape(s, i);
+    else if (c === 123 && s.charCodeAt(i + 1) === 123 && s.charCodeAt(i + 2) === 123) {
+      st.push(i);
+      i += 3;
+    } else if (c === 125 && s.charCodeAt(i + 1) === 125 && s.charCodeAt(i + 2) === 125) {
+      if (st.length) map.set(st.pop(), i);
+      i += 3;
+    } else i++;
+  }
+  return map;
+}
+// Find the closing quote `quoteCode` (34 '"' or 39 "'") starting at `start`, supporting both
+// ~-escapes and backslash-escapes (\" / \' / \\), memoized in `memo` for strict O(N) total time.
+function findQuoteEnd(s, start, quoteCode, memo) {
+  if (start >= s.length) return -1;
+  if (memo[start] !== -2) return memo[start];
+  const path = [];
+  let q = start;
+  let res = -1;
+  while (q < s.length) {
+    if (memo[q] !== -2) {
+      res = memo[q];
+      break;
+    }
+    path.push(q);
+    const qc = s.charCodeAt(q);
+    if (qc === 126) q = skipEscape(s, q);
+    else if (qc === 92 && (s.charCodeAt(q + 1) === quoteCode || s.charCodeAt(q + 1) === 92)) q += 2;
+    else if (qc === quoteCode) {
+      res = q;
+      break;
+    } else q++;
+  }
+  for (let k = 0; k < path.length; k++) memo[path[k]] = res;
+  return res;
+}
+// Find the next unescaped ## at index >= `from` in O(N) amortized time for monotonically increasing `from`.
+function findMonoClose(s, from, state) {
+  if (state.next !== -1 && state.next < from) {
+    let at = s.indexOf('##', from);
+    while (at !== -1 && escapedAt(s, at)) at = s.indexOf('##', at + 1);
+    state.next = at;
+  }
+  return state.next;
+}
 // XWiki 2.1 link labels go through one outer ~ escape layer before inline parsing; {{{...}}} verbatim spans stay untouched.
 function unescapeLinkLabel(s) {
   if (!s.includes('~')) return s;
   let out = '';
-  let verbEnd = -2;
+  let verbMap = null;
   for (let i = 0; i < s.length; i++) {
     if (s.startsWith('{{{', i)) {
-      if (verbEnd !== -1 && verbEnd < i + 3) verbEnd = s.indexOf('}}}', i + 3);
+      if (!verbMap) verbMap = buildVerbatimMap(s);
+      const verbEnd = verbMap.get(i) ?? -1;
       if (verbEnd !== -1) {
         out += s.slice(i, verbEnd + 3);
         i = verbEnd + 2;
@@ -87,88 +157,165 @@ function unescapeLinkLabel(s) {
   }
   return out;
 }
-function newLinkCache() {
-  return { nextClose: -2, nextVerb: -2, noCloseFrom: Infinity, noQuoteFrom: Infinity };
+function newLinkCache(verbRef) {
+  return {
+    nextClose: -2,
+    p1Pos: 0,
+    p1Stop: null,
+    p1Arrows: [],
+    p1ArrowCursor: 0,
+    p2Memo: null,
+    dqMemo: null,
+    sqMemo: null,
+    verbRef: verbRef ?? { map: null },
+  };
 }
-// Scan a [[...]] link/image span starting right after '[[' in O(N) amortized time, respecting ~ escapes,
-// {{{...}}} verbatim spans, and quoted parameter values after ||.
-function scanLinkSpan(s, start, cache) {
-  if (start >= cache.noCloseFrom) return null;
-  if (cache.nextClose !== -1 && cache.nextClose < start) cache.nextClose = s.indexOf(']]', start);
-  if (cache.nextClose === -1) {
-    cache.noCloseFrom = Math.min(cache.noCloseFrom, start);
-    return null;
-  }
-  let arrow = -1;
-  let bar = -1;
-  let sawQuotedOpen = false;
-  for (let j = start; j < s.length; j++) {
-    const c = s.charCodeAt(j);
+function scanLinkPhase2(s, start, cache) {
+  if (start >= s.length) return -1;
+  if (!cache.p2Memo) cache.p2Memo = new Int32Array(s.length + 1).fill(-2);
+  const memo = cache.p2Memo;
+  if (memo[start] !== -2) return memo[start];
+  const path = [];
+  let p = start;
+  let res = -1;
+  while (p < s.length) {
+    if (memo[p] !== -2) {
+      res = memo[p];
+      break;
+    }
+    path.push(p);
+    const c = s.charCodeAt(p);
     if (c === 126) {
-      if (j + 1 < s.length) j += s.codePointAt(j + 1) > 0xffff ? 2 : 1;
-      continue;
-    }
-    if (bar === -1 && c === 123 && s.charCodeAt(j + 1) === 123 && s.charCodeAt(j + 2) === 123) {
-      if (cache.nextVerb !== -1 && cache.nextVerb < j + 3) cache.nextVerb = s.indexOf('}}}', j + 3);
-      if (cache.nextVerb !== -1) {
-        j = cache.nextVerb + 2;
-        continue;
-      }
-      j += 2;
-      continue;
-    }
-    if (bar !== -1 && c === 34) {
-      if (j + 1 < cache.noQuoteFrom) {
-        let q = j + 1;
-        let closed = false;
-        let hasOpen = false;
-        for (; q < s.length; q++) {
-          const qc = s.charCodeAt(q);
-          if (qc === 126) {
-            if (q + 1 < s.length) q += s.codePointAt(q + 1) > 0xffff ? 2 : 1;
-          } else if (qc === 34) {
-            closed = true;
-            break;
-          } else if (qc === 91 && s.charCodeAt(q + 1) === 91) {
-            hasOpen = true;
-          }
-        }
-        if (closed) {
-          if (hasOpen) sawQuotedOpen = true;
-          j = q;
-          continue;
-        }
-        cache.noQuoteFrom = Math.min(cache.noQuoteFrom, j + 1);
-      }
-      continue;
-    }
-    if (c === 93 && s.charCodeAt(j + 1) === 93) {
-      return { end: j, arrow, bar };
-    }
-    if (arrow === -1 && bar === -1 && c === 62 && s.charCodeAt(j + 1) === 62) {
-      arrow = j;
-      j++;
-      continue;
-    }
-    if (bar === -1 && c === 124 && s.charCodeAt(j + 1) === 124) {
-      bar = j;
-      j++;
-      continue;
+      p = skipEscape(s, p);
+    } else if (c === 34) {
+      if (!cache.dqMemo) cache.dqMemo = new Int32Array(s.length + 1).fill(-2);
+      const qEnd = findQuoteEnd(s, p + 1, 34, cache.dqMemo);
+      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+    } else if (c === 39) {
+      if (!cache.sqMemo) cache.sqMemo = new Int32Array(s.length + 1).fill(-2);
+      const qEnd = findQuoteEnd(s, p + 1, 39, cache.sqMemo);
+      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+    } else if (c === 93 && s.charCodeAt(p + 1) === 93) {
+      res = p;
+      break;
+    } else {
+      p++;
     }
   }
-  if (!sawQuotedOpen) cache.noCloseFrom = Math.min(cache.noCloseFrom, start);
-  return null;
+  for (let k = 0; k < path.length; k++) memo[path[k]] = res;
+  return res;
 }
-// Match a leading {{name ...}} opener in O(line.length) without regex backtracking.
+// Scan a [[...]] link/image span starting right after '[[' in strict O(N) total time across all
+// monotonically increasing `start` positions, respecting ~-escapes, nested {{{...}}} verbatim spans,
+// and quoted parameter values ("..." / '...') after ||.
+function scanLinkSpan(s, start, cache) {
+  if (cache.nextClose === -2) cache.nextClose = s.indexOf(']]', start);
+  else if (cache.nextClose !== -1 && cache.nextClose < start) cache.nextClose = s.indexOf(']]', start);
+  if (cache.nextClose === -1) return null;
+
+  if (cache.p1Stop !== null && start > cache.p1Stop.pos) {
+    cache.p1Stop = null;
+    cache.p1Arrows.length = 0;
+    cache.p1ArrowCursor = 0;
+  }
+  if (cache.p1Stop === null && cache.p1Pos < s.length) {
+    if (start > cache.p1Pos) cache.p1Pos = start;
+    let j = cache.p1Pos;
+    while (j < s.length) {
+      const c = s.charCodeAt(j);
+      if (c === 126) {
+        j = skipEscape(s, j);
+      } else if (c === 123 && s.charCodeAt(j + 1) === 123 && s.charCodeAt(j + 2) === 123) {
+        if (!cache.verbRef.map) cache.verbRef.map = buildVerbatimMap(s);
+        const vEnd = cache.verbRef.map.get(j) ?? -1;
+        j = vEnd !== -1 ? vEnd + 3 : j + 3;
+      } else if (c === 62 && s.charCodeAt(j + 1) === 62) {
+        cache.p1Arrows.push(j);
+        j += 2;
+      } else if (c === 124 && s.charCodeAt(j + 1) === 124) {
+        cache.p1Stop = { pos: j, isBar: true };
+        j += 2;
+        break;
+      } else if (c === 93 && s.charCodeAt(j + 1) === 93) {
+        cache.p1Stop = { pos: j, isBar: false };
+        j += 2;
+        break;
+      } else {
+        j++;
+      }
+    }
+    cache.p1Pos = j;
+  }
+  if (cache.p1Stop === null) return null;
+  while (cache.p1ArrowCursor < cache.p1Arrows.length && cache.p1Arrows[cache.p1ArrowCursor] < start) {
+    cache.p1ArrowCursor++;
+  }
+  const arrow = cache.p1ArrowCursor < cache.p1Arrows.length ? cache.p1Arrows[cache.p1ArrowCursor] : -1;
+  if (!cache.p1Stop.isBar) return { end: cache.p1Stop.pos, arrow, bar: -1 };
+
+  const bar = cache.p1Stop.pos;
+  const end = scanLinkPhase2(s, bar + 2, cache);
+  return end === -1 ? null : { end, arrow, bar };
+}
+function newMacroCache() {
+  return { nextClose: -2, noCloseFrom: Infinity, memo: null, dqMemo: null, sqMemo: null };
+}
+// Scan a {{name ...}} macro opener from `start` to its closing `}}`, skipping quoted attribute values
+// ("..." / '...' with ~ and \ escapes) in strict O(N) total time in any call order.
+function scanMacroEnd(s, start, cache = newMacroCache()) {
+  if (start >= s.length || start >= cache.noCloseFrom) return -1;
+  if (s.charCodeAt(start) === 125 && s.charCodeAt(start + 1) === 125) return start;
+  if (cache.nextClose < start) {
+    const at = s.indexOf('}}', start);
+    if (at === -1) {
+      cache.noCloseFrom = Math.min(cache.noCloseFrom, start);
+      return -1;
+    }
+    cache.nextClose = at;
+  }
+  if (!cache.memo) cache.memo = new Int32Array(s.length + 1).fill(-2);
+  const memo = cache.memo;
+  if (memo[start] !== -2) return memo[start];
+  const path = [];
+  let p = start;
+  let res = -1;
+  while (p < s.length) {
+    if (memo[p] !== -2) {
+      res = memo[p];
+      break;
+    }
+    path.push(p);
+    const c = s.charCodeAt(p);
+    if (c === 126) {
+      p = skipEscape(s, p);
+    } else if (c === 34) {
+      if (!cache.dqMemo) cache.dqMemo = new Int32Array(s.length + 1).fill(-2);
+      const qEnd = findQuoteEnd(s, p + 1, 34, cache.dqMemo);
+      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+    } else if (c === 39) {
+      if (!cache.sqMemo) cache.sqMemo = new Int32Array(s.length + 1).fill(-2);
+      const qEnd = findQuoteEnd(s, p + 1, 39, cache.sqMemo);
+      p = qEnd !== -1 ? qEnd + 1 : p + 1;
+    } else if (c === 125) {
+      res = s.charCodeAt(p + 1) === 125 ? p : -1;
+      break;
+    } else {
+      p++;
+    }
+  }
+  for (let k = 0; k < path.length; k++) memo[path[k]] = res;
+  return res;
+}
+// Match a leading {{name ...}} opener in O(line.length) without regex backtracking, skipping quoted attribute values.
 function leadingMacro(l) {
   let i = 0;
   while (i < l.length && (l[i] === ' ' || l[i] === '\t')) i++;
   if (l.charCodeAt(i) !== 123 || l.charCodeAt(i + 1) !== 123) return null;
-  const end = l.indexOf('}', i + 2);
-  if (end === -1 || l.charCodeAt(end + 1) !== 125) return null;
   TAG_HEAD.lastIndex = i + 2;
   const hm = TAG_HEAD.exec(l);
   if (!hm || hm[1] === '/') return null;
+  const end = scanMacroEnd(l, TAG_HEAD.lastIndex);
+  if (end === -1) return null;
   return { openPos: i, name: hm[2], tail: l.slice(TAG_HEAD.lastIndex, end), fullLen: end + 2 };
 }
 // A path that leaves the page's folder: a .. step, or led by / or \.
@@ -193,7 +340,8 @@ function flat(nodes) {
   return out.filter((n) => n.type !== 'text' || n.value !== '');
 }
 const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
-const params = (s) => Object.fromEntries([...s.matchAll(PARAM)].map((m) => [m[1].toLowerCase(), unescapeTilde(m[2])]));
+const params = (s) =>
+  Object.fromEntries([...s.matchAll(PARAM)].map((m) => [m[1].toLowerCase(), unescapeParam(m[2] ?? m[3], m[2] !== undefined ? '"' : "'")]));
 function urlEnd(url) {
   let end = url.length;
   while (end > 0 && '.,;:!?'.includes(url[end - 1])) end--;
@@ -244,14 +392,57 @@ export function fromXWiki(xwiki, limits) {
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
     const found = new Map();
-    const linkCache = newLinkCache();
-    // The first place from `from` on where `m` closes (a // after a : is an address's; ~ escapes outside {{{...}}}). `from` only grows.
+    const verbRef = { map: null };
+    const getVerbEnd = (pos) => {
+      if (!verbRef.map) verbRef.map = buildVerbatimMap(s);
+      return verbRef.map.get(pos) ?? -1;
+    };
+    const linkCache = newLinkCache(verbRef);
+    const macroCache = newMacroCache();
+    const closerLinkCaches = new Map();
+    const closerMonoStates = new Map();
+    // The first place from `from` on where `m` closes. Skips {{{...}}} verbatim, [[...]] links,
+    // {{...}} macros, ##...## monospace (when searching for another mark), and ~-escapes in O(N) per mark.
     const closer = (m, from) => {
       let at = found.get(m);
       if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(m, from);
-        if (m !== '}}}') {
-          while (at !== -1 && (escapedAt(s, at) || (m === '//' && s[at - 1] === ':'))) at = s.indexOf(m, at + 1);
+        if (m === '##') {
+          at = s.indexOf('##', from);
+          while (at !== -1 && escapedAt(s, at)) at = s.indexOf('##', at + 1);
+        } else {
+          let p = from;
+          at = -1;
+          while (p < s.length) {
+            const ch = s.charCodeAt(p);
+            if (ch === 126) {
+              p = skipEscape(s, p);
+            } else if (ch === 123 && s.charCodeAt(p + 1) === 123) {
+              if (s.charCodeAt(p + 2) === 123) {
+                const vEnd = getVerbEnd(p);
+                p = vEnd !== -1 ? vEnd + 3 : p + 3;
+              } else {
+                const mEnd = scanMacroEnd(s, p + 2, macroCache);
+                p = mEnd !== -1 ? mEnd + 2 : p + 2;
+              }
+            } else if (ch === 91 && s.charCodeAt(p + 1) === 91) {
+              let lc = closerLinkCaches.get(m);
+              if (!lc) closerLinkCaches.set(m, (lc = newLinkCache(verbRef)));
+              const span = scanLinkSpan(s, p + 2, lc);
+              p = span ? span.end + 2 : p + 2;
+            } else if (ch === 35 && s.charCodeAt(p + 1) === 35) {
+              let ms = closerMonoStates.get(m);
+              if (!ms) closerMonoStates.set(m, (ms = { next: -2 }));
+              const mEnd = findMonoClose(s, p + 2, ms);
+              if (mEnd > p + 2) p = mEnd + 2;
+              else if (mEnd === p + 2) p++;
+              else p += 2;
+            } else if (s.startsWith(m, p) && !(m === '//' && s[p - 1] === ':')) {
+              at = p;
+              break;
+            } else {
+              p++;
+            }
+          }
         }
         found.set(m, at);
       }
@@ -274,7 +465,7 @@ export function fromXWiki(xwiki, limits) {
       } else if (two === '\\\\') {
         i = put(i, i + 2, [text('\n')]);
       } else if (s.startsWith('{{{', i)) {
-        const end = closer('}}}', i + 3);
+        const end = getVerbEnd(i);
         if (end === -1) {
           i += 2;
           continue;
@@ -301,7 +492,7 @@ export function fromXWiki(xwiki, limits) {
         }
         i = put(i, end + 2, nodes);
       } else if (two === '{{') {
-        const end = closer('}}', i + 2);
+        const end = scanMacroEnd(s, i + 2, macroCache);
         if (end === -1) continue;
         const tag = s.slice(i + 2, end);
         const m = /^([A-Za-z][\w.-]*)/.exec(tag);
@@ -371,25 +562,22 @@ export function fromXWiki(xwiki, limits) {
   function cells(row) {
     const s = row.trim().slice(1);
     const parts = [];
-    const ends = new Map();
-    const linkCache = newLinkCache();
-    const end = (m, from) => {
-      let at = ends.get(m);
-      if (at === undefined || (at !== -1 && at < from)) ends.set(m, (at = s.indexOf(m, from)));
-      return at;
-    };
+    const verbRef = { map: null };
+    const linkCache = newLinkCache(verbRef);
+    const macroCache = newMacroCache();
     let start = 0;
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
       if (s[i] === '~') i++;
       else if (s.startsWith('{{{', i)) {
-        const at = end('}}}', i + 3);
+        if (!verbRef.map) verbRef.map = buildVerbatimMap(s);
+        const at = verbRef.map.get(i) ?? -1;
         if (at !== -1) i = at + 2;
       } else if (two === '[[') {
         const span = scanLinkSpan(s, i + 2, linkCache);
         if (span) i = span.end + 1;
       } else if (two === '{{') {
-        const at = end('}}', i + 2);
+        const at = scanMacroEnd(s, i + 2, macroCache);
         if (at !== -1) i = at + 1;
       } else if (s[i] === '|') {
         parts.push(s.slice(start, i));
@@ -408,7 +596,7 @@ export function fromXWiki(xwiki, limits) {
       return !meter.over;
     };
     // Pre-scan macro open/close pairs and ((( ... ))) group boundaries in O(N) time, skipping raw-text spans
-    // ({{code}}, {{verbatim}}, script macros, {{{...}}}, [[...]] spans, and ~-escapes).
+    // ({{code}}, {{verbatim}}, script macros, nested {{{...}}}, ##...## monospace, [[...]] spans, and ~-escapes).
     let scanned = false;
     let rawCloses = null;
     let macroMatches = null;
@@ -420,14 +608,11 @@ export function fromXWiki(xwiki, limits) {
       rawCloses = new Map();
       macroMatches = new Map();
       groupMatches = new Map();
-      const verbatimEnds = [];
       for (let j = 0; j < lines.length; j++) {
         if (!meter.spend(lines[j].length + 1)) break;
         const row = lines[j];
-        for (let p = row.indexOf('}}}'); p !== -1; p = row.indexOf('}}}', p + 1)) {
-          verbatimEnds.push({ line: j, pos: p });
-        }
         for (let p = row.indexOf('{{/'); p !== -1; p = row.indexOf('{{/', p + 3)) {
+          if (escapedAt(row, p)) continue;
           RAW_CLOSE_AT.lastIndex = p;
           const m = RAW_CLOSE_AT.exec(row);
           if (m) {
@@ -442,18 +627,59 @@ export function fromXWiki(xwiki, limits) {
       const macroStacks = new Map();
       const groupStack = [];
       const rawCursor = new Map();
-      let verbCursor = 0;
+      let verbCacheLine = Infinity;
+      let verbCacheCol = Infinity;
+      const verbCache = new Map();
+      const inVerbCache = (lineIdx, colIdx) => lineIdx > verbCacheLine || (lineIdx === verbCacheLine && colIdx >= verbCacheCol);
+      const matchVerbatimFrom = (startLine, startCol) => {
+        if (inVerbCache(startLine, startCol)) return verbCache.get(`${startLine}:${startCol}`) ?? null;
+        const st = [{ line: startLine, pos: startCol }];
+        let local = null;
+        let lj = startLine;
+        let li = startCol + 3;
+        while (lj < lines.length) {
+          const lrow = lines[lj];
+          if (li >= lrow.length) {
+            lj++;
+            li = 0;
+            continue;
+          }
+          const c = lrow.charCodeAt(li);
+          if (c === 126) {
+            li = skipEscape(lrow, li);
+          } else if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
+            st.push({ line: lj, pos: li });
+            li += 3;
+          } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
+            const open = st.pop();
+            if (st.length === 0) return { line: lj, pos: li };
+            if (!local) local = [];
+            local.push([open, { line: lj, pos: li }]);
+            li += 3;
+          } else {
+            li++;
+          }
+        }
+        verbCacheLine = startLine;
+        verbCacheCol = startCol;
+        if (local) {
+          for (const [open, close] of local) verbCache.set(`${open.line}:${open.pos}`, close);
+        }
+        return null;
+      };
       let j = 0;
       let i = 0;
       let row = lines[0] ?? '';
-      let nextBrace = -2;
+      let macroCache = newMacroCache();
       let linkCache = newLinkCache();
+      let monoState = { next: -2 };
       const jumpTo = (lineIdx, colIdx) => {
         if (lineIdx !== j) {
           j = lineIdx;
           row = lines[j] ?? '';
-          nextBrace = -2;
+          macroCache = newMacroCache();
           linkCache = newLinkCache();
+          monoState = { next: -2 };
         }
         i = colIdx;
       };
@@ -465,58 +691,51 @@ export function fromXWiki(xwiki, limits) {
         }
         const ch = row.charCodeAt(i);
         if (ch === 126) {
-          if (i + 1 < row.length) i += 1 + (row.codePointAt(i + 1) > 0xffff ? 2 : 1);
-          else i++;
+          i = skipEscape(row, i);
           continue;
         }
         if (ch === 123 && row.charCodeAt(i + 1) === 123) {
           if (row.charCodeAt(i + 2) === 123) {
-            while (verbCursor < verbatimEnds.length && (verbatimEnds[verbCursor].line < j || (verbatimEnds[verbCursor].line === j && verbatimEnds[verbCursor].pos < i + 3))) {
-              verbCursor++;
-            }
-            if (verbCursor < verbatimEnds.length) {
-              const end = verbatimEnds[verbCursor];
+            const end = matchVerbatimFrom(j, i);
+            if (end) {
               jumpTo(end.line, end.pos + 3);
               continue;
             }
             i += 3;
             continue;
           }
-          if (nextBrace !== -1 && nextBrace < i + 2) nextBrace = row.indexOf('}', i + 2);
-          if (nextBrace !== -1 && row.charCodeAt(nextBrace + 1) === 125) {
-            TAG_HEAD.lastIndex = i + 2;
-            const hm = TAG_HEAD.exec(row);
-            if (hm) {
-              const isClose = hm[1] === '/';
-              const lower = hm[2].toLowerCase();
-              const afterName = TAG_HEAD.lastIndex;
-              if (isClose) {
-                let spacesOnly = true;
-                for (let p = afterName; p < nextBrace; p++) {
-                  const cc = row.charCodeAt(p);
-                  if (cc !== 32 && cc !== 9) { spacesOnly = false; break; }
+          TAG_HEAD.lastIndex = i + 2;
+          const hm = TAG_HEAD.exec(row);
+          if (hm) {
+            const isClose = hm[1] === '/';
+            const lower = hm[2].toLowerCase();
+            const afterName = TAG_HEAD.lastIndex;
+            if (isClose) {
+              let p = afterName;
+              while (p < row.length && (row.charCodeAt(p) === 32 || row.charCodeAt(p) === 9)) p++;
+              if (row.charCodeAt(p) === 125 && row.charCodeAt(p + 1) === 125) {
+                const len = p + 2 - i;
+                const st = macroStacks.get(lower);
+                if (st?.length) {
+                  const open = st.pop();
+                  macroMatches.set(`${open.line}:${open.pos}`, { line: j, pos: i, len });
                 }
-                if (spacesOnly) {
-                  const len = nextBrace + 2 - i;
-                  const st = macroStacks.get(lower);
-                  if (st?.length) {
-                    const open = st.pop();
-                    macroMatches.set(`${open.line}:${open.pos}`, { line: j, pos: i, len });
-                  }
-                  i = nextBrace + 2;
-                  continue;
-                }
-              } else {
-                const selfClosing = nextBrace > afterName && row.charCodeAt(nextBrace - 1) === 47;
-                const tagEnd = nextBrace + 2;
+                i = p + 2;
+                continue;
+              }
+            } else {
+              const end = scanMacroEnd(row, afterName, macroCache);
+              if (end !== -1) {
+                const selfClosing = end > afterName && row.charCodeAt(end - 1) === 47;
+                const tagEnd = end + 2;
                 if (!selfClosing && RAW_MACROS.has(lower)) {
                   const at = rawCloses.get(lower) ?? [];
                   let p = rawCursor.get(lower) ?? 0;
                   while (p < at.length && (at[p].line < j || (at[p].line === j && at[p].pos < tagEnd))) p++;
                   rawCursor.set(lower, p);
                   if (p < at.length) {
-                    const end = at[p];
-                    jumpTo(end.line, end.pos + end.len);
+                    const cEnd = at[p];
+                    jumpTo(cEnd.line, cEnd.pos + cEnd.len);
                     continue;
                   }
                 } else if (!selfClosing) {
@@ -535,6 +754,19 @@ export function fromXWiki(xwiki, limits) {
           const span = scanLinkSpan(row, i + 2, linkCache);
           if (span) {
             i = span.end + 2;
+            continue;
+          }
+          i += 2;
+          continue;
+        }
+        if (ch === 35 && row.charCodeAt(i + 1) === 35) {
+          const mEnd = findMonoClose(row, i + 2, monoState);
+          if (mEnd > i + 2) {
+            i = mEnd + 2;
+            continue;
+          }
+          if (mEnd === i + 2) {
+            i++;
             continue;
           }
           i += 2;
