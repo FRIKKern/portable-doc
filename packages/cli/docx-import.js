@@ -211,51 +211,68 @@ function cellWords(node, ctx, content, depth = 0) {
 // (w:vMerge restart, then continue in the cells below) keeps its empty continue cells; both are kept as the
 // table's spans, { row, col, rowspan, colspan } over body rows and grid columns, as the Word writer reads them.
 function table(tbl, ctx) {
+  const MAX_SPAN = 64;
+  const parseDecimal = (node, min) => {
+    const raw = (attr(node, 'val') ?? '').trim();
+    if (!/^\+?\d+$/.test(raw)) return BigInt(min);
+    const n = BigInt(raw.startsWith('+') ? raw.slice(1) : raw);
+    return n >= BigInt(min) ? n : BigInt(min);
+  };
   const rows = kids(tbl, 'tr').map((tr) => {
-    const merges = []; // [col, colspan, vMerge: 'restart' | 'continue' | undefined]
-    const cells = [];
+    const trPr = child(tr, 'trPr');
+    const rawBefore = parseDecimal(child(trPr, 'gridBefore') ?? child(child(tr, 'tblPrEx'), 'gridBefore'), 0);
+    const before = rawBefore > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawBefore);
+    const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
+    const cells = Array.from({ length: before }, () => []);
+    let srcCol = rawBefore;
     for (const tc of kids(tr, 'tc')) {
       const content = [];
       cellWords(tc, ctx, content);
       const tcPr = child(tc, 'tcPr');
-      const rawSpan = (attr(child(tcPr, 'gridSpan'), 'val') ?? '').trim();
-      const span = /^\d+$/.test(rawSpan) ? Math.min(Math.max(Number(rawSpan), 1), 64) : 1;
+      const srcSpan = parseDecimal(child(tcPr, 'gridSpan'), 1);
+      const span = srcSpan > BigInt(MAX_SPAN) ? MAX_SPAN : Number(srcSpan);
       const vNode = child(tcPr, 'vMerge');
       const vVal = attr(vNode, 'val');
       const vMerge = !vNode ? undefined : vVal === 'restart' ? 'restart' : vVal === undefined || vVal === 'continue' ? 'continue' : undefined;
-      merges.push([cells.length, span, vMerge]);
+      merges.push([cells.length, span, srcCol, srcSpan, vMerge]);
       cells.push(content);
       for (let i = 1; i < span; i++) cells.push([]);
+      srcCol += srcSpan;
     }
-    return { head: on(child(child(tr, 'trPr'), 'tblHeader')), cells, merges };
+    return { head: on(child(trPr, 'tblHeader')), cells, merges };
   });
   const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
   if (!width) return null;
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
   const body = rows[0].head ? rows.slice(1) : rows;
-  const continues = body.map((r) => new Map(r.merges.filter((m) => m[2] === 'continue').map((m) => [m[0], m[1]])));
+  const continues = body.map((r) => new Map(r.merges.filter((m) => m[4] === 'continue').map((m) => [m[2], [m[0], m[1], m[3]]])));
   const absorbed = body.map(() => new Set());
   const spans = [];
   body.forEach((r, row) => {
-    for (const [col, colspan, v] of r.merges) {
+    for (const [col, colspan, srcCol, srcSpan, v] of r.merges) {
       if (v === 'continue') {
-        if (!absorbed[row].has(col) && colspan > 1) spans.push({ row, col, colspan });
+        if (!absorbed[row].has(srcCol) && colspan > 1) spans.push({ row, col, colspan });
         continue;
       }
       let rowspan = 1;
       if (v === 'restart') {
         const end = col + colspan;
+        const srcEnd = srcCol + srcSpan;
         while (row + rowspan < body.length) {
           const next = continues[row + rowspan];
           const matched = [];
           let cur = col;
-          while (cur < end) {
-            const w = next.get(cur);
-            if (!w || cur + w > end || absorbed[row + rowspan].has(cur)) break;
-            matched.push(cur);
-            cur += w;
+          let curSrc = srcCol;
+          while (curSrc < srcEnd) {
+            const hit = next.get(curSrc);
+            if (!hit || absorbed[row + rowspan].has(curSrc)) break;
+            const [cCol, cSpan, cSrcSpan] = hit;
+            if (cCol !== cur || cur + cSpan > end || curSrc + cSrcSpan > srcEnd) break;
+            matched.push(curSrc);
+            cur += cSpan;
+            curSrc += cSrcSpan;
           }
-          if (cur !== end) break;
+          if (cur !== end || curSrc !== srcEnd) break;
           for (const c of matched) absorbed[row + rowspan].add(c);
           rowspan++;
         }

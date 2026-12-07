@@ -68,8 +68,8 @@ test('Word import: a cell merged both ways is one span; with no header row the f
   assert.deepEqual(read([tr([tc('x', span(1000))])]).doc.blocks[0].spans, [{ row: 0, col: 0, colspan: 64 }]);
 });
 
-test('Word import: malformed w:gridSpan values default to 1 with no fractional colspan or stray padded cells', () => {
-  for (const bad of ['1.5', '2.7', '0x10', '1e309', '1e2', 'Infinity', '-2', '0', 'abc', '']) {
+test('Word import: malformed w:gridSpan values default to 1 while optional leading + parses as positive decimal', () => {
+  for (const bad of ['1.5', '2.7', '0x10', '1e309', '1e2', 'Infinity', '-2', '0', '+0', '+', 'abc', '']) {
     const { doc } = read([tr([tc('A', span(bad)), tc('B')])]);
     const tbl = doc.blocks[0];
     assert.equal(validate(doc).ok, true, `validate failed for gridSpan=${bad}`);
@@ -77,10 +77,13 @@ test('Word import: malformed w:gridSpan values default to 1 with no fractional c
     assert.deepEqual(tbl.rows, [[[text('A')], [text('B')]]], `unexpected padding for gridSpan=${bad}`);
     assert.deepEqual(roundTrip(doc), tbl, `round-trip mismatch for gridSpan=${bad}`);
   }
-  const trimmed = read([tr([tc('Wide', span(' 2 ')), tc('C')]), tr([tc('x'), tc('y'), tc('z')])]).doc;
-  assert.equal(validate(trimmed).ok, true);
-  assert.deepEqual(trimmed.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
-  assert.deepEqual(roundTrip(trimmed).spans, [{ row: 0, col: 0, colspan: 2 }]);
+  for (const good of [' 2 ', '+2', ' +2 ']) {
+    const parsed = read([tr([tc('Wide', span(good)), tc('C')]), tr([tc('x'), tc('y'), tc('z')])]).doc;
+    assert.equal(validate(parsed).ok, true, `validate failed for gridSpan=${good}`);
+    assert.deepEqual(parsed.blocks[0].rows[0], [[text('Wide')], [], [text('C')]]);
+    assert.deepEqual(parsed.blocks[0].spans, [{ row: 0, col: 0, colspan: 2 }]);
+    assert.deepEqual(roundTrip(parsed).spans, [{ row: 0, col: 0, colspan: 2 }]);
+  }
 
   const huge = read([tr([tc('Big', span('9'.repeat(400)))])]).doc;
   assert.equal(validate(huge).ok, true);
@@ -224,4 +227,82 @@ test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vM
   assert.doesNotMatch(noneHtml, /rowspan=/);
   assert.match(noneHtml, /<span>Top<\/span><\/td>/);
   assert.match(noneHtml, /<span>Below<\/span><\/td>/);
+
+  // 5. w:gridBefore offsets vMerge to the true column and keeps trailing cells aligned.
+  const offset = read([
+    tr([tc('A', restart), tc('B', restart), tc('C')]),
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${tc('', '<w:vMerge/>')}${tc('D')}</w:tr>`,
+  ]).doc;
+  const offsetHtml = (await renderHtml(offset)).html;
+  assert.match(offsetHtml, /<td class="bp-table__td"><span>A<\/span><\/td><td class="bp-table__td" rowspan="2"><span>B<\/span><\/td><td class="bp-table__td"><span>C<\/span><\/td>/);
+  assert.match(offsetHtml, /<tr><td class="bp-table__td"><\/td><td class="bp-table__td"><span>D<\/span><\/td><\/tr>/);
+
+  // 6. Leading + gridSpan renders colspan="2".
+  const plus = read([tr([tc('Plus', span('+2')), tc('End')])]).doc;
+  const plusHtml = (await renderHtml(plus)).html;
+  assert.match(plusHtml, /colspan="2"[^>]*><span>Plus<\/span><\/td><td[^>]*><span>End<\/span><\/td>/);
+});
+
+test('Word import: w:gridBefore (in trPr or tblPrEx) offsets cells and vMerge to the true table grid', () => {
+  const fromTrPr = read([
+    tr([tc('A', restart), tc('B', restart), tc('C')]),
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${tc('', '<w:vMerge/>')}${tc('D')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(fromTrPr).ok, true);
+  assert.deepEqual(fromTrPr.blocks[0].rows, [
+    [[text('A')], [text('B')], [text('C')]],
+    [[], [], [text('D')]],
+  ]);
+  assert.deepEqual(fromTrPr.blocks[0].spans, [{ row: 0, col: 1, rowspan: 2 }]);
+  assert.deepEqual(roundTrip(fromTrPr), fromTrPr.blocks[0]);
+
+  const fromTblPrEx = read([
+    tr([tc('A', restart), tc('B', restart), tc('C')]),
+    `<w:tr><w:tblPrEx><w:gridBefore w:val="+1"/></w:tblPrEx>${tc('', '<w:vMerge/>')}${tc('D')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(fromTblPrEx).ok, true);
+  assert.deepEqual(fromTblPrEx.blocks[0], fromTrPr.blocks[0]);
+
+  // Un-clamped gridBefore mismatch (65 vs 64) does not falsely match despite the 64-col cap.
+  const capOffset = read([
+    `<w:tr><w:trPr><w:gridBefore w:val="65"/></w:trPr>${tc('A', restart)}</w:tr>`,
+    `<w:tr><w:trPr><w:gridBefore w:val="64"/></w:trPr>${tc('', '<w:vMerge/>')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(capOffset).ok, true);
+  assert.equal('spans' in capOffset.blocks[0], false);
+});
+
+test('Word import: vMerge compares un-clamped source gridSpan widths before the 64-column cap', () => {
+  // 65-col restart must NOT absorb a 64-col continue just because both clamp to 64.
+  const mismatch = read([
+    tr([tc('Wide', span(65) + restart), tc('R0End')]),
+    tr([tc('', span(64) + '<w:vMerge/>'), tc('R1B'), tc('R1End')]),
+  ]).doc;
+  assert.equal(validate(mismatch).ok, true);
+  assert.deepEqual(mismatch.blocks[0].spans, [
+    { row: 0, col: 0, colspan: 64 },
+    { row: 1, col: 0, colspan: 64 },
+  ]);
+  assert.deepEqual(roundTrip(mismatch), mismatch.blocks[0]);
+
+  // 65-col restart DOES absorb a matching 65-col continue.
+  const matched = read([
+    tr([tc('Wide', span(65) + restart), tc('R0End')]),
+    tr([tc('', span(65) + '<w:vMerge/>'), tc('R1End')]),
+  ]).doc;
+  assert.equal(validate(matched).ok, true);
+  assert.deepEqual(matched.blocks[0].spans, [{ row: 0, col: 0, rowspan: 2, colspan: 64 }]);
+  assert.deepEqual(roundTrip(matched), matched.blocks[0]);
+
+  // 65-col restart (clamped to 64) must not absorb 64+1 continues whose emitted width is 65.
+  const splitOverflow = read([
+    tr([tc('Wide', span(65) + restart)]),
+    tr([tc('', span(64) + '<w:vMerge/>'), tc('', '<w:vMerge/>')]),
+  ]).doc;
+  assert.equal(validate(splitOverflow).ok, true);
+  assert.deepEqual(splitOverflow.blocks[0].spans, [
+    { row: 0, col: 0, colspan: 64 },
+    { row: 1, col: 0, colspan: 64 },
+  ]);
+  assert.deepEqual(roundTrip(splitOverflow), splitOverflow.blocks[0]);
 });
