@@ -96,7 +96,7 @@ test('render --format docx writes a Word file: Title and Heading styles, numbere
   const rels = get('word/_rels/document.xml.rels');
   assert.match(rels, new RegExp(`Id="${link}" Type="[^"]+/hyperlink" Target="https://example.com/tides" TargetMode="External"`));
   assert.match(doc, /<w:rPr><w:b\/><\/w:rPr><w:t xml:space="preserve"> &amp; bring rope</);
-  assert.match(doc, /<w:pStyle w:val="Code"\/><\/w:pPr><w:r><w:t xml:space="preserve">knot --tight<\/w:t><\/w:r>/);
+  assert.match(doc, /<w:pStyle w:val="CodeLang_sh"\/><\/w:pPr><w:r><w:t xml:space="preserve">knot --tight<\/w:t><w:br\/><\/w:r>/);
   // 100 pixels wide by the block, 50 high by the file's shape; 9525 EMU a pixel.
   assert.match(doc, /<wp:extent cx="952500" cy="476250"\/><wp:docPr id="1" name="Picture 1" descr="Map &lt;of&gt; the bay"\/>/);
   const image = doc.match(/<a:blip r:embed="(rId\d+)"\/>/)?.[1];
@@ -105,6 +105,7 @@ test('render --format docx writes a Word file: Title and Heading styles, numbere
   assert.match(get('[Content_Types].xml'), /<Default Extension="png" ContentType="image\/png"\/>/);
   const styles = get('word/styles.xml');
   for (let n = 1; n <= 6; n++) assert.match(styles, new RegExp(`w:styleId="Heading${n}"><w:name w:val="heading ${n}"/>.*?<w:outlineLvl w:val="${n - 1}"/>`), `Heading${n}`);
+  assert.match(styles, /w:styleId="CodeLang_sh"><w:name w:val="Code sh"\/><w:basedOn w:val="Code"\/>/);
 });
 
 test('render --format docx needs -o, and --section cuts it as for other formats', () => {
