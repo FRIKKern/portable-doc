@@ -21,7 +21,7 @@ import { baseUrl, pageUrl, socialTags } from '../social-meta.js';
 import { rootOf, structuredData } from '../structured-data.js';
 import { breadcrumbParts, wantsBreadcrumbs } from '../render-breadcrumbs.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
-import { canonicalInside, insideFolder, realPath, symlinkDirInside, writeInside } from '../inside-folder.js';
+import { canonicalInside, insideFolder, isCaseInsensitiveDir, nativeRealPath, realPath, symlinkDirInside, under, writeInside } from '../inside-folder.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { withBasedOn } from '../master-ref.js';
@@ -219,54 +219,129 @@ function isSymlink(p) {
   }
 }
 
+function recordFileIdentity(file, paths, ids) {
+  const abs = path.resolve(file);
+  paths.add(abs);
+  const real = realPath(abs);
+  if (real !== null) paths.add(real);
+  const nat = nativeRealPath(abs);
+  if (nat !== null) paths.add(nat);
+  const realDir = realPath(path.dirname(abs));
+  if (realDir !== null) paths.add(path.join(realDir, path.basename(abs)));
+  const natDir = nativeRealPath(path.dirname(abs));
+  if (natDir !== null) paths.add(path.join(natDir, path.basename(abs)));
+  const id = statId(abs);
+  if (id !== null) ids.add(id);
+  const lid = statId(abs, true);
+  if (lid !== null) ids.add(lid);
+}
+
+// Walk every file/entry under `rootDir` before exclude filtering, so no planned output can overwrite
+// an excluded source file or any other file inside the input folder.
+function collectFolderFiles(rootDir, paths, ids) {
+  const seenDirs = new Set();
+  const walk = (dir) => {
+    const dirId = statId(dir);
+    if (dirId !== null) {
+      if (seenDirs.has(dirId)) return;
+      seenDirs.add(dirId);
+    }
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== '.git' && e.name !== 'node_modules') walk(at);
+      } else {
+        recordFileIdentity(at, paths, ids);
+      }
+    }
+  };
+  walk(rootDir);
+}
+
+// Whether `out` is `folder` or lies inside `folder` (resolving symlinks, native on-disk case, and ancestor dev:ino).
+function outInsideFolder(folder, out) {
+  if (insideFolder(folder, path.resolve(out), { self: true }) !== null) return true;
+  const folderAbs = path.resolve(folder);
+  const folderId = statId(folderAbs);
+  const folderNat = nativeRealPath(folderAbs);
+  for (let cur = path.resolve(out); ; ) {
+    const curId = statId(cur);
+    if (curId !== null && folderId !== null && curId === folderId) return true;
+    const curNat = nativeRealPath(cur);
+    if (curNat !== null && folderNat !== null && under(folderNat, curNat)) return true;
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  return false;
+}
+
+/**
+ * Pre-flight checks on planned outputs inside `-o`: rejects directory symlinks inside `-o`, targets outside `-o`,
+ * exact duplicate canonical destinations, case-folding collisions on a case-insensitive output volume (UsageError),
+ * and symlinked target files. Returns an error line for write-target rejections, or null when safe.
+ */
+export function checkFolderPlans(out, plans, { caseInsensitive = null } = {}) {
+  const seen = new Map();
+  const seenCase = new Map();
+  let foldsCase = caseInsensitive;
+  for (const plan of plans) {
+    const { rel, target } = plan;
+    if (symlinkDirInside(out, rel)) return `${shown(target)}: cannot write: a folder on its path inside -o is a symlink`;
+    const dest = canonicalInside(out, rel);
+    if (dest === null) return `${shown(target)}: cannot write: not inside -o`;
+    const prev = seen.get(dest);
+    if (prev !== undefined) return `${shown(target)}: cannot write: shares output with ${shown(prev.target)}`;
+    const folded = dest.normalize('NFC').toLowerCase();
+    const prevCase = seenCase.get(folded);
+    if (prevCase !== undefined) {
+      if (foldsCase === null) foldsCase = isCaseInsensitiveDir(out);
+      if (foldsCase) throw new UsageError(`-o would write two docs to the same file on a case-insensitive disk: ${shown(prevCase.target)} and ${shown(target)}`);
+    }
+    if (isSymlink(path.resolve(out, rel))) return `${shown(target)}: cannot write: a symlink, not written through`;
+    seen.set(dest, plan);
+    if (prevCase === undefined) seenCase.set(folded, plan);
+  }
+  return null;
+}
+
 // A folder of docs: each .json doc under it rendered as one file renders, into -o's folder at the same relative
 // path with the format's ending, a line each on stdout; an invalid doc is listed and skipped (without --force).
 async function renderFolder(folder, opts, io) {
   const out = opts.output;
   if (out === undefined || out === '-') throw new UsageError(`render of a folder needs -o naming the folder to write into, as -o site/`);
   if (fs.existsSync(out) && !isFolder(out)) throw new UsageError(`-o must name a folder when rendering a folder, not the file "${shown(out)}"`);
-  if (insideFolder(folder, path.resolve(out), { self: true }) !== null) throw new UsageError('-o must be a folder outside the folder rendered');
+  if (outInsideFolder(folder, out)) throw new UsageError('-o must be a folder outside the folder rendered');
   const parsed = parseOptions(opts);
   const { format, row } = parsed;
   const ending = format === 'man' ? (opts.manSection ?? '1') : (row.ending ?? row.file?.[0] ?? format);
+  const inputPaths = new Set();
+  const inputIds = new Set();
+  collectFolderFiles(folder, inputPaths, inputIds);
   const plans = jsonFiles(folder).map((file) => {
     const rel = path.relative(folder, file).replace(/\.json$/i, `.${ending}`);
     return { file, rel, target: path.join(out, rel) };
   });
   if (opts.template !== undefined && plans.some(({ target }) => sameFile(opts.template, target))) throw new UsageError('-o would overwrite the template');
-  const inputPaths = new Set();
-  const inputIds = new Set();
-  for (const { file } of plans) {
-    const abs = path.resolve(file);
-    inputPaths.add(abs);
-    const real = realPath(abs);
-    if (real !== null) inputPaths.add(real);
-    const realDir = realPath(path.dirname(abs));
-    if (realDir !== null) inputPaths.add(path.join(realDir, path.basename(abs)));
-    const id = statId(abs);
-    if (id !== null) inputIds.add(id);
-    const lid = statId(abs, true);
-    if (lid !== null) inputIds.add(lid);
-  }
+  for (const { file } of plans) recordFileIdentity(file, inputPaths, inputIds);
   for (const { rel, target } of plans) {
     const dest = insideFolder(out, rel);
+    const canon = canonicalInside(out, rel);
+    const nat = nativeRealPath(target);
     const id = statId(target);
     const lid = statId(target, true);
-    if (inputPaths.has(path.resolve(target)) || (dest !== null && inputPaths.has(dest)) || (id !== null && inputIds.has(id)) || (lid !== null && inputIds.has(lid))) {
+    if (inputPaths.has(path.resolve(target)) || (dest !== null && inputPaths.has(dest)) || (canon !== null && inputPaths.has(canon)) || (nat !== null && inputPaths.has(nat)) || (id !== null && inputIds.has(id)) || (lid !== null && inputIds.has(lid))) {
       throw new UsageError('-o would overwrite an input file');
     }
   }
-  const seen = new Map();
-  for (const plan of plans) {
-    const { rel, target } = plan;
-    if (symlinkDirInside(out, rel)) return io.stderr(`${shown(target)}: cannot write: a folder on its path inside -o is a symlink\n`), 2;
-    const dest = canonicalInside(out, rel);
-    if (dest === null) return io.stderr(`${shown(target)}: cannot write: not inside -o\n`), 2;
-    const prev = seen.get(dest);
-    if (prev !== undefined) return io.stderr(`${shown(target)}: cannot write: shares output with ${shown(prev.target)}\n`), 2;
-    if (isSymlink(path.resolve(out, rel))) return io.stderr(`${shown(target)}: cannot write: a symlink, not written through\n`), 2;
-    seen.set(dest, plan);
-  }
+  const problem = checkFolderPlans(out, plans);
+  if (problem !== null) return io.stderr(`${problem}\n`), 2;
   let worst = 0;
   for (const { file, rel, target } of plans) {
     const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel });
@@ -534,7 +609,7 @@ async function renderFile(files, opts, io, parsed, folderOut) {
   };
   if (output === undefined) return io.stdout(out), done();
   try {
-    if (folderOut) writeInside(folderOut.root, folderOut.rel, out);
+    if (folderOut) writeInside(folderOut.root, folderOut.rel, out, { rejectSymlinkDirs: true });
     else fs.writeFileSync(output, out);
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;

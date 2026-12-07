@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { main } from './index.js';
+import { checkFolderPlans } from './commands/render.js';
+import { UsageError } from './shared.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, 'bin', 'portable-doc.mjs');
@@ -310,4 +313,119 @@ test('render of a folder writes valid 245-char ASCII stems without ENAMETOOLONG'
   assert.equal(rHtml.status, 0, rHtml.stderr);
   assert.match(fs.readFileSync(path.join(tmp, 'p3-long-html', `${stem}.html`), 'utf8'), /Fits in 255 bytes\./);
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'p3-long-html')).filter((n) => n.endsWith('.tmp')), []);
+});
+
+test('render of a folder refuses overwriting excluded source files inside the input folder', () => {
+  const work = path.join(tmp, 'p2-excluded-overwrite');
+  fs.mkdirSync(path.join(work, 'docs', 'docs'), { recursive: true });
+  const outer = doc('Outer Excluded', 'Excluded original content.');
+  const inner = doc('Inner Included', 'Inner included content.');
+  fs.writeFileSync(path.join(work, 'portable-doc.json'), JSON.stringify({ exclude: ['docs/page.json'] }));
+  fs.writeFileSync(path.join(work, 'docs', 'page.json'), outer);
+  fs.writeFileSync(path.join(work, 'docs', 'docs', 'page.json'), inner);
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', '.', '--format', 'pandoc-json'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /-o would overwrite an input file/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(work, 'docs', 'page.json'), 'utf8'), outer, 'must not overwrite excluded docs/page.json');
+  assert.equal(fs.readFileSync(path.join(work, 'docs', 'docs', 'page.json'), 'utf8'), inner);
+  assert.equal(fs.existsSync(path.join(work, 'page.json')), false, 'must write zero files before rejecting');
+});
+
+test('render of a folder rejects -o that aliases the input folder by case or symlink', () => {
+  const work = path.join(tmp, 'p2-case-alias');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', 'page.json'), doc('Page', 'Rendered body.'));
+  fs.writeFileSync(path.join(work, 'docs', 'page.md'), 'HANDWRITTEN\n');
+
+  // Symlink alias to the input folder (always active on every platform).
+  fs.symlinkSync('docs', path.join(work, 'docs-alias'), 'dir');
+  for (const outArg of ['docs-alias', path.join('docs-alias', 'site')]) {
+    const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', outArg], { cwd: work, encoding: 'utf8' });
+    assert.equal(r.status, 2, `${outArg}: ${r.stderr}`);
+    assert.match(r.stderr, /outside the folder rendered/);
+    assert.equal(r.stdout, '');
+    assert.equal(fs.readFileSync(path.join(work, 'docs', 'page.md'), 'utf8'), 'HANDWRITTEN\n');
+    assert.equal(fs.existsSync(path.join(work, 'docs', 'site')), false);
+  }
+
+  // Case alias on case-insensitive volumes (e.g. macOS APFS / Windows NTFS): `render docs -o DOCS` and `-o DOCS/site`.
+  const upperPath = path.join(work, 'DOCS');
+  const isCaseAlias = fs.existsSync(upperPath) && fs.statSync(upperPath).ino === fs.statSync(path.join(work, 'docs')).ino;
+  if (isCaseAlias) {
+    for (const outArg of ['DOCS', path.join('DOCS', 'site')]) {
+      const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', outArg], { cwd: work, encoding: 'utf8' });
+      assert.equal(r.status, 2, `${outArg}: ${r.stderr}`);
+      assert.match(r.stderr, /outside the folder rendered/);
+      assert.equal(r.stdout, '');
+      assert.equal(fs.readFileSync(path.join(work, 'docs', 'page.md'), 'utf8'), 'HANDWRITTEN\n');
+      assert.equal(fs.existsSync(path.join(work, 'docs', 'site')), false);
+    }
+  }
+});
+
+test('render of a folder rejects case-colliding new outputs on an empty case-insensitive volume with zero leftovers', async () => {
+  const work = path.join(tmp, 'p2-case-dest');
+  const src = path.join(work, 'src');
+  const emptyOut = path.join(work, 'empty-out');
+  const emptyParent = path.join(work, 'empty-parent');
+  fs.mkdirSync(src, { recursive: true });
+  fs.mkdirSync(emptyOut, { recursive: true });
+  fs.mkdirSync(emptyParent, { recursive: true });
+  fs.writeFileSync(path.join(src, 'Page.json'), doc('Upper', 'First document.'));
+  const diskFoldsCase = fs.existsSync(path.join(src, 'page.json')) && fs.statSync(path.join(src, 'page.json')).ino === fs.statSync(path.join(src, 'Page.json')).ino;
+  if (!diskFoldsCase) fs.writeFileSync(path.join(src, 'page.json'), doc('Lower', 'Second document.'));
+
+  const call = async (args) => {
+    const out = { stdout: '', stderr: '' };
+    out.status = await main(args, { stdout: (t) => void (out.stdout += t), stderr: (t) => void (out.stderr += t), readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false });
+    return out;
+  };
+
+  if (diskFoldsCase) {
+    // Simulate a case-sensitive source folder yielding both Page.json and page.json into a real empty APFS/NTFS output folder.
+    const realReaddirSync = fs.readdirSync;
+    const srcAbs = path.resolve(src);
+    const fakeEntry = (name) => ({ name, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false });
+    fs.readdirSync = function patchedReaddirSync(dir, options) {
+      if (path.resolve(String(dir)) === srcAbs && options && typeof options === 'object' && options.withFileTypes) {
+        return [fakeEntry('Page.json'), fakeEntry('page.json')];
+      }
+      return realReaddirSync.call(fs, dir, options);
+    };
+    try {
+      const rEmpty = await call(['render', src, '-o', emptyOut]);
+      assert.equal(rEmpty.status, 2, rEmpty.stderr);
+      assert.match(rEmpty.stderr, /case-insensitive/);
+      assert.equal(rEmpty.stdout, '');
+      assert.deepEqual(fs.readdirSync(emptyOut), [], 'empty output folder must have zero written files and zero leftover probes');
+
+      const missingOut = path.join(emptyParent, 'new-site');
+      const rMissing = await call(['render', src, '-o', missingOut]);
+      assert.equal(rMissing.status, 2, rMissing.stderr);
+      assert.match(rMissing.stderr, /case-insensitive/);
+      assert.equal(rMissing.stdout, '');
+      assert.deepEqual(fs.readdirSync(emptyParent), [], 'nearest existing empty ancestor must have zero leftover probes');
+    } finally {
+      fs.readdirSync = realReaddirSync;
+    }
+  } else {
+    // Case-sensitive volume: distinct case files both render cleanly without false collision.
+    const r = await call(['render', src, '-o', emptyOut]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(fs.readFileSync(path.join(emptyOut, 'Page.md'), 'utf8'), /First document\./);
+    assert.match(fs.readFileSync(path.join(emptyOut, 'page.md'), 'utf8'), /Second document\./);
+  }
+
+  // Always verify both caseInsensitive branches explicitly on every platform.
+  const probeOut = path.join(work, 'probe-out');
+  fs.mkdirSync(probeOut, { recursive: true });
+  const collidingPlans = [
+    { file: path.join(src, 'Page.json'), rel: 'Page.md', target: path.join(probeOut, 'Page.md') },
+    { file: path.join(src, 'page.json'), rel: 'page.md', target: path.join(probeOut, 'page.md') },
+  ];
+  assert.throws(() => checkFolderPlans(probeOut, collidingPlans, { caseInsensitive: true }), UsageError);
+  assert.equal(checkFolderPlans(probeOut, collidingPlans, { caseInsensitive: false }), null);
+  assert.deepEqual(fs.readdirSync(probeOut), []);
 });

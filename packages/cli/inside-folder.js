@@ -117,6 +117,82 @@ export function canonicalInside(root, p) {
   }
 }
 
+/** The native real path of `p` (resolving symlinks and on-disk letter case), else null. */
+export function nativeRealPath(p) {
+  try {
+    return (fs.realpathSync.native ?? fs.realpathSync)(p);
+  } catch {
+    return null;
+  }
+}
+
+const swapAsciiCase = (name) => name.replace(/[A-Za-z]/g, (c) => (c >= 'a' ? c.toUpperCase() : c.toLowerCase()));
+
+/**
+ * Whether the volume holding `dir` (or its nearest existing ancestor directory) folds ASCII letter case.
+ * Probes an existing cased entry inside that folder first (read-only); if none exists, creates a unique
+ * probe file with O_EXCL and unlinks it in a finally block so nothing is left behind.
+ */
+export function isCaseInsensitiveDir(dir) {
+  let base = null;
+  for (let cur = path.resolve(dir); ; ) {
+    try {
+      if (fs.statSync(cur).isDirectory()) {
+        base = cur;
+        break;
+      }
+    } catch {}
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  if (base === null) return process.platform === 'darwin' || process.platform === 'win32';
+  const lstatId = (p) => {
+    try {
+      const s = fs.lstatSync(p, { bigint: true });
+      return `${s.dev}:${s.ino}`;
+    } catch {
+      return null;
+    }
+  };
+  try {
+    const names = fs.readdirSync(base);
+    const nameSet = new Set(names);
+    for (const name of names) {
+      const flipped = swapAsciiCase(name);
+      if (flipped === name) continue;
+      if (nameSet.has(flipped)) return false;
+      const id1 = lstatId(path.join(base, name));
+      if (id1 === null) continue;
+      const id2 = lstatId(path.join(base, flipped));
+      return id2 !== null && id1 === id2;
+    }
+  } catch {}
+  const tag = crypto.randomBytes(6).toString('hex');
+  const lower = path.join(base, `.pd-case-${process.pid}-${tag}-a`);
+  const upper = path.join(base, `.pd-case-${process.pid}-${tag}-A`);
+  let fd;
+  try {
+    fd = fs.openSync(lower, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+    fs.closeSync(fd);
+    fd = undefined;
+    const id1 = lstatId(lower);
+    const id2 = lstatId(upper);
+    return id1 !== null && id2 !== null && id1 === id2;
+  } catch {
+    return process.platform === 'darwin' || process.platform === 'win32';
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+    try {
+      fs.unlinkSync(lower);
+    } catch {}
+  }
+}
+
 /** The real path of `p` inside `root`, or throws EOUTSIDE. */
 function insideOrThrow(root, p, opts) {
   const real = insideFolder(root, p, opts);
@@ -189,16 +265,17 @@ export function mkdirInside(root, p) {
 }
 
 /**
- * Writes `data` to `p` inside `root`, making its folders; never through a symlink (a folder on the way inside
- * `root` or leading out is EOUTSIDE, and so is a symlink at `p` itself), never into a FIFO or a device (ENOTFILE),
- * never into a hard link's other name. Missing folders, `root` too, are made. With { exclusive: true } only a
- * new file is made: anything at `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created.
+ * Writes `data` to `p` inside `root`, making its folders; never through a symlink that leads out (EOUTSIDE) or
+ * a symlink at `p` itself (EOUTSIDE), never into a FIFO or a device (ENOTFILE), never into a hard link's other
+ * name. Missing folders, `root` too, are made. With { exclusive: true } only a new file is made: anything at
+ * `p` already (a file, a symlink, a dangling one) is EEXIST, checked as it is created. With
+ * { rejectSymlinkDirs: true } a symlinked directory component strictly inside `root` is also refused (EOUTSIDE).
  */
-export function writeInside(root, p, data, { exclusive = false } = {}) {
-  if (symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
+export function writeInside(root, p, data, { exclusive = false, rejectSymlinkDirs = false } = {}) {
+  if (rejectSymlinkDirs && symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const at = path.resolve(root, p);
   mkdirInside(root, path.dirname(at));
-  if (symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
+  if (rejectSymlinkDirs && symlinkDirInside(root, p)) throw refused('EOUTSIDE', 'a folder on its path is a symlink, not written through', p);
   const real = parentInside(root, at);
   const was = fs.lstatSync(real, { throwIfNoEntry: false });
   if (exclusive) {
