@@ -53,7 +53,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 15 changes · Word .docx import reads code blocks ([#3051](https://github.com/FRIKKern/portable-doc/pull/3051))
+- **Today** · 17 changes · render --format pod writes a doc as Perl's POD, keeping diagrams as verbatim Mermaid, steps as an =item list and lists MAX_DEPTH deep ([#3030](https://github.com/FRIKKern/portable-doc/pull/3030))
 - **Yesterday** · 99 changes, 1 milestone closed · Connection strings: a URL password holding / # ? or @, query and ; pair passwords and token users hidden (dotenv, Dockerfile, Makefile, redact) ([#3025](https://github.com/FRIKKern/portable-doc/pull/3025))
 - **Last week** · 1517 changes
 - **Last month** · 100 changes, 101 milestones closed
