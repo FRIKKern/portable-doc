@@ -89,6 +89,26 @@ test('a PmWiki page reads as a title, headings, marks, links, an image, nested l
   assert.deepEqual(notices.map((n) => [n.code, n.importer, n.name, n.count]), [['pmwiki_directive_dropped', 'pmwiki', 'include', 2]]);
 });
 
+test('a definition list can share a parent with bullet lists at the same depth', () => {
+  const { doc } = fromPmWiki('* Gear\n** Tent\n:::Cairn:A pile of stones\n*** Pegs\n** Stove\n* Food\n');
+  assert.deepEqual(doc.blocks, [{
+    type: 'list', ordered: false, items: [
+      { content: [t('Gear')], children: [{
+        type: 'list', ordered: false, items: [
+          {
+            content: [t('Tent')], children: [
+              { type: 'list', ordered: false, items: [{ content: [{ type: 'strong', children: [t('Cairn')] }], children: [{ type: 'paragraph', content: [t('A pile of stones')] }] }] },
+              { type: 'list', ordered: false, items: [[t('Pegs')]] },
+            ],
+          },
+          [t('Stove')],
+        ],
+      }] },
+      [t('Food')],
+    ],
+  }]);
+});
+
 test('an unsafe address, or a page or image out of the folder, is kept as words, never a link or an image', () => {
   const { doc } = fromPmWiki('[[javascript:alert(1)|bad]] [[Attach:../secret.pdf|up]] Attach:../x.png"out" [[Attach:/etc/x.pdf|root]]\n');
   assert.equal(JSON.stringify(doc).includes('"href"'), false);

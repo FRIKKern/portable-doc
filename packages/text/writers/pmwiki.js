@@ -336,12 +336,14 @@ function list(b, c, ordered, marks = '') {
   if (!items.length) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   if (!ordered && b.task !== true && items.every(isTerm)) {
+    // PmWiki counts the colons as list depth and keeps the ancestor lists open.
+    const mark = ':'.repeat(marks.length + 1);
     return items.map((it) => {
       const def = asList(it.children)
         .map((k) => (c.depth + 1 >= MAX_DEPTH ? esc(TOO_DEEP) : flat(inline(body(k)))))
         .filter(Boolean)
         .join(' ');
-      return `:${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
+      return `${mark}${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
     }).join('\n');
   }
   const mark = marks + (ordered ? '#' : '*');

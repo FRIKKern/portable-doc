@@ -332,6 +332,30 @@ test('P2-5: multiline block children inside list items keep their block structur
   assert.equal(fromPmWiki(out).doc.blocks.find((b) => b.type === 'code').value, 'line 1\nline 2');
 });
 
+for (const [ordered, mark] of [[true, '#'], [false, '*']]) {
+  test(`nested definitions keep the ${ordered ? 'ordered' : 'bullet'} list together`, () => {
+    const definitions = {
+      type: 'list', ordered: false, items: [
+        { content: [{ type: 'strong', children: [t('Trail: north')] }], children: [p(t('Follow the ridge'))] },
+        { content: [{ type: 'strong', children: [t('Cairn')] }], children: [p({ type: 'em', children: [t('Pile of stones')] })] },
+      ],
+    };
+    const blocks = [{
+      type: 'list', ordered, items: [
+        { content: [t('Read the guide')], children: [definitions] },
+        [t('Pack your bag')],
+      ],
+    }];
+    const expected = `${mark} Read the guide\n::Trail[=:=] north:Follow the ridge\n::Cairn:''Pile of stones''\n${mark} Pack your bag\n`;
+    const output = toPmWiki(blocks);
+    assert.equal(output, expected);
+    const imported = fromPmWiki(output).doc.blocks;
+    assert.deepEqual(imported, blocks);
+    assert.equal(toPmWiki(imported), output);
+    assert.equal(toPmWiki([definitions]), ":Trail[=:=] north:Follow the ridge\n:Cairn:''Pile of stones''\n");
+  });
+}
+
 test('P2-6: quote with hardBreak does not emit trailing \\\\ that turns the next -> into literal text', () => {
   const out = toPmWiki([{ type: 'blockquote', content: [t('First'), { type: 'hardBreak' }, t('Second')], cite: 'Ranger' }]);
   assert.equal(out, '->First\n->Second\n->— Ranger\n');
