@@ -186,3 +186,55 @@ test('a folder watch reporting outside or non-direct names like ../secret.json i
     await session.close();
   }
 });
+
+test('steady folder watch events for an unrelated file cannot postpone a poll-discovered refresh past the debounce window', async (t) => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'no-starve-'));
+  const one = path.join(folder, 'one.json');
+  fs.writeFileSync(one, heading('One'));
+  fs.writeFileSync(path.join(folder, 'unrelated.json'), heading('Unrelated'));
+
+  let oneLoads = 0;
+  const trackingLoad = (at) => (at === one && oneLoads++, load(at));
+  let report;
+  const watch = (_folder, listener) => ((report = listener), Object.assign(new EventEmitter(), { close() {} }));
+
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  // Step in 10ms ticks so nested setTimeout calls inside interval callbacks see their real firing time.
+  const advance = (ms) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += 10) t.mock.timers.tick(10);
+  };
+  const session = await startPreview({ file: folder, port: 0, load: trackingLoad, renderHtml, io, watch, pollMs: 50 });
+  let chatter = null;
+  try {
+    assert.equal(oneLoads, 1);
+
+    // Watch chatter already holds the debounce timer when poll discovers one.json changed.
+    report('change', 'unrelated.json');
+    chatter = setInterval(() => report('change', 'unrelated.json'), 40);
+    fs.writeFileSync(one, heading('One, save 1'));
+    // t=40 watch resets timer to 160; t=50 poll pins timer at 160; t=80/120 watch cannot push it past 160.
+    advance(160);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(oneLoads, 2, 'poll-discovered change refreshed at the 160ms deadline despite 40ms watch chatter');
+
+    // Poll arms a fresh timer before further 40ms watch chatter arrives.
+    clearInterval(chatter);
+    chatter = null;
+    fs.writeFileSync(one, heading('One, save 2 (longer)'));
+    // Advance 40ms to t=200 (poll runs and arms pinned timer for t=320), then resume 40ms watch chatter.
+    advance(40);
+    chatter = setInterval(() => report('change', 'unrelated.json'), 40);
+    advance(120);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(oneLoads, 3, 'poll-armed timer fired after 120ms despite 40ms watch chatter');
+
+    clearInterval(chatter);
+    chatter = null;
+    t.mock.timers.reset();
+    assert.match(await page(new URL('/doc/one.json', session.url)), /<p>One, save 2 \(longer\)<\/p>/);
+  } finally {
+    if (chatter) clearInterval(chatter);
+    t.mock.timers.reset();
+    await session.close();
+  }
+});

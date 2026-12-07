@@ -456,18 +456,26 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   else await single.refresh();
 
   let timer = null;
+  // Once the poll sees a change on disk, watch events cannot push the pending refresh back further.
+  let pinned = false;
   // Folder mode: the names changed since the last refresh; null means look at them all.
   let changed = new Set();
-  const isPending = (name) => timer !== null && (!many || changed === null || changed.has(name));
+  const clearPending = () => {
+    clearTimeout(timer);
+    timer = null;
+    pinned = false;
+  };
   const refreshSoon = (name, { reset = true } = {}) => {
     if (many && name !== null && !isDirect(name)) return;
     if (many) changed = changed && name !== null ? changed.add(name) : null;
+    if (!reset) pinned = true;
     if (timer !== null) {
-      if (!reset) return;
+      if (pinned) return;
       clearTimeout(timer);
     }
     timer = setTimeout(() => {
       timer = null;
+      pinned = false;
       const names = many ? changed : null;
       changed = new Set();
       // The names about to be read are seen as they are now; the others keep their last stamp,
@@ -500,7 +508,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     ? setInterval(() => {
         const now = look();
         for (const name of new Set([...seen.keys(), ...now.keys()])) {
-          if (!isPending(name) && seen.get(name) !== now.get(name)) refreshSoon(name, { reset: false });
+          if (seen.get(name) !== now.get(name)) refreshSoon(name, { reset: false });
         }
       }, pollMs)
     : null;
@@ -508,8 +516,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // A watch that fails (on Windows, deleting the watched folder) gets a notice on
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
-    clearTimeout(timer);
-    timer = null;
+    clearPending();
     clearInterval(poll);
     notice = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
     reload();
@@ -577,8 +584,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     };
     listen(port ?? DEFAULT_PORT);
   }).catch((error) => {
-    clearTimeout(timer);
-    timer = null;
+    clearPending();
     clearInterval(poll);
     watcher.close();
     throw error;
@@ -588,8 +594,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // stream finish, not a cut. A client that never reads is cut after `graceMs`.
   const close = ({ graceMs = CLOSE_GRACE_MS } = {}) =>
     new Promise((resolve) => {
-      clearTimeout(timer);
-      timer = null;
+      clearPending();
       clearInterval(poll);
       watcher.close();
       server.close(() => resolve());
