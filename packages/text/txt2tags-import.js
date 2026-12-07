@@ -196,7 +196,7 @@ export function fromTxt2tags(source, limits) {
       if (SIGNS.has(c) && s[i + 1] === c) {
         let run = 2;
         while (s[i + run] === c) run++;
-        if (run > 2 || /\s/.test(s[i + 2] ?? ' ')) {
+        if (run > 2 || (c === '/' && i < noWebUntil && s[i - 1] === ':') || /\s/.test(s[i + 2] ?? ' ')) {
           i += run - 1;
           continue;
         }

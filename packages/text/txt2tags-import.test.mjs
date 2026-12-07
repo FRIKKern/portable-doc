@@ -288,10 +288,15 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
   ]);
 });
 
-test('inline markup immediately following a rejected bare URL stays formatted', () => {
-  const { doc } = fromTxt2tags('\nftp://example.test**bold**\n\nhttps://example.test/a/../b**strong**\n');
+test('inline markup and later links after a rejected bare URL stay intact without stray emphasis', () => {
+  const { doc } = fromTxt2tags([
+    '',
+    'ftp://example.test**bold**',
+    'https://example.test/a/../b**strong**',
+    'https://example.test/a/../b//italic//',
+    'https://example.test/a/../b https://example.test/notes',
+  ].join('\n\n'));
   assert.equal(validate(doc).ok, true);
-  assert.equal(JSON.stringify(doc).includes('"href"'), false);
   assert.deepEqual(doc.blocks[0].content, [
     t('ftp://example.test'),
     { type: 'strong', children: [t('bold')] },
@@ -299,6 +304,14 @@ test('inline markup immediately following a rejected bare URL stays formatted', 
   assert.deepEqual(doc.blocks[1].content, [
     t('https://example.test/a/../b'),
     { type: 'strong', children: [t('strong')] },
+  ]);
+  assert.deepEqual(doc.blocks[2].content, [
+    t('https://example.test/a/../b'),
+    { type: 'em', children: [t('italic')] },
+  ]);
+  assert.deepEqual(doc.blocks[3].content, [
+    t('https://example.test/a/../b '),
+    { type: 'link', href: 'https://example.test/notes', children: [t('https://example.test/notes')] },
   ]);
 });
 
