@@ -396,9 +396,11 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   const folder = many ? path.resolve(file) : path.dirname(path.resolve(file));
   // Folder mode: the docs by file name. Only a plain .json file directly in the folder is one.
   const docs = new Map();
+  const isDirect = (name) => typeof name === 'string' && name.length > 0 && name !== '.' && name !== '..' && path.basename(name) === name;
   const isDoc = (name) => {
+    if (!isDirect(name) || !name.endsWith('.json')) return false;
     try {
-      return name.endsWith('.json') && fs.lstatSync(path.join(folder, name)).isFile();
+      return fs.lstatSync(path.join(folder, name)).isFile();
     } catch {
       return false;
     }
@@ -456,10 +458,16 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   let timer = null;
   // Folder mode: the names changed since the last refresh; null means look at them all.
   let changed = new Set();
-  const refreshSoon = (name) => {
+  const isPending = (name) => timer !== null && (!many || changed === null || changed.has(name));
+  const refreshSoon = (name, { reset = true } = {}) => {
+    if (many && name !== null && !isDirect(name)) return;
     if (many) changed = changed && name !== null ? changed.add(name) : null;
-    clearTimeout(timer);
+    if (timer !== null) {
+      if (!reset) return;
+      clearTimeout(timer);
+    }
     timer = setTimeout(() => {
+      timer = null;
       const names = many ? changed : null;
       changed = new Set();
       // The names about to be read are seen as they are now; the others keep their last stamp,
@@ -492,7 +500,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     ? setInterval(() => {
         const now = look();
         for (const name of new Set([...seen.keys(), ...now.keys()])) {
-          if (seen.get(name) !== now.get(name)) refreshSoon(name);
+          if (!isPending(name) && seen.get(name) !== now.get(name)) refreshSoon(name, { reset: false });
         }
       }, pollMs)
     : null;
@@ -501,6 +509,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
+    timer = null;
     clearInterval(poll);
     notice = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
     reload();
@@ -568,6 +577,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     };
     listen(port ?? DEFAULT_PORT);
   }).catch((error) => {
+    clearTimeout(timer);
+    timer = null;
     clearInterval(poll);
     watcher.close();
     throw error;
@@ -578,6 +589,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   const close = ({ graceMs = CLOSE_GRACE_MS } = {}) =>
     new Promise((resolve) => {
       clearTimeout(timer);
+      timer = null;
       clearInterval(poll);
       watcher.close();
       server.close(() => resolve());

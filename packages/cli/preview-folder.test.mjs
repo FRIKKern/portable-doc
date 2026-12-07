@@ -131,3 +131,58 @@ test('with the poll off, the watch alone carries a folder: a reported name syncs
     await session.close();
   }
 });
+
+test('a folder poll faster than the debounce (pollMs: 50) does not livelock and still picks up added docs', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'fast-poll-'));
+  fs.writeFileSync(path.join(folder, 'one.json'), heading('One'));
+  let report;
+  const watch = (_folder, listener) => ((report = listener), Object.assign(new EventEmitter(), { close() {} }));
+  const session = await startPreview({ file: folder, port: 0, load, renderHtml, io, watch, pollMs: 50 });
+  try {
+    // Arm the debounce via watch for one.json while poll discovers two.json before it fires.
+    fs.writeFileSync(path.join(folder, 'one.json'), heading('One updated'));
+    fs.writeFileSync(path.join(folder, 'two.json'), heading('Two added'));
+    report('change', 'one.json');
+    await waitFor(async () => /<a href="\/doc\/two\.json">two\.json<\/a> <span>ok<\/span>/.test(await page(session.url)));
+    assert.match(await page(new URL('/doc/one.json', session.url)), /<p>One updated<\/p>/);
+    assert.match(await page(new URL('/doc/two.json', session.url)), /<p>Two added<\/p>/);
+  } finally {
+    await session.close();
+  }
+});
+
+test('a folder watch reporting outside or non-direct names like ../secret.json is ignored without an infinite poll reload loop', async () => {
+  const parent = fs.mkdtempSync(path.join(tmp, 'parent-'));
+  const folder = path.join(parent, 'docs');
+  fs.mkdirSync(path.join(folder, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(parent, 'secret.json'), heading('Secret'));
+  fs.writeFileSync(path.join(folder, 'sub', 'nested.json'), heading('Nested'));
+  fs.writeFileSync(path.join(folder, 'one.json'), heading('One'));
+
+  const loaded = [];
+  const trackingLoad = (at) => (loaded.push(at), load(at));
+  let report;
+  const watch = (_folder, listener) => ((report = listener), Object.assign(new EventEmitter(), { close() {} }));
+  const session = await startPreview({ file: folder, port: 0, load: trackingLoad, renderHtml, io, watch, pollMs: 50 });
+  try {
+    assert.deepEqual(loaded, [path.join(folder, 'one.json')]);
+    report('rename', '../secret.json');
+    report('rename', 'sub/nested.json');
+    report('rename', '..');
+    report('rename', '.');
+    report('rename', '');
+    // Let debounce (120ms) and several poll intervals (50ms) pass; none of those names should load or loop.
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(loaded, [path.join(folder, 'one.json')]);
+    const index = await page(session.url);
+    assert.doesNotMatch(index, /secret\.json|nested\.json/);
+
+    // A direct child still works normally and loads only once across further poll cycles.
+    fs.writeFileSync(path.join(folder, 'two.json'), heading('Two'));
+    await waitFor(async () => /<a href="\/doc\/two\.json">two\.json<\/a> <span>ok<\/span>/.test(await page(session.url)));
+    await new Promise((r) => setTimeout(r, 250));
+    assert.deepEqual(loaded, [path.join(folder, 'one.json'), path.join(folder, 'two.json')]);
+  } finally {
+    await session.close();
+  }
+});

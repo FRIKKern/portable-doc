@@ -521,3 +521,46 @@ test('with the poll off, the watch alone carries a save: the file name it report
     await session.close();
   }
 });
+
+test('a poll faster than the debounce (pollMs: 50) does not livelock: a save still refreshes and sends reload', async () => {
+  const file = docFile(heading('Before fast poll'));
+  const renderHtml = async (doc) => ({ html: `<p>${doc.blocks[0].text}</p>` });
+  const session = await startPreview({ ...fakes, load: loadFile, renderHtml, file, port: 0, watch: silentWatch, pollMs: 50 });
+  try {
+    const { event } = await nextEvent(session.url, 'reload');
+    fs.writeFileSync(`${file}.tmp`, heading('After fast poll'));
+    fs.renameSync(`${file}.tmp`, file);
+    await event;
+    await waitFor(async () => (await page(session.url)).includes('<p>After fast poll</p>'));
+  } finally {
+    await session.close();
+  }
+});
+
+test('a listen EADDRINUSE cancels a pending debounce timer cleanly, so no refresh runs after startPreview rejects', async (t) => {
+  const blocker = http.createServer();
+  await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  try {
+    const file = docFile(heading('Busy port'));
+    let loads = 0;
+    let watcherClosed = false;
+    const load = (at) => (loads++, loadFile(at));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const watch = (_folder, listener) => {
+      // Trigger a debounced refresh before server.listen fails with EADDRINUSE.
+      listener('change', path.basename(file));
+      return Object.assign(new EventEmitter(), { close() { watcherClosed = true; } });
+    };
+    await assert.rejects(
+      startPreview({ ...fakes, load, file, port: blocker.address().port, watch, pollMs: Infinity }),
+      { code: 'EADDRINUSE' },
+    );
+    assert.equal(watcherClosed, true);
+    assert.equal(loads, 1);
+    t.mock.timers.tick(1000);
+    await turn();
+    assert.equal(loads, 1, 'the pending debounce timer was canceled and did not fire after listen failed');
+  } finally {
+    await new Promise((resolve) => blocker.close(resolve));
+  }
+});
