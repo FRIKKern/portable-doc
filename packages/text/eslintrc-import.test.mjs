@@ -147,13 +147,24 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.equal(rulesConv.status, 0, rulesConv.stderr);
     assert.match(fs.readFileSync(rulesMd, 'utf8'), /semi.*error/);
 
-    // Extensionless .eslintrc containing YAML flow mappings emits eslintrc_refused, while invalid .eslintrc.json fails as JSON/non-object.
+    // Extensionless .eslintrc containing YAML flow mappings/sequences emits eslintrc_refused, while invalid inputs fail as JSON/non-object.
     const flowRc = path.join(tmp, '.eslintrc');
     for (const flow of [
       '{rules: {semi: error}}\n',
       '{"rules": {"semi": error}}\n',
       '{rules: {semi: error}} # comment with } inside\n',
       '{"rules": {"semi": [error, always]}}\n',
+      '# header\n{\nextends: ./base,\nrules: {semi: error}\n}\n',
+      '---\n{extends: ./base, rules: {semi: error}}\n...\n',
+      '{ignorePatterns: [dist/**], rules: {semi: error}}\n',
+      '{"extends": ./shared config, "rules": {"semi": "error"}}\n',
+      '{"extends": ./base, "rules": {"semi": "line1\n  line2"}}\n',
+      '{"extends": ./base, "rules": {\'semi\': \'line1\n  line2\'}}\n',
+      '{a:, b: 1}\n',
+      '{a: }\n',
+      '[a: 1]\n',
+      '[extends: ./base]\n',
+      '{"extends": ./base, "rules": {"semi": "\\U0010FFFF"}}\n',
     ]) {
       fs.writeFileSync(flowRc, flow);
       const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
@@ -169,13 +180,22 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.match(fromEslintrc('{"rules": {"semi": error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
 
-    // Malformed JSONC, duplicate commas, and invalid double-quoted escapes must fail as JSON errors (exit 2), never eslintrc_refused.
+    // Malformed YAML/JSONC (leading comments before invalid flow, duplicate commas, out-of-range/surrogate escapes, literal NUL/control chars, reserved `@`) fail as JSON errors (exit 2), never eslintrc_refused.
     for (const bad of [
+      '# header\n{\nextends: ./base,,\nrules: {semi: error}\n}\n',
+      '---\n{extends: ./base,, rules: {semi: error}}\n',
       '{"rules":{"semi":[2/*x*/,,]}}\n',
       '{"rules":{"semi":[2//x\n,,]}}\n',
       '{"extends": ./base,, "rules": {"semi": error}}\n',
       '{"extends": ./base, "rules": {"semi": "bad\\q"}}\n',
       '{"extends": ./base, "rules": {"semi": "\\u123"}}\n',
+      '{"extends": ./base, "rules": {"semi": "\\U00110000"}}\n',
+      '{"extends": ./base, "rules": {"semi": "\\uD800"}}\n',
+      '{"extends": ./base, "rules": {"semi": "a\x00b"}}\n',
+      '{"extends": ./base, "rules": {"semi": \'a\x00b\'}}\n',
+      '{extends: a\x00b}\n',
+      '{"extends": ./base, "rules": {"semi": "a\x07b"}}\n',
+      '[../base, @scope/pkg]\n',
       '{a: 1 b: 2}\n',
     ]) {
       fs.writeFileSync(flowRc, bad);
@@ -186,15 +206,15 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       assert.match(badOut.error?.message ?? '', /not JSON/, bad);
     }
 
-    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML (including path/scoped/plugin plain scalars) still emits eslintrc_refused quickly.
+    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML (including path/quoted-scoped/plugin scalars) still emits eslintrc_refused quickly.
     const pad = ' '.repeat(2_000_000);
     for (const padded of [
       `{${pad}rules: {semi: error}}\n`,
       `{${pad}"rules": {"semi": error}}\n`,
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
-      `{${pad}extends: [../base, @scope/pkg, plugin:foo/bar], rules: {semi: error}}\n`,
-      `[${pad}../base, @scope/pkg, plugin:foo/bar]\n`,
+      `{${pad}extends: [../base, '@scope/pkg', plugin:foo/bar], rules: {semi: error}}\n`,
+      `[${pad}../base, '@scope/pkg', plugin:foo/bar]\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
@@ -205,7 +225,7 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     for (const padded of [
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
-      `[${pad}../base, @scope/pkg, plugin:foo/bar]\n`,
+      `[${pad}../base, '@scope/pkg', plugin:foo/bar]\n`,
     ]) {
       fs.writeFileSync(flowRc, padded);
       const cliRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
