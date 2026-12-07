@@ -333,6 +333,7 @@ writer of this package as a module (typed by `writers.d.ts`). The table is writt
 | `thread` | a numbered social post thread for Mastodon or Bluesky, each post under --limit characters, cut at sentence ends with links kept whole | `.txt` | `writers/thread.js` | no | yes |
 | `muse` | Emacs Muse text, as Amusewiki publishes books and libraries from, with #title directives | `.muse` | `writers/muse.js` | no | yes |
 | `moinmoin` | MoinMoin 1.9 wiki text | `.moin` | `writers/moinmoin.js` | no | yes |
+| `pmwiki` | PmWiki page text, with a (:title:) line, to paste into a PmWiki site | `.pmwiki` | `writers/pmwiki.js` | no | yes |
 | `vimwiki` | a VimWiki page to browse and edit in Vim, with %title, = headings =, [[links]] and {{images}} | `.vimwiki` | `writers/vimwiki.js` | no | no |
 | `odt` | an OpenDocument Text file for LibreOffice | `.odt` | `../cli/render-formats/odt.js` | no | yes |
 | `haddock` | Haddock markup for a Haskell package page on Hackage, with = headings, @code@, <links> and > code | `.haddock` | `writers/haddock.js` | no | no |
