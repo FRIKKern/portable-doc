@@ -163,6 +163,19 @@ test('nested links in HTML prose and table cells keep only the outer link and dr
   assert.deepEqual(read(exportedTable), plainTable);
 });
 
+test('a deeply nested empty inner link past the depth limit does not leak its href into the outer link label', () => {
+  const input = `<a href="/outer" title="Outer">before ${'<b>'.repeat(500)}<a href="/inner" title="Inner"></a>${'</b>'.repeat(500)} after</a>`;
+  const table = read(`<table><tr><td>${input}</td></tr></table>`);
+  assert.deepEqual(table, [
+    {
+      type: 'table',
+      rows: [[[{ type: 'link', href: '/outer', title: 'Outer', children: [t('before  after')] }]]],
+    },
+  ]);
+  assert.equal(JSON.stringify(table).includes('/inner'), false);
+  assert.equal(JSON.stringify(table).includes('Inner'), false);
+});
+
 test('image title attributes remain ignored on standalone and inline images', () => {
   assert.deepEqual(read('<img src="https://example.com/a.png" alt="Chart" title="Tooltip">'), [
     { type: 'image', src: 'https://example.com/a.png', alt: 'Chart' },

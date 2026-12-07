@@ -396,10 +396,11 @@ function leafText(node) {
  * `fences`, when given, as { tok, at }: `at` is the line its parse starts at when that is a deep
  * source's (from 0 in the whole text), else undefined, the caller's own parse.
  */
-export function flattenText(nodes, count = undefined, { words = false, spans = undefined, fences = undefined } = {}) {
+export function flattenText(nodes, count = undefined, { words = false, spans = undefined, fences = undefined, inLink = false } = {}) {
   let out = '';
   let at; // the deep source being read: the line its parse starts at
   let gap = false; // a block tag (isGap) since the last text
+  let linked = inLink; // already inside an active safe link: a nested link emits no fallback address
   const glue = (chunk) => {
     if (chunk === '') return;
     if (gap && apart(out, chunk)) out += ' ';
@@ -419,8 +420,11 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
       // A raw tag opened in a container (a mark, a link's label) skips to its end only, as in the
       // kept shape, which reads each container's children on their own (inline).
       skipping = null;
-      // A link whose label gave no text shows its address, as its kept shape does (link).
-      if (node !== LEAVE && out.length === node.at) address(safeUrl(attr(node.link, 'href')) ?? '');
+      if (node !== LEAVE) {
+        linked = false;
+        // A link whose label gave no text shows its address, as its kept shape does (link).
+        if (out.length === node.at) address(node.url);
+      }
       continue;
     }
     if (node instanceof DeepEnd) {
@@ -468,7 +472,11 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
       // In raw text that is skipped, a container is skipped whole (a link's label and address too),
       // as in its kept shape: a closing tag in it does not end the skip. A block ends any skip (SEP).
       if (skipping) continue;
-      stack.push(node.type === 'link' ? new LinkEnd(node, out.length) : LEAVE);
+      const url = node.type === 'link' && !linked ? safeUrl(attr(node, 'href')) : null;
+      if (url !== null) {
+        linked = true;
+        stack.push(new LinkEnd(url, out.length));
+      } else stack.push(LEAVE);
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     } else if (node.children.length) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     else if (node.type === 'html_inline') {
@@ -491,16 +499,17 @@ class DeepEnd {
   }
 }
 
-// Where a link's label ends in flattenText, and how long its text was when the label began.
+// Where an active link's label ends in flattenText: its safe address and out's length at its start.
 class LinkEnd {
-  constructor(link, at) {
-    this.link = link;
+  constructor(url, at) {
+    this.url = url;
     this.at = at;
   }
 }
 
 /** flattenText's option for words only: no address is a word. */
 export const WORDS_ONLY = Object.freeze({ words: true });
+const IN_LINK = Object.freeze({ inLink: true });
 
 // An image's alt: its words only (CommonMark), never an address and never its Markdown source: a
 // label with no words gives none. Its kept shape is a link labelled by its alt, else by its address
@@ -523,7 +532,7 @@ function link(href, children, rawTitle = undefined) {
 function inlineNode(node, level, past, inLink) {
   if ((node.children.length || ['link', 'image', 'wikilink'].includes(node.type)) && level + 3 > MAX_VALUE_DEPTH) {
     if (past) past.past = true;
-    return [text(flattenText([node]))];
+    return [text(flattenText([node], undefined, inLink ? IN_LINK : undefined))];
   }
   const inner = (linked = inLink) => inline(node.children, level + 2, past, linked);
   const wrap = (type) => {

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { fromMarkdown } from './index.js';
+import { fromMarkdown, readMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -61,6 +61,24 @@ test('nested links in inline HTML drop the inner link href and title, keeping on
   assert.deepEqual(content('<a href="javascript:alert(1)" title="Bad"><a href="/inner" title="Good">word</a></a>'), [
     { type: 'link', href: '/inner', title: 'Good', children: [t('word')] },
   ]);
+});
+
+test('a deeply nested empty inner link past the depth limit does not leak its href into the outer link label', () => {
+  const deep = `<a href="/outer" title="Outer">before ${'<b>'.repeat(500)}<a href="/inner" title="Inner"></a>${'</b>'.repeat(500)} after</a>`;
+  const { blocks } = readMarkdown(deep);
+  assert.deepEqual(validate({ blocks }), { ok: true });
+  assert.deepEqual(blocks, [{ type: 'paragraph', content: [{ type: 'link', href: '/outer', title: 'Outer', children: [t('before  after')] }] }]);
+  assert.equal(JSON.stringify(blocks).includes('/inner'), false);
+  assert.equal(JSON.stringify(blocks).includes('Inner'), false);
+
+  // When the outer link itself sits past the depth limit, an empty inner link still emits no address.
+  const flattened = read(`${'<b>'.repeat(500)}<a href="/outer" title="Outer">before <a href="/inner" title="Inner"></a> after</a>${'</b>'.repeat(500)}`);
+  assert.equal(JSON.stringify(flattened).includes('/inner'), false);
+  assert.equal(JSON.stringify(flattened).includes('before  after'), true);
+
+  const bothEmpty = read(`${'<b>'.repeat(500)}<a href="/outer" title="Outer"><a href="/inner" title="Inner"></a></a>${'</b>'.repeat(500)}`);
+  assert.equal(JSON.stringify(bothEmpty).includes('/inner'), false);
+  assert.equal(JSON.stringify(bothEmpty).includes('/outer'), true);
 });
 
 test('in a table cell and a heading too; an HTML block is still its visible text', () => {
