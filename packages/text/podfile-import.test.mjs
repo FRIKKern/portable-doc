@@ -605,3 +605,144 @@ test('long URL control runs and deeply nested Ruby literals stay within the impo
   const cut = underBudget(1000, () => fromPodfile(input, { budget: 100_000 }));
   assert.deepEqual(cut.notices.map(({ code, line }) => [code, line]), [['import_work_spent', 1]]);
 });
+
+test('protocol-relative URL credentials use the last @ across Podfile output', () => {
+  const input = [
+    String.raw`source "https://cdn.example.com\n//bot:p@synth_rel_src@example.invalid/specs"`,
+    'pod "Option", :info => "see //bot:p@synth_rel_opt@example.invalid/specs"',
+    '# see //bot:p@synth_rel_note@example.invalid/specs',
+    'pod "Note"',
+    String.raw`pod "Tab", :info => "see //bot\t:synth_rel_tab@example.invalid/specs"`,
+    'pod "Path", :path => "/foo//bar"',
+    'puts "https://cdn.example.com/ //bot:p@synth_rt_multi@example.invalid/specs"',
+    'u = %q(//bot:p@synth_rel_pct@example.invalid/specs)',
+    'puts "https://bot:space synth_rt_space@example.invalid/specs"',
+  ].join('\n');
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  const [facts, pods] = doc.blocks.filter((block) => block.type === 'table');
+  assert.equal(words(facts.rows[0][1]), 'https://cdn.example.com//(hidden)@example.invalid/specs');
+  assert.deepEqual(pods.rows.map((row) => row.map(words).filter(Boolean).slice(1)), [
+    ['info: see //(hidden)@example.invalid/specs'],
+    ['see //(hidden)@example.invalid/specs'],
+    ['info: see //(hidden)@example.invalid/specs'],
+    ['path /foo//bar'],
+  ]);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    '`puts "https://cdn.example.com/ //(hidden)@example.invalid/specs"`',
+    '`u = %q(//(hidden)@example.invalid/specs)`',
+    '`puts "https://(hidden)@example.invalid/specs"`',
+  ]);
+});
+
+test('secret keys hide values in chained index assignments, updates and arrays', () => {
+  const input = [
+    "c.build_settings['API_TOKEN'][0] = 'synth_index'",
+    "c.build_settings[:API_TOKEN][:prod] = 'synth_symbol'",
+    "c.build_settings[:API_TOKEN][mapping.fetch(']')][[0, 1]] += %q(synth_nested_index)",
+    "c.build_settings[:API_TOKEN] += 'synth_update'",
+    "c.build_settings[:API_TOKEN] = ['$(inherited)', 'synth_arr_val']; puts 'visible'",
+    'pod "App", :headers => { :api_tokens => ["synth_arr_in_hash", ["synth_nested_arr"]], :accept => "visible" }',
+    'pod "Multi", :headers => { :api_tokens => [',
+    '  "synth_multiline", wrap(["synth_expression"]),',
+    '], :accept => "visible" }',
+    "puts 'visible' # API_TOKEN = 'synth_comment'",
+  ];
+  const { doc } = fromPodfile(input.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    "`c.build_settings['API_TOKEN'][0] = '(hidden)'`",
+    "`c.build_settings[:API_TOKEN][:prod] = '(hidden)'`",
+    '`c.build_settings[:API_TOKEN][mapping.fetch(\']\')][[0, 1]] += "(hidden)"`',
+    "`c.build_settings[:API_TOKEN] += '(hidden)'`",
+    "`c.build_settings[:API_TOKEN] = ['(hidden)', '(hidden)']; puts 'visible'`",
+    '`pod "App", :headers => { :api_tokens => ["(hidden)", ["(hidden)"]], :accept => "visible" }`',
+    '`pod "Multi", :headers => { :api_tokens => [`',
+    '`"(hidden)", "(hidden)",`',
+    '`], :accept => "visible" }`',
+    "`puts 'visible' # API_TOKEN = '(hidden)'`",
+  ]);
+});
+
+test('a colon after a secret identifier with whitespace or an indexer still works as a ternary separator', () => {
+  const lines = [
+    "x = flag ? c.build_settings[:API_TOKEN] : 'fallback'",
+    "y = flag ? API_TOKEN : 'fallback'",
+    "z = flag ? c.build_settings[:API_TOKEN]: 'fallback'",
+    "opts = { api_token: 'synth_label', info: 'visible' }",
+  ];
+  const { doc } = fromPodfile(lines.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    ...lines.slice(0, 3).map((line) => '`' + line + '`'),
+    "`opts = { api_token: '(hidden)', info: 'visible' }`",
+  ]);
+});
+
+test('Ruby character literals leave later secret assignments aligned', () => {
+  const chars = ["?'", '?"', '?#', String.raw`?\'`];
+  const { doc } = fromPodfile(chars.map((char) => `c = ${char}; API_TOKEN = 'synth_after_char'; puts "visible"`).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), chars.map((char) => `\`c = ${char}; API_TOKEN = '(hidden)'; puts "visible"\``));
+});
+
+test('division inside Ruby interpolation leaves following code and nested blocks aligned', () => {
+  const hook = [
+    'post_install do |installer|',
+    '  items.grep("#{a /b}") do |x|',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const input = [
+    'puts "#{a /b}"; API_TOKEN = "synth_division"',
+    `puts "#{a /b}"; if line =~ /'/; API_TOKEN = 'synth_later_regex'; end`,
+    hook,
+    'pod "Outside"',
+  ];
+  const { doc } = fromPodfile(input.join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [
+    '`puts "#{a /b}"; API_TOKEN = "(hidden)"`',
+    "`puts \"#{a /b}\"; if line =~ /'/; API_TOKEN = '(hidden)'; end`",
+  ]);
+});
+
+test('assignments inside interpolated Ruby strings are hidden', () => {
+  const literals = [
+    ['"set #{c.build_settings[:API_TOKEN] = \'synth_interp\'}"', '"set #{c.build_settings[:API_TOKEN] = \'(hidden)\'}"'],
+    ["%Q(set #{API_TOKEN = 'synth_percent_q'})", "%Q(set #{API_TOKEN = '(hidden)'})"],
+    ["%(set #{API_TOKEN = 'synth_percent'})", "%(set #{API_TOKEN = '(hidden)'})"],
+    ['"outer #{"inner #{API_TOKEN = \'synth_nested\'}"}"', '"outer #{"inner #{API_TOKEN = \'(hidden)\'}"}"'],
+    [String.raw`"escaped \#{API_TOKEN = 'visible'}"`, String.raw`"escaped \#{API_TOKEN = 'visible'}"`],
+    ["%q(set #{API_TOKEN = 'visible'})", "%q(set #{API_TOKEN = 'visible'})"],
+  ];
+  const { doc } = fromPodfile(literals.map(([literal]) => 'puts ' + literal).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), literals.map(([, expected]) => '`puts ' + expected + '`'));
+});
+
+test('large protocol-relative authorities, chained indexes, arrays and interpolations stay within the CPU budget', () => {
+  const indexes = '[:API_TOKEN]'.repeat(12_500);
+  const array = "'synth_element', ".repeat(10_000);
+  const nested = '"#{'.repeat(30_000) + "API_TOKEN = 'synth_deep'" + '}"'.repeat(30_000);
+  const url = '//bot:' + '\r'.repeat(150_000) + 'p@synth_tail@example.invalid/specs';
+  const input = [
+    `settings${indexes}; puts 'visible'`,
+    `settings${indexes} = [${array}]; puts 'visible'`,
+    `puts ${nested}`,
+    `# ${url}`,
+    'pod "App"',
+  ].join('\n');
+  const { doc, notices } = underBudget(1000, () => fromPodfile(input, { budget: 2_000_000 }));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices.map(({ code }) => code), [RUNTIME]);
+  const [probe, assigned, interpolated] = doc.blocks.find((block) => block.type === 'list').items.map((item) => words(item.content));
+  assert.equal(probe === `\`settings${indexes}; puts 'visible'\``, true);
+  assert.equal(assigned.endsWith(`= [${"'(hidden)', ".repeat(10_000)}]; puts 'visible'\``), true);
+  assert.equal(interpolated.includes("API_TOKEN = '(hidden)'"), true);
+  assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), '//(hidden)@example.invalid/specs');
+});

@@ -43,8 +43,15 @@ const PAIRS = { '(': ')', '[': ']', '{': '}', '<': '>' };
 const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and', 'or', 'not', 'return', 'yield', 'case', 'in', 'then', 'else', 'elsif', 'do', 'begin', 'rescue']);
 const SCHEME_SEP = /^([\x00-\x20]*)(?:(https?:)([/\\]+)|((?:[a-z][a-z0-9+.-]{0,30}:)?[/\\]{2,}))/i;
 const TEXT_SCHEME = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:[\t\n\r]*[/\\][/\\\t\n\r]*|[a-z][a-z0-9+.-]{0,30}:\/[\t\n\r]*\/[/\t\n\r]*)/i;
-const TEXT_URL = new RegExp(String.raw`${TEXT_SCHEME.source}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_SCHEME.source}))*`, 'gi');
+// Start a relative URL at a text or Ruby delimiter, never at the inner slashes of a path.
+const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
+const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
+const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
 const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
+
+const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
+const OPERATOR = /(?:=>|\|\|=|&&=|\+=|=(?![=~])|:(?!:))/y;
+const OPEN_GROUP = new Set(['[', '(', '{']);
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
 function percentLiteral(s, i) {
@@ -64,75 +71,141 @@ function percentLiteral(s, i) {
   };
 }
 
-// Skip a literal and its interpolations with one forward scan. Each frame owns its
-// delimiter, so braces or quotes inside a nested literal cannot close an outer one.
-function scanLiteral(s, start, literal) {
-  const stack = [literal];
-  for (let j = start; j < s.length; j++) {
-    const c = s[j];
-    const frame = stack.at(-1);
-    if (c === '\\') {
-      j++;
-    } else if (frame.slash && c === '[') {
-      frame.inClass = true;
-    } else if (frame.slash && c === ']') {
-      frame.inClass = false;
-    } else if (c === frame.close && !frame.inClass) {
-      if (frame.open && --frame.depth) continue;
-      stack.pop();
-      if (frame.flags) while (j + 1 < s.length && /[a-z]/i.test(s[j + 1])) j++;
-      if (!stack.length) return j + 1;
-    } else if (c === frame.open) {
-      frame.depth++;
-    } else if (frame.interpolate && c === '#' && s[j + 1] === '{') {
-      stack.push({ open: '{', close: '}', depth: 1, expression: true });
-      j++;
-    } else if (frame.expression) {
-      if (c === '"' || c === "'" || c === '`') {
-        stack.push({ close: c, interpolate: c !== "'" });
-      } else if (c === '/') {
-        if (canStartRegex(s, j)) stack.push({ close: '/', interpolate: true, slash: true, flags: true });
-      } else if (c === '%') {
-        const nested = percentLiteral(s, j);
-        if (nested) {
-          stack.push(nested);
-          j = nested.start;
-        }
-      } else if (c === '#') {
-        return -1;
-      }
-    }
-  }
-  return -1;
-}
-
-const scanQuoted = (s, i) => scanLiteral(s, i + 1, { close: s[i], interpolate: s[i] !== "'" });
-
-// Returns the end index, -1 for an unterminated literal, or 0 for a modulo operator.
-function scanPercent(s, i) {
-  const literal = percentLiteral(s, i);
-  return literal ? scanLiteral(s, literal.start + 1, literal) : 0;
-}
-
-function canStartRegex(s, i) {
+function regexContext(s, i) {
   let p = i - 1;
   while (p >= 0 && (s[p] === ' ' || s[p] === '\t')) p--;
-  if (p < 0) return true;
+  if (p < 0) return 'literal';
   const prev = s[p];
-  if ('([,{;=~!?:&|+-*<>^%'.includes(prev)) return true;
+  if ('([,{;=~!?:&|+-*<>^%'.includes(prev)) return 'literal';
   if (/[A-Za-z0-9_?!]/.test(prev)) {
     if (p === i - 1) return false;
     let start = p;
     while (start > 0 && /[A-Za-z0-9_?!]/.test(s[start - 1])) start--;
     const word = s.slice(start, p + 1);
     if (/^\d/.test(word)) return false;
-    if (REGEX_KEYWORDS.has(word)) return true;
-    return i + 1 < s.length && s[i + 1] !== ' ' && s[i + 1] !== '\t';
+    if (REGEX_KEYWORDS.has(word)) return 'literal';
+    if (i + 1 < s.length && s[i + 1] !== ' ' && s[i + 1] !== '\t') return 'command';
   }
   return false;
 }
 
-const scanRegex = (s, i) => scanLiteral(s, i + 1, { close: '/', interpolate: true, slash: true, flags: true });
+const charLiteral = (s, i) => (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
+
+// Scan Ruby and each interpolation with the same literal rules. Record each literal as one token in
+// its parent expression so redaction can jump over it even when it contains an arbitrarily deep expression.
+function scanRuby(s, scopes) {
+  const root = { expression: true, depth: 1, tokens: scopes && [] };
+  if (scopes) scopes.push(root.tokens);
+  const stack = [root];
+  const lastSlash = s.lastIndexOf('/');
+  let regex = null;
+  let retryUntil = 0;
+  let comment = false;
+  let i = 0;
+  const pushLiteral = (frame, start, kind, literal) => {
+    const token = { kind, start, end: s.length };
+    frame.tokens?.push(token);
+    stack.push({ ...literal, token });
+  };
+  const retryAsDivision = (until) => {
+    // Treat an unterminated regex as division. Suppress speculation across the part already scanned
+    // so each portion of the line is retried at most once.
+    const { start, level, scopesLength } = regex;
+    stack.length = level;
+    const parent = stack.at(-1);
+    if (scopes) {
+      scopes.length = scopesLength;
+      parent.tokens.pop();
+      parent.tokens.push({ kind: '/', start, end: start + 1 });
+    }
+    i = start + 1;
+    regex = null;
+    retryUntil = until;
+  };
+  while (i < s.length || regex) {
+    if (i === s.length) {
+      retryAsDivision(s.length);
+      continue;
+    }
+    const c = s[i];
+    const frame = stack.at(-1);
+    let literal;
+    let context;
+    if (c === '\\') {
+      const end = Math.min(i + 2, s.length);
+      frame.tokens?.push({ kind: 'escape', start: i, end });
+      i = end;
+    } else if (frame.slash && c === '[') {
+      frame.inClass = true;
+      i++;
+    } else if (frame.slash && c === ']') {
+      frame.inClass = false;
+      i++;
+    } else if (c === frame.close && !frame.inClass && (!frame.open || --frame.depth === 0)) {
+      stack.pop();
+      i++;
+      if (frame.flags) while (i < s.length && /[a-z]/i.test(s[i])) i++;
+      if (frame.token) {
+        frame.token.end = i;
+        frame.token.closed = true;
+      }
+      if (regex?.level === stack.length) regex = null;
+    } else if (frame.stringClose && !frame.inClass && regex?.level === stack.length - 1 && c === '}' &&
+      s[i + 1] === frame.stringClose && (i + 2 === s.length || /[\s;,)\]}]/.test(s[i + 2]))) {
+      // A slash after a word could be division. Keep the interpolation's closing brace and string
+      // delimiter together so a later regex in the surrounding code cannot close that slash.
+      retryAsDivision(i + 2);
+    } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
+      if (frame.token) frame.token.interpolated = true;
+      const tokens = scopes && [];
+      if (scopes) scopes.push(tokens);
+      stack.push({ open: '{', close: '}', depth: 1, expression: true, tokens, stringClose: frame.close });
+      i += 2;
+    } else if (!frame.expression) {
+      if (c === frame.open) frame.depth++;
+      i++;
+    } else if (c === '"' || c === "'" || c === '`') {
+      pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
+    } else if (c === '%' && (literal = percentLiteral(s, i))) {
+      pushLiteral(frame, i, '%', literal);
+      i = literal.start + 1;
+    } else if (c === '/' && i >= retryUntil && i < lastSlash && (context = regexContext(s, i))) {
+      regex ??= { start: i, level: stack.length, scopesLength: scopes?.length };
+      const stringClose = context === 'command' && frame.depth === 1 ? frame.stringClose : undefined;
+      pushLiteral(frame, i++, 'regex', { close: '/', interpolate: true, slash: true, flags: true, stringClose });
+    } else if (c === '?' && charLiteral(s, i)) {
+      const end = Math.min(i + (s[i + 1] === '\\' ? 3 : 2), s.length);
+      frame.tokens?.push({ kind: 'char', start: i, end });
+      i = end;
+    } else if (c === '#') {
+      if (frame === root) {
+        if (!scopes) return i;
+        // Runtime comments can contain secret assignments too. Keep their tokens out of code groups.
+        if (!comment) scopes.push((root.tokens = []));
+        comment = true;
+        i++;
+      } else {
+        if (!regex) break;
+        retryAsDivision(s.length);
+      }
+    } else {
+      if (c === frame.open) frame.depth++;
+      if (!frame.tokens || c === ' ' || c === '\t') {
+        i++;
+        continue;
+      }
+      // Consume identifiers and operators as units. Keep ::, == and =~ from becoming labels or assignments.
+      WORD.lastIndex = OPERATOR.lastIndex = i;
+      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.exec(s)?.[0];
+      const op = !word && OPERATOR.exec(s)?.[0];
+      const other = !word && !op && (c === ':' && s[i + 1] === ':' || c === '=' && /[=~]/.test(s[i + 1] ?? ''));
+      const end = i + (word?.length || op?.length || (other ? 2 : 1));
+      frame.tokens.push({ kind: word ? 'word' : op || (other ? 'other' : c), start: i, end });
+      i = end;
+    }
+  }
+  return stack[1]?.token.start ?? i;
+}
 
 // Normalize [\t\n\r] and URL separators before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@.
 // Shared across addresses, pod notes, option values, and runtime text. Returns [text, tainted].
@@ -163,9 +236,10 @@ function scrubUrl(s) {
     seen = true;
     return before && gap ? ` ${scheme}` : match;
   });
-  const [out, tainted] = scrubAuthority(separated);
+  const scrubbed = scrubUrlsInText(separated);
+  const [out, tainted] = scrubAuthority(scrubbed);
   const hidden = hideText(out);
-  return [hidden, tainted || separated !== s || hidden !== out];
+  return [hidden, tainted || separated !== s || scrubbed !== separated || hidden !== out];
 }
 
 const scrubUrlsInText = (text) =>
@@ -178,132 +252,121 @@ const scrubUrlsInText = (text) =>
 
 const hideText = (s, opts) => hideSecrets(scrubUrlsInText(s), opts);
 
-// If a secret key ends at `afterKey` and is followed by an optional `]` + assignment/pair operator + quoted or percent value,
-// return [valStart, valEnd, quote] (valEnd === -1 when unterminated); else null.
-function secretValueAt(line, afterKey) {
-  let k = afterKey;
-  while (k < line.length && (line[k] === ' ' || line[k] === '\t')) k++;
-  if (line[k] === ']') k++;
-  while (k < line.length && (line[k] === ' ' || line[k] === '\t')) k++;
-  if (k >= line.length) return null;
-  let opEnd = -1;
-  if (line[k] === '=' && line[k + 1] === '>') opEnd = k + 2;
-  else if (((line[k] === '|' && line[k + 1] === '|') || (line[k] === '&' && line[k + 1] === '&')) && line[k + 2] === '=') opEnd = k + 3;
-  else if (line[k] === '=' && line[k + 1] !== '=' && line[k + 1] !== '~') opEnd = k + 1;
-  else if (line[k] === ':' && line[k + 1] !== ':') opEnd = k + 1;
-  if (opEnd === -1) return null;
-  let v = opEnd;
-  while (v < line.length && (line[v] === ' ' || line[v] === '\t')) v++;
-  if (v >= line.length) return null;
-  if (line[v] === '"' || line[v] === "'") return [v, scanQuoted(line, v), line[v]];
-  if (line[v] === '%') {
-    const end = scanPercent(line, v);
-    if (end !== 0) return [v, end, '"'];
+// Pair delimiters and cache the end of every chain of adjacent indexers. Looking up a secret key
+// in an unassigned chain such as settings[:KEY][:KEY]... then takes constant time per key.
+function pairGroups(tokens) {
+  const groups = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const { kind } = tokens[i];
+    if (OPEN_GROUP.has(kind)) groups.push(i);
+    else if (PAIRS[tokens[groups.at(-1)]?.kind] === kind) tokens[groups.pop()].close = i;
   }
-  return null;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const token = tokens[i];
+    if (token.kind === '[' && token.close !== undefined) token.chainEnd = tokens[token.close + 1]?.chainEnd ?? token.close;
+  }
 }
 
-// Programmatically scan whole keys (quoted or identifier) and quoted/percent values before generic redaction.
-// Also scrubs URL userinfo inside quoted strings (including literal tabs/extra slashes). Never emits unscanned secret text.
-function maskCodeSecrets(line) {
+const quoted = (token) => token.kind === '"' || token.kind === "'";
+const mask = (quote) => `${quote}${HIDDEN}${quote}`;
+
+// Keep array delimiters and commas. Mask the entire expression of each leaf element, including
+// calls or nested hashes that could contain sensitive text in more than one token.
+function maskArray(tokens, start, depth, edits) {
+  let i = start;
+  let element = i;
+  const hideElement = () => {
+    if (element === i) return;
+    const first = tokens[element];
+    const quote = element + 1 === i && quoted(first) ? first.kind : '"';
+    edits.set(first.start, { end: tokens[i - 1].end, text: mask(quote) });
+  };
+  while (i < tokens.length) {
+    const token = tokens[i];
+    if (token.kind === '[' && i === element) {
+      depth++;
+      element = ++i;
+    } else if (token.kind === ',' || token.kind === ']') {
+      hideElement();
+      element = ++i;
+      if (token.kind === ']' && --depth === 0) break;
+    } else {
+      i = (token.close ?? i) + 1;
+    }
+  }
+  hideElement();
+  return { next: i, depth };
+}
+
+function secretValueAt(line, tokens, i) {
+  const key = tokens[i];
+  if (key.kind !== 'word' && (!quoted(key) || key.interpolated)) return null;
+  let op = i + 1;
+  if (tokens[op]?.kind === ']') {
+    if (tokens[op + 1]?.kind === '[') op = (tokens[op + 1].chainEnd ?? op) + 1;
+    else op++;
+  }
+  const operator = tokens[op];
+  const value = tokens[op + 1];
+  if (!operator || !value) return null;
+  if (operator.kind === ':') {
+    // A Ruby label has no gap before its colon. Quoted labels follow a call or hash delimiter.
+    if (op !== i + 1 || operator.start !== key.end || (quoted(key) && !['{', '(', ','].includes(tokens[i - 1]?.kind))) return null;
+  } else if (!['=', '=>', '||=', '&&=', '+='].includes(operator.kind)) return null;
+  if (!quoted(value) && value.kind !== '%' && value.kind !== '[') return null;
+  const name = quoted(key) ? line.slice(key.start + 1, key.end - 1) : line.slice(key.start, key.end);
+  return SECRET.test(name) ? op + 1 : null;
+}
+
+// Match secret assignments in each Ruby expression, including interpolations, before generic redaction.
+function maskCodeSecrets(line, state) {
+  const scopes = [];
+  scanRuby(line, scopes);
+  const edits = new Map();
+  for (const tokens of scopes) {
+    pairGroups(tokens);
+    const root = tokens === scopes[0];
+    let i = 0;
+    if (root && state.depth) ({ next: i, depth: state.depth } = maskArray(tokens, i, state.depth, edits));
+    while (i < tokens.length) {
+      const at = secretValueAt(line, tokens, i);
+      if (at === null) {
+        const token = tokens[i];
+        if (quoted(token) && token.closed && !token.interpolated) {
+          const inner = line.slice(token.start + 1, token.end - 1);
+          if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
+            edits.set(token.start, { end: token.end, text: token.kind + scrubUrl(inner)[0] + token.kind });
+          }
+        }
+        i++;
+        continue;
+      }
+      const value = tokens[at];
+      if (value.kind === '[') {
+        const { next, depth } = maskArray(tokens, at + 1, 1, edits);
+        if (root) state.depth = depth;
+        i = next;
+      } else {
+        edits.set(value.start, { end: value.end, text: mask(quoted(value) ? value.kind : '"') });
+        i = at + 1;
+      }
+    }
+  }
+  if (!edits.size) return line;
   let out = '';
-  let noRegex = false;
-  for (let i = 0; i < line.length; ) {
-    const c = line[i];
-    if (c === '"' || c === "'") {
-      const end = scanQuoted(line, i);
-      if (end === -1) {
-        out += scrubUrlsInText(line.slice(i));
-        break;
-      }
-      const inner = line.slice(i + 1, end - 1);
-      const val = SECRET.test(inner) ? secretValueAt(line, end) : null;
-      if (val) {
-        const [vStart, vEnd, q] = val;
-        out += `${line.slice(i, vStart)}${q}${HIDDEN}${q}`;
-        i = vEnd === -1 ? line.length : vEnd;
-        continue;
-      }
-      if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) out += `${c}${scrubUrl(inner)[0]}${c}`;
-      else out += line.slice(i, end);
-      i = end;
-    } else if (c === '`') {
-      const end = scanQuoted(line, i);
-      if (end === -1) {
-        out += scrubUrlsInText(line.slice(i));
-        break;
-      }
-      out += scrubUrlsInText(line.slice(i, end));
-      i = end;
-    } else if (c === '%') {
-      const end = scanPercent(line, i);
-      if (end === -1) {
-        out += scrubUrlsInText(line.slice(i));
-        break;
-      }
-      if (end > 0) {
-        out += scrubUrlsInText(line.slice(i, end));
-        i = end;
-        continue;
-      }
-      out += c;
-      i++;
-    } else if (c === '/' && !noRegex && canStartRegex(line, i)) {
-      const end = scanRegex(line, i);
-      if (end === -1) (noRegex = true), (out += c), i++;
-      else (out += line.slice(i, end)), (i = end);
-    } else if (/[A-Za-z_]/.test(c) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1]))) {
-      let end = i + 1;
-      while (end < line.length && /[A-Za-z0-9_]/.test(line[end])) end++;
-      const name = line.slice(i, end);
-      const val = SECRET.test(name) ? secretValueAt(line, end) : null;
-      if (val) {
-        const [vStart, vEnd, q] = val;
-        out += `${line.slice(i, vStart)}${q}${HIDDEN}${q}`;
-        i = vEnd === -1 ? line.length : vEnd;
-        continue;
-      }
-      out += name;
-      i = end;
-    } else {
-      out += c;
-      i++;
-    }
+  let start = 0;
+  for (let i = 0; i < line.length; i++) {
+    const edit = edits.get(i);
+    if (!edit) continue;
+    out += line.slice(start, i) + edit.text;
+    start = edit.end;
+    i = start - 1;
   }
-  return out;
+  return out + line.slice(start);
 }
 
-// A line of code with credentials hidden: whole-key/value scan, shared URL scrubber, then hideSecrets.
-const quiet = (line) => hideText(maskCodeSecrets(line), { code: true });
-
-// The part of a trimmed line before its first unquoted #, trimmed on the right. Single linear pass over Ruby
-// strings, backticks, percent literals (%q/%Q/%w/%r/...), regex literals (/.../), and \ escapes.
-function codeOf(bare) {
-  let noRegex = false;
-  for (let i = 0; i < bare.length; ) {
-    const c = bare[i];
-    if (c === '"' || c === "'" || c === '`') {
-      const end = scanQuoted(bare, i);
-      if (end === -1) return bare.slice(0, i).trimEnd();
-      i = end;
-    } else if (c === '%') {
-      const end = scanPercent(bare, i);
-      if (end === -1) return bare.slice(0, i).trimEnd();
-      i = end || i + 1;
-    } else if (c === '/' && !noRegex && canStartRegex(bare, i)) {
-      const end = scanRegex(bare, i);
-      if (end === -1) (noRegex = true), i++;
-      else i = end;
-    } else if (c === '?' && (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(bare[i - 1])) && i + 1 < bare.length && !/\s/.test(bare[i + 1])) {
-      i += bare[i + 1] === '\\' ? 3 : 2;
-    } else if (c === '#') {
-      return bare.slice(0, i).trimEnd();
-    } else {
-      i++;
-    }
-  }
-  return bare.trimEnd();
-}
+const quiet = (line, state) => hideText(maskCodeSecrets(line, state), { code: true });
+const codeOf = (bare) => bare.slice(0, scanRuby(bare)).trimEnd();
 // Where a trailing do (with optional |args|) starts on an already comment-stripped, right-trimmed line, else null.
 function doIn(s) {
   if (!s) return null;
@@ -397,11 +460,15 @@ export function fromPodfile(source, limits, { title } = {}) {
   let open = null;
   let stop = null;
   let runtimeAt = 0;
+  let runtimeEnd = 0;
+  const runtimeSecrets = { depth: 0 };
   const keep = (lines, line) => {
+    if (line !== runtimeEnd + 1) runtimeSecrets.depth = 0;
+    runtimeEnd = line + lines.length - 1;
     for (const l of lines) {
       if (!l.trim()) continue;
       runtimeAt ||= line;
-      runtime.push(quiet(l));
+      runtime.push(quiet(l, runtimeSecrets));
     }
     note = [];
   };
@@ -445,7 +512,7 @@ export function fromPodfile(source, limits, { title } = {}) {
     at = end + 1;
     const bare = line.trim();
     if (hook) {
-      hook.lines.push(quiet(line));
+      hook.lines.push(quiet(line, hook.secrets));
       if (opens(bare)) hook.depth++;
       else if (/^end\b/.test(bare) && !--hook.depth) hook = null;
       continue;
@@ -483,7 +550,8 @@ export function fromPodfile(source, limits, { title } = {}) {
     const word = /^([a-z_]+!?)(?=[\s"':]|$)/.exec(bare)?.[1];
     const hasDo = doAt(bare);
     if (HOOKS.has(word) && hasDo) {
-      hooks.push((hook = { name: word, lines: [quiet(line)], depth: 1 })), (note = []);
+      const secrets = { depth: 0 };
+      hooks.push((hook = { name: word, lines: [quiet(line, secrets)], depth: 1, secrets })), (note = []);
       continue;
     }
     const nest = (word === 'target' || word === 'abstract_target') && hasDo;
