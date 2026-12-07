@@ -3,9 +3,17 @@
 // =over quotes and callouts, then =cut. Doc text goes through one escape, so { } < > and a line opening
 // with = stay text.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { toPod, writer } from './writers/pod.js';
 import { MAX_DEPTH, TOO_DEEP } from './util.js';
+
+function checkPod(pod, label = '') {
+  const r = spawnSync('podchecker', ['-'], { input: pod, encoding: 'utf8' });
+  assert.equal(r.error, undefined, `${label}: podchecker failed to spawn: ${r.error}`);
+  assert.equal(r.status, 0, `${label}: podchecker errors:\n${r.stderr}\n--- POD ---\n${pod}`);
+  assert.doesNotMatch(r.stderr, /\*\*\* ERROR:/, `${label}: podchecker errors:\n${r.stderr}\n--- POD ---\n${pod}`);
+}
 
 const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
 const p = (...content) => ({ type: 'paragraph', content });
@@ -95,5 +103,201 @@ test('lists nest as =over 4 to =back pairs down to MAX_DEPTH, then the too-deep 
 });
 
 test('the same doc writes the same bytes twice', () => {
-  assert.equal(toPod(structuredClone(GUIDE)), toPod(structuredClone(GUIDE)));
+  const pod = toPod(structuredClone(GUIDE));
+  assert.equal(pod, toPod(structuredClone(GUIDE)));
+  checkPod(pod, 'GUIDE');
+});
+
+test('P2-1: Unicode whitespace before = still escapes leading = after trimming', () => {
+  const doc = {
+    blocks: [
+      p(t('\u00A0=cut')),
+      p(t('\u2003=head1 fake')),
+      p(t('before'), { type: 'hardBreak' }, t('\u00A0=cut')),
+      p(t('cr\r=cut')),
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.equal(body, 'Z<>=cut\n\nZ<>=head1 fake\n\nbefore\nZ<>=cut\n\ncr\nZ<>=cut\n');
+  checkPod(toPod(doc), 'P2-1');
+});
+
+test('P2-2: bare CR in diagrams and code normalizes to LF, and uncaptioned diagrams keep trailing spaces', () => {
+  const doc = {
+    blocks: [
+      { type: 'diagram', source: 'graph TD\r\r=cut\r\rA --> B' },
+      { type: 'code', lang: 'perl', value: 'my $x = 1;\r\r=cut\r\rprint $x;\r\n' },
+      { type: 'diagram', source: 'graph LR\n  A --> B  ' },
+      { type: 'diagram', source: 'graph LR\n  A --> B\n  ' },
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.ok(!body.includes('\r'), 'no CR bytes left in output');
+  assert.equal(
+    body,
+    [
+      'Diagram (mermaid):\n\n    graph TD\n    \n    =cut\n    \n    A --> B',
+      '=for highlighter language=perl\n\n    my $x = 1;\n\n    =cut\n\n    print $x;',
+      'Diagram (mermaid):\n\n    graph LR\n      A --> B  ',
+      'Diagram (mermaid):\n\n    graph LR\n      A --> B\n      ',
+    ].join('\n\n') + '\n',
+  );
+  checkPod(toPod(doc), 'P2-2');
+});
+
+test('P2-3: emphasis spanning blank lines or consecutive hard breaks closes and reopens per paragraph', () => {
+  const doc = {
+    blocks: [
+      p(t('First\n\nSecond', ['bold'])),
+      p(t('Alpha\r\rBeta', ['italic'])),
+      p({ type: 'strong', children: [t('One'), { type: 'hardBreak' }, { type: 'hardBreak' }, t('Two')] }),
+      p({ type: 'strong', children: [{ type: 'em', children: [t('Deep'), { type: 'hardBreak' }, { type: 'hardBreak' }, t('Nested')] }] }),
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.equal(
+    body,
+    [
+      'B<First>\n\nB<Second>',
+      'I<Alpha>\n\nI<Beta>',
+      'B<One>\n\nB<Two>',
+      'B<I<Deep>>\n\nB<I<Nested>>',
+    ].join('\n\n') + '\n',
+  );
+  checkPod(toPod(doc), 'P2-3');
+});
+
+test('P2-4: headings nested inside steps, callouts, or list items render without =headN inside =over', () => {
+  const h = (text) => ({ type: 'heading', level: 2, content: [t(text)] });
+  const doc = {
+    blocks: [
+      { type: 'steps', steps: [{ title: 'Prepare', blocks: [h('Step Heading'), p(t('Step body'))] }] },
+      { type: 'callout', tone: 'info', content: [t('Lead')], slots: { body: [h('Callout Heading'), p(t('Callout body'))] } },
+      {
+        type: 'list',
+        items: [
+          {
+            content: [t('Item')],
+            children: [
+              { type: 'heading', level: 3, content: [t('Item '), t('Heading', ['bold'])] },
+              { type: 'section', blocks: [h('Section-in-List Heading')] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.doesNotMatch(body, /^=head\d/m, 'no =headN emitted inside =over');
+  assert.ok(body.includes('B<Step Heading>'));
+  assert.ok(body.includes('B<Callout Heading>'));
+  assert.ok(body.includes('B<Item Heading>'));
+  assert.ok(body.includes('B<Section-in-List Heading>'));
+  checkPod(toPod(doc), 'P2-4');
+});
+
+test('P2-5: ordered lists with start !== 1 and whitespace-only bold definition terms emit valid POD lists', () => {
+  const doc = {
+    blocks: [
+      { type: 'list', ordered: true, start: 0, items: [[t('Zero')], [t('One')]] },
+      { type: 'list', ordered: true, start: 3, items: [[t('Three')], [t('Four')]] },
+      {
+        type: 'list',
+        items: [
+          { content: [t('   ', ['bold'])], children: [p(t('Blank term description'))] },
+          { content: [t('Named', ['bold'])], children: [p(t('Named description'))] },
+        ],
+      },
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.ok(body.includes('=item Z<>0.\n\nZero\n\n=item Z<>1.\n\nOne'));
+  assert.ok(body.includes('=item Z<>3.\n\nThree\n\n=item Z<>4.\n\nFour'));
+  assert.doesNotMatch(body, /^=item[ \t]*$/m, 'no bare =item emitted');
+  checkPod(toPod(doc), 'P2-5');
+});
+
+test('P2-6: internal #links resolve ID-less heading slugs and headings containing hard breaks consistently', () => {
+  const doc = {
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Setup guide')] },
+      { type: 'heading', id: 'broken-id', level: 2, content: [t('Break'), { type: 'hardBreak' }, t('heading')] },
+      { type: 'heading', level: 2, content: [t('Split'), { type: 'hardBreak' }, t('slug')] },
+      { type: 'section', blocks: [{ type: 'heading', level: 2, content: [t('Inside section')] }] },
+      p(
+        t('one', link('#setup-guide')),
+        t(', '),
+        t('two', link('#broken-id')),
+        t(', '),
+        t('three', link('#split-slug')),
+        t(', '),
+        t('four', link('#inside-section')),
+      ),
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.ok(
+    body.includes('L<one|/"Setup guide">, L<two|/"Break heading">, L<three|/"Split slug">, L<four|/"Inside section">'),
+    body,
+  );
+  checkPod(toPod(doc), 'P2-6');
+});
+
+test('P2-7: definition paragraphs and figure image/table children respect MAX_DEPTH', () => {
+  const nestInExpandables = (leaf, depth) =>
+    Array.from({ length: depth }).reduce((child, _, i) => ({ type: 'expandable', summary: `L${i}`, blocks: [child] }), leaf);
+  const defList = {
+    type: 'list',
+    items: [{ content: [t('Term', ['bold'])], children: [p(t('DeepDefPara'))] }],
+  };
+  const figImg = {
+    type: 'figure',
+    caption: 'ImgCap',
+    child: { type: 'image', src: 'https://example.com/x.png', alt: 'DeepImgAlt' },
+  };
+  const figTbl = {
+    type: 'figure',
+    caption: 'TblCap',
+    child: { type: 'table', head: [[t('Col')]], rows: [[[t('DeepTblCell')]]] },
+  };
+  for (const [label, leaf, forbidden] of [
+    ['definition paragraph', defList, 'DeepDefPara'],
+    ['figure image', figImg, 'DeepImgAlt'],
+    ['figure table', figTbl, 'DeepTblCell'],
+  ]) {
+    const doc = { blocks: [nestInExpandables(leaf, MAX_DEPTH - 1)] };
+    const pod = toPod(doc);
+    assert.ok(!pod.includes(forbidden), `${label} bypassed MAX_DEPTH:\n${pod}`);
+    assert.equal(pod.split(TOO_DEEP).length - 1, 1, `${label} should emit TOO_DEEP once:\n${pod}`);
+    checkPod(pod, `P2-7 ${label}`);
+  }
+});
+
+test('P2-8: section containers render child diagrams, steps, lists, and headings as real POD blocks', () => {
+  const doc = {
+    blocks: [
+      {
+        type: 'section',
+        title: 'Overview',
+        blocks: [
+          { type: 'heading', level: 2, content: [t('Flow')] },
+          { type: 'diagram', source: 'graph LR\n  A --> B', caption: 'Pipeline' },
+          { type: 'steps', steps: [{ title: 'Run', blocks: [p(t('Execute it'))] }] },
+          { type: 'list', items: [[t('Alpha')], [t('Beta')]] },
+        ],
+      },
+    ],
+  };
+  const body = toPod(doc, { body: true });
+  assert.equal(
+    body,
+    [
+      'B<Overview>',
+      '=head2 Flow',
+      'Diagram (mermaid):\n\n    graph LR\n      A --> B\n\nPipeline',
+      '=over 4\n\n=item 1.\n\nB<Run>\n\nExecute it\n\n=back',
+      '=over 4\n\n=item *\n\nAlpha\n\n=item *\n\nBeta\n\n=back',
+    ].join('\n\n') + '\n',
+  );
+  checkPod(toPod(doc), 'P2-8');
 });

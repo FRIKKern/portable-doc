@@ -13,34 +13,44 @@
 // render --format pod's row and its registry writer are at the end. This file is the whole of it.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
+import { anchor, slug } from '../heading-anchors.js';
+import { codeValue, leafValue, objectText, unknownRun } from '../inline.js';
 import { LIST_TYPES, body, codeSource } from '../blocks-prose.js';
 import { calloutLabel } from '../callout-tone.js';
 import { fieldOf, itemOf } from '../read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, maxOf, nonblank, safeImageUrl, safeUrl, str } from '../util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from '../confluence.js';
 
+const normNl = (s) => str(s).replace(/\r\n?/g, '\n');
+const guardEq = (l) => (l.startsWith('=') ? `Z<>${l}` : l);
 /** Doc text as POD shows it as written: the one escape every word of the doc goes through. `gt: false` keeps > for a C<< >> code. */
 const esc = (s, { gt = true } = {}) =>
-  str(s)
+  normNl(s)
     .replace(gt ? /[<>]/g : /</g, (ch) => (ch === '<' ? 'E<lt>' : 'E<gt>'))
-    .replace(/^([ \t]*)=/gm, '$1Z<>=');
+    .replace(/^([^\S\n]*)=/gm, '$1Z<>=');
 // In an L<>, a | or / would end the words: they are escaped too.
 const escLink = (s) => esc(s).replace(/[|/]/g, (ch) => (ch === '|' ? 'E<verbar>' : 'E<sol>'));
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+const BLANK_LINE = /\n(?:[^\S\n]*\n)+/;
+const BLANK_LINE_SPLIT = /(\n(?:[^\S\n]*\n)+)/;
 // Inline content as ordinary paragraphs: no line may open with a space, which would make it verbatim.
-const para = (s) => join(s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')));
+const para = (s) => join(normNl(s).split(BLANK_LINE).map((p) => p.split('\n').map((l) => guardEq(l.trim())).filter(Boolean).join('\n')));
 // Plain text, a line a paragraph, so a formatter's reflow joins none of them.
-const lines = (s) => join(s.split('\n').map((l) => l.trim()));
-function effect(code, s) {
+const lines = (s) => join(normNl(s).split('\n').map((l) => guardEq(l.trim())));
+function wrapEffect(code, s) {
   const core = s.trim();
   if (core === '') return s;
   const lead = s.length - s.trimStart().length;
   return `${s.slice(0, lead)}${code}<${core}>${s.slice(lead + core.length)}`;
 }
+function effect(code, s) {
+  const norm = normNl(s);
+  if (!BLANK_LINE.test(norm)) return wrapEffect(code, norm);
+  return norm.split(BLANK_LINE_SPLIT).map((part, i) => (i % 2 === 1 ? '\n\n' : wrapEffect(code, part))).join('');
+}
 const bold = (s) => (nonblank(s) ? effect('B', esc(oneLine(str(s)))) : '');
-const verbatim = (s) => s.split('\n').map((l) => (l.trim() === '' ? '' : `    ${l}`)).join('\n');
+const verbatim = (s) => normNl(s).split('\n').map((l) => (l.trim() === '' ? '' : `    ${l}`)).join('\n');
 
 /* ── inline ── */
 
@@ -66,7 +76,9 @@ function link(href, label, c) {
   if (url === null || url === '') return esc(words);
   if (url.startsWith('#')) {
     const id = url.slice(1);
-    const section = escLink(oneLine(c.sections.get(id) ?? decodeSafe(id))).replace(/"/g, 'E<quot>');
+    const decoded = decodeSafe(id);
+    const target = c.sections.get(id) ?? c.sections.get(decoded) ?? c.sections.get(slug(decoded));
+    const section = escLink(oneLine(target ?? decoded)).replace(/"/g, 'E<quot>');
     if (section === '') return esc(words);
     return words === '' ? `L</"${section}">` : `L<${escLink(words)}|/"${section}">`;
   }
@@ -108,8 +120,49 @@ function leaf(n, c, linked) {
     else if (name === 'valueref') text = markAttr(m, 'fallback');
   }
   let out = url !== undefined ? link(url, text, c) : code ? mono(text) : esc(text);
-  for (const w of new Set(wraps)) out = effect(w, out);
+  for (const w of new Set(wraps)) if (!(w === 'B' && c.bold)) out = effect(w, out);
   return out;
+}
+
+function plainLeaf(n) {
+  let text = leafValue(n);
+  const raw = asList(n.marks);
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    const name = markName(m);
+    if (name === 'wikilink') text = markAttr(m, 'alias') || text;
+    else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
+    else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
+    else if (name === 'valueref') text = markAttr(m, 'fallback');
+  }
+  return text;
+}
+
+/** Plain inline text matching what POD renders (including hard breaks as newlines), to MAX_VALUE_DEPTH. */
+function plainInline(nodes, depth = 0) {
+  if (depth >= MAX_VALUE_DEPTH) return TOO_DEEP;
+  if (typeof nodes === 'string' || typeof nodes === 'number') return str(nodes);
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => plainInline(n, depth + 1)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const kids = () => plainInline(asList(n.children), depth + 1);
+  const type = str(n.type);
+  if (Object.hasOwn(MARK_OF, type) || PLAIN_MARKS.has(type)) return kids();
+  switch (type) {
+    case 'text': return plainLeaf(n);
+    case 'code': return codeValue(n);
+    case 'link': return kids();
+    case 'hardBreak': case 'break': return '\n';
+    case 'wikilink': return (str(n.alias) || plainInline(n.children, depth + 1) || str(n.target)).trim();
+    case 'blockref': return `^${str(n.anchor)}`;
+    case 'tag': return `#${str(n.name)}`;
+    case 'chip': return [str(n.text), str(n.note)].filter(Boolean).join(' — ');
+    case 'valueref': return typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback);
+    default: {
+      const run = unknownRun(n);
+      return run ? plainInline(run, depth + 1) : objectText(n);
+    }
+  }
 }
 
 /** Inline content as POD, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
@@ -121,14 +174,17 @@ function inline(nodes, c, depth = 0, linked = false) {
   const n = nodes;
   const kids = () => inline(asList(n.children), c, depth + 1, linked);
   const type = str(n.type);
-  if (Object.hasOwn(MARK_OF, type)) return effect(MARK_OF[type], kids());
+  if (Object.hasOwn(MARK_OF, type)) {
+    const code = MARK_OF[type];
+    return code === 'B' && c.bold ? kids() : effect(code, kids());
+  }
   if (PLAIN_MARKS.has(type)) return kids();
   switch (type) {
     case 'text': return leaf(n, c, linked);
     case 'code': return mono(codeValue(n));
-    case 'link': return linked ? kids() : link(str(n.href), inlineText(asList(n.children)), c);
+    case 'link': return linked ? kids() : link(str(n.href), plainInline(asList(n.children)), c);
     case 'hardBreak': case 'break': return '\n';
-    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'wikilink': return esc((str(n.alias) || plainInline(n.children) || str(n.target)).trim());
     case 'blockref': return esc(`^${str(n.anchor)}`);
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
@@ -149,13 +205,20 @@ function headOf(b) {
   return Number.isSafeInteger(n) && n >= 1 ? Math.min(n, 4) : 2;
 }
 function heading(b, c) {
-  const t = oneLine(inline(body(b), c));
-  return t === '' ? '' : `=head${headOf(b)} ${t}`;
+  const t = oneLine(inline(body(b), c.inOver ? { ...c, bold: true } : c));
+  if (t === '') return '';
+  return c.inOver ? effect('B', t) : `=head${headOf(b)} ${t}`;
 }
 
-// A list whose every item is a bold term over paragraphs, as importers write a definition list.
+// A list whose every item is a non-blank bold term over paragraphs, as importers write a definition list.
 const isBoldRun = (n) => isMap(n) && (MARK_OF[str(n.type)] === 'B' || (n.type === 'text' && asList(n.marks).some((m) => MARK_OF[markName(m)] === 'B')));
-const isTerm = (it) => isMap(it) && asList(itemContent(it)).length === 1 && isBoldRun(asList(itemContent(it))[0]) && asList(it.children).length > 0 && asList(it.children).every((k) => isMap(k) && k.type === 'paragraph');
+const isTerm = (it) =>
+  isMap(it) &&
+  asList(itemContent(it)).length === 1 &&
+  isBoldRun(asList(itemContent(it))[0]) &&
+  oneLine(plainInline(itemContent(it))) !== '' &&
+  asList(it.children).length > 0 &&
+  asList(it.children).every((k) => isMap(k) && k.type === 'paragraph');
 
 // =over 4, an =item a list item (* a bullet, 1. a number, a definition list's term as itself; a
 // checklist's box ☐ or ☒ before its words), the item's words and its blocks under it, then =back.
@@ -164,13 +227,17 @@ function list(b, c, ordered = b.ordered === true) {
   if (!items.length) return '';
   const terms = !ordered && b.task !== true && items.every(isTerm);
   const start = Number.isSafeInteger(b.start) && b.start >= 0 ? b.start : 1;
+  const inner = { ...c, inOver: true };
   const out = items.map((it, i) => {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
     const words = oneLine(inline(itemContent(it), c));
     // A term opening with * or a digit would read as a bullet or a number: Z<> goes first.
-    if (terms) return join([`=item ${oneLine(esc(inlineText(itemContent(it)))).replace(/^(?=[*\d])/, 'Z<>')}`, ...asList(it.children).map((k) => para(inline(body(k), c)))]);
-    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1 }));
-    return join([ordered ? `=item ${start + i}.` : '=item *', para(`${box}${words}`), ...kids]);
+    if (terms) {
+      const term = oneLine(esc(plainInline(itemContent(it)))).replace(/^(?=[*\d])/, 'Z<>');
+      return join([`=item ${term}`, blocks(it.children, inner)]);
+    }
+    const marker = ordered ? (start === 1 ? `=item ${1 + i}.` : `=item Z<>${start + i}.`) : '=item *';
+    return join([marker, para(`${box}${words}`), blocks(listChildren(it), inner)]);
   });
   return join(['=over 4', ...out, '=back']);
 }
@@ -180,18 +247,19 @@ function list(b, c, ordered = b.ordered === true) {
 function steps(b, c) {
   const kept = asList(b.steps).filter(isMap).map((s) => ({ title: str(s.title), body: asList(itemOf(s, 'steps.steps[]', 'blocks')) })).filter((s) => s.title !== '' || s.body.length);
   if (!kept.length) return '';
-  return join(['=over 4', ...kept.map((s, i) => join([`=item ${i + 1}.`, bold(s.title), blocks(s.body, c)])), '=back']);
+  const inner = { ...c, inOver: true };
+  return join(['=over 4', ...kept.map((s, i) => join([`=item ${i + 1}.`, bold(s.title), blocks(s.body, inner)])), '=back']);
 }
 
 // =over 4, the tone's label (and title) in B<>, the content, the body, then =back.
 function callout(b, c) {
-  return join(['=over 4', bold(calloutLabel(b)), para(inline(body(b), c)), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c), '=back']);
+  return join(['=over 4', bold(calloutLabel(b)), para(inline(body(b), c)), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, inOver: true }), '=back']);
 }
 
 // The source as written, each line four spaces in: POD reads a verbatim paragraph as is, so it needs no
 // escape. A language goes before it as =for highlighter, which MetaCPAN reads to colour the code.
 function code(source, lang = '') {
-  const src = str(source).replace(/\n+$/, '');
+  const src = normNl(source).replace(/\n+$/, '');
   if (src.trim() === '') return '';
   const l = str(lang).trim();
   return join([/^[\w+#.-]{1,40}$/.test(l) ? `=for highlighter language=${l}` : '', verbatim(src)]);
@@ -200,7 +268,7 @@ function code(source, lang = '') {
 // "Diagram (mermaid):", then the Mermaid source byte for byte as one verbatim paragraph (every line
 // four spaces in, never escaped, so a < or ``` stays as written), then the caption as a paragraph.
 function diagram(b) {
-  const src = str(b.source).replace(/\n+$/, '');
+  const src = normNl(b.source).replace(/\n+$/, '');
   const caption = para(esc(oneLine(str(b.caption))));
   if (src.trim() === '') return caption;
   return join(['Diagram (mermaid):', src.split('\n').map((l) => `    ${l}`).join('\n'), caption]);
@@ -221,19 +289,16 @@ function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
   return join(['=over 4', t, cite ? `— ${esc(oneLine(cite))}` : '', '=back']);
 }
 
-// The alt and an L<> to the address; with a caption, the caption in I<> under it. An unsafe address is its words only.
-function image(b, caption = '') {
+// The alt and an L<> to the address. An unsafe address is its words only.
+function image(b) {
   const src = str(b.src).trim();
   const url = src === '' ? null : safeImageUrl(src);
   const alt = esc(oneLine(str(b.alt)));
-  const cap = esc(oneLine(str(caption)));
   const to = url === null ? '' : /^[a-z][a-z0-9+.-]*:/i.test(url) ? `L<${urlEsc(url)}>` : mono(url);
-  return join([join([alt, to && (alt ? `(${to})` : to)], ' '), cap && effect('I', cap)]);
+  return join([alt, to && (alt ? `(${to})` : to)], ' ');
 }
 
 function figure(b, c) {
-  if (isMap(b.child) && b.child.type === 'image') return image(b.child, str(b.caption));
-  if (isMap(b.child) && b.child.type === 'table' && tableParts(b.child) !== null) return table(b.child, c, str(b.caption));
   const caption = esc(oneLine(str(b.caption)));
   return join([isMap(b.child) ? blocks([b.child], c) : '', caption && effect('I', caption)]);
 }
@@ -243,15 +308,14 @@ function cellText(nodes, depth = 0) {
   if (depth >= MAX_VALUE_DEPTH) return TOO_DEEP;
   if (Array.isArray(nodes)) return nodes.map((n) => cellText(n, depth + 1)).join('');
   if (!isMap(nodes)) return typeof nodes === 'string' ? nodes : '';
-  const words = nodes.type === 'text' ? leafValue(nodes) : inlineText([nodes]);
+  const words = nodes.type === 'text' ? leafValue(nodes) : plainInline([nodes], depth + 1);
   const href = nodes.type === 'link' ? str(nodes.href) : markAttr(asList(nodes.marks).find((m) => markName(m) === 'link'), 'href');
   const url = href === '' ? null : safeUrl(href);
   return url ? `${words} <${url}>` : words;
 }
-// A table as verbatim text: each column as wide as its widest cell, a rule of - under the head row;
-// the caption in I<> under it.
+// A table as verbatim text: each column as wide as its widest cell, a rule of - under the head row.
 const width = (s) => [...s].length;
-function table(b, c, caption = '') {
+function table(b) {
   const parts = tableParts(b);
   if (parts === null) return fallback(b);
   const { head, cells, n } = parts;
@@ -261,8 +325,7 @@ function table(b, c, caption = '') {
   const line = (r) => r.map((x, j) => x + ' '.repeat(widths[j] - width(x))).join('  ').trimEnd();
   const text = rows.map(line);
   if (head.length) text.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
-  const cap = esc(oneLine(caption));
-  return join([verbatim(text.join('\n')), cap && effect('I', cap)]);
+  return verbatim(text.join('\n'));
 }
 
 const noteList = (notes) => (notes.some(Boolean) ? join(['=over 4', ...notes.map((t, i) => join([`=item ${i + 1}.`, t ? esc(t) : '—'])), '=back']) : '');
@@ -294,9 +357,10 @@ const HANDLERS = {
   equation,
   expandable: (b, c) => join([bold(b.summary), blocks(asList(fieldOf(b, 'blocks')), c)]),
   tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), blocks(asList(t.blocks), c)]))),
+  section: (b, c) => join([bold(b.title), blocks(asList(b.blocks), c)]),
   image: (b) => image(b),
   figure,
-  table: (b, c) => table(b, c),
+  table: (b) => table(b),
   footnote,
   divider: () => '',
 };
@@ -306,14 +370,32 @@ function block(b, c) {
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
-    // Blank lines and line ends go, never a verbatim paragraph's leading spaces.
-    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+    // Blank lines and line ends go, never a verbatim paragraph's leading or trailing spaces.
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).replace(/^(?:[ \t]*\n)+/, '').replace(/\n+$/, '');
   } catch {
     return '';
   }
 }
 
 const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
+
+function collectSections(list, sections, seen, depth = 0) {
+  if (depth >= MAX_DEPTH) return;
+  for (const b of asList(list)) {
+    if (!isMap(b)) continue;
+    const type = str(b.type);
+    if (type === 'heading' || Object.hasOwn(H_TYPES, type)) {
+      const text = oneLine(plainInline(body(b)));
+      const id = anchor(seen, b.id, text);
+      if (text !== '') sections.set(id, text);
+    } else if (type === 'section') collectSections(b.blocks, sections, seen, depth + 1);
+    else if (type === 'expandable') collectSections(fieldOf(b, 'blocks'), sections, seen, depth + 1);
+    else if (type === 'tabs') {
+      for (const t of asList(b.tabs)) if (isMap(t)) collectSections(t.blocks, sections, seen, depth + 1);
+    } else if (type === 'terminal') collectSections(fieldOf(b, 'children'), sections, seen, depth + 1);
+    else if (type === 'figure' && isMap(b.child)) collectSections([b.child], sections, seen, depth + 1);
+  }
+}
 
 /**
  * The document as POD: =pod, =encoding UTF-8 when the text holds more than ASCII, =head1 NAME and the
@@ -323,12 +405,10 @@ const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth:
 export function toPod(doc, { body: bare = false } = {}) {
   const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
   const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
-  // Each top-level heading's id and words, so a #link names the section as POD does: by its heading.
+  // Each emitted heading's anchor (explicit id or slug) and plain words, so #links match POD section names.
   const sections = new Map();
-  for (const b of all) {
-    if (isMap(b) && (b.type === 'heading' || Object.hasOwn(H_TYPES, b.type)) && typeof b.id === 'string' && b.id !== '') sections.set(b.id, inlineText(body(b)));
-  }
-  const c = { depth: 0, notesBlock, sections };
+  collectSections(all, sections, new Set());
+  const c = { depth: 0, inOver: false, bold: false, notesBlock, sections };
   const out = join([...all.map((b) => block(b, c)), notesBlock ? noteList(notesOf(notesBlock)) : '']);
   if (bare) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) && !Array.isArray(doc) ? esc(oneLine(str(doc.title))) : '';
