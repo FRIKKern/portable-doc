@@ -8,7 +8,8 @@
 //          and its [group('…')] (a [private] recipe or one named _x is left out, as just --list does);
 //   both   variable assignments (=, :=, ::=, ?=, +=, != in make; := in just) with a # comment after or above
 //          as their help, and include, -include, import and mod lines, listed as words and never read.
-//          A variable whose name holds KEY, TOKEN, SECRET or PASSWORD has its default shown as "(set)".
+//          A variable whose name holds KEY, TOKEN, SECRET or PASSWORD has its default shown as "(set)", and the
+//          password of a URL anywhere is shown as (hidden) (url-secret.js).
 // Written: the file name as the title; a Targets (or Recipes) table, one more under a heading for each group;
 // a Variables table; an Includes list. Recipe bodies (lines led by a tab, or in a justfile any indented line)
 // are never shown. Every line is charged to the import's work meter (import-work.js) before it is read, and
@@ -17,13 +18,15 @@
 
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { hideUrlPassword } from './url-secret.js';
 
 /** The work of one source line over its length. */
 export const LINE_WORK = 8;
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
 
-const t = (value) => (value ? [{ type: 'text', value }] : []);
-const code = (value) => (value ? [{ type: 'code', value }] : []);
+// Every cell goes through these, so a URL's password is (hidden) wherever it is shown.
+const t = (value) => (value ? [{ type: 'text', value: hideUrlPassword(value) }] : []);
+const code = (value) => (value ? [{ type: 'code', value: hideUrlPassword(value) }] : []);
 const words = (s) => s.replace(/\s+/g, ' ').trim();
 const SPECIAL = /^\.[A-Z_]+$|^\.[^./\s]+\.[^./\s]+$/;
 const MAKE_SET = /^(?:(?:export|override|private)\s+)*([^\s:#=?+!$()]+)\s*(:::=|::=|:=|\?=|\+=|!=|=)/;

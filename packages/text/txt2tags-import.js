@@ -40,8 +40,35 @@ const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
 const WORD = /[\p{L}\p{N}]/u;
 const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '-': 'strikethrough' };
 const SIGNS = new Set(['*', '/', '_', '-', '`', '"', "'"]);
-// A path that leaves the text's folder: a .. step, or led by / or \.
-const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
+/** Percent-decode one layer of %XX escapes matching path resolution without throwing. */
+const decodeOnce = (src) => src.replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+/** Whether a URL's raw or single-decoded path holds a `..` step, control character, or angle bracket. */
+function hasDotDot(url) {
+  if (typeof url !== 'string' || url !== url.trim()) return true;
+  const cut = url.search(/[?#]/);
+  const raw = cut < 0 ? url : url.slice(0, cut);
+  const decoded = decodeOnce(raw);
+  return /[\x00-\x1f\x7f<>]/.test(url) || /[\x00-\x1f\x7f<>]/.test(decoded) || raw.split(/[\\/]/).includes('..') || decoded.split(/[\\/]/).includes('..');
+}
+/** Whether a bare URL candidate (with its trimmed punctuation tail) holds a `..` step or unsafe chars. */
+function badBare(raw, tail) {
+  if (hasDotDot(raw)) return true;
+  const dots = tail.match(/^\.+/)?.[0].length ?? 0;
+  if (!dots || /[?#]/.test(raw)) return false;
+  const last = decodeOnce(raw).split(/[\\/]/).at(-1);
+  return (last === '.' && dots >= 1) || (last === '' && dots >= 2);
+}
+/** A path inside the text's folder: no scheme, not rooted, no `..` step (plain or percent-encoded). */
+function inFolder(src) {
+  if (typeof src !== 'string' || src !== src.trim() || /[\x00-\x1f\x7f<>]/.test(src)) return false;
+  const cut = src.search(/[?#]/);
+  const raw = cut < 0 ? src : src.slice(0, cut);
+  const decoded = decodeOnce(raw);
+  if (raw === '' || decoded === '' || /[\x00-\x1f\x7f<>]/.test(decoded)) return false;
+  if (/^[/\\]/.test(raw) || /^[/\\]/.test(decoded)) return false;
+  if (SCHEME.test(raw) || SCHEME.test(decoded)) return false;
+  return !raw.split(/[\\/]/).includes('..') && !decoded.split(/[\\/]/).includes('..');
+}
 // The most lists built one in another; a deeper item is an item of the last one.
 const MOST_LISTS = 8;
 
@@ -120,14 +147,23 @@ export function fromTxt2tags(source, limits) {
   // A link's address: a scheme or #anchor through safeUrl, www. as https, a file beside the text; null for
   // one that is no address at all, false for one refused.
   function address(t) {
-    if (SCHEME.test(t) || t.startsWith('#')) return safeUrl(t) ?? false;
-    if (/^www\./i.test(t)) return safeUrl(`https://${t}`) ?? false;
+    if (t.startsWith('#')) return t !== t.trim() || /[\x00-\x1f\x7f<>]/.test(t) ? false : safeUrl(t) ?? false;
+    if (SCHEME.test(t)) {
+      if (/^https?:/i.test(t) && (!/^https?:\/\//i.test(t) || hasDotDot(t))) return false;
+      return t !== t.trim() || /[\x00-\x1f\x7f<>]/.test(t) ? false : safeUrl(t) ?? false;
+    }
+    if (/^www\./i.test(t)) {
+      const url = `https://${t}`;
+      return hasDotDot(url) ? false : safeUrl(url) ?? false;
+    }
     if (!/[./]/.test(t)) return null;
-    if (OUTSIDE.test(t)) return false;
+    if (!inFolder(t)) return false;
     return safeUrl(t.startsWith('./') ? t : `./${t}`) ?? false;
   }
   const image = (t) => {
-    const src = OUTSIDE.test(t) || (SCHEME.test(t) && !/^https?:/i.test(t)) ? null : safeImageUrl(t);
+    const src = /^https?:\/\//i.test(t)
+      ? hasDotDot(t) ? null : safeImageUrl(t)
+      : inFolder(t) ? safeImageUrl(t.startsWith('.') && !t.startsWith('./') ? `./${t}` : t) : null;
     return src === null ? null : { type: 'file', block: { type: 'image', src } };
   };
 
@@ -148,6 +184,7 @@ export function fromTxt2tags(source, limits) {
     };
     const out = [];
     let from = 0;
+    let noWebUntil = 0;
     const put = (i, end, nodes) => {
       out.push(text(s.slice(from, i)));
       for (const n of nodes) out.push(n);
@@ -159,7 +196,7 @@ export function fromTxt2tags(source, limits) {
       if (SIGNS.has(c) && s[i + 1] === c) {
         let run = 2;
         while (s[i + run] === c) run++;
-        if (run > 2 || /\s/.test(s[i + 2] ?? ' ')) {
+        if (run > 2 || (c === '/' && i < noWebUntil && s[i - 1] === ':') || /\s/.test(s[i + 2] ?? ' ')) {
           i += run - 1;
           continue;
         }
@@ -190,14 +227,17 @@ export function fromTxt2tags(source, limits) {
         if (href === null) continue;
         const kids = label ? flat(inline(label, true, depth + 1)) : [text(inner.slice(sp + 1))];
         i = put(i, end + 1, href === false ? kids : [{ type: 'link', href, children: kids }]);
-      } else if (!linked && /[a-z]/i.test(c) && !WORD.test(s[i - 1] ?? '')) {
+      } else if (!linked && i >= noWebUntil && /[a-z]/i.test(c) && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
-        let url = m ? m[0] : '';
+        if (!m) continue;
+        let url = m[0];
         while (url && '.,;:!?)'.includes(url.at(-1))) url = url.slice(0, -1);
-        if (!url || url.length <= Math.max(url.indexOf('://') + 3, 4)) continue;
-        const href = safeUrl(/^www\./i.test(url) ? `https://${url}` : url);
+        const tail = m[0].slice(url.length);
+        const raw = /^www\./i.test(url) ? `https://${url}` : url;
+        const href = !url || url.length <= Math.max(url.indexOf('://') + 3, 4) || badBare(raw, tail) ? null : safeUrl(raw);
         if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
+        else noWebUntil = i + m[0].length;
       }
     }
     out.push(text(s.slice(from)));

@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, isTagName, safeUrl, str } from './util.js';
+import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -396,10 +396,11 @@ function leafText(node) {
  * `fences`, when given, as { tok, at }: `at` is the line its parse starts at when that is a deep
  * source's (from 0 in the whole text), else undefined, the caller's own parse.
  */
-export function flattenText(nodes, count = undefined, { words = false, spans = undefined, fences = undefined } = {}) {
+export function flattenText(nodes, count = undefined, { words = false, spans = undefined, fences = undefined, inLink = false } = {}) {
   let out = '';
   let at; // the deep source being read: the line its parse starts at
   let gap = false; // a block tag (isGap) since the last text
+  let linked = inLink; // already inside an active safe link: a nested link emits no fallback address
   const glue = (chunk) => {
     if (chunk === '') return;
     if (gap && apart(out, chunk)) out += ' ';
@@ -419,8 +420,11 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
       // A raw tag opened in a container (a mark, a link's label) skips to its end only, as in the
       // kept shape, which reads each container's children on their own (inline).
       skipping = null;
-      // A link whose label gave no text shows its address, as its kept shape does (link).
-      if (node !== LEAVE && out.length === node.at) address(safeUrl(attr(node.link, 'href')) ?? '');
+      if (node !== LEAVE) {
+        linked = false;
+        // A link whose label gave no text shows its address, as its kept shape does (link).
+        if (out.length === node.at) address(node.url);
+      }
       continue;
     }
     if (node instanceof DeepEnd) {
@@ -468,7 +472,11 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
       // In raw text that is skipped, a container is skipped whole (a link's label and address too),
       // as in its kept shape: a closing tag in it does not end the skip. A block ends any skip (SEP).
       if (skipping) continue;
-      stack.push(node.type === 'link' ? new LinkEnd(node, out.length) : LEAVE);
+      const url = node.type === 'link' && !linked ? safeUrl(attr(node, 'href')) : null;
+      if (url !== null) {
+        linked = true;
+        stack.push(new LinkEnd(url, out.length));
+      } else stack.push(LEAVE);
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     } else if (node.children.length) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     else if (node.type === 'html_inline') {
@@ -491,16 +499,17 @@ class DeepEnd {
   }
 }
 
-// Where a link's label ends in flattenText, and how long its text was when the label began.
+// Where an active link's label ends in flattenText: its safe address and out's length at its start.
 class LinkEnd {
-  constructor(link, at) {
-    this.link = link;
+  constructor(url, at) {
+    this.url = url;
     this.at = at;
   }
 }
 
 /** flattenText's option for words only: no address is a word. */
 export const WORDS_ONLY = Object.freeze({ words: true });
+const IN_LINK = Object.freeze({ inLink: true });
 
 // An image's alt: its words only (CommonMark), never an address and never its Markdown source: a
 // label with no words gives none. Its kept shape is a link labelled by its alt, else by its address
@@ -508,10 +517,11 @@ export const WORDS_ONLY = Object.freeze({ words: true });
 const imageAlt = (node, count = undefined) => flattenText(node.children, count, WORDS_ONLY);
 const imageSrc = (node) => (safeUrl(attr(node, 'src')) === null ? '' : attr(node, 'src'));
 
-function link(href, children) {
+function link(href, children, rawTitle = undefined) {
   const url = safeUrl(href);
   if (url === null) return children;
-  return [{ type: 'link', href: url, children: children.length ? children : [text(url)] }];
+  const title = linkTitle(rawTitle);
+  return [{ type: 'link', href: url, ...(title ? { title } : {}), children: children.length ? children : [text(url)] }];
 }
 
 // A mark, link or image is written as a node over a list of children: its own level, the list's and
@@ -519,12 +529,12 @@ function link(href, children) {
 // in the source (its address, or its label). It keeps its shape while its children stay within
 // MAX_VALUE_DEPTH; past that it is its plain text, and every word is kept. `level` is the level of
 // the list the node goes into.
-function inlineNode(node, level, past) {
+function inlineNode(node, level, past, inLink) {
   if ((node.children.length || ['link', 'image', 'wikilink'].includes(node.type)) && level + 3 > MAX_VALUE_DEPTH) {
     if (past) past.past = true;
-    return [text(flattenText([node]))];
+    return [text(flattenText([node], undefined, inLink ? IN_LINK : undefined))];
   }
-  const inner = () => inline(node.children, level + 2, past);
+  const inner = (linked = inLink) => inline(node.children, level + 2, past, linked);
   const wrap = (type) => {
     const children = inner();
     return children.length ? [{ type, children }] : [];
@@ -543,7 +553,11 @@ function inlineNode(node, level, past) {
     }
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
-    case 'link': return link(attr(node, 'href'), inner());
+    case 'link': {
+      const url = inLink ? null : safeUrl(attr(node, 'href'));
+      if (url === null) return inner();
+      return link(url, inner(true), attr(node, 'title'));
+    }
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
@@ -569,14 +583,14 @@ function inlineNode(node, level, past) {
  * list at value level `level` of the doc object ({ blocks }). Marks kept as text past
  * MAX_VALUE_DEPTH set `past.past`, when `past` is given.
  */
-export function inline(nodes, level, past = undefined) {
+export function inline(nodes, level, past = undefined, inLink = false) {
   const out = [];
   let skipping = null;
   let gap = false; // a block tag (isGap) since the last node
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
-  for (const n of pairTags(asList(nodes), rawTag, parser.utils.unescapeAll)) {
+  for (const n of pairTags(asList(nodes), rawTag, (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref)))) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;
@@ -584,7 +598,7 @@ export function inline(nodes, level, past = undefined) {
       continue;
     }
     if (skipping) continue;
-    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) {
+    for (const node of n.type === 'inline' ? inline(n.children, level, past, inLink) : inlineNode(n, level, past, inLink)) {
       if (node.type === 'text' && node.value === '') continue;
       if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
       gap = false;

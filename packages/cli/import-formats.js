@@ -22,7 +22,8 @@ export { FEED_ROOT, dokuPage, htmlDoc, markdownDoc } from './import-kit.js';
  *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
  * `root(text, end)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
  * feed, Confluence or DocBook, .txt for a Zim page) is told apart; a row whose root rule takes the text wins
- * its ending over one with none. A file no row takes imports as Markdown. `help`, when there, is its
+ * its ending over one with none. `names`, when there, lists exact lowercase file names (such as `.eslintrc.js`)
+ * that always dispatch to this row regardless of ending. A file no row takes imports as Markdown. `help`, when there, is its
  * paragraph in import --help; `sample`, a short text of it, which the MCP import tool's test imports.
  */
 export const INPUT_FORMATS = FORMAT_ROWS;
@@ -30,11 +31,31 @@ export const INPUT_FORMATS = FORMAT_ROWS;
 /** The rows read from text alone: what MCP import offers and import's importText reads. */
 export const TEXT_READS = INPUT_FORMATS.filter((row) => row.read);
 
-/** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
-export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
+/** A path's file name, lowercase ('' for none); a folder's trailing slash is passed over. */
+function baseOf(name) {
+  let s = String(name ?? '');
+  if (s.endsWith('/') || s.endsWith('\\')) s = s.slice(0, -1);
+  const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  return (slash === -1 ? s : s.slice(slash + 1)).toLowerCase();
+}
 
-/** The first row of `rows` (no folder row) that has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
+/** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
+export function endingOf(name) {
+  const base = baseOf(name);
+  const dot = base.lastIndexOf('.');
+  return dot === -1 || dot === base.length - 1 ? '' : base.slice(dot + 1);
+}
+
+/** The first file row of `rows` that claims `name` by its exact lowercase file name (`names`); undefined when none. */
+export function namedRow(name, rows = INPUT_FORMATS) {
+  const base = baseOf(name);
+  return base ? rows.find((row) => !row.folder && row.names?.includes(base)) : undefined;
+}
+
+/** The first row of `rows` (no folder row) that claims `name` by its exact file name (`names`), else has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
+  const named = namedRow(name, rows);
+  if (named) return named;
   const end = endingOf(name);
   const fits = rows.filter((row) => !row.folder && row.ends.includes(end));
   return fits.find((row) => row.root && row.root(text, end)) ?? fits.find((row) => !row.root);

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `import file.docx -o doc.json`: a Word file (Office Open XML) as a doc. word/document.xml is read with
-// styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
+// styles.xml (Title, heading and code styles, outline levels), numbering.xml (bullets, numbers and their start)
 // and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
 // notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// Consecutive code-styled or all-monospace paragraphs join into one code block.
 // A link to a bookmark in a heading (a table of contents entry, a cross-reference) is a #link to that heading's anchor.
 
 import fs from 'node:fs';
@@ -20,7 +21,15 @@ import { unzip } from './zip.js';
 
 export const isDocx = (file) => typeof file === 'string' && /\.docx$/i.test(file);
 
-const MONO = /consolas|courier|menlo|monaco|lucida console|mono|source code|fira code|cascadia/i;
+// Monospace font families: whole-word mono/monospace (never proportional names like "Monotype Corsiva") plus known fixed-width faces.
+const MONO = /\b(?:consolas|courier(?:\s*new)?|menlo|monaco|lucida\s+console|source\s*code|fira\s*code|cascadia|inconsolata|anonymous\s+pro|cousine|fixedsys|mono(?:space)?)\b|(?:sf|jetbrains|dejavu\s*sans|liberation|fira|roboto|ubuntu|noto\s*sans|droid\s*sans|ibm\s*plex|andale|pt)mono\b/i;
+// Paragraph styles that hold code: Word's HTML Preformatted and Macro Text, Pandoc's Source Code, our own Code,
+// and language-named styles such as "Code Python" (generic suffixes like "Code Block" keep no language).
+const CODE_WORD = '(?:block|listing|snippet|sample|example|paragraph|text|style|char|inline)';
+const CODE_STYLE = new RegExp(`^(?:(?:source\\s*)?code(?:[\\s:_-]*${CODE_WORD})?|html\\s*preformatted|preformatted(?:\\s*text)?|macro(?:\\s*text)?|verbatim)$`, 'i');
+const CODE_LANG = /^(?:code|source\s*code)[\s:_-]+([a-z][a-z0-9+#._/-]*)$/i;
+// Character styles explicitly marking inline code (never promoted to a code block by monospace font inference).
+const INLINE_CODE_STYLE = /^(?:inline\s*code|code\s*char|verbatim\s*char)$/i;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 const EMU_PER_PX = 9525;
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
@@ -89,6 +98,68 @@ function headingOf(styles, id, outline) {
   }
 }
 
+// Font name set on an rPr's rFonts element (ascii, hAnsi or cs).
+const rFont = (rPr) => {
+  const f = child(rPr, 'rFonts');
+  return attr(f, 'ascii') ?? attr(f, 'hAnsi') ?? attr(f, 'cs');
+};
+
+// `{}` or `{ lang }` when the style (or one it is based on) is a code style, else null.
+function codeStyleOf(styles, id) {
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    if (/^CodeLang_/.test(id) && s?.name) {
+      const m = /^code\s+([\s\S]+)$/i.exec(s.name.trim());
+      if (m) return { lang: m[1].trim().toLowerCase() };
+    }
+    for (const said of [s?.name ?? '', id]) {
+      const t = said.trim();
+      if (!t) continue;
+      if (CODE_STYLE.test(t)) return {};
+      const m = CODE_LANG.exec(t);
+      if (m) return { lang: m[1].toLowerCase() };
+    }
+    id = s?.based;
+  }
+  return null;
+}
+
+// Whether the style (or one it is based on) sets a monospace font.
+function monoStyleOf(styles, id) {
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    const font = rFont(s?.rPr);
+    if (font) return MONO.test(font);
+    id = s?.based;
+  }
+  return false;
+}
+
+// Whether every non-empty text piece in the paragraph is in a monospace font (its own, or its paragraph style's
+// when the run sets none) with no inline-code character style or inline emphasis marks (bold, italic, strike).
+function allMono(pieces, paraMono) {
+  let seen = false;
+  for (const p of pieces) {
+    if (p.ref || !p.text.trim()) continue;
+    seen = true;
+    if (p.inlineCode || p.bold || p.italic || p.strike) return false;
+    if (!(p.mono === true || (p.mono === undefined && paraMono))) return false;
+  }
+  return seen;
+}
+
+// Whether a whitespace-only or empty paragraph carries monospace formatting (monospace runs, including empty ones,
+// or an empty paragraph with a monospace paragraph mark/style font).
+function isBlankMono(pieces, pPr, paraMono) {
+  const textRuns = pieces.filter((p) => !p.ref && p.text !== undefined);
+  const nonEmpty = textRuns.filter((p) => p.text);
+  if (nonEmpty.length) return nonEmpty.every((p) => !p.inlineCode && (p.mono === true || (p.mono === undefined && paraMono)));
+  const styledRuns = textRuns.filter((p) => p.mono !== undefined || p.inlineCode);
+  if (styledRuns.length) return styledRuns.every((p) => !p.inlineCode && p.mono === true);
+  const pFont = rFont(child(pPr, 'rPr'));
+  return pFont ? MONO.test(pFont) : paraMono;
+}
+
 // Each numId's levels, ilvl -> { ordered, start }: its abstractNum's, with the num's startOverride.
 function readNumbering(xml) {
   const nums = new Map();
@@ -108,17 +179,22 @@ function readNumbering(xml) {
 
 // A run's marks: its character style's, then its own; a monospace font or a code style is code.
 function runMarks(rPr, styles) {
-  const style = styles.get(attr(child(rPr, 'rStyle'), 'val'));
+  const styleId = attr(child(rPr, 'rStyle'), 'val');
+  const style = styles.get(styleId);
   const marks = {};
   for (const p of [style?.rPr, rPr].filter(Boolean)) {
     for (const [mark, names] of [['bold', ['b']], ['italic', ['i']], ['strike', ['strike', 'dstrike']]]) {
       const set = names.map((n) => child(p, n)).filter(Boolean);
       if (set.length) marks[mark] = set.some(on);
     }
-    const font = attr(child(p, 'rFonts'), 'ascii') ?? attr(child(p, 'rFonts'), 'hAnsi');
-    if (font) marks.code = MONO.test(font);
+    const font = rFont(p);
+    if (font) marks.mono = marks.code = MONO.test(font);
   }
   if (/code|verbatim/i.test(style?.name ?? '')) marks.code = true;
+  if (INLINE_CODE_STYLE.test(style?.name ?? '') || INLINE_CODE_STYLE.test(styleId ?? '')) {
+    marks.code = true;
+    marks.inlineCode = true;
+  }
   return marks;
 }
 
@@ -135,13 +211,14 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
     const name = localName(n.name);
     if (name === 'r') {
       const own = { ...around, ...runMarks(child(n, 'rPr'), ctx.styles) };
+      if (n.children.every((c) => localName(c.name) === 'rPr')) out.pieces.push({ ...own, text: '' });
       for (const c of n.children) {
         const k = localName(c.name);
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
         if (piece !== null) out.pieces.push({ ...own, text: piece });
         else if (['drawing', 'pict', 'object', 'AlternateContent'].includes(k)) media(k === 'AlternateContent' ? c.children[0] ?? c : c, out);
         else if (k === 'footnoteReference' || k === 'endnoteReference') {
-          if (ctx.ref) out.pieces.push({ ...around, text: ctx.ref(k === 'footnoteReference' ? 'footnote' : 'endnote', attr(c, 'id')) });
+          if (ctx.ref) out.pieces.push({ ...around, ref: ctx.ref(k === 'footnoteReference' ? 'footnote' : 'endnote', attr(c, 'id')) });
           else ctx.drop('a note reference inside a footnote or endnote');
         } else if (k === 'commentReference') ctx.drop('a comment');
       }
@@ -172,16 +249,22 @@ function media(node, out) {
 }
 
 // Text pieces as inline nodes: neighbours with the same marks joined, marks as strong, em, strikethrough and code, links around them.
-function inline(pieces) {
+function inline(pieces, refTargets) {
   const same = (a, b) => ['bold', 'italic', 'strike', 'code', 'href'].every((k) => (a[k] || false) === (b[k] || false));
   const joined = [];
   for (const p of pieces) {
-    if (joined.length && same(joined.at(-1), p)) joined.at(-1).text += p.text;
-    else if (p.text) joined.push({ ...p });
+    const part = p.ref ?? p.text;
+    if (!part) continue;
+    if (joined.length && same(joined.at(-1), p)) {
+      joined.at(-1).parts.push(part);
+      if (p.ref) joined.at(-1).hasRef = true;
+    } else joined.push({ ...p, parts: [part], hasRef: Boolean(p.ref) });
   }
   const out = [];
   for (const p of joined) {
-    let node = p.code ? { type: 'code', value: p.text } : { type: 'text', value: p.text };
+    const value = p.hasRef ? '' : p.parts.join('');
+    let node = p.code ? { type: 'code', value } : { type: 'text', value };
+    if (p.hasRef && refTargets) refTargets.set(node, p.parts);
     for (const [mark, type] of [['strike', 'strikethrough'], ['italic', 'em'], ['bold', 'strong']]) if (p[mark]) node = { type, children: [node] };
     const last = out.at(-1);
     if (p.href && last?.type === 'link' && last.href === p.href) last.children.push(node);
@@ -197,7 +280,7 @@ function cellWords(node, ctx, content, depth = 0) {
   for (const p of nearest(node, 'p')) {
     const got = inlineOf(p.children, ctx);
     if (got.pictures.length) ctx.drop('an image in a table cell');
-    const words = inline(got.pieces);
+    const words = inline(got.pieces, ctx.refTargets);
     if (content.length && words.length) content.push({ type: 'text', value: '\n' });
     for (const w of words) content.push(w);
     for (const box of got.boxes) {
@@ -207,20 +290,144 @@ function cellWords(node, ctx, content, depth = 0) {
   }
 }
 
+// Direct `target` children (`tr` in `tbl`, `tc` in `tr`) plus those wrapped in content controls (w:sdt/w:sdtContent,
+// w:customXml), in document order with a stack so deep wrappers cost no call stack and nested tables are never entered.
+function tableChildren(parent, target) {
+  const found = [];
+  const stack = [...(parent?.children ?? [])].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
+    const name = localName(n.name);
+    if (name === target) found.push(n);
+    else if (name === 'sdt') push(kids(n, 'sdtContent'));
+    else if (name === 'sdtContent' || name === 'customXml') push(n.children);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+  }
+  return found;
+}
+
+// A table keeps horizontal (w:gridSpan) and vertical (w:vMerge) merges as spans over body rows and grid
+// columns. Any content in absorbed continuations moves to the anchor cell because covered cells are hidden.
 function table(tbl, ctx) {
-  const rows = kids(tbl, 'tr').map((tr) => ({
-    head: on(child(child(tr, 'trPr'), 'tblHeader')),
-    cells: kids(tr, 'tc').flatMap((tc) => {
+  const MAX_SPAN = 64;
+  const MAX_TABLE_COLS = 1_000;
+  const MAX_TABLE_CELLS = 100_000;
+  const trNodes = tableChildren(tbl, 'tr');
+  if (!trNodes.length) return null;
+  const parseDecimal = (node, min) => {
+    const raw = (attr(node, 'val') ?? '').trim();
+    if (!/^\+?\d+$/.test(raw)) return BigInt(min);
+    const n = BigInt(raw.startsWith('+') ? raw.slice(1) : raw);
+    return n >= BigInt(min) ? n : BigInt(min);
+  };
+  const gridCols = BigInt(kids(child(tbl, 'tblGrid'), 'gridCol').length);
+  const gridVal = (tr, trPr, name) => parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
+  const gridCount = (n) => (gridCols > 0n ? Number(n) : n > BigInt(MAX_SPAN) ? MAX_SPAN : Number(n));
+  // Check projected table width and expanded cell budget before allocating or padding any cell arrays.
+  let width = 0;
+  const specs = trNodes.map((tr) => {
+    const trPr = child(tr, 'trPr');
+    const beforeVal = gridVal(tr, trPr, 'gridBefore');
+    const rawBefore = gridCols > 0n && beforeVal >= gridCols ? 0n : beforeVal;
+    const before = gridCount(rawBefore);
+    let rowWidth = before;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    let srcCol = rawBefore;
+    const tcSpecs = [];
+    for (const tc of tableChildren(tr, 'tc')) {
+      const tcPr = child(tc, 'tcPr');
+      const srcSpan = parseDecimal(child(tcPr, 'gridSpan'), 1);
+      const span = srcSpan > BigInt(MAX_SPAN) ? MAX_SPAN : Number(srcSpan);
+      rowWidth += span;
+      if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+      tcSpecs.push([tc, tcPr, span, srcCol, srcSpan]);
+      srcCol += srcSpan;
+    }
+    const afterVal = gridVal(tr, trPr, 'gridAfter');
+    const rawAfter = gridCols > 0n && (afterVal >= gridCols || srcCol + afterVal > gridCols) ? 0n : afterVal;
+    const after = gridCount(rawAfter);
+    rowWidth += after;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    if (rowWidth > width) {
+      width = rowWidth;
+      const projected = trNodes.length * width;
+      if (projected > MAX_TABLE_CELLS || ctx.tableCells + projected > MAX_TABLE_CELLS) {
+        throw new Error(`table has too many cells (over ${MAX_TABLE_CELLS} expanded cells)`);
+      }
+    }
+    return { trPr, before, after, tcSpecs };
+  });
+  if (!width) return null;
+  ctx.tableCells += specs.length * width;
+  const rows = specs.map(({ trPr, before, after, tcSpecs }) => {
+    const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
+    const cells = Array.from({ length: before }, () => []);
+    for (const [tc, tcPr, span, srcCol, srcSpan] of tcSpecs) {
       const content = [];
       cellWords(tc, ctx, content);
-      const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
-      return [content, ...Array.from({ length: span - 1 }, () => [])];
-    }),
-  }));
-  const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
-  if (!width) return null;
+      const vNode = child(tcPr, 'vMerge');
+      const vVal = attr(vNode, 'val');
+      const vMerge = !vNode ? undefined : vVal === 'restart' ? 'restart' : vVal === undefined || vVal === 'continue' ? 'continue' : undefined;
+      merges.push([cells.length, span, srcCol, srcSpan, vMerge]);
+      cells.push(content);
+      for (let i = 1; i < span; i++) cells.push([]);
+    }
+    for (let i = 0; i < after; i++) cells.push([]);
+    return { head: on(child(trPr, 'tblHeader')), cells, merges };
+  });
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
-  return rows[0].head ? { type: 'table', head: pad(rows[0]), rows: rows.slice(1).map(pad) } : { type: 'table', rows: rows.map(pad) };
+  const body = rows[0].head ? rows.slice(1) : rows;
+  const continues = body.map((r) => new Map(r.merges.filter((m) => m[4] === 'continue').map((m) => [m[2], [m[0], m[1], m[3]]])));
+  const absorbed = body.map(() => new Set());
+  const spans = [];
+  body.forEach((r, row) => {
+    for (const [col, colspan, srcCol, srcSpan, v] of r.merges) {
+      if (v === 'continue') {
+        if (!absorbed[row].has(srcCol) && colspan > 1) spans.push({ row, col, colspan });
+        continue;
+      }
+      let rowspan = 1;
+      if (v === 'restart') {
+        const end = col + colspan;
+        const srcEnd = srcCol + srcSpan;
+        const anchor = r.cells[col];
+        while (row + rowspan < body.length) {
+          const nextRow = row + rowspan;
+          const next = continues[nextRow];
+          const covered = absorbed[nextRow];
+          const cells = body[nextRow].cells;
+          const matched = [];
+          let cur = col;
+          let curSrc = srcCol;
+          while (curSrc < srcEnd) {
+            const hit = next.get(curSrc);
+            if (!hit || covered.has(curSrc)) break;
+            const [cCol, cSpan, cSrcSpan] = hit;
+            if (cCol !== cur || cur + cSpan > end || curSrc + cSrcSpan > srcEnd) break;
+            matched.push([curSrc, cCol]);
+            cur += cSpan;
+            curSrc += cSrcSpan;
+          }
+          if (cur !== end || curSrc !== srcEnd) break;
+          for (const [sourceCol, cellCol] of matched) {
+            covered.add(sourceCol);
+            const content = cells[cellCol];
+            if (!content.length) continue;
+            if (anchor.length) anchor.push({ type: 'text', value: '\n' });
+            for (const node of content) anchor.push(node);
+            cells[cellCol] = [];
+          }
+          rowspan++;
+        }
+      }
+      if (rowspan > 1 || colspan > 1) spans.push({ row, col, ...(rowspan > 1 ? { rowspan } : {}), ...(colspan > 1 ? { colspan } : {}) });
+    }
+  });
+  const block = rows[0].head ? { type: 'table', head: pad(rows[0]), rows: body.map(pad) } : { type: 'table', rows: body.map(pad) };
+  return spans.length ? { ...block, spans } : block;
 }
 
 // A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
@@ -247,22 +454,78 @@ function paragraph(p, ctx) {
   for (let id = style, n = 0; !numPr && id !== undefined && n < 10; n++, id = ctx.styles.get(id)?.based) numPr = ctx.styles.get(id)?.numPr;
   const numId = attr(child(numPr, 'numId'), 'val');
   const got = inlineOf(p.children, ctx);
-  const words = got.pieces.map((x) => x.text).join('').trim();
+  const parts = got.pieces.map((x) => x.ref ?? x.text).filter(Boolean);
+  const hasRef = got.pieces.some((x) => x.ref);
+  const hasLink = got.pieces.some((x) => x.href);
+  const raw = got.pieces.map((x) => x.text ?? '').join('');
+  const words = raw.trim();
+  const isList = numId !== undefined && numId !== '0';
+  const codeStyle = !heading && !isList ? codeStyleOf(ctx.styles, style) : null;
+  const paraMono = !heading && !isList ? monoStyleOf(ctx.styles, style) : false;
   const add = (block) => {
     ctx.lists = [];
+    ctx.code = null;
+    ctx.monoLead = [];
     if (block) ctx.blocks.push(block);
   };
-  if (!words) {
-    // An empty paragraph adds nothing and leaves an open list open.
+  const isEmptyStyledCode = !words && !hasRef && !hasLink && Boolean(codeStyle) && !got.pictures.length && !got.boxes.length;
+  if (!words && !hasRef && !isEmptyStyledCode) {
+    // An empty paragraph adds nothing and leaves an open list open; a blank monospace one extends an open
+    // unstyled monospace listing, holds a gap inside a styled code block, or buffers leading lines for a monospace listing.
+    const blankMono = !heading && !isList && !hasLink && !got.pictures.length && !got.boxes.length && isBlankMono(got.pieces, pPr, paraMono);
+    if (blankMono) {
+      if (ctx.code) {
+        if (!ctx.code.styled) {
+          ctx.code.parts.push(`\n${raw}`);
+          ctx.code.block.value += `\n${raw}`;
+        } else {
+          ctx.code.gap.push(raw);
+          ctx.monoLead.push(raw);
+        }
+      } else {
+        ctx.monoLead.push(raw);
+      }
+    } else {
+      ctx.code = null;
+      ctx.monoLead = [];
+    }
   } else if (heading === 'title' && ctx.title === undefined) {
     add();
-    ctx.title = words.replace(/\s+/g, ' ');
+    ctx.title = parts;
   } else if (heading) {
-    const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) };
+    const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces, ctx.refTargets) };
     for (const name of got.bookmarks) if (!ctx.bookmarks.has(name)) ctx.bookmarks.set(name, block);
     add(block);
-  } else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
-  else add({ type: 'paragraph', content: inline(got.pieces) });
+  } else if (isList) {
+    ctx.code = null;
+    ctx.monoLead = [];
+    item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces, ctx.refTargets));
+  } else if (!hasLink && (codeStyle || allMono(got.pieces, paraMono))) {
+    ctx.lists = [];
+    const lang = codeStyle?.lang;
+    const styled = Boolean(codeStyle);
+    if (ctx.code && ctx.code.styled === styled && ctx.code.block.lang === lang) {
+      ctx.monoLead = [];
+      for (const blank of ctx.code.gap) {
+        ctx.code.parts.push(`\n${blank}`);
+        ctx.code.block.value += `\n${blank}`;
+      }
+      ctx.code.gap.length = 0;
+      ctx.code.parts.push('\n');
+      for (const part of parts) ctx.code.parts.push(part);
+      ctx.code.block.value += `\n${raw}`;
+      if (hasRef) ctx.refTargets.set(ctx.code.block, ctx.code.parts);
+    } else {
+      const lead = !styled && ctx.monoLead.length ? ctx.monoLead : [];
+      ctx.monoLead = [];
+      const prefix = lead.map((line) => `${line}\n`).join('');
+      const block = { type: 'code', ...(lang ? { lang } : {}), value: `${prefix}${raw}` };
+      const codeParts = [...lead.map((line) => `${line}\n`), ...parts];
+      ctx.blocks.push(block);
+      ctx.code = { block, parts: codeParts, gap: [], styled };
+      if (hasRef) ctx.refTargets.set(block, codeParts);
+    }
+  } else add({ type: 'paragraph', content: inline(got.pieces, ctx.refTargets) });
   for (const pic of got.pictures) {
     const rel = ctx.rels.get(pic.id);
     const data = rel && !rel.external ? ctx.files.get(rel.file) : undefined;
@@ -279,6 +542,8 @@ function paragraph(p, ctx) {
     add({ type: 'image', src: `./${ctx.images.get(rel.file).name}`, ...(pic.alt ? { alt: pic.alt } : {}), ...pic.size });
   }
   for (const box of got.boxes) {
+    ctx.code = null;
+    ctx.monoLead = [];
     // A box inside a box inside a box: one nested deeper than a doc's blocks may is left out, with a notice.
     if (ctx.boxDepth >= MAX_DEPTH) {
       ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
@@ -287,6 +552,8 @@ function paragraph(p, ctx) {
     ctx.boxDepth++;
     body(box.children, ctx);
     ctx.boxDepth--;
+    ctx.code = null;
+    ctx.monoLead = [];
   }
 }
 
@@ -302,6 +569,8 @@ function body(nodes, ctx) {
     if (name === 'p') paragraph(n, ctx);
     else if (name === 'tbl') {
       ctx.lists = [];
+      ctx.code = null;
+      ctx.monoLead = [];
       const t = table(n, ctx);
       if (t) ctx.blocks.push(t);
     } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
@@ -310,9 +579,8 @@ function body(nodes, ctx) {
   }
 }
 
-// A reference's stand-in while the body is read: its kind's letter and its place among that kind's references.
-// Footnotes are numbered before endnotes, so the numbers are known only once the whole body is read.
-const REF = /\uE001([fe])(\d+)\uE002/gu;
+// Literal strings and { k, i } note references joined once footnote and endnote numbers are known.
+const resolveParts = (parts, numbers) => parts.map((p) => (typeof p === 'string' ? p : numbers[p.k][p.i] ? `[${numbers[p.k][p.i]}]` : '')).join('');
 
 // Pieces with the whitespace at their start and end taken off (a note's text starts after its own number and a space).
 function trimmed(pieces) {
@@ -351,19 +619,6 @@ function readNotes(kind, ids, ctx, text) {
     }
     return { text: words.join(' '), content };
   });
-}
-
-// Each text node under `value` (and its title) with the references' stand-ins written `swap` gives; read with a stack, not recursion.
-function swapRefs(value, swap) {
-  const stack = [value];
-  while (stack.length) {
-    const v = stack.pop();
-    if (Array.isArray(v)) for (const x of v) stack.push(x);
-    else if (v && typeof v === 'object') {
-      if (v.type === 'text' && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
-      else for (const x of Object.values(v)) stack.push(x);
-    }
-  }
 }
 
 // The names of the bookmarks in heading paragraphs (a text box's own paragraphs too): a link to one is read as a link.
@@ -434,13 +689,13 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
   if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
   const dropped = new Map();
-  // Each kind's referenced note ids in reading order; a reference is a stand-in until its number is known.
+  // Each kind's referenced note ids in reading order; tracked as { k, i } objects (never sentinel text) until numbers are known.
   const refs = { footnote: new Map(), endnote: new Map() };
   const ref = (kind, id) => {
     if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
-    return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
+    return { k: kind[0], i: refs[kind].get(id) };
   };
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], code: null, monoLead: [], refTargets: new Map(), images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/_rels/document.xml.rels';
   const notes = [];
   const numbers = { f: [], e: [] };
@@ -466,11 +721,10 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   } catch (error) {
     return { error: `${part}: ${error.message}` };
   }
-  const swap = (m, k, i) => (numbers[k][i] ? `[${numbers[k][i]}]` : '');
-  swapRefs(ctx.blocks, swap);
+  for (const [node, parts] of ctx.refTargets) node.value = resolveParts(parts, numbers);
   if (notes.length) ctx.blocks.push({ type: 'footnote', notes });
   resolveBookmarks(ctx.blocks, ctx);
-  if (ctx.title !== undefined) ctx.title = ctx.title.replace(REF, swap).replace(/\s+/g, ' ').trim();
+  if (ctx.title !== undefined) ctx.title = resolveParts(ctx.title, numbers).replace(/\s+/g, ' ').trim();
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
   const { title, ...meta } = readCore(text('docProps/core.xml'));
   const named = ctx.title ?? title;

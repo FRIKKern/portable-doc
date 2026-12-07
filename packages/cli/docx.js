@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { MAX_ASSET_BYTES, insideFolder, readInside } from './inside-folder.js';
 import { toPlainText } from '@portable-doc/text';
-import { MAX_DEPTH } from '@portable-doc/validate';
+import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { fileImageSize } from './image-file.js';
 import { imageSize } from './image-size.js';
 import { pageLang } from './page-lang.js';
@@ -86,49 +86,266 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
   const linkIds = new Map();
   const imageIds = new Map();
   let pictures = 0;
+  let inlineCode = false;
+  let lastWasCode = false;
+  const codeLangs = new Map(); // normalized lang -> styleId
   const rel = (type, target, external) => (rels.push({ id: `rId${rels.length + 3}`, type, target, external }), rels.at(-1).id);
   const linkId = (href) => linkIds.get(href) ?? (linkIds.set(href, rel('hyperlink', href, true)), linkIds.get(href));
+  const cleanLang = (raw) =>
+    str(raw)
+      .replace(/[\x00-\x1f\x7f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+      .trim()
+      .toLowerCase();
+  // code.lang alias precedence (currentWhitespaceWins: false): lang, else language.
+  const codeLang = (b) => {
+    for (const k of ['lang', 'language']) {
+      if (!Object.hasOwn(b, k)) continue;
+      const cleaned = cleanLang(b[k]);
+      if (cleaned) return cleaned;
+    }
+    return '';
+  };
+  const codeStyle = (lang) => {
+    if (!lang) return 'Code';
+    let id = codeLangs.get(lang);
+    if (!id) {
+      id = `CodeLang_${lang.replace(/[^a-z0-9]/gu, (ch) => `_${ch.codePointAt(0).toString(16)}_`)}`;
+      codeLangs.set(lang, id);
+    }
+    return id;
+  };
+  const FALLBACK = Symbol('fallback');
+  const ownProp = (obj, k) => (Object.hasOwn(obj, k) ? obj[k] : undefined);
+  // inline:text alias precedence (currentWhitespaceWins: true): first non-empty own string/number across value, text.
+  const leafText = (n) => str(ownProp(n, 'value')) || str(ownProp(n, 'text'));
+  const hasNode = (v) =>
+    (typeof v === 'string' && v !== '') ||
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    (Array.isArray(v) ? v.length > 0 : isMap(v) && Object.keys(v).length > 0);
+  const kidsOf = (n) => {
+    const ch = ownProp(n, 'children');
+    if (hasNode(ch)) return ch;
+    const co = ownProp(n, 'content');
+    return hasNode(co) ? co : null;
+  };
+  const objectText = (n) => {
+    for (const k of ['text', 'title', 'label', 'name', 'value']) {
+      const s = str(ownProp(n, k));
+      if (s) return s;
+    }
+    return '';
+  };
+  function inlinePlain(nodes, initialFlat = false, initialDepth = 0) {
+    let out = '';
+    const stack = [[nodes, initialDepth, false, initialFlat]];
+    while (stack.length) {
+      const frame = stack.pop();
+      if (frame[0] === FALLBACK) {
+        if (out.length === frame[1]) out += frame[2];
+        continue;
+      }
+      const [cur, depth, fromArray, flat] = frame;
+      if (depth >= MAX_VALUE_DEPTH) continue;
+      if (typeof cur === 'string' || typeof cur === 'number') {
+        out += str(cur);
+        continue;
+      }
+      if (Array.isArray(cur)) {
+        const nextDepth = fromArray ? depth + 1 : depth;
+        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], nextDepth, true, flat]);
+        continue;
+      }
+      if (!isMap(cur)) continue;
+      const kids = kidsOf(cur);
+      if (flat) {
+        const v = leafText(cur);
+        if (v) out += v;
+        else if (kids !== null) stack.push([kids, depth + 1, false, true]);
+        continue;
+      }
+      const type = str(cur.type);
+      if (type === 'hardBreak' || type === 'hard_break' || type === 'break' || type === 'lineBreak') {
+        out += '\n';
+        continue;
+      }
+      if (type === 'tag') {
+        out += `#${str(cur.name)}`;
+        continue;
+      }
+      if (type === 'blockref') {
+        out += `^${str(cur.anchor)}`;
+        continue;
+      }
+      if (type === 'chip') {
+        out += [str(cur.text), str(cur.note)].filter(Boolean).join(' — ');
+        continue;
+      }
+      if (type === 'valueref') {
+        out += typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback);
+        continue;
+      }
+      if (type === 'text') {
+        let text = leafText(cur);
+        const marks = asList(cur.marks);
+        for (let i = marks.length - 1; i >= 0; i--) {
+          const m = marks[i];
+          const name = markName(m);
+          if (name === 'tag') text = `#${markAttr(m, 'name')}`;
+          else if (name === 'wikilink') text = markAttr(m, 'alias') || text;
+          else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
+          else if (name === 'valueref') text = markAttr(m, 'fallback');
+        }
+        out += text;
+        continue;
+      }
+      if (type === 'code') {
+        // inline:code precedence: value (currentWhitespaceWins: true), else children/content read flat, else legacy text.
+        const v = str(ownProp(cur, 'value'));
+        if (v) out += v;
+        else if (kids !== null) stack.push([kids, depth + 1, false, true]);
+        else out += str(ownProp(cur, 'text'));
+        continue;
+      }
+      if (type === 'wikilink') {
+        const alias = str(cur.alias);
+        if (alias) {
+          out += alias;
+        } else if (kids !== null) {
+          const target = str(cur.target);
+          if (target) stack.push([FALLBACK, out.length, target]);
+          stack.push([kids, depth + 1, false, true]);
+        } else {
+          out += str(cur.target);
+        }
+        continue;
+      }
+      if (kids !== null) stack.push([kids, depth + 1, false, false]);
+      else out += objectText(cur);
+    }
+    return out;
+  }
+  // code.value alias precedence (currentWhitespaceWins: false): value, code, content, text, plus block-level children.
+  const codeText = (b) => {
+    let spaced = '';
+    for (const k of ['value', 'code', 'content', 'text', 'children']) {
+      if (!Object.hasOwn(b, k)) continue;
+      const v = b[k];
+      if (typeof v === 'string') {
+        if (/\S/.test(v)) return v;
+        if (v && !spaced) spaced = v;
+      } else if (typeof v === 'number' && Number.isFinite(v)) {
+        return String(v);
+      } else if (Array.isArray(v) ? v.length > 0 : k === 'children' && isMap(v) && Object.keys(v).length > 0) {
+        return inlinePlain(v);
+      }
+    }
+    return spaced;
+  };
 
   function run(text, m) {
-    const props = [m.href && '<w:rStyle w:val="Hyperlink"/>', m.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', m.bold && '<w:b/>', m.italic && '<w:i/>', m.strike && '<w:strike/>'].filter(Boolean).join('');
     const body = text.split(/\r\n?|\n/).map((line) => line.split('\t').map((t) => (t ? `<w:t xml:space="preserve">${esc(t)}</w:t>` : '')).join('<w:tab/>')).join('<w:br/>');
     if (body === '') return '';
+    if (m.code && !m.href) inlineCode = true;
+    const props = [m.href ? '<w:rStyle w:val="Hyperlink"/>' : m.code && '<w:rStyle w:val="InlineCode"/>', m.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', m.bold && '<w:b/>', m.italic && '<w:i/>', m.strike && '<w:strike/>'].filter(Boolean).join('');
     const r = `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
     return m.href ? `<w:hyperlink r:id="${linkId(m.href)}">${r}</w:hyperlink>` : r;
   }
 
-  function inline(nodes, m = {}, depth = 0) {
-    if (depth >= MAX_DEPTH) return '';
-    if (typeof nodes === 'string' || typeof nodes === 'number') return run(str(nodes), m);
-    if (Array.isArray(nodes)) return nodes.map((n) => inline(n, m, depth + 1)).join('');
-    if (!isMap(nodes)) return '';
-    const n = nodes;
-    const kids = (extra) => inline(asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
-    switch (str(n.type)) {
-      case 'text': {
-        const own = { ...m };
-        let text = str(n.value ?? n.text);
-        for (const mark of asList(n.marks)) {
-          const name = markName(mark);
-          if (name === 'bold' || name === 'strong') own.bold = true;
-          else if (name === 'italic' || name === 'em') own.italic = true;
-          else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
-          else if (name === 'code') own.code = true;
-          else if (name === 'link' && !own.href) own.href = safeHref(markAttr(mark, 'href'));
-          else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-          else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
-        }
-        return run(text, own);
-      }
-      case 'strong': case 'bold': return kids({ bold: true });
-      case 'em': case 'italic': return kids({ italic: true });
-      case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-      case 'code': return run(str(n.value ?? n.text), { ...m, code: true });
-      case 'link': return kids(m.href ? {} : { href: safeHref(n.href) });
-      case 'tag': return run(`#${str(n.name)}`, m);
-      case 'hardBreak': case 'break': return '<w:r><w:br/></w:r>';
-      default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : run(str(n.text ?? n.value), m);
+  const applyMarks = (m, marks) => {
+    const raw = asList(marks);
+    if (!raw.length) return m;
+    const own = { ...m };
+    const firstLink = raw.findIndex((mk) => markName(mk) === 'link');
+    for (let i = raw.length - 1; i >= 0; i--) {
+      const mark = raw[i];
+      const name = markName(mark);
+      if (name === 'bold' || name === 'strong') own.bold = true;
+      else if (name === 'italic' || name === 'em') own.italic = true;
+      else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
+      else if (name === 'code') own.code = true;
+      else if (name === 'link' && i === firstLink && !own.href) own.href = safeHref(markAttr(mark, 'href'));
     }
+    return own;
+  };
+
+  function inline(nodes, initialMarks = {}) {
+    let out = '';
+    const stack = [[nodes, initialMarks, 0, false]];
+    while (stack.length) {
+      const frame = stack.pop();
+      if (frame[0] === FALLBACK) {
+        if (out.length === frame[1]) out += run(frame[2], frame[3]);
+        continue;
+      }
+      const [cur, m, depth, fromArray] = frame;
+      if (depth >= MAX_VALUE_DEPTH) continue;
+      if (typeof cur === 'string' || typeof cur === 'number') {
+        out += run(str(cur), m);
+        continue;
+      }
+      if (Array.isArray(cur)) {
+        const nextDepth = fromArray ? depth + 1 : depth;
+        for (let i = cur.length - 1; i >= 0; i--) stack.push([cur[i], m, nextDepth, true]);
+        continue;
+      }
+      if (!isMap(cur)) continue;
+      const kids = kidsOf(cur);
+      const st = applyMarks(m, cur.marks);
+      const pushKids = (extra) => {
+        if (kids !== null) stack.push([kids, extra ? { ...st, ...extra } : st, depth + 1, false]);
+      };
+      switch (str(cur.type)) {
+        case 'text': {
+          let text = leafText(cur);
+          const raw = asList(cur.marks);
+          for (let i = raw.length - 1; i >= 0; i--) {
+            const mark = raw[i];
+            const name = markName(mark);
+            if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+            else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+            else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
+            else if (name === 'valueref') text = markAttr(mark, 'fallback');
+          }
+          out += run(text, st);
+          break;
+        }
+        case 'strong': case 'bold': pushKids({ bold: true }); break;
+        case 'em': case 'italic': pushKids({ italic: true }); break;
+        case 'strike': case 's': case 'strikethrough': pushKids({ strike: true }); break;
+        case 'underline': pushKids(null); break;
+        case 'code': {
+          const v = str(ownProp(cur, 'value'));
+          const text = v || (kids !== null ? inlinePlain(kids, true, depth + 1) : str(ownProp(cur, 'text')));
+          out += run(text, { ...st, code: true });
+          break;
+        }
+        case 'link': pushKids(m.href ? null : { href: safeHref(cur.href) || st.href }); break;
+        case 'wikilink': {
+          const alias = str(cur.alias);
+          if (alias) {
+            out += run(alias, st);
+          } else if (kids !== null) {
+            const target = str(cur.target);
+            if (target) stack.push([FALLBACK, out.length, target, st]);
+            stack.push([kids, st, depth + 1, false]);
+          } else {
+            out += run(str(cur.target), st);
+          }
+          break;
+        }
+        case 'blockref': out += run(`^${str(cur.anchor)}`, st); break;
+        case 'tag': out += run(`#${str(cur.name)}`, st); break;
+        case 'chip': out += run([str(cur.text), str(cur.note)].filter(Boolean).join(' — '), st); break;
+        case 'valueref': out += run(typeof cur.resolved === 'string' && cur.resolved !== '' ? cur.resolved : str(cur.fallback), st); break;
+        case 'hardBreak': case 'hard_break': case 'break': case 'lineBreak': out += '<w:r><w:br/></w:r>'; break;
+        default: {
+          if (kids !== null) pushKids(null);
+          else out += run(objectText(cur), st);
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   // Each list block is its own numbering instance, so an ordered list starts at its own number.
@@ -138,6 +355,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
       const head = inline(isMap(item) ? bodyOf(item) : item);
       const kids = isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string') : [];
       const numPr = `<w:numPr><w:ilvl w:val="${Math.min(level, 8)}"/><w:numId w:val="${numId}"/></w:numPr>`;
+      lastWasCode = false;
       return styled('ListParagraph', head, numPr) + kids.map((c) => block(c, depth + 1, level + 1)).join('');
     }).join('');
   }
@@ -235,38 +453,54 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     const type = str(b.type);
     const kids = (children) => asList(children).map((c) => block(c, depth + 1, level)).join('');
     const text = () => inline(bodyOf(b));
+    const emit = (xml) => {
+      if (xml) lastWasCode = false;
+      return xml;
+    };
     if (type === 'heading' || /^h[1-6]$/.test(type)) {
       const raw = type === 'heading' ? (typeof b.level === 'string' && /^\d+$/.test(b.level) ? Number(b.level) : b.level) : Number(type[1]);
       const words = text();
-      return words && styled(`Heading${Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2}`, words);
+      return words ? emit(styled(`Heading${Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2}`, words)) : '';
     }
     if (LIST_TYPES.includes(type)) return list(b, depth, level, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
+    if (type === 'code') {
+      const source = codeText(b);
+      const lang = codeLang(b);
+      if (!source && !lang) return '';
+      const prefix = lastWasCode ? '<w:p/>' : '';
+      lastWasCode = true;
+      return `${prefix}${styled(codeStyle(lang), run(source, {}))}`;
+    }
+    if (type === 'callout') {
+      const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
+      const head = emit(para(run(label, { bold: true })) + (text() && para(text())));
+      return head + kids(isMap(b.slots) ? b.slots.body : []);
+    }
+    if (type === 'figure') {
+      const childOut = block(b.child, depth + 1, level);
+      const cap = str(b.caption) ? emit(styled('Caption', run(str(b.caption), {}))) : '';
+      const out = childOut + cap;
+      return out || emit(plain(b));
+    }
     let out = '';
     switch (type) {
       case 'paragraph': out = text() && para(text()); break;
       case 'quote': case 'blockquote': case 'pullquote': {
-        const cite = str(b.cite).trim();
-        const words = text() + (cite ? run(`\n— ${cite}`, {}) : '');
+        // A line under the quote: "— " and its speaker, linked to its source when that is a web address; with no
+        // speaker, the address itself; a source that is no web address is written after the speaker as words.
+        const [cite, by] = [str(b.cite).trim(), str(b.attribution).trim()];
+        const href = /^https?:\/\//i.test(cite) ? safeHref(cite) : null;
+        const name = href ? by || cite : [by, cite].filter(Boolean).join(', ');
+        const words = text() + (name ? run('\n— ', {}) + run(name, href ? { href } : {}) : '');
         out = words && styled('Quote', words);
         break;
       }
-      case 'callout': {
-        const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
-        out = para(run(label, { bold: true })) + (text() && para(text())) + kids(isMap(b.slots) ? b.slots.body : []);
-        break;
-      }
-      case 'code': {
-        const source = (str(b.value) || str(b.code) || str(b.content) || str(b.text)).replace(/\n+$/, '');
-        out = source && styled('Code', run(source, {}));
-        break;
-      }
-      case 'divider': return para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A0A0A0"/></w:pBdr>');
+      case 'divider': return emit(para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A0A0A0"/></w:pBdr>'));
       case 'image': out = str(b.src).trim() ? image(b) : ''; break;
-      case 'figure': out = block(b.child, depth + 1, level) + (str(b.caption) ? styled('Caption', run(str(b.caption), {})) : ''); break;
       case 'table': out = table(b); break;
       default: break;
     }
-    return out || plain(b);
+    return emit(out || plain(b));
   }
 
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
@@ -291,7 +525,7 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRels.join('')}</Relationships>` },
     // meta.lang, a language tag, is the language of every run, for Word's spelling and hyphenation.
-    { name: 'word/styles.xml', data: lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES },
+    { name: 'word/styles.xml', data: stylesXml(lang, inlineCode, codeLangs) },
     { name: 'word/numbering.xml', data: numbering(nums) },
     ...media.map((m) => ({ name: `word/media/${m.name}`, data: m.data })),
   ];
@@ -318,3 +552,14 @@ ${[1, 2, 3, 4, 5, 6].map(heading).join('')}\
 <w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>\
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="35"/><w:qFormat/><w:rPr><w:i/><w:color w:val="595959"/><w:sz w:val="18"/></w:rPr></w:style>\
 <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>`;
+const INLINE_CODE_STYLE = '<w:style w:type="character" w:styleId="InlineCode"><w:name w:val="Inline Code"/><w:uiPriority w:val="99"/><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/></w:rPr></w:style>';
+const codeLangStyle = (id, lang) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="Code ${esc(lang)}"/><w:basedOn w:val="Code"/><w:qFormat/></w:style>`;
+function stylesXml(lang, inlineCode, codeLangs) {
+  let xml = lang ? STYLES.replace(SIZE_DEFAULT, () => `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES;
+  const extra = [
+    ...(codeLangs ? [...codeLangs].map(([name, id]) => codeLangStyle(id, name)) : []),
+    ...(inlineCode ? [INLINE_CODE_STYLE] : []),
+  ].join('');
+  if (extra) xml = xml.replace('</w:styles>', () => `${extra}</w:styles>`);
+  return xml;
+}

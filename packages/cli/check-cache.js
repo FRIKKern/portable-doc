@@ -7,9 +7,10 @@
 // other keys, so an edit to one section of a long doc lints that section again and runs only the other rules on all.
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { anchorsOf } from './doc-anchors.js';
+import { MAX_ASSET_BYTES, readInside, realPath, writeInside } from './inside-folder.js';
 import { eachBlock, isHeading } from './block-walk.js';
 import { SECTION_RULES } from './lint-core.js';
 import { links } from './link-list.js';
@@ -21,7 +22,12 @@ import { shown } from './words.js';
 
 export const CACHE_FILE = '.portable-doc-cache.json';
 const FORMAT = 2;
-const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
+const VERSION = createRequire(import.meta.url)('./package.json').version;
+
+// The cache file is read and written only as itself in its folder, by real path: a .portable-doc-cache.json that is a
+// symlink (a repo can hold one) is never read through nor written through, so check --cache cannot overwrite what it
+// points at.
+const folderOf = (file) => path.dirname(path.resolve(file));
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -49,7 +55,7 @@ export const cachePath = (opts, config) => opts.cacheFile ?? (config ? path.join
 /** A hash of all but a doc's bytes that sets its problems: portable-doc.json as written (with --config-profile's name), the lint options and the CLI version. */
 export function settingsOf(config, options) {
   // The nearest file's bytes, and those of each file layered under it.
-  const own = config?.file ? [config.file, ...(config.layers ?? [])].map((f) => fs.readFileSync(f, 'utf8')).join('\n') : null;
+  const own = config?.file ? [config.file, ...(config.layers ?? [])].map((f) => (real => readInside(path.dirname(real), real, { encoding: 'utf8' }))(realPath(f) ?? path.resolve(f))).join('\n') : null;
   const text = config?.profile === undefined ? own : JSON.stringify([own, config.profile]);
   return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.tags ?? null, options.domains ?? null, options.allowHosts ?? null, limitsOf(options), options.citeKeys ? [...options.citeKeys].sort() : null, options.dateFormat ?? null]));
 }
@@ -59,7 +65,7 @@ export function readCache(file, settings, io) {
   const empty = { links: null, docs: {} };
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = JSON.parse(readInside(folderOf(file), path.resolve(file), { encoding: 'utf8', max: MAX_ASSET_BYTES }));
   } catch (error) {
     if (error.code === 'ENOENT') return empty;
     data = null;
@@ -135,7 +141,7 @@ export function openCache(file, settings, docs, withLinks, io) {
     write() {
       const data = { format: FORMAT, version: VERSION, settings, links: key, docs: { ...old.docs, ...Object.fromEntries(made) } };
       try {
-        fs.writeFileSync(file, `${JSON.stringify(data)}\n`);
+        writeInside(folderOf(file), path.resolve(file), `${JSON.stringify(data)}\n`);
         return '';
       } catch (error) {
         return `${shown(file)}: ${writeWords(error)}`;
