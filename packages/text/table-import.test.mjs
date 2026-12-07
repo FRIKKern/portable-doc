@@ -194,6 +194,22 @@ test('rowspan="0" spans to the end of its row group in both HTML and Markdown, k
     assert.deepEqual(out.blocks[0].spans, [{ row: 0, col: 0, rowspan: 100 }]);
     assert.deepEqual(out.notices.map((n) => n.code), [HTML_TABLE_SPANS_SPREAD]);
   }
+
+  // Clipping rowspan="0" over 100 empty <tr></tr> rows keeps the 100-row cap AND notices the dropped row.
+  const clippedEmpty = `<table><tbody><tr><td rowspan="0">A</td></tr>${'<tr></tr>'.repeat(100)}</tbody></table>`;
+  for (const out of both(clippedEmpty)) {
+    assert.equal(out.blocks[0].rows.length, 100);
+    assert.deepEqual(out.blocks[0].spans, [{ row: 0, col: 0, rowspan: 100 }]);
+    assert.deepEqual(out.notices.map((n) => n.code), [HTML_TABLE_SPANS_SPREAD]);
+  }
+
+  // Exactly 99 empty <tr></tr> rows after rowspan="0" (100 rows total) fits within MAX_SPAN with no notice.
+  const exactEmpty = `<table><tbody><tr><td rowspan="0">A</td></tr>${'<tr></tr>'.repeat(99)}</tbody></table>`;
+  for (const out of both(exactEmpty)) {
+    assert.equal(out.blocks[0].rows.length, 100);
+    assert.deepEqual(out.blocks[0].spans, [{ row: 0, col: 0, rowspan: 100 }]);
+    assert.deepEqual(out.notices, []);
+  }
 });
 
 test('HTML character references in rowspan and colspan attributes decode before span parsing', () => {
@@ -217,6 +233,35 @@ test('HTML character references in rowspan and colspan attributes decode before 
         spans: [
           { row: 0, col: 0, rowspan: 2 },
           { row: 0, col: 1, colspan: 2 },
+          { row: 1, col: 2, rowspan: 2 },
+          { row: 2, col: 0, colspan: 2 },
+        ],
+      },
+    ]);
+    assert.deepEqual(out.notices, []);
+  }
+
+  // Unterminated numeric references (without ';') and 32+ leading zeros decode in a single pass.
+  const zeros32 = '0'.repeat(32);
+  const edgeRefs = [
+    '<table><tbody>',
+    `<tr><td rowspan="&#50" colspan="&#x32">A</td><td>B</td></tr>`,
+    `<tr><td rowspan="&#${zeros32}50;">C</td></tr>`,
+    '<tr><td colspan="&#x0000000000000000000000000000000032;">D</td></tr>',
+    '</tbody></table>',
+  ].join('');
+  for (const out of [readHtml(edgeRefs), readMarkdown(edgeRefs)]) {
+    assert.deepEqual(validate({ blocks: out.blocks }), { ok: true });
+    assert.deepEqual(out.blocks, [
+      {
+        type: 'table',
+        rows: [
+          [[t('A')], [], [t('B')]],
+          [[], [], [t('C')]],
+          [[t('D')], [], []],
+        ],
+        spans: [
+          { row: 0, col: 0, rowspan: 2, colspan: 2 },
           { row: 1, col: 2, rowspan: 2 },
           { row: 2, col: 0, colspan: 2 },
         ],

@@ -31,8 +31,20 @@ const MAX_SPAN = 100;
 // spans in a short note could else ask for hundreds of millions of cells.
 const MAX_CELLS = 100_000;
 
-const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
-const decode = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
+// Single-pass HTML attribute character reference decoder: decimal/hex numeric refs with optional
+// trailing semicolon and arbitrary leading zeros, plus HTML5 named refs; never double-decodes.
+const ENTITY = /&(?:#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?|([a-zA-Z][a-zA-Z0-9]{1,31};))/g;
+
+function decodeCodePoint(digits, hex) {
+  const trimmed = digits.replace(/^0+/, '');
+  if (!trimmed || trimmed.length > (hex ? 6 : 7)) return '\uFFFD';
+  const cp = parseInt(trimmed, hex ? 16 : 10);
+  if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return '\uFFFD';
+  return String.fromCodePoint(cp);
+}
+
+const decode = (s) =>
+  s.replace(ENTITY, (ref, hex, dec) => (hex ? decodeCodePoint(hex, true) : dec ? decodeCodePoint(dec, false) : parser.utils.unescapeAll(ref)));
 
 function attrsOf(raw) {
   const out = {};
@@ -137,14 +149,14 @@ function rowsOf(html) {
 // last row or at MAX_SPAN is kept as cut unless cut to 1×1; one in the head row, or one whose cells
 // another cell or an emitted span holds, is only spread. Either way `spread` says so, for the
 // notice. Only emitted spans mark `taken`.
-function spansOf(merged, grid, width, top, groupEnd) {
+function spansOf(merged, grid, width, top, groupEnd, groupSrcEnd) {
   const taken = new Uint8Array(grid.length * width);
   const spans = [];
   let spread = false;
   for (const m of merged) {
     const left = groupEnd.get(m.group) - m.r;
     const rs = Math.min(m.rs, left);
-    const cut = m.cut || (m.toEnd ? left > MAX_SPAN : rs < m.rs);
+    const cut = m.cut || (m.toEnd ? groupSrcEnd.get(m.group) - m.srcR > MAX_SPAN : rs < m.rs);
     if (m.r < top) {
       if (cut || rs > 1 || m.cs > 1) spread = true;
       continue;
@@ -185,13 +197,16 @@ export function htmlTable(html, level, past = undefined) {
   // own rowspans; an empty <tr> is kept only when a rowspan in the same group covers it.
   const grid = [];
   const groupEnd = new Map(); // group id → exclusive end row index in grid
+  const groupSrcEnd = new Map(); // group id → exclusive end row index in ordered (before empty-row clipping)
   let pending = []; // per column, the rows a rowspan above still covers in the current group
   let prevGroup = null;
   let firstRow = null;
-  const merged = []; // each colspan or rowspan cell: { r, c, rs, cs, cut, group }
+  const merged = []; // each colspan or rowspan cell: { r, srcR, c, rs, cs, toEnd, cut, group }
   let cells = 0;
   let width = 0;
-  for (const r of ordered) {
+  for (let i = 0; i < ordered.length; i++) {
+    const r = ordered[i];
+    groupSrcEnd.set(r.group, i + 1);
     if (r.group !== prevGroup) {
       pending = [];
       prevGroup = r.group;
@@ -215,7 +230,7 @@ export function htmlTable(html, level, past = undefined) {
       // Per HTML Standard, rowspan="0" spans to the end of its row group (capped at MAX_SPAN).
       const toEnd = rawDown === 0;
       const down = toEnd ? MAX_SPAN : span(cell.attrs.rowspan);
-      if (cols > 1 || down > 1) merged.push({ r: grid.length, c, rs: down, cs: cols, toEnd, cut: rawCols > MAX_SPAN || rawDown > MAX_SPAN, group: r.group });
+      if (cols > 1 || down > 1) merged.push({ r: grid.length, srcR: i, c, rs: down, cs: cols, toEnd, cut: rawCols > MAX_SPAN || rawDown > MAX_SPAN, group: r.group });
       if (c + cols > MAX_CELLS) return { why: 'too_big' };
       for (let k = 0; k < cols; k++) {
         out.push(k ? null : cell);
@@ -244,7 +259,7 @@ export function htmlTable(html, level, past = undefined) {
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
   const rows = (hasHead ? grid.slice(1) : grid).map((r) => row(r, level + 3));
-  const { spans, spread } = spansOf(merged, grid, width, hasHead ? 1 : 0, groupEnd);
+  const { spans, spread } = spansOf(merged, grid, width, hasHead ? 1 : 0, groupEnd, groupSrcEnd);
   const table = hasHead ? { type: 'table', head: row(grid[0], level + 2), rows } : { type: 'table', rows };
   return { table: spans.length ? { ...table, spans } : table, spread };
 }
