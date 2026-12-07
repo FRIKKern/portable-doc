@@ -509,3 +509,99 @@ test('secret assignments and hash values hide an entire interpolated string', ()
     '`pod "Net", :headers => { :api_key => "(hidden)", :accept => "application/json" }`',
   ]);
 });
+
+test('symbol and identifier keys in bracket assignments hide quoted and percent values', () => {
+  const { doc } = fromPodfile([
+    'post_install do |installer|',
+    '  c.build_settings[:API_TOKEN] = "fixture_build"; puts "visible"',
+    '  opts[:client_secret ] ||= %q(fixture_default)',
+    '  ENV[API_TOKEN_KEY] &&= "fixture_update"',
+    'end',
+    'ENV[API_TOKEN_KEY] = "fixture_runtime"',
+  ].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, [
+    'post_install do |installer|',
+    '  c.build_settings[:API_TOKEN] = "(hidden)"; puts "visible"',
+    '  opts[:client_secret ] ||= "(hidden)"',
+    '  ENV[API_TOKEN_KEY] &&= "(hidden)"',
+    'end',
+  ].join('\n'));
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), ['`ENV[API_TOKEN_KEY] = "(hidden)"`']);
+});
+
+test('every URL in a pod option or source hides userinfo with @ and control characters', () => {
+  const input = [
+    String.raw`source "https://cdn.example.com/specs\nhttps://bot:p@fixture_source@example.invalid/specs"`,
+    'pod "Array", :mirrors => [',
+    '  "https://cdn.example.com", "https://bot:p@fixture_array@example.invalid/specs.git",',
+    '  "see https://bot:p@fixture_element@example.invalid/specs.git",',
+    '  "//bot:p@fixture_relative@example.invalid/specs.git"',
+    ']',
+    'pod "Many", :info => "https://cdn.example.com/ https://bot:p@fixture_many@example.invalid/specs.git"',
+    String.raw`pod "Newline", :info => "see https://bot:fixture_lf\n@example.invalid/specs.git"`,
+    String.raw`pod "Return", :info => "see https://bot:fixture_cr\r@example.invalid/specs.git"`,
+    '# see https://bot:fixture_comment\r@example.invalid/specs.git',
+    'pod "Comment"',
+    'puts "see https://bot:fixture_runtime\r@example.invalid/specs.git"',
+  ].join('\n');
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.map(short), [
+    ['Field | Value', 'Sources | https://cdn.example.com/specs https://(hidden)@example.invalid/specs'],
+    '## Pods for every target',
+    [
+      'Pod | Constraint | Source | Subspecs | Note',
+      '`Array` |  |  |  | mirrors: https://cdn.example.com, https://(hidden)@example.invalid/specs.git, see https://(hidden)@example.invalid/specs.git, //(hidden)@example.invalid/specs.git',
+      '`Many` |  |  |  | info: https://cdn.example.com/ https://(hidden)@example.invalid/specs.git',
+      '`Newline` |  |  |  | info: see https://(hidden)@example.invalid/specs.git',
+      '`Return` |  |  |  | info: see https://(hidden)@example.invalid/specs.git',
+      '`Comment` |  |  |  | see https://(hidden)@example.invalid/specs.git',
+    ],
+    '## Evaluated at runtime',
+    'These lines use Ruby beyond the Podfile words. They were not run, so the pods they would add are not in the tables above.',
+    ['`puts "see https://(hidden)@example.invalid/specs.git"`'],
+  ]);
+});
+
+test('Ruby interpolation skips nested regex and percent literals and masks the full assignment', () => {
+  const literals = [
+    '"#{x.sub(/}/, "fixture_regex")}"',
+    '"#{x.sub(%q(}), "fixture_percent")}"',
+    ...['Q', 'W', 'I', 'x', 'r', ''].map((kind) => `%${kind}(#{")"}_fixture_interpolation)`),
+  ];
+  const { doc } = fromPodfile(literals.map((literal) => `API_TOKEN = ${literal}; puts "visible"`).join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), literals.map(() => '`API_TOKEN = "(hidden)"; puts "visible"`'));
+});
+
+test('Ruby literals inside interpolation keep nested do/end pairs inside their hook', () => {
+  for (const literal of ['"#{x.sub(/}/, "#")}"', '"#{x.sub(%q(}), "#")}"', '%Q(#{")"} #)']) {
+    const hook = [
+      'post_install do |installer|',
+      `  items.grep(${literal}) do |item|`,
+      '    puts item',
+      '  end',
+      '  pod "HookOnly"',
+      'end',
+    ].join('\n');
+    const { doc } = fromPodfile(hook + '\npod "Outside"');
+    assert.ok(validate(doc).ok);
+    assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+    assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+  }
+});
+
+test('long URL control runs and deeply nested Ruby literals stay within the import work and CPU budgets', () => {
+  const nested = '"#{'.repeat(30_000) + '%Q(#{/}/})' + '}"'.repeat(30_000);
+  const url = 'https://bot:' + '\r'.repeat(150_000) + 'p@fixture_tail@example.invalid/specs';
+  const almostUrl = 'http' + '\r'.repeat(150_000) + 'broken';
+  const input = `API_TOKEN = ${nested}; puts "visible"\n# ${url}\n# ${almostUrl}\npod "App"`;
+  const { doc, notices } = underBudget(1000, () => fromPodfile(input));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(notices.map((notice) => notice.code), [RUNTIME]);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), ['`API_TOKEN = "(hidden)"; puts "visible"`']);
+  assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), 'https://(hidden)@example.invalid/specs http broken');
+  const cut = underBudget(1000, () => fromPodfile(input, { budget: 100_000 }));
+  assert.deepEqual(cut.notices.map(({ code, line }) => [code, line]), [['import_work_spent', 1]]);
+});
