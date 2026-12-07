@@ -238,16 +238,12 @@ function table(tbl, ctx) {
     return n >= BigInt(min) ? n : BigInt(min);
   };
   const gridCols = BigInt(kids(child(tbl, 'tblGrid'), 'gridCol').length);
-  const gridSkip = (tr, trPr, name) => {
-    const n = parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
-    return gridCols > 0n && n >= gridCols ? 0n : n;
-  };
+  const gridVal = (tr, trPr, name) => parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
   const rows = tableChildren(tbl, 'tr').map((tr) => {
     const trPr = child(tr, 'trPr');
-    const rawBefore = gridSkip(tr, trPr, 'gridBefore');
+    const beforeVal = gridVal(tr, trPr, 'gridBefore');
+    const rawBefore = gridCols > 0n && beforeVal >= gridCols ? 0n : beforeVal;
     const before = rawBefore > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawBefore);
-    const rawAfter = gridSkip(tr, trPr, 'gridAfter');
-    const after = rawAfter > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawAfter);
     const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
     const cells = Array.from({ length: before }, () => []);
     let srcCol = rawBefore;
@@ -265,6 +261,9 @@ function table(tbl, ctx) {
       for (let i = 1; i < span; i++) cells.push([]);
       srcCol += srcSpan;
     }
+    const afterVal = gridVal(tr, trPr, 'gridAfter');
+    const rawAfter = gridCols > 0n && (afterVal >= gridCols || srcCol + afterVal > gridCols) ? 0n : afterVal;
+    const after = rawAfter > BigInt(MAX_SPAN) ? MAX_SPAN : Number(rawAfter);
     for (let i = 0; i < after; i++) cells.push([]);
     return { head: on(child(trPr, 'tblHeader')), cells, merges };
   });

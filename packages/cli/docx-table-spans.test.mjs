@@ -262,13 +262,20 @@ test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vM
   const outOfRangeHtml = (await renderHtml(outOfRange)).html;
   assert.match(outOfRangeHtml, /colspan="2" rowspan="2"[^>]*><span>Big<\/span><\/td>/);
 
-  // 9. gridBefore + gridAfter preserves all 3 columns.
+  // 9. gridBefore + gridAfter preserves all 3 columns; excess gridAfter past remaining columns is ignored.
   const centered = read([
     grid(3),
     `<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="1"/></w:trPr>${tc('Mid')}</w:tr>`,
   ]).doc;
   const centeredHtml = (await renderHtml(centered)).html;
   assert.match(centeredHtml, /<tr><td class="bp-table__td"><\/td><td class="bp-table__td"><span>Mid<\/span><\/td><td class="bp-table__td"><\/td><\/tr>/);
+
+  const fullWithAfter = read([
+    grid(3),
+    `<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr>${tc('A')}${tc('B')}${tc('C')}</w:tr>`,
+  ]).doc;
+  const fullWithAfterHtml = (await renderHtml(fullWithAfter)).html;
+  assert.match(fullWithAfterHtml, /<tr><td class="bp-table__td"><span>A<\/span><\/td><td class="bp-table__td"><span>B<\/span><\/td><td class="bp-table__td"><span>C<\/span><\/td><\/tr>/);
 });
 
 test('Word import: w:gridBefore (in trPr or tblPrEx) offsets cells and vMerge to the true table grid', () => {
@@ -392,11 +399,30 @@ test('Word import: out-of-range w:gridBefore (>= tblGrid gridCol count) is ignor
   assert.equal('spans' in withAfter.blocks[0], false);
   assert.deepEqual(roundTrip(withAfter), withAfter.blocks[0]);
 
-  // Out-of-range gridAfter (>= declared gridCol count) is ignored.
+  // Out-of-range gridAfter (>= declared gridCol count or exceeding remaining columns after gridBefore + cells) is ignored.
   const badAfter = read([
     grid(2),
     `<w:tr><w:trPr><w:gridAfter w:val="2"/></w:trPr>${tc('A')}${tc('B')}</w:tr>`,
   ]).doc;
   assert.equal(validate(badAfter).ok, true);
   assert.deepEqual(badAfter.blocks[0].rows, [[[text('A')], [text('B')]]]);
+
+  // 3-col table with 3 populated cells and gridAfter="1" stays 3 columns (never becomes 4).
+  const fullRowAfter = read([
+    grid(3),
+    `<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr>${tc('A')}${tc('B')}${tc('C')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(fullRowAfter).ok, true);
+  assert.deepEqual(fullRowAfter.blocks[0].rows, [[[text('A')], [text('B')], [text('C')]]]);
+  assert.equal('spans' in fullRowAfter.blocks[0], false);
+  assert.deepEqual(roundTrip(fullRowAfter), fullRowAfter.blocks[0]);
+
+  // 3-col table with gridBefore="1", 1 cell, and gridAfter="2" (1+1+2 > 3) ignores excess gridAfter.
+  const partialOverflowAfter = read([
+    grid(3),
+    `<w:tr><w:trPr><w:gridBefore w:val="1"/><w:gridAfter w:val="2"/></w:trPr>${tc('Mid')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(partialOverflowAfter).ok, true);
+  assert.deepEqual(partialOverflowAfter.blocks[0].rows, [[[], [text('Mid')]]]);
+  assert.deepEqual(roundTrip(partialOverflowAfter), partialOverflowAfter.blocks[0]);
 });
