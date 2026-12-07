@@ -13,7 +13,7 @@
 // or PASSWORD, show as (hidden). Every line is charged to the import's work meter (import-work.js) before it
 // is read, every target before it is opened and every table before it is written.
 
-import { call, tokens } from './brewfile-import.js';
+import { call, scanRubyEscape, tokens } from './brewfile-import.js';
 import { hideSecrets } from './composer-import.js';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
@@ -42,7 +42,9 @@ const args = (tk) => call([['s', ''], ['p', ','], ...tk]);
 const PAIRS = { '(': ')', '[': ']', '{': '}', '<': '>' };
 const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and', 'or', 'not', 'return', 'yield', 'case', 'in', 'then', 'else', 'elsif', 'do', 'begin', 'rescue']);
 const U_WS_CP = String.raw`(?:0{0,4}(?:1[0-9a-fA-F]|20)|0{0,5}[0-9a-fA-F])`;
-const ESC_WS_BODY = String.raw`(?:[abefnrstv]|[04](?:[0-3][0-7]|40)|(?:[0-3][0-7]|40|[0-7])(?![0-7])|x(?:[01][0-9a-fA-F]|20|[0-9a-fA-F](?![0-9a-fA-F]))|u00(?:[01][0-9a-fA-F]|20)|u\{[ \t]*${U_WS_CP}(?:[ \t]+${U_WS_CP})*[ \t]*\}|(?:c|C-)(?:\\[\x20-\x7e]|[\x20-\x3e\x40-\x5b\x5d-\x7e]))`;
+// Control-escape targets that evaluate to C0 (0x00-0x1f), disjoint for strictly linear matching.
+const CTRL_ESC_TARGET = String.raw`(?:\\(?:x(?:[0-7][0-9a-fA-F]|[0-9a-fA-F](?![0-9a-fA-F]))|[0145][0-7]{2}|(?:[0-7]{2}|[0-7])(?![0-7])|[\x00-\x2f\x38-\x4c\x4e-\x77\x79-\x7e]|M(?!-))|[\x00-\x3e\x40-\x5b\x5d-\x7e])`;
+const ESC_WS_BODY = String.raw`(?:[abefnrstv]|[04](?:[0-3][0-7]|40)|(?:[0-3][0-7]|40|[0-7])(?![0-7])|x(?:[01][0-9a-fA-F]|20|[0-9a-fA-F](?![0-9a-fA-F]))|u00(?:[01][0-9a-fA-F]|20)|u\{[ \t]*${U_WS_CP}(?:[ \t]+${U_WS_CP})*[ \t]*\}|(?:c|C-)${CTRL_ESC_TARGET})`;
 const ESC_WS = String.raw`(?:\\${ESC_WS_BODY})`;
 const URL_WS = String.raw`(?:[\x00-\x1f]|${ESC_WS})`;
 const SEP_WS = String.raw`(?:[\x00-\x20]|${ESC_WS})`;
@@ -51,30 +53,32 @@ const SEP_TAIL = String.raw`(?:${URL_WS}|${SEP_CHAR})*`;
 const SCHEME_SEP_TAIL = String.raw`(?:${SEP_WS}*${SEP_CHAR})*`;
 const HTTP_SEP = String.raw`(?:(?:${SEP_WS}*${SEP_CHAR})+\\?|\\)`;
 const TEXT_SEP_TAIL = SEP_TAIL;
+// WHATWG special schemes that accept authority userinfo and single slash/backslash separators.
+const SPECIAL_SCHEME = String.raw`(?:[hH]${URL_WS}*[tT]${URL_WS}*[tT]${URL_WS}*[pP](?:${URL_WS}*[sS])?|[fF]${URL_WS}*[tT]${URL_WS}*[pP]|[wW]${URL_WS}*[sS](?:${URL_WS}*[sS])?)`;
 const SCHEME_SEP = new RegExp(
-  `^((?:[\\x00-\\x20]|${ESC_WS})*)(?:(h${URL_WS}*t${URL_WS}*t${URL_WS}*p(?:${URL_WS}*s)?${URL_WS}*:)(${HTTP_SEP})|((?:[a-z][a-z0-9+.-]{0,30}:${SEP_WS}*)?${SEP_CHAR}${SEP_WS}*${SEP_CHAR}${SCHEME_SEP_TAIL}))`,
-  'i',
+  `^((?:[\\x00-\\x20]|${ESC_WS})*)(?:(${SPECIAL_SCHEME}${URL_WS}*:)(${HTTP_SEP})|((?:[a-zA-Z][a-zA-Z0-9+.-]{0,30}:${SEP_WS}*)?${SEP_CHAR}${SEP_WS}*${SEP_CHAR}${SCHEME_SEP_TAIL}))`,
 );
 const TEXT_SCHEME = new RegExp(
-  `(?:h${URL_WS}*t${URL_WS}*t${URL_WS}*p(?:${URL_WS}*s)?${URL_WS}*:${HTTP_SEP}|[a-z][a-z0-9+.-]{0,30}:${SEP_WS}*/${SEP_WS}*/(?:${SEP_WS}*/)*${URL_WS}*)`,
-  'i',
+  `(?:${SPECIAL_SCHEME}${URL_WS}*:${HTTP_SEP}|[a-zA-Z][a-zA-Z0-9+.-]{0,30}:${SEP_WS}*/${SEP_WS}*/(?:${SEP_WS}*/)*${URL_WS}*)`,
 );
 // Start a relative URL at a text or Ruby delimiter, never at the inner slashes of a path.
 const RELATIVE_SCHEME = new RegExp(
   `(?:^|(?<=[\\s\\x00-\\x1f"'\`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\\w\\s])|(?<=${ESC_WS}))${SEP_CHAR}${URL_WS}*${SEP_CHAR}${TEXT_SEP_TAIL}`,
 );
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
-const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`, 'i');
+const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`);
+const META_QUOTE_ESC = String.raw`M-(?:\\(?:C-|c))?["'` + '`' + String.raw`]`;
 const TEXT_URL = new RegExp(
-  `${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\x00-\x1f\\]|\\(?:\\|["'` + '`' + String.raw`]|(?![\\"'` + '`' + String.raw`]|${ESC_WS_BODY}))|${URL_WS}(?!${TEXT_SCHEME.source}))*`,
-  'gi',
+  `${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\x00-\x1f\\]|\\(?:\\|["'` + '`' + String.raw`]|${META_QUOTE_ESC}|(?![\\"'` + '`' + String.raw`]|${META_QUOTE_ESC}|${ESC_WS_BODY}))|${URL_WS}(?!${TEXT_SCHEME.source}))*`,
+  'g',
 );
-const URL_SCHEMES = new RegExp(`(${URL_WS}?)(${TEXT_SCHEME.source})`, 'gi');
+const URL_SCHEMES = new RegExp(`(${URL_WS}?)(${TEXT_SCHEME.source})`, 'g');
+// Strip raw [\t\n\r] outside Ruby \c<TAB> / \C-<TAB> escapes so scheme detection stays aligned.
+const URL_CTL_STRIP = /(?:\\\\)+|\\(?:c|C-)[\t\n\r]|[\t\n\r]/g;
+const stripUrlCtl = (s) => s.replace(URL_CTL_STRIP, (m) => (m[0] === '\\' ? m : ''));
 
-// These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
-const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
-const CLASS_TEXT = /[^\]\\#"'`({]+/y;
 const ASSIGN_OPS = new Set(['=', '=>', '||=', '&&=', '+=']);
+const RUBY_PUNCT_GLOBAL = '"\'`$./+&~\\,;:!@?*=<>';
 const isOpenGroup = (c) => c === '[' || c === '(' || c === '{';
 const isCloseGroup = (c) => c === ']' || c === ')' || c === '}';
 const isWordChar = (cc) => (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95;
@@ -84,8 +88,69 @@ const isAsciiAlpha = (cc) => (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122);
 // A command regex can be followed by a separator, closing delimiter, operator or post-expression keyword.
 const REGEX_OP_FOLLOWER = /(?:[#;,.})\]+*&|^<>?-]|%(?![0-9A-Fa-f]{2}|\d+[A-Za-z_])|[!=][=~]|=>|::(?=[A-Za-z_])|\\?$)/y;
 const REGEX_KW_FOLLOWER = /(?:if|unless|while|until|and|or|do|end|then|else|elsif|when|rescue|ensure|in)\b/y;
-const REGEX_PREFIX_END = /[^/\\#[\]}]*[\[}]/y;
 const PATH_SUFFIX = /(?:[./:%+,@~-][A-Za-z0-9_./:%+,@~=-]+)?(?:\?[^"'`}\r\n]*|(?:#[A-Za-z0-9_.~%!$&'()*+,;=:@/?-]*)?[ \t]*)["'`]/y;
+
+function rubyGlobalEnd(s, i, limit) {
+  if (i + 1 >= limit) return 0;
+  const c1 = s[i + 1];
+  if (RUBY_PUNCT_GLOBAL.includes(c1)) return i + 2;
+  if (c1 === '-') return i + 2 < limit && isWordChar(s.charCodeAt(i + 2)) ? i + 3 : 0;
+  const cc1 = s.charCodeAt(i + 1);
+  if (cc1 >= 48 && cc1 <= 57) {
+    let end = i + 2;
+    while (end < limit) {
+      const cc = s.charCodeAt(end);
+      if (cc < 48 || cc > 57) break;
+      end++;
+    }
+    return end;
+  }
+  if (c1 === '_' && (i + 2 >= limit || !isWordChar(s.charCodeAt(i + 2)))) return i + 2;
+  return 0;
+}
+
+function isAfterBraceFollower(s, followerEnd) {
+  const fc = s[followerEnd];
+  return fc === undefined || fc === '}' || fc === ')' || fc === ']' || fc === ';' || fc === ',' || fc === '.'
+    || (fc === '=' && s[followerEnd + 1] === '>')
+    || (fc === ':' && s[followerEnd + 1] === ':');
+}
+
+function spanHasAuthorityAt(s, from, to) {
+  for (let p = from; p < to; ) {
+    const c = s[p];
+    if (c === '\\') {
+      if (s[p + 1] === '#') return false;
+      p = scanRubyEscape(s, p, to);
+    } else if (c === '@') {
+      return true;
+    } else if (c === '?' || c === '/' || c === '#') {
+      return false;
+    } else {
+      p++;
+    }
+  }
+  return false;
+}
+
+function clampSpecLimits(st) {
+  const { specStack } = st;
+  if (specStack.length === 0) return;
+  const outer = specStack[0];
+  if (outer.probe) {
+    const cap = Math.min(st.s.length, st.i + Math.max(0, outer.probeBudget));
+    for (let n = 0; n < specStack.length; n++) {
+      if (specStack[n].limit > cap) specStack[n].limit = cap;
+    }
+    return;
+  }
+  const rem = Math.max(0, st.retryBudget - st.retrySteps);
+  for (let n = 0; n < specStack.length; n++) {
+    const sp = specStack[n];
+    const cap = Math.min(st.s.length, sp.start + rem + sp.skipped);
+    if (sp.limit > cap) sp.limit = cap;
+  }
+}
 
 function scanAuthInterp(st, start) {
   const cache = (st.authInterpEnd ??= new Map());
@@ -96,87 +161,237 @@ function scanAuthInterp(st, start) {
   const mode = [{ expr: true, depth: 1, literalEnd: undefined }];
   let p = start + 2;
   let scanned = 2;
-  while (p < len && mode.length > 0) {
-    const top = mode[mode.length - 1];
+  let cmdSpec = null;
+
+  const saveAuthFrame = (idx, f) => {
+    if (!cmdSpec || idx >= cmdSpec.level) return;
+    if (cmdSpec.saved.has(idx)) return;
+    cmdSpec.saved.set(idx, { depth: f.depth, literalEnd: f.literalEnd, inClass: f.inClass });
+  };
+  const rollbackAuthCmd = () => {
+    const spec = cmdSpec;
+    cmdSpec = null;
+    mode.length = spec.level;
+    for (const [idx, frame] of spec.popped) mode[idx] = frame;
+    for (const [idx, snap] of spec.saved) {
+      const f = mode[idx];
+      f.depth = snap.depth;
+      f.literalEnd = snap.literalEnd;
+      f.inClass = snap.inClass;
+    }
+    const spent = Math.max(1, scanned - spec.startScanned);
+    st.retrySteps += spent;
+    if (st.regex) clampSpecLimits(st);
+    if (p < spec.limit || spec.limit >= len) (st.authFailedSlash ??= new Set()).add(spec.start);
+    p = spec.start + 1;
+  };
+
+  while ((p < len && mode.length > 0) || cmdSpec) {
+    if (mode.length === 0) {
+      cmdSpec = null;
+      break;
+    }
+    if (cmdSpec && p >= cmdSpec.limit) {
+      rollbackAuthCmd();
+      continue;
+    }
+    if (p >= len) break;
+    const lim = cmdSpec ? cmdSpec.limit : len;
+    const topIdx = mode.length - 1;
+    const top = mode[topIdx];
     const c = s[p];
-    if (c === '\\') {
-      const next = Math.min(p + 2, len);
+    if (!top.expr && top.close === '\\' && c === '\\' && !top.inClass) {
+      if (top.depth === 1) {
+        if (cmdSpec && topIdx < cmdSpec.level && !cmdSpec.popped.has(topIdx)) cmdSpec.popped.set(topIdx, top);
+        mode.pop();
+        p++;
+        scanned++;
+        if (top.flags) {
+          while (p < lim && isAsciiAlpha(s.charCodeAt(p))) {
+            p++;
+            scanned++;
+          }
+        }
+        if (mode.length > 0 && mode[mode.length - 1].expr) {
+          saveAuthFrame(mode.length - 1, mode[mode.length - 1]);
+          mode[mode.length - 1].literalEnd = p;
+        }
+      } else {
+        saveAuthFrame(topIdx, top);
+        top.depth--;
+        p++;
+        scanned++;
+      }
+    } else if (c === '\\') {
+      const next = !top.expr && top.interpolate ? scanRubyEscape(s, p, lim) : Math.min(p + 2, lim);
       scanned += next - p;
       p = next;
     } else if (top.expr) {
       if (c === '{') {
+        saveAuthFrame(topIdx, top);
         top.depth++;
         p++;
         scanned++;
       } else if (c === '}') {
-        if (--top.depth === 0) mode.pop();
+        if (top.depth === 1) {
+          if (cmdSpec && topIdx < cmdSpec.level && !cmdSpec.popped.has(topIdx)) cmdSpec.popped.set(topIdx, top);
+          mode.pop();
+        } else {
+          saveAuthFrame(topIdx, top);
+          top.depth--;
+        }
         p++;
         scanned++;
+      } else if (c === '$') {
+        const gEnd = rubyGlobalEnd(s, p, lim);
+        if (gEnd) {
+          saveAuthFrame(topIdx, top);
+          top.literalEnd = gEnd;
+          scanned += gEnd - p;
+          p = gEnd;
+        } else {
+          p++;
+          scanned++;
+        }
       } else if (c === '"' || c === "'" || c === '`') {
-        mode.push({ expr: false, open: undefined, close: c, depth: 1, interpolate: c !== "'", slash: false, flags: false, inClass: false });
+        mode.push({ expr: false, open: undefined, close: c, depth: 1, interpolate: c !== "'", slash: false, flags: false, inClass: false, command: false });
         p++;
         scanned++;
       } else if (c === '%') {
-        const lit = percentLiteral(s, p);
+        const lit = percentLiteral(s, p, top.literalEnd);
         if (lit) {
-          mode.push({ expr: false, open: lit.open, close: lit.close, depth: 1, interpolate: lit.interpolate, slash: false, flags: lit.flags, inClass: false });
-          const next = lit.start + 1;
+          mode.push({ expr: false, open: lit.open, close: lit.close, depth: 1, interpolate: lit.interpolate, slash: false, flags: lit.flags, inClass: false, command: false });
+          const next = Math.min(lit.start + 1, lim);
           scanned += next - p;
           p = next;
         } else {
           p++;
           scanned++;
         }
-      } else if (c === '?' && charLiteral(s, p)) {
-        const next = Math.min(p + (s[p + 1] === '\\' ? 3 : 2), len);
+      } else if (c === '?' && charLiteral(s, p, top.literalEnd)) {
+        const next = s[p + 1] === '\\' ? scanRubyEscape(s, p + 1, lim) : Math.min(p + 2, lim);
+        saveAuthFrame(topIdx, top);
         top.literalEnd = next;
         scanned += next - p;
         p = next;
-      } else if (c === '/' && regexContext(s, p, top.literalEnd) === 'literal') {
-        mode.push({ expr: false, open: undefined, close: '/', depth: 1, interpolate: true, slash: true, flags: true, inClass: false });
-        p++;
-        scanned++;
+      } else if (c === '/') {
+        const ctx = regexContext(s, p, top.literalEnd);
+        if (ctx === 'literal') {
+          mode.push({ expr: false, open: undefined, close: '/', depth: 1, interpolate: true, slash: true, flags: true, inClass: false, command: false });
+          p++;
+          scanned++;
+        } else if (ctx === 'command' && !cmdSpec && p < st.lastSlash && !st.authFailedSlash?.has(p)) {
+          const specLimit = Math.min(len, p + Math.max(64, st.retryBudget - st.retrySteps));
+          const cand = {
+            expr: false, open: undefined, close: '/', depth: 1, interpolate: true, slash: true, flags: true,
+            inClass: false, command: true, bracesLeft: top.depth, afterBrace: false, closeBracePos: undefined,
+          };
+          cmdSpec = {
+            start: p,
+            level: mode.length,
+            limit: specLimit,
+            startScanned: scanned,
+            cand,
+            saved: new Map(),
+            popped: new Map(),
+          };
+          mode.push(cand);
+          p++;
+          scanned++;
+        } else {
+          p++;
+          scanned++;
+        }
       } else if (c === '#') {
+        if (cmdSpec) {
+          rollbackAuthCmd();
+          continue;
+        }
         cache.set(start, -1);
         st.retrySteps += scanned;
+        if (st.regex) clampSpecLimits(st);
         return -1;
       } else {
         p++;
         scanned++;
       }
     } else if (top.slash && c === '[') {
-      top.inClass = true;
+      if (!top.inClass) {
+        saveAuthFrame(topIdx, top);
+        top.inClass = true;
+      }
       p++;
       scanned++;
     } else if (top.slash && c === ']') {
-      top.inClass = false;
+      if (top.inClass) {
+        saveAuthFrame(topIdx, top);
+        top.inClass = false;
+      }
       p++;
       scanned++;
     } else if (top.open && c === top.open && !top.inClass) {
+      saveAuthFrame(topIdx, top);
       top.depth++;
       p++;
       scanned++;
     } else if (c === top.close && !top.inClass) {
-      if (--top.depth === 0) {
+      if (top.depth === 1) {
+        const bodyEnd = p;
+        if (cmdSpec && topIdx < cmdSpec.level && !cmdSpec.popped.has(topIdx)) cmdSpec.popped.set(topIdx, top);
         mode.pop();
         p++;
         scanned++;
         if (top.flags) {
-          while (p < len && /[a-z]/i.test(s[p])) {
-            p++;
-            scanned++;
+          if (top.command) {
+            while (p < lim && isRegexFlag(s[p])) {
+              p++;
+              scanned++;
+            }
+          } else {
+            while (p < lim && isAsciiAlpha(s.charCodeAt(p))) {
+              p++;
+              scanned++;
+            }
           }
         }
-        if (mode.length > 0 && mode[mode.length - 1].expr) mode[mode.length - 1].literalEnd = p;
+        if (cmdSpec && top === cmdSpec.cand) {
+          const followerEnd = followsRegex(s, p, cmdSpec.limit);
+          if (followerEnd < 0) {
+            rollbackAuthCmd();
+            continue;
+          }
+          if (top.afterBrace) {
+            if (!isAfterBraceFollower(s, followerEnd)) {
+              rollbackAuthCmd();
+              continue;
+            }
+            if (top.closeBracePos !== undefined && spanHasAuthorityAt(s, top.closeBracePos + 1, bodyEnd)) {
+              rollbackAuthCmd();
+              continue;
+            }
+          } else {
+            cmdSpec = null;
+          }
+        }
+        if (mode.length > 0 && mode[mode.length - 1].expr) {
+          saveAuthFrame(mode.length - 1, mode[mode.length - 1]);
+          mode[mode.length - 1].literalEnd = p;
+        }
       } else {
+        saveAuthFrame(topIdx, top);
+        top.depth--;
         p++;
         scanned++;
       }
-    } else if (top.interpolate && c === '#' && p + 1 < len && s[p + 1] === '{') {
+    } else if (top.interpolate && c === '#' && p + 1 < lim && s[p + 1] === '{') {
       mode.push({ expr: true, depth: 1, literalEnd: undefined });
       p += 2;
       scanned += 2;
     } else {
+      if (top.command && top.bracesLeft && !top.inClass && c === '}') {
+        top.afterBrace = true;
+        if (--top.bracesLeft === 0) top.closeBracePos = p;
+      }
       p++;
       scanned++;
     }
@@ -184,12 +399,32 @@ function scanAuthInterp(st, start) {
   const res = mode.length === 0 ? p : -1;
   cache.set(start, res);
   st.retrySteps += scanned;
+  if (st.regex) clampSpecLimits(st);
   return res;
 }
 
-function hasAuthorityAt(st, from, to, embedded) {
+function findAuthorityBoundary(s, start, end, embedded, bsClose) {
+  for (let p = start; p < end; ) {
+    const c = s[p];
+    if (c === '\\') {
+      if (bsClose) return p;
+      if (p + 1 < end && s[p + 1] === '#') return p;
+      p = scanRubyEscape(s, p, end);
+    } else if (c === '/' || c === '?' || c === '#') {
+      return p;
+    } else if (embedded && (c === ' ' || c === '"' || c === "'" || c === '`' || c === '<' || c === '>')) {
+      return p;
+    } else {
+      p++;
+    }
+  }
+  return -1;
+}
+
+function hasAuthorityAt(st, from, to, embedded, stringClose) {
   const cache = (st.authorityAt ??= new Map());
-  const key = from * 2 + (embedded ? 1 : 0);
+  const bsClose = stringClose === '\\' ? 1 : 0;
+  const key = from * 4 + (embedded ? 2 : 0) + bsClose;
   let at = cache.get(key);
   if (at === undefined) {
     const { s } = st;
@@ -199,11 +434,11 @@ function hasAuthorityAt(st, from, to, embedded) {
     for (let p = from; p < len; ) {
       const c = s[p];
       if (c === '\\') {
-        const next = s[p + 1];
-        if (next === '#') break;
-        const step = next === '\\' ? 2 : 1;
-        p += step;
-        scanned += step;
+        if (bsClose) break;
+        if (s[p + 1] === '#') break;
+        const nextP = scanRubyEscape(s, p, len);
+        scanned += nextP - p;
+        p = nextP;
       } else if (c === '@') {
         at = p;
         break;
@@ -225,7 +460,10 @@ function hasAuthorityAt(st, from, to, embedded) {
       }
     }
     cache.set(key, at);
-    if (scanned > 0) st.retrySteps += scanned;
+    if (scanned > 0) {
+      st.retrySteps += scanned;
+      if (st.regex) clampSpecLimits(st);
+    }
   }
   return at !== -1 && at < to;
 }
@@ -239,7 +477,10 @@ function pathSuffixEndAt(st, i) {
   const ok = PATH_SUFFIX.test(s);
   end = ok ? PATH_SUFFIX.lastIndex : -1;
   cache.set(i, end);
-  if (ok) st.retrySteps += end - i;
+  if (ok) {
+    st.retrySteps += end - i;
+    if (st.regex) clampSpecLimits(st);
+  }
   return end;
 }
 
@@ -257,14 +498,14 @@ function followsRegex(s, i, limit) {
 }
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
-function percentLiteral(s, i) {
+function percentLiteral(s, i, literalEnd) {
   const type = s[i + 1];
   const typed = type !== undefined && 'qQwWiIrsx'.includes(type);
   const start = i + (typed ? 2 : 1);
   if (start >= s.length) return null;
   const openCode = s.charCodeAt(start);
   if (openCode <= 32 || isWordChar(openCode)) return null;
-  if (!typed && i > 0 && /[A-Za-z0-9_)\]}"']/.test(s[i - 1])) return null;
+  if (!typed && (literalEnd === i || (i > 0 && /[A-Za-z0-9_)\]}"'`]/.test(s[i - 1])))) return null;
   const open = s[start];
   return makeLiteral(i, PAIRS[open] ? open : undefined, PAIRS[open] ?? open, !typed || 'QWIxr'.includes(type), type === 'r', false, undefined, start);
 }
@@ -293,13 +534,15 @@ function regexContext(s, i, literalEnd) {
   return false;
 }
 
-const charLiteral = (s, i) => (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
+const charLiteral = (s, i, literalEnd) =>
+  literalEnd !== i && (i === 0 || !/[A-Za-z0-9_?!)\]}"'`]/.test(s[i - 1])) && i + 1 < s.length && !/\s/.test(s[i + 1]);
 const closeCode = (c) => (c === ')' ? 1 : c === ']' ? 2 : 3);
 const openCode = (c) => (c === '(' ? 1 : c === '[' ? 2 : c === '{' ? 3 : c === '<' ? 4 : 0);
 const FAIL_DROP = { fail: true };
 const litKey = (frame) =>
-  (openCode(frame.open) << 20)
-  | (frame.close.charCodeAt(0) << 4)
+  (openCode(frame.open) << 22)
+  | (frame.close.charCodeAt(0) << 6)
+  | ((frame.inAuthority ?? 0) << 4)
   | (frame.flags ? 8 : 0)
   | (frame.interpolate ? 4 : 0)
   | (frame.slash ? 2 : 0)
@@ -351,19 +594,25 @@ function hasQuoteSpec(specStack) {
   return false;
 }
 
-function hasRootQuoteSpec(specStack) {
+function rootQuoteMask(specStack) {
+  let mask = 0;
   for (let n = 0; n < specStack.length; n++) {
     const sp = specStack[n];
-    if (sp.literal.hasQuote && sp.level === 1) return true;
+    if (sp.level === 1) mask |= sp.literal.quoteMask;
   }
-  return false;
+  return mask;
 }
 
-function hasHashSpec(specStack) {
+function rootSpecFlags(specStack) {
+  let qMask = 0;
+  let sMask = 0;
   for (let n = 0; n < specStack.length; n++) {
-    if (specStack[n].literal.hasHash) return true;
+    const sp = specStack[n];
+    const lit = sp.literal;
+    if (sp.level === 1) qMask |= lit.quoteMask;
+    sMask |= lit.afterBrace ? 7 : lit.openGroups;
   }
-  return false;
+  return (qMask << 3) | sMask;
 }
 
 function specSwallowedGroup(specStack, close) {
@@ -375,25 +624,65 @@ function specSwallowedGroup(specStack, close) {
   return false;
 }
 
+// Lazily compute, in one reverse O(N) pass, which quote types have an unmatched plausible closing
+// quote after each position so root commit accepts trailing comments (e.g. `# don't`) while still
+// rejecting speculative regexes that swallowed the opening quote of a string ending after `#`.
+function ensureTailQuoteMask(st) {
+  if (st.tailQuoteMask) return st.tailQuoteMask;
+  const { s } = st;
+  const len = s.length;
+  const out = new Uint8Array(len + 1);
+  let parity = 0;
+  let validClose = 0;
+  for (let p = len - 1; p >= 0; p--) {
+    const c = s[p];
+    let bit = 0;
+    if (c === '"') bit = 1;
+    else if (c === "'") bit = 2;
+    else if (c === '`') bit = 4;
+    if (bit) {
+      let bs = 0;
+      for (let b = p - 1; b >= 0 && s[b] === '\\'; b--) bs++;
+      if ((bs & 1) === 0) {
+        const isApostrophe = bit === 2 && p > 0 && p + 1 < len
+          && isWordChar(s.charCodeAt(p - 1)) && isWordChar(s.charCodeAt(p + 1));
+        if (!isApostrophe) {
+          parity ^= bit;
+          if (followsRegex(s, p + 1, len) >= 0) validClose |= bit;
+        }
+      }
+    }
+    out[p] = parity & validClose;
+  }
+  return (st.tailQuoteMask = out);
+}
+
 function isRootCommit(st, i = st.i) {
   const c = st.s[i];
-  if (hasRootQuoteSpec(st.specStack)) {
+  const qMask = rootQuoteMask(st.specStack);
+  if (qMask) {
     if (st.regex.probe) return false;
-    return c === undefined || (c === '#' && st.lastQuote <= i && !hasHashSpec(st.specStack));
+    if (c === undefined) return true;
+    if (c === '#') return (qMask & ensureTailQuoteMask(st)[i]) === 0;
+    return false;
   }
   if (hasQuoteSpec(st.specStack) && st.regex.probe) return false;
   return c === undefined || c === ';' || c === ',' || c === '#';
 }
 
-const exprCtx = (frame, root, hasQuote = false) => (frame === root
-  ? (frame.group ? 1 : (hasQuote ? 2 : 0))
-  : ((frame.stringClose ? frame.stringClose.charCodeAt(0) : 0) << 3) | ((frame.inAuthority ?? 0) << 1) | (frame.depth === 1 ? 1 : 0));
+// Bit 0 always encodes frame.noQuote for both root and interpolation frames.
+const exprCtx = (frame, root, rFlags = 0) => (frame === root
+  ? (frame.group ? (128 | (frame.noQuote ? 1 : 0)) : ((rFlags << 1) | (frame.noQuote ? 1 : 0)))
+  : ((frame.stringClose ? frame.stringClose.charCodeAt(0) : 0) << 4)
+    | ((frame.inAuthority ?? 0) << 2)
+    | ((frame.depth === 1 ? 1 : 0) << 1)
+    | (frame.noQuote ? 1 : 0));
 
 function ensureFrameSig(st, idx, k) {
   const f = st.stack[idx];
   if (!f.fSig) {
     const code = f.expression
-      ? frameCodeId(st, 0x800000 | exprCtx(f, st.root), ensureFullSig(st, f.group))
+      ? frameCodeId(st, 0x2000000 | exprCtx(f, st.root), ensureFullSig(st, f.group))
       : frameCodeId(st, litKey(f), f.depth ?? 1);
     f.fSig = [code];
   }
@@ -403,22 +692,30 @@ function ensureFrameSig(st, idx, k) {
   return (f.fSig[k] = liftPairId(st, left, right));
 }
 
-function lookupFrameLift(st, idx, k, stateKey) {
+function frameDropMap(st, sig, create, fc) {
+  const maps = fc
+    ? (create ? (st.fcFrameDrop ??= new Map()) : st.fcFrameDrop)
+    : (create ? (st.frameDrop ??= new Map()) : st.frameDrop);
+  let map = maps?.get(sig);
+  if (!map && create) maps.set(sig, (map = new Map()));
+  return map;
+}
+
+function lookupFrameLift(st, idx, k, stateKey, fc) {
   const sig = ensureFrameSig(st, idx, k);
-  let map = st.frameDrop?.get(sig);
+  let map = frameDropMap(st, sig, false, fc);
   let node = map?.get(stateKey);
   if (node !== undefined) return node;
   if (k === 0) return undefined;
-  const first = lookupFrameLift(st, idx, k - 1, stateKey);
+  const first = lookupFrameLift(st, idx, k - 1, stateKey, fc);
   if (!first || first.fail) return first;
-  if (first.confirmed) return undefined;
+  if (first.confirmed || first.endNoQuote) return undefined;
   const midIdx = idx - (1 << (k - 1));
   const midState = first.endPos * 2 + (first.endAfterLit ? 1 : 0);
-  const second = lookupFrameLift(st, midIdx, k - 1, midState);
+  const second = lookupFrameLift(st, midIdx, k - 1, midState, fc);
   if (!second || second.confirmed) return undefined;
   const res = second.fail ? FAIL_DROP : second;
-  const maps = (st.frameDrop ??= new Map());
-  if (!map) maps.set(sig, (map = new Map()));
+  map = frameDropMap(st, sig, true, fc);
   map.set(stateKey, res);
   return res;
 }
@@ -438,24 +735,34 @@ function ensureGroupLift(st, node, k) {
   return true;
 }
 
-const dropNext = (map, node, k) => (node.up[k] ??= map.get(node.endPos[k] * 2));
+const dropNext = (st, ctx, node, k, tier = 0) => {
+  if (node.up[k] !== undefined) return node.up[k];
+  const nextCtx = (ctx & ~1) | (node.endNoQuote[k] ? 1 : 0);
+  const next = groupDropMap(st, nextCtx, false, tier)?.get(node.endPos[k] * 2);
+  if (next !== undefined) node.up[k] = next;
+  return next;
+};
 
-function ensureDropLift(st, map, node, k) {
+function ensureDropLift(st, ctx, node, k, tier = 0) {
   if (node.fail) return false;
   if (!node.sig) {
     node.sig = [node.code];
     node.endPos = [node.nextPos];
+    node.endNoQuote = [node.close !== ')'];
     node.up = [];
   }
   if (k === 0) return true;
   if (node.confirmed) return false;
   if (node.sig.length > k) return true;
-  if (!ensureDropLift(st, map, node, k - 1)) return false;
-  const mid = dropNext(map, node, k - 1);
-  if (!mid || mid.fail || mid.confirmed || !ensureDropLift(st, map, mid, k - 1)) return false;
+  if (!ensureDropLift(st, ctx, node, k - 1, tier)) return false;
+  const mid = dropNext(st, ctx, node, k - 1, tier);
+  if (!mid || mid.fail || mid.confirmed) return false;
+  const midCtx = (ctx & ~1) | (node.endNoQuote[k - 1] ? 1 : 0);
+  if (!ensureDropLift(st, midCtx, mid, k - 1, tier)) return false;
   node.sig[k] = pairId(st, node.sig[k - 1], mid.sig[k - 1]);
   node.endPos[k] = mid.endPos[k - 1];
-  node.up[k] = dropNext(map, mid, k - 1);
+  node.endNoQuote[k] = mid.endNoQuote[k - 1];
+  node.up[k] = dropNext(st, midCtx, mid, k - 1, tier);
   return true;
 }
 
@@ -542,6 +849,7 @@ function updateNoQuote(st, frame, s, i, c) {
     nextNoQuote = nc >= 48 && nc <= 57;
   }
   if (Boolean(frame.noQuote) !== nextNoQuote) {
+    frame.fSig = undefined;
     saveFrame(st, frame, st.stackTop - 1);
     frame.noQuote = nextNoQuote;
   }
@@ -552,8 +860,9 @@ function allocSpec0(st, literal, i, limit, enclosingLit, probe) {
   if (!sp) {
     sp = st.pool0 = {
       id: 0, literal, start: i, level: st.stackTop, mutated: [], slots: undefined,
-      limit, skipped: 0, groupTrail: [], litTrail: [], frameTrail: [], slashTrail: [],
-      confirmed: undefined, innerSpecs: 0, enclosingLit, rootGroupDepth: st.root.group?.depth ?? 0, probe,
+      limit, skipped: 0, groupTrail: [], litTrail: [], frameTrail: [],
+      confirmed: undefined, failedInner: undefined, dirtyPos: -1, rootFailPos: -1, rootFailMinDepth: 0x3fffffff, probeBudget: 64,
+      innerSpecs: 0, enclosingLit, rootGroupDepth: st.root.group?.depth ?? 0, probe,
     };
   } else {
     sp.literal = literal;
@@ -566,8 +875,12 @@ function allocSpec0(st, literal, i, limit, enclosingLit, probe) {
     sp.groupTrail.length = 0;
     sp.litTrail.length = 0;
     sp.frameTrail.length = 0;
-    sp.slashTrail.length = 0;
     sp.confirmed = undefined;
+    sp.failedInner?.clear();
+    sp.dirtyPos = -1;
+    sp.rootFailPos = -1;
+    sp.rootFailMinDepth = 0x3fffffff;
+    sp.probeBudget = 64;
     sp.innerSpecs = 0;
     sp.enclosingLit = enclosingLit;
     sp.rootGroupDepth = st.root.group?.depth ?? 0;
@@ -621,7 +934,18 @@ function restoreFrames(st, sp) {
   if (st.specStack.length === 0) stack.length = sp.level;
 }
 
-function collectConfirmed(item, set, seen) {
+function nextUnvisited(jump, x, limit) {
+  let r = x;
+  while (r < limit && jump[r] !== 0) r = jump[r];
+  while (x < r) {
+    const nx = jump[x];
+    jump[x] = r;
+    x = nx;
+  }
+  return r;
+}
+
+function collectConfirmed(item, set, seen, visited) {
   const work = [item];
   while (work.length > 0) {
     const cur = work.pop();
@@ -629,8 +953,20 @@ function collectConfirmed(item, set, seen) {
       set.add(cur);
     } else if (cur && !seen.has(cur)) {
       seen.add(cur);
-      if (Array.isArray(cur)) {
-        for (let n = 0; n < cur.length; n++) work.push(cur[n]);
+      if (Array.isArray(cur) || cur.arr) {
+        const arr = Array.isArray(cur) ? cur : cur.arr;
+        const from = Array.isArray(cur) ? 0 : cur.from;
+        const to = Math.min(Array.isArray(cur) ? cur.length : cur.to, arr.length);
+        if (from < to) {
+          let jump = visited.get(arr);
+          if (!jump) visited.set(arr, (jump = new Int32Array(arr.length)));
+          let k = nextUnvisited(jump, from, to);
+          while (k < to) {
+            work.push(arr[k]);
+            jump[k] = to;
+            k = nextUnvisited(jump, k + 1, to);
+          }
+        }
       } else {
         if (cur.a) work.push(cur.a);
         if (cur.b) work.push(cur.b);
@@ -646,10 +982,11 @@ function commitAllSpecs(st) {
     const set = (st.confirmedSlashes ??= new Set());
     set.clear();
     const seen = new WeakSet();
+    const visited = new Map();
     for (let n = 0; n < specStack.length; n++) {
       const sp = specStack[n];
       set.add(sp.start);
-      if (sp.confirmed) collectConfirmed(sp.confirmed, set, seen);
+      if (sp.confirmed) collectConfirmed(sp.confirmed, set, seen, visited);
     }
     st.confirmedUntil = st.i;
     st.i = outer.start;
@@ -681,74 +1018,136 @@ function commitCurrentSpec(st) {
   return false;
 }
 
-function groupDropMap(st, ctx, create) {
-  if (ctx === 0) return create ? (st.groupDrop0 ??= new Map()) : st.groupDrop0;
-  if (ctx === 1) return create ? (st.groupDrop1 ??= new Map()) : st.groupDrop1;
-  const maps = create ? (st.groupDrop ??= new Map()) : st.groupDrop;
+const isFailClosed = (st) => st.specStack.length >= 2 || st.regex.innerSpecs >= 2;
+
+function groupDropMap(st, ctx, create, tier = 0) {
+  if (!tier) {
+    if (ctx === 0) return create ? (st.groupDrop0 ??= new Map()) : st.groupDrop0;
+    if (ctx === 128) return create ? (st.groupDrop1 ??= new Map()) : st.groupDrop1;
+    const maps = create ? (st.groupDrop ??= new Map()) : st.groupDrop;
+    let map = maps?.get(ctx);
+    if (!map && create) maps.set(ctx, (map = new Map()));
+    return map;
+  }
+  const maps = tier === 2
+    ? (create ? (st.rgGroupDrop ??= new Map()) : st.rgGroupDrop)
+    : (create ? (st.fcGroupDrop ??= new Map()) : st.fcGroupDrop);
   let map = maps?.get(ctx);
   if (!map && create) maps.set(ctx, (map = new Map()));
   return map;
 }
 
-function recordGroupDrops(st, level, depth, close, closePos, existing) {
+function literalDropMap(st, key, create, fc = false) {
+  const maps = fc
+    ? (create ? (st.fcLiteralDrop ??= new Map()) : st.fcLiteralDrop)
+    : (create ? (st.literalDrop ??= new Map()) : st.literalDrop);
+  let map = maps?.get(key);
+  if (!map && create) maps.set(key, (map = new Map()));
+  return map;
+}
+
+function prependConfirmed(confirmed, confLen, lastConf, acc) {
+  if (acc && acc.arr === confirmed && acc.from === lastConf) {
+    return { arr: confirmed, from: confLen, to: acc.to };
+  }
+  const chunk = { arr: confirmed, from: confLen, to: lastConf };
+  return acc ? { a: chunk, b: acc } : chunk;
+}
+
+function recordGroupDrops(st, level, depth, close, closePos, existing, existingTier = 0) {
   const { groupTrail, confirmed } = st.regex;
   let g = groupTrail.length;
   if (g === 0 || groupTrail[g - 3] !== level || groupTrail[g - 2] !== depth) return;
-  const canCache = st.regex.limit >= st.s.length && !st.regex.probe;
+  const baseCanCache = st.regex.limit >= st.s.length && !st.regex.probe && st.innerStack.length === 0;
+  const spec2 = st.specStack.length >= 2;
+  const { dirtyPos, rootFailPos, rootFailMinDepth } = st.regex;
+  const allowFc = spec2 || st.regex.innerSpecs >= 2;
   let acc = existing?.confirmed ?? null;
   let lastConf = confirmed?.length ?? 0;
-  let node = canCache
-    ? (existing ?? { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined, confirmed: null })
-    : null;
+  let node = null;
   let lastCtx = -1;
+  let lastBaseCtx = -1;
+  let lastTier = -1;
   let map;
   while (g > 0 && groupTrail[g - 3] === level && groupTrail[g - 2] === depth) {
-    if (canCache) {
+    if (baseCanCache) {
       const confLen = groupTrail[g - 1];
       if (confLen < lastConf) {
-        const chunk = confirmed.slice(confLen, lastConf);
-        acc = acc ? { a: chunk, b: acc } : chunk;
+        acc = prependConfirmed(confirmed, confLen, lastConf, acc);
         lastConf = confLen;
-        node = { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined, confirmed: acc };
+        node = null;
       }
-      const ctx = groupTrail[g - 5];
-      if (ctx !== lastCtx) {
-        lastCtx = ctx;
-        map = groupDropMap(st, ctx, true);
+      const key = groupTrail[g - 4];
+      const entryPos = Math.floor(key / 2);
+      let tier = -1;
+      if (spec2) tier = 1;
+      else if (entryPos > dirtyPos) {
+        if (entryPos > rootFailPos) tier = 0;
+        else if (level === 1 && depth < rootFailMinDepth) tier = 2;
+        else if (allowFc) tier = 1;
+      } else if (allowFc) tier = 1;
+      if (tier !== -1) {
+        const ctx = groupTrail[g - 5];
+        const baseCtx = ctx & ~1;
+        if (ctx !== lastCtx || tier !== lastTier) {
+          if (baseCtx !== lastBaseCtx || tier !== lastTier) {
+            node = null;
+            lastBaseCtx = baseCtx;
+            lastTier = tier;
+          }
+          lastCtx = ctx;
+          map = groupDropMap(st, ctx, true, tier);
+        }
+        node ??= (existing && existingTier === tier && acc === (existing.confirmed ?? null))
+          ? existing
+          : { close, code: closeCode(close), closePos, nextPos: closePos + 1, up: undefined, sig: undefined, endPos: undefined, endNoQuote: undefined, confirmed: acc };
+        map.set(key, node);
       }
-      map.set(groupTrail[g - 4], node);
     }
     g -= 5;
   }
   groupTrail.length = g;
 }
 
-function recordLitDrops(st, level, depth, closePos, existing, minSpan = 0) {
+function recordLitDrops(st, level, depth, closePos, existing, minSpan = 0, existingFc = false, samePairedLit = false) {
   const { litTrail, confirmed } = st.regex;
   let l = litTrail.length;
   if (l === 0 || litTrail[l - 3] !== level || litTrail[l - 2] !== depth) return;
-  const canCache = st.regex.limit >= st.s.length && !st.regex.probe;
+  const baseCanCache = st.regex.limit >= st.s.length && !st.regex.probe && st.innerStack.length === 0;
+  const spec2 = st.specStack.length >= 2;
+  const dirtyLim = Math.max(st.regex.dirtyPos, st.regex.rootFailPos);
+  const allowFc = spec2 || st.regex.innerSpecs >= 2 || samePairedLit;
   let acc = existing?.confirmed ?? null;
   let lastConf = confirmed?.length ?? 0;
-  let node = null;
-  let maps = null;
+  let cleanNode = null;
+  let fcNode = null;
   while (l > 0 && litTrail[l - 3] === level && litTrail[l - 2] === depth) {
-    if (canCache) {
+    if (baseCanCache) {
       const entryPos = litTrail[l - 4];
       const confLen = litTrail[l - 1];
       if (confLen < lastConf) {
-        const chunk = confirmed.slice(confLen, lastConf);
-        acc = acc ? { a: chunk, b: acc } : chunk;
+        acc = prependConfirmed(confirmed, confLen, lastConf, acc);
         lastConf = confLen;
-        node = null;
+        cleanNode = null;
+        fcNode = null;
       }
       if (closePos - entryPos >= minSpan) {
-        node ??= (!acc && existing) ? existing : { closePos, nextPos: closePos + 1, endPos: [closePos + 1], up: [], confirmed: acc };
-        maps ??= (st.literalDrop ??= new Map());
-        const key = litTrail[l - 5];
-        let map = maps.get(key);
-        if (!map) maps.set(key, (map = new Map()));
-        map.set(entryPos, node);
+        let targetFc = -1;
+        if (spec2) targetFc = 1;
+        else if (entryPos > dirtyLim) targetFc = 0;
+        else if (allowFc) targetFc = 1;
+        if (targetFc !== -1) {
+          const fc = targetFc === 1;
+          let node = fc ? fcNode : cleanNode;
+          if (!node) {
+            node = (existing && existingFc === fc && acc === (existing.confirmed ?? null))
+              ? existing
+              : { closePos, nextPos: closePos + 1, endPos: [closePos + 1], up: [], confirmed: acc };
+            if (fc) fcNode = node;
+            else cleanNode = node;
+          }
+          literalDropMap(st, litTrail[l - 5], true, fc).set(entryPos, node);
+        }
       }
     }
     l -= 5;
@@ -756,28 +1155,45 @@ function recordLitDrops(st, level, depth, closePos, existing, minSpan = 0) {
   litTrail.length = l;
 }
 
-function recordFrameDrops(st, level, endPos, endAfterLit, existing) {
+function recordFrameDrops(st, level, endPos, endAfterLit, endNoQuote, existing, existingFc = false) {
   const { frameTrail, confirmed } = st.regex;
   let f = frameTrail.length;
   if (f === 0 || frameTrail[f - 2] !== level) return;
-  const canCache = st.regex.limit >= st.s.length && !st.regex.probe;
+  const baseCanCache = st.regex.limit >= st.s.length && !st.regex.probe && st.innerStack.length === 0;
+  const spec2 = st.specStack.length >= 2;
+  const dirtyLim = Math.max(st.regex.dirtyPos, st.regex.rootFailPos);
+  const allowFc = spec2 || st.regex.innerSpecs >= 2;
   let acc = existing?.confirmed ?? null;
   let lastConf = confirmed?.length ?? 0;
-  let node = canCache ? (existing ?? { endPos, endAfterLit, confirmed: null }) : null;
-  const maps = canCache ? (st.frameDrop ??= new Map()) : null;
+  let cleanNode = null;
+  let fcNode = null;
   while (f > 0 && frameTrail[f - 2] === level) {
-    if (canCache) {
+    if (baseCanCache) {
       const confLen = frameTrail[f - 1];
       if (confLen < lastConf) {
-        const chunk = confirmed.slice(confLen, lastConf);
-        acc = acc ? { a: chunk, b: acc } : chunk;
+        acc = prependConfirmed(confirmed, confLen, lastConf, acc);
         lastConf = confLen;
-        node = { endPos, endAfterLit, confirmed: acc };
+        cleanNode = null;
+        fcNode = null;
       }
-      const sig = frameTrail[f - 4];
-      let map = maps.get(sig);
-      if (!map) maps.set(sig, (map = new Map()));
-      map.set(frameTrail[f - 3], node);
+      const stateKey = frameTrail[f - 3];
+      const entryPos = Math.floor(stateKey / 2);
+      let targetFc = -1;
+      if (spec2) targetFc = 1;
+      else if (entryPos > dirtyLim) targetFc = 0;
+      else if (allowFc) targetFc = 1;
+      if (targetFc !== -1) {
+        const fc = targetFc === 1;
+        let node = fc ? fcNode : cleanNode;
+        if (!node) {
+          node = (existing && existingFc === fc && acc === (existing.confirmed ?? null))
+            ? existing
+            : { endPos, endAfterLit, endNoQuote, confirmed: acc };
+          if (fc) fcNode = node;
+          else cleanNode = node;
+        }
+        frameDropMap(st, frameTrail[f - 4], true, fc).set(stateKey, node);
+      }
     }
     f -= 4;
   }
@@ -785,7 +1201,7 @@ function recordFrameDrops(st, level, endPos, endAfterLit, existing) {
 }
 
 function pruneTrailsAbove(st, targetTop) {
-  const { groupTrail, litTrail, frameTrail, slashTrail } = st.regex;
+  const { groupTrail, litTrail, frameTrail } = st.regex;
   let g = groupTrail.length;
   while (g > 0 && groupTrail[g - 3] > targetTop) g -= 5;
   groupTrail.length = g;
@@ -795,42 +1211,77 @@ function pruneTrailsAbove(st, targetTop) {
   let f = frameTrail.length;
   while (f > 0 && frameTrail[f - 2] > targetTop) f -= 4;
   frameTrail.length = f;
-  let k = slashTrail.length;
-  while (k > 0 && slashTrail[k - 3] > targetTop) k -= 5;
-  slashTrail.length = k;
 }
 
 function pruneLitTrails(st, level, maxDepth) {
-  const { litTrail, slashTrail } = st.regex;
+  const { litTrail } = st.regex;
   let l = litTrail.length;
   while (l > 0 && (litTrail[l - 3] > level || (litTrail[l - 3] === level && litTrail[l - 2] > maxDepth))) l -= 5;
   litTrail.length = l;
-  let k = slashTrail.length;
-  while (k > 0 && slashTrail[k - 1] < 0
-      && (slashTrail[k - 3] > level || (slashTrail[k - 3] === level && slashTrail[k - 2] > maxDepth))) {
-    k -= 5;
-  }
-  slashTrail.length = k;
 }
 
 function pruneGroupTrails(st, level, minDepth, inclusive = false) {
-  const { groupTrail, slashTrail } = st.regex;
+  const { groupTrail } = st.regex;
   let g = groupTrail.length;
   while (g > 0 && (groupTrail[g - 3] > level
       || (groupTrail[g - 3] === level && (inclusive ? groupTrail[g - 2] >= minDepth : groupTrail[g - 2] > minDepth)))) {
     g -= 5;
   }
   groupTrail.length = g;
-  let k = slashTrail.length;
-  while (k > 0 && (slashTrail[k - 3] > level
-      || (slashTrail[k - 3] === level && slashTrail[k - 1] >= 0
-        && (inclusive ? slashTrail[k - 1] >= minDepth : slashTrail[k - 1] > minDepth)))) {
-    k -= 5;
-  }
-  slashTrail.length = k;
 }
 
-function retryAsDivision(st, memoize = false) {
+function memoFailDrops(st, sp, fcOnly) {
+  const { groupTrail, litTrail, frameTrail, dirtyPos, rootFailPos, rootFailMinDepth, innerSpecs, enclosingLit } = sp;
+  const dirtyLim = Math.max(dirtyPos, rootFailPos);
+  const allowFc = fcOnly || innerSpecs >= 2;
+  const pairedLitKey = enclosingLit && enclosingLit.open ? litKey(enclosingLit) : -1;
+  if (groupTrail.length) {
+    for (let n = 0; n < groupTrail.length; n += 5) {
+      const key = groupTrail[n + 1];
+      const entryPos = Math.floor(key / 2);
+      if (fcOnly) groupDropMap(st, groupTrail[n], true, 1).set(key, FAIL_DROP);
+      else if (entryPos > dirtyPos) {
+        if (entryPos > rootFailPos) groupDropMap(st, groupTrail[n], true, 0).set(key, FAIL_DROP);
+        else if (groupTrail[n + 2] === 1 && groupTrail[n + 3] < rootFailMinDepth) groupDropMap(st, groupTrail[n], true, 2).set(key, FAIL_DROP);
+        else if (allowFc) groupDropMap(st, groupTrail[n], true, 1).set(key, FAIL_DROP);
+      } else if (allowFc) groupDropMap(st, groupTrail[n], true, 1).set(key, FAIL_DROP);
+    }
+  }
+  if (litTrail.length) {
+    for (let n = 0; n < litTrail.length; n += 5) {
+      const key = litTrail[n];
+      const entryPos = litTrail[n + 1];
+      if (fcOnly) literalDropMap(st, key, true, true).set(entryPos, FAIL_DROP);
+      else if (entryPos > dirtyLim) literalDropMap(st, key, true, false).set(entryPos, FAIL_DROP);
+      else if (allowFc || key === pairedLitKey) literalDropMap(st, key, true, true).set(entryPos, FAIL_DROP);
+    }
+  }
+  if (frameTrail.length) {
+    for (let n = 0; n < frameTrail.length; n += 4) {
+      const stateKey = frameTrail[n + 1];
+      const entryPos = Math.floor(stateKey / 2);
+      if (fcOnly) frameDropMap(st, frameTrail[n], true, true).set(stateKey, FAIL_DROP);
+      else if (entryPos > dirtyLim) frameDropMap(st, frameTrail[n], true, false).set(stateKey, FAIL_DROP);
+      else if (allowFc) frameDropMap(st, frameTrail[n], true, true).set(stateKey, FAIL_DROP);
+    }
+  }
+}
+
+function recordCandBodyFail(st, cand) {
+  const trail = cand?.bodyTrail;
+  if (!trail || !st.regex || st.regex.limit < st.s.length || st.regex.probe) return;
+  if (st.innerStack.length === 0 && st.specStack.length === 1) {
+    if (st.regex.innerSpecs === 0) {
+      const set = (st.candBodyFail ??= new Set());
+      for (let n = 0; n < trail.length; n++) set.add(trail[n]);
+    }
+  } else {
+    const set = (st.fcCandFail ??= new Set());
+    for (let n = 0; n < trail.length; n++) set.add(trail[n]);
+  }
+}
+
+function retryAsDivision(st, memoize = false, tainted = false) {
   if (st.innerStack.length > 0) {
     const inner = st.innerStack.pop();
     while (st.specStack.length > inner.specDepth) {
@@ -841,87 +1292,78 @@ function retryAsDivision(st, memoize = false) {
     if (st.regex.confirmed && st.regex.confirmed.length > inner.confirmedLen) {
       st.regex.confirmed.length = inner.confirmedLen;
     }
+    const hadTaint = tainted || st.regex.dirtyPos > inner.dirtyPosAt || st.regex.rootFailPos > inner.rootFailPosAt;
     st.regex.innerSpecs = inner.innerSpecsAt;
-    st.retrySteps += Math.max(1, Math.min(st.i, st.regex.limit) - inner.innerStart);
+    st.regex.dirtyPos = hadTaint ? Math.max(inner.dirtyPosAt, inner.innerStart) : inner.dirtyPosAt;
+    st.regex.rootFailPos = inner.rootFailPosAt;
+    st.regex.rootFailMinDepth = inner.rootFailMinDepthAt;
+    const worked = Math.max(1, Math.min(st.i, st.regex.limit) - inner.innerStart);
+    if (st.specStack[0].probe) st.specStack[0].probeBudget -= worked;
+    st.retrySteps += worked;
+    if (st.i < st.regex.limit || st.regex.limit >= st.s.length) {
+      (st.regex.failedInner ??= new Set()).add(inner.innerFailKey);
+    }
     pruneTrailsAbove(st, inner.innerLevel);
     st.stackTop = inner.innerLevel;
     st.i = inner.innerStart + 1;
+    clampSpecLimits(st);
     return;
   }
   const sp = st.specStack.pop();
   st.regex = st.specStack[st.specStack.length - 1] ?? null;
-  const { start, limit, skipped, groupTrail, litTrail, frameTrail, slashTrail } = sp;
-  if (memoize && !st.regex && limit >= st.s.length && !sp.probe) {
-    if (groupTrail.length) {
-      let lastCtx = -1;
-      let map;
-      for (let n = 0; n < groupTrail.length; n += 5) {
-        const ctx = groupTrail[n];
-        if (ctx !== lastCtx) {
-          lastCtx = ctx;
-          map = groupDropMap(st, ctx, true);
-        }
-        map.set(groupTrail[n + 1], FAIL_DROP);
-      }
-    }
-    if (litTrail.length) {
-      const maps = (st.literalDrop ??= new Map());
-      for (let n = 0; n < litTrail.length; n += 5) {
-        const key = litTrail[n];
-        let map = maps.get(key);
-        if (!map) maps.set(key, (map = new Map()));
-        map.set(litTrail[n + 1], FAIL_DROP);
-      }
-    }
-    if (frameTrail.length) {
-      const maps = (st.frameDrop ??= new Map());
-      for (let n = 0; n < frameTrail.length; n += 4) {
-        const sig = frameTrail[n];
-        let map = maps.get(sig);
-        if (!map) maps.set(sig, (map = new Map()));
-        map.set(frameTrail[n + 1], FAIL_DROP);
-      }
-    }
-    for (let n = 0; n < slashTrail.length; n += 5) {
-      const key = slashTrail[n + 1];
-      const packed = slashTrail[n + 4] >= 0 ? -((slashTrail[n + 3] + 1) * 8388608 + key) : key;
-      (st.failedSlash ??= new Map()).set(slashTrail[n], packed);
-    }
+  const { start, limit, skipped } = sp;
+  if (memoize && limit >= st.s.length && !sp.probe) {
+    memoFailDrops(st, sp, Boolean(st.regex));
   }
-  st.retrySteps += Math.max(1, Math.min(st.i, limit) - start - skipped);
+  const worked = Math.max(1, Math.min(st.i, limit) - start - skipped);
+  if (st.specStack.length > 0 && st.specStack[0].probe) st.specStack[0].probeBudget -= worked;
+  st.retrySteps += worked;
   restoreFrames(st, sp);
-  if (!st.regex) {
+  if (st.regex) {
+    if (sp.dirtyPos !== -1 || sp.rootFailPos !== -1 || sp.limit < st.s.length || sp.level > 1) {
+      if (start > st.regex.dirtyPos) st.regex.dirtyPos = start;
+    }
+  } else {
     if (sp === st.pool0) {
       sp.mutated.length = 0;
       sp.groupTrail.length = 0;
       sp.litTrail.length = 0;
       sp.frameTrail.length = 0;
-      sp.slashTrail.length = 0;
       sp.slots?.clear();
       sp.confirmed = undefined;
+      sp.failedInner?.clear();
     }
     st.stack[st.stackTop - 1].tokens?.push({ kind: '/', start, end: start + 1 });
   }
   // Resume after this slash. Later command slashes may still open regexes.
   st.i = start + 1;
+  if (st.regex) clampSpecLimits(st);
 }
 
 function checkLiteralMemo(st, lit) {
-  if (!st.regex || st.comment || lit.expression || lit.isCandidate || lit.slashMemo) return false;
+  if (!st.regex || st.comment || lit.expression || lit.isCandidate) return false;
   const key = litKey(lit);
   const depth = lit.depth ?? 1;
-  const map = st.literalDrop?.get(key);
+  const samePairedLit = Boolean(lit === st.regex.enclosingLit && lit.open);
+  let useFc = false;
+  let map = literalDropMap(st, key, false, false);
   let node = map?.get(st.i);
+  if (!node && (isFailClosed(st) || samePairedLit)) {
+    map = literalDropMap(st, key, false, true);
+    node = map?.get(st.i);
+    if (node) useFc = true;
+  }
   if (!node) {
     st.regex.litTrail.push(key, st.i, st.stackTop, depth, st.regex.confirmed?.length ?? 0);
     return false;
   }
+  const startPos = st.i;
+  if (useFc && startPos > st.regex.dirtyPos) st.regex.dirtyPos = startPos;
   if (node.fail) {
-    retryAsDivision(st, st.specStack.length === 1);
+    retryAsDivision(st, true);
     return true;
   }
-  recordLitDrops(st, st.stackTop, depth, node.closePos, node);
-  const startPos = st.i;
+  recordLitDrops(st, st.stackTop, depth, node.closePos, node, 0, useFc, samePairedLit);
   let hops = 0;
   if (lit.open) {
     while (node && !node.fail && lit.depth > 1) {
@@ -937,7 +1379,7 @@ function checkLiteralMemo(st, lit) {
     }
     if (node?.fail) {
       if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
-      retryAsDivision(st, st.specStack.length === 1);
+      retryAsDivision(st, true);
       return true;
     }
   }
@@ -959,14 +1401,25 @@ function checkLiteralMemo(st, lit) {
 function checkGroupMemo(st, frame, afterLit) {
   if (!st.regex || st.comment) return false;
   if (frame === st.root && !frame.group && isRootCommit(st)) return false;
-  const hasQuote = hasRootQuoteSpec(st.specStack);
-  let ctx = exprCtx(frame, st.root, hasQuote);
+  const rFlags = frame === st.root ? rootSpecFlags(st.specStack) : 0;
+  let ctx = exprCtx(frame, st.root, rFlags);
   const gDepth = frame.group?.depth ?? 0;
   const nextCh = st.s[st.i];
   const litAdj = afterLit && (nextCh === '/' || nextCh === ' ' || nextCh === '\t');
   const key = st.i * 2 + (litAdj ? 1 : 0);
-  let map = groupDropMap(st, ctx, false);
+  let tier = 0;
+  let map = groupDropMap(st, ctx, false, 0);
   let cur = map?.get(key);
+  if (!cur && frame === st.root && gDepth >= st.regex.rootGroupDepth && !isFailClosed(st)) {
+    map = groupDropMap(st, ctx, false, 2);
+    cur = map?.get(key);
+    if (cur) tier = 2;
+  }
+  if (!cur && isFailClosed(st)) {
+    map = groupDropMap(st, ctx, false, 1);
+    cur = map?.get(key);
+    if (cur) tier = 1;
+  }
   if (!cur) {
     const { groupTrail } = st.regex;
     const len = groupTrail.length;
@@ -975,17 +1428,23 @@ function checkGroupMemo(st, frame, afterLit) {
     }
     return false;
   }
+  const startPos = st.i;
+  if (tier === 1) {
+    if (startPos > st.regex.dirtyPos) st.regex.dirtyPos = startPos;
+  } else if (tier === 2) {
+    if (startPos > st.regex.rootFailPos) st.regex.rootFailPos = startPos;
+    if (gDepth + 1 < st.regex.rootFailMinDepth) st.regex.rootFailMinDepth = gDepth + 1;
+  }
   if (cur.fail) {
-    retryAsDivision(st, st.specStack.length === 1);
+    retryAsDivision(st, true);
     return true;
   }
-  recordGroupDrops(st, st.stackTop, gDepth, cur.close, cur.closePos, cur);
-  const startPos = st.i;
+  recordGroupDrops(st, st.stackTop, gDepth, cur.close, cur.closePos, cur, tier);
   let hops = 0;
   while (cur) {
     if (cur.fail) {
       if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
-      retryAsDivision(st, st.specStack.length === 1);
+      retryAsDivision(st, true);
       return true;
     }
     if (!frame.group) {
@@ -997,47 +1456,58 @@ function checkGroupMemo(st, frame, afterLit) {
       }
       if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
       pruneGroupTrails(st, st.stackTop, 0, true);
-      retryAsDivision(st, st.specStack.length === 1);
+      retryAsDivision(st, true);
       return true;
     }
     if (cur.code !== frame.group.code) {
       if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
       pruneGroupTrails(st, st.stackTop, frame.group.depth, true);
-      retryAsDivision(st, st.specStack.length === 1);
+      retryAsDivision(st, true);
       return true;
     }
     let k = 0;
     while (
-      ensureDropLift(st, map, cur, k + 1)
+      ensureDropLift(st, ctx, cur, k + 1, tier)
       && ensureGroupLift(st, frame.group, k + 1)
       && cur.sig[k + 1] === frame.group.sig[k + 1]
+      && (tier !== 2 || frame.group.depth - (1 << (k + 1)) + 1 >= st.regex.rootGroupDepth)
       && (frame === st.root || frame.depth === 1 || frame.depth - (frame.group.braces - (frame.group.up[k + 1]?.braces ?? 0)) > 1)
     ) {
       k++;
     }
-    ensureDropLift(st, map, cur, 0);
+    ensureDropLift(st, ctx, cur, 0, tier);
     ensureGroupLift(st, frame.group, 0);
+    if (tier === 2) {
+      const minD = frame.group.depth - (1 << k) + 2;
+      if (minD < st.regex.rootFailMinDepth) st.regex.rootFailMinDepth = minD;
+    }
     if (st.scopes && cur.confirmed) (st.regex.confirmed ??= []).push(cur.confirmed);
     const oldBraces = frame.group.braces;
     const nextGroup = frame.group.up[k];
     touchFrame(st, frame, st.stackTop - 1);
     if (frame !== st.root) frame.depth -= oldBraces - (nextGroup?.braces ?? 0);
     frame.group = nextGroup;
-    frame.noQuote = false;
+    frame.noQuote = cur.endNoQuote[k];
     st.i = cur.endPos[k];
     hops++;
     pruneGroupTrails(st, st.stackTop, frame.group?.depth ?? 0, false);
-    const nextCtx = exprCtx(frame, st.root, hasQuote);
+    if (tier === 2 && (frame.group?.depth ?? 0) < st.regex.rootGroupDepth) {
+      ctx = exprCtx(frame, st.root, rFlags);
+      break;
+    }
+    const nextCtx = exprCtx(frame, st.root, rFlags);
     if (nextCtx !== ctx) {
       if (frame === st.root && !frame.group && isRootCommit(st)) {
         if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
         return true;
       }
+      const sameBase = (nextCtx & ~1) === (ctx & ~1);
+      const prevCur = cur;
       ctx = nextCtx;
-      map = groupDropMap(st, ctx, false);
-      cur = map?.get(st.i * 2);
+      map = groupDropMap(st, ctx, false, tier);
+      cur = sameBase ? dropNext(st, ctx, prevCur, k, tier) : map?.get(st.i * 2);
     } else {
-      cur = dropNext(map, cur, k);
+      cur = dropNext(st, ctx, cur, k, tier);
     }
   }
   if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
@@ -1058,11 +1528,16 @@ function checkFrameMemo(st, afterLit) {
   }
   if (st.stackTop <= floor) return false;
   const top = stack[st.stackTop - 1];
-  if (top.isCandidate || top.slashMemo) return false;
+  if (top.isCandidate) return false;
   const sig0 = ensureFrameSig(st, st.stackTop - 1, 0);
   let curAfterLit = Boolean(top.expression && afterLit);
   let stateKey = st.i * 2 + (curAfterLit ? 1 : 0);
-  let node = st.frameDrop?.get(sig0)?.get(stateKey);
+  let useFc = false;
+  let node = frameDropMap(st, sig0, false, false)?.get(stateKey);
+  if (!node && isFailClosed(st)) {
+    node = frameDropMap(st, sig0, false, true)?.get(stateKey);
+    if (node) useFc = true;
+  }
   if (!node) {
     const { frameTrail } = st.regex;
     if (frameTrail[frameTrail.length - 4] !== sig0
@@ -1072,36 +1547,37 @@ function checkFrameMemo(st, afterLit) {
     }
     return false;
   }
+  const startPos = st.i;
+  if (useFc && startPos > st.regex.dirtyPos) st.regex.dirtyPos = startPos;
   if (node.fail) {
-    retryAsDivision(st, specStack.length === 1);
+    retryAsDivision(st, true);
     return true;
   }
-  recordFrameDrops(st, st.stackTop, node.endPos, node.endAfterLit, node);
-  const startPos = st.i;
+  recordFrameDrops(st, st.stackTop, node.endPos, node.endAfterLit, node.endNoQuote, node, useFc);
   let hops = 0;
   while (st.stackTop > floor) {
     const idx = st.stackTop - 1;
     const f = stack[idx];
-    if (f.isCandidate || f.slashMemo) break;
+    if (f.isCandidate) break;
     const fSig0 = ensureFrameSig(st, idx, 0);
     stateKey = st.i * 2 + (f.expression && curAfterLit ? 1 : 0);
-    node = st.frameDrop?.get(fSig0)?.get(stateKey);
+    node = frameDropMap(st, fSig0, false, useFc)?.get(stateKey);
     if (!node) {
       st.regex.frameTrail.push(fSig0, stateKey, st.stackTop, st.regex.confirmed?.length ?? 0);
       break;
     }
     if (node.fail) {
       if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
-      retryAsDivision(st, specStack.length === 1);
+      retryAsDivision(st, true);
       return true;
     }
     let k = 0;
-    while (!node.confirmed && st.stackTop - (1 << (k + 1)) >= floor) {
-      const lifted = lookupFrameLift(st, idx, k + 1, stateKey);
+    while (!node.confirmed && !node.endNoQuote && st.stackTop - (1 << (k + 1)) >= floor) {
+      const lifted = lookupFrameLift(st, idx, k + 1, stateKey, useFc);
       if (!lifted) break;
       if (lifted.fail) {
         if (st.i > startPos) advanceBudget(st, st.i - startPos, hops);
-        retryAsDivision(st, specStack.length === 1);
+        retryAsDivision(st, true);
         return true;
       }
       node = lifted;
@@ -1116,7 +1592,8 @@ function checkFrameMemo(st, afterLit) {
     saveFrame(st, parent, st.stackTop - 1);
     if (curAfterLit) {
       parent.literalEnd = st.i;
-      parent.noQuote = false;
+      parent.noQuote = node.endNoQuote;
+      parent.fSig = undefined;
     } else {
       parent.spanStart = st.i;
     }
@@ -1142,7 +1619,6 @@ function makeLiteral(at, open, close, interpolate, flags, slash, token, start = 
     slash,
     command: false,
     isCandidate: false,
-    slashMemo: false,
     inClass: false,
     token,
     bodyOrigin: 0,
@@ -1182,6 +1658,80 @@ function makeExprFrame(open, close, tokens, stringClose, inAuthority) {
   };
 }
 
+function canPromoteInner(st, frame, afterBrace) {
+  if (st.innerStack.length !== 1 || st.regex.probe || st.specStack.length >= 2 || st.regex.innerSpecs >= 2) return false;
+  if (afterBrace) {
+    const { enclosingLit } = frame;
+    if (enclosingLit && enclosingLit === st.regex.enclosingLit && enclosingLit.open && enclosingLit.depth > 1) return false;
+    if ((st.root.group?.depth ?? 0) > st.regex.rootGroupDepth) return false;
+  }
+  return true;
+}
+
+function retryFailClosedInner(st, frame, afterBrace) {
+  const rootOnly = Boolean(
+    afterBrace
+    && st.innerStack.length === 1
+    && !st.regex.probe
+    && st.specStack.length < 2
+    && st.regex.innerSpecs < 2
+    && !(frame.enclosingLit && frame.enclosingLit === st.regex.enclosingLit && frame.enclosingLit.open && frame.enclosingLit.depth > 1)
+    && (st.root.group?.depth ?? 0) > st.regex.rootGroupDepth
+    && st.regex.dirtyPos <= frame.dirtyPosAt,
+  );
+  const start = frame.innerStart;
+  const rd = st.root.group?.depth ?? 0;
+  retryAsDivision(st);
+  if (rootOnly) {
+    if (start > st.regex.rootFailPos) st.regex.rootFailPos = start;
+    if (rd < st.regex.rootFailMinDepth) st.regex.rootFailMinDepth = rd;
+  } else if (start > st.regex.dirtyPos) {
+    st.regex.dirtyPos = start;
+  }
+}
+
+function quickRejectSlash(st, frame, i, canPromote) {
+  const { s } = st;
+  const lim = st.regex ? st.regex.limit : s.length;
+  const fullBudget = st.regex
+    ? (!st.regex.probe && st.regex.limit >= s.length)
+    : (st.candBodyFail !== undefined && st.retrySteps < st.retryBudget && i + st.retryBudget - st.retrySteps >= s.length);
+  const bracesLeft = st.regex && frame.stringClose ? frame.depth : 0;
+  const rootDeeper = st.regex && (st.root.group?.depth ?? 0) > st.regex.rootGroupDepth;
+  const checkFc = Boolean(st.regex && fullBudget && st.fcCandFail);
+  const checkFcFailFast = Boolean(st.regex && canPromote === 0 && !st.regex.probe);
+  if (!st.hasOpenBracket && !fullBudget && !checkFcFailFast) return false;
+  let sawRootBrace = false;
+  for (let p = i + 1; p < lim; p++) {
+    const c = s[p];
+    if (c === '/' || c === '\\') return false;
+    if (c === '[') {
+      return st.hasOpenBracket && p + 1 > (st.lastClassEnd ??= (st.lastSlash > 0 ? s.lastIndexOf(']', st.lastSlash - 1) : -1));
+    }
+    if (c === '#') {
+      if (p + 1 < lim && s[p + 1] === '{') {
+        if (!st.regex) {
+          if (fullBudget && st.candBodyFail.has(p)) return true;
+        } else if (checkFc && !sawRootBrace && st.fcCandFail.has(p)) {
+          if (i > st.regex.dirtyPos) st.regex.dirtyPos = i;
+          st.retrySteps += Math.max(1, p - i);
+          clampSpecLimits(st);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (checkFcFailFast && ((c === '}' && bracesLeft > 0) || c === '"' || c === "'" || c === '`')) {
+      if (i > st.regex.dirtyPos) st.regex.dirtyPos = i;
+      st.retrySteps += Math.max(1, p - i);
+      clampSpecLimits(st);
+      return true;
+    }
+    if (c === '}' && bracesLeft > 0 && rootDeeper) sawRootBrace = true;
+  }
+  return false;
+}
+
 function closeFrame(st, frame, candidate, hasAt) {
   const { s, stack, root, specStack, innerStack, scopes } = st;
   let i = st.i;
@@ -1189,49 +1739,27 @@ function closeFrame(st, frame, candidate, hasAt) {
   if (st.regex && frame.expression && frame.group) {
     if (!st.comment) recordGroupDrops(st, st.stackTop, frame.group.depth, c, i);
     pruneGroupTrails(st, st.stackTop, frame.group.depth, true);
-    retryAsDivision(st, specStack.length === 1);
+    retryAsDivision(st, true);
     return;
   }
   const poppedLevel = st.stackTop;
   const bodyEnd = i;
   if (st.regex && !st.comment) {
     if (frame.expression) recordGroupDrops(st, poppedLevel, 0, c, i);
-    else if (!frame.isCandidate) recordLitDrops(st, poppedLevel, 1, i, undefined, frame.at > st.regex.start ? 32 : 0);
+    else if (!frame.isCandidate) {
+      recordLitDrops(st, poppedLevel, 1, i, undefined, frame.at > st.regex.start ? 32 : 0, false, Boolean(frame === st.regex.enclosingLit && frame.open));
+    }
   }
   st.stackTop--;
   if (!st.regex) stack.length = st.stackTop;
   if (st.regex) {
-    const { groupTrail, litTrail, slashTrail } = st.regex;
+    const { groupTrail, litTrail } = st.regex;
     let g = groupTrail.length;
     while (g > 0 && groupTrail[g - 3] > st.stackTop) g -= 5;
     groupTrail.length = g;
     let l = litTrail.length;
     while (l > 0 && litTrail[l - 3] > st.stackTop) l -= 5;
     litTrail.length = l;
-    let k = slashTrail.length;
-    while (k > 0 && slashTrail[k - 3] > st.stackTop) k -= 5;
-    if (k < slashTrail.length) {
-      let keep = k;
-      const parentFrame = stack[st.stackTop - 1];
-      if (!frame.expression) {
-        const pDepth = parentFrame.group?.depth ?? 0;
-        const pCtx = exprCtx(parentFrame, root, hasRootQuoteSpec(specStack));
-        for (let n = k; n < slashTrail.length; n += 5) {
-          if (slashTrail[n + 4] < 0 && slashTrail[n + 2] === st.stackTop + 1 && slashTrail[n + 3] === 1) {
-            slashTrail[keep] = slashTrail[n];
-            slashTrail[keep + 1] = slashTrail[n + 1];
-            slashTrail[keep + 2] = st.stackTop;
-            slashTrail[keep + 3] = pCtx;
-            slashTrail[keep + 4] = pDepth;
-            keep += 5;
-          }
-        }
-      }
-      slashTrail.length = keep;
-    }
-    if (frame.slashMemo && frame.afterBrace && !frame.isCandidate) {
-      slashTrail.push(frame.slashPos, frame.slashKey, frame.slashLevel, frame.slashDepth, -1);
-    }
   }
   if (!st.regex && frame.token) frame.token.bodyEnd = i;
   i++;
@@ -1248,6 +1776,7 @@ function closeFrame(st, frame, candidate, hasAt) {
   if (frame === candidate) {
     const followerEnd = followsRegex(s, i, st.regex.limit);
     if (followerEnd < 0) {
+      recordCandBodyFail(st, frame);
       st.i = -followerEnd;
       retryAsDivision(st);
       return;
@@ -1257,14 +1786,12 @@ function closeFrame(st, frame, candidate, hasAt) {
         retryAsDivision(st);
         return;
       }
-      const fc = s[followerEnd];
-      if (fc === '+' || fc === '-' || fc === '*' || fc === '%' || fc === '^' || fc === '<' || fc === '>'
-          || (fc === '&' && s[followerEnd + 1] !== '&') || (fc === '|' && s[followerEnd + 1] !== '|')) {
+      if (!isAfterBraceFollower(s, followerEnd)) {
         retryAsDivision(st);
         return;
       }
       if (frame.inAuthority && frame.closeBracePos !== undefined
-          && hasAuthorityAt(st, frame.closeBracePos + 1, bodyEnd, frame.inAuthority === 2)) {
+          && hasAuthorityAt(st, frame.closeBracePos + 1, bodyEnd, frame.inAuthority === 2, frame.stringClose)) {
         retryAsDivision(st);
         return;
       }
@@ -1280,8 +1807,8 @@ function closeFrame(st, frame, candidate, hasAt) {
       }
     }
   }
-  if (st.regex && st.deepFrames && !st.comment && !frame.isCandidate && !frame.slashMemo) {
-    recordFrameDrops(st, poppedLevel, i, !frame.expression);
+  if (st.regex && st.deepFrames && !st.comment && !frame.isCandidate) {
+    recordFrameDrops(st, poppedLevel, i, !frame.expression, Boolean(!frame.expression && frame.slash));
   }
   if (st.regex) {
     if (st.deepFrames) {
@@ -1294,13 +1821,8 @@ function closeFrame(st, frame, candidate, hasAt) {
     // Keep its checkpoint until every enclosing frame has closed.
     if (frame === candidate) {
       if (innerStack.length > 0) {
-        const enclosingLit = frame.enclosingLit;
-        const samePairedParent = Boolean(
-          frame.afterBrace && enclosingLit && enclosingLit === st.regex.enclosingLit && enclosingLit.open && enclosingLit.depth > 1,
-        );
         if (frame.afterBrace || frame.hasQuote) {
-          if (innerStack.length === 1 && !st.regex.probe && specStack.length < 2 && st.regex.innerSpecs < 2
-              && !samePairedParent && (!frame.afterBrace || (root.group?.depth ?? 0) <= st.regex.rootGroupDepth)) {
+          if (canPromoteInner(st, frame, frame.afterBrace)) {
             innerStack.pop();
             let transferred;
             if (scopes && st.regex.confirmed && st.regex.confirmed.length > frame.confirmedLen) {
@@ -1320,17 +1842,21 @@ function closeFrame(st, frame, candidate, hasAt) {
               groupTrail: [],
               litTrail: [],
               frameTrail: [],
-              slashTrail: [],
               confirmed: transferred,
+              failedInner: undefined,
+              dirtyPos: -1,
+              rootFailPos: -1,
+              rootFailMinDepth: 0x3fffffff,
+              probeBudget: 0,
               innerSpecs: 0,
-              enclosingLit,
+              enclosingLit: frame.enclosingLit,
               rootGroupDepth: root.group?.depth ?? 0,
               probe: false,
             };
             specStack.push(sp);
             st.regex = sp;
           } else {
-            retryAsDivision(st);
+            retryFailClosedInner(st, frame, frame.afterBrace);
             return;
           }
         } else {
@@ -1356,17 +1882,38 @@ function closeFrame(st, frame, candidate, hasAt) {
       if (st.regex) saveFrame(st, parent, st.stackTop - 1);
       parent.spanStart = i;
     }
-    if (st.regex && (checkFrameMemo(st, false) || checkLiteralMemo(st, parent))) return;
+    if (st.regex) {
+      if (parent.isCandidate && !parent.inClass && !st.regex.probe && st.regex.limit >= s.length) {
+        if (innerStack.length === 0 && specStack.length === 1 && st.regex.innerSpecs === 0) {
+          if (st.candBodyFail?.has(i)) {
+            recordCandBodyFail(st, parent);
+            retryAsDivision(st);
+            return;
+          }
+          (parent.bodyTrail ??= []).push(i);
+        } else if (innerStack.length > 0 || isFailClosed(st)) {
+          if (st.fcCandFail?.has(i)) {
+            recordCandBodyFail(st, parent);
+            if (innerStack.length === 0 && i > st.regex.dirtyPos) st.regex.dirtyPos = i;
+            retryAsDivision(st, false, true);
+            return;
+          }
+          (parent.bodyTrail ??= []).push(i);
+        }
+      }
+      if (checkFrameMemo(st, false) || checkLiteralMemo(st, parent)) return;
+    }
   } else {
     if (st.regex) saveFrame(st, parent, st.stackTop - 1);
     parent.literalEnd = i;
     parent.noQuote = Boolean(frame.slash);
+    parent.fSig = undefined;
     if (st.regex && (checkFrameMemo(st, true) || checkGroupMemo(st, parent, true))) return;
   }
 }
 
 function openSlash(st, frame, context, lastSlash) {
-  const { s, stack, root, specStack, innerStack } = st;
+  const { s, stack, specStack, innerStack } = st;
   const i = st.i;
   if (context === 'command') {
     if (i < st.confirmedUntil) {
@@ -1382,46 +1929,30 @@ function openSlash(st, frame, context, lastSlash) {
     }
   }
   const speculative = context === 'command' && i >= st.confirmedUntil;
-  if (speculative && st.failedSlash && frame !== root && frame.depth === 1 && !frame.group && !frame.inAuthority) {
-    const memo = st.failedSlash.get(i);
-    const parent = memo !== undefined && stack[st.stackTop - 2];
-    if (parent && !parent.expression) {
-      const key = litKey(parent);
-      const grand = stack[st.stackTop - 3];
-      if (memo === key || (memo < 0 && (parent.depth ?? 1) === 1 && grand && memo === -((exprCtx(grand, root, hasRootQuoteSpec(specStack)) + 1) * 8388608 + key))) {
-        if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
-        st.i = i + 1;
-        return;
-      }
+  let innerFailKey = 0;
+  let canPromote = 0;
+  if (speculative && st.regex) {
+    canPromote = innerStack.length === 0 && !st.regex.probe && specStack.length < 2 && st.regex.innerSpecs < 2 ? 1 : 0;
+    const baseKey = i * 1048576
+      + (((frame.stringClose ? frame.stringClose.charCodeAt(0) : 0) << 4)
+        | ((frame.inAuthority ?? 0) << 2)
+        | (frame.depth === 1 ? 2 : 0));
+    innerFailKey = baseKey + canPromote;
+    if (st.regex.failedInner && (st.regex.failedInner.has(innerFailKey) || (canPromote === 0 && st.regex.failedInner.has(baseKey + 1)))) {
+      st.i = i + 1;
+      return;
     }
   }
-  if (speculative && (st.hasOpenBracket || (frame.depth === 1 && frame.stringClose && frame.stringClose !== '}' && frame.stringClose !== '/'))) {
-    REGEX_PREFIX_END.lastIndex = i + 1;
-    if (REGEX_PREFIX_END.test(s)) {
-      const end = REGEX_PREFIX_END.lastIndex;
-      // Reject an unclosable class or plain outer text followed by its delimiter.
-      let division = s[end - 1] === '[' && end > (st.lastClassEnd ??= s.lastIndexOf(']'));
-      const { stringClose } = frame;
-      if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
-        LITERAL_TEXT.lastIndex = end;
-        const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
-        division = s[afterText] === stringClose;
-      }
-      if (division) {
-        if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
-        st.i = i + 1;
-        return;
-      }
-    }
+  if (speculative && quickRejectSlash(st, frame, i, canPromote)) {
+    if (!st.regex) frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+    st.i = i + 1;
+    return;
   }
   let literal;
   if (speculative) {
     const { depth, stringClose, inAuthority } = frame;
     const parent = st.stackTop > 1 ? stack[st.stackTop - 2] : undefined;
     const enclosingLit = parent && !parent.expression ? parent : undefined;
-    const slashMemo = Boolean(
-      st.regex && !st.comment && frame !== root && frame.depth === 1 && !frame.group && !inAuthority && enclosingLit && !enclosingLit.isCandidate,
-    );
     literal = {
       at: i,
       open: undefined,
@@ -1438,19 +1969,19 @@ function openSlash(st, frame, context, lastSlash) {
       inAuthority: stringClose ? inAuthority : 0,
       innerStart: i,
       innerLevel: st.stackTop,
+      innerFailKey,
       enclosingLit,
-      slashMemo,
-      slashPos: slashMemo ? i : 0,
-      slashKey: slashMemo ? litKey(enclosingLit) : 0,
-      slashLevel: slashMemo ? st.stackTop - 1 : 0,
-      slashDepth: slashMemo ? (enclosingLit.depth ?? 1) : 0,
       specDepth: 0,
       confirmedLen: 0,
       innerSpecsAt: 0,
+      dirtyPosAt: -1,
+      rootFailPosAt: -1,
+      rootFailMinDepthAt: 0x3fffffff,
+      bodyTrail: undefined,
       afterBrace: false,
       closeBracePos: undefined,
       hasQuote: false,
-      hasHash: false,
+      quoteMask: 0,
       openGroups: 0,
       inClass: false,
       token: undefined,
@@ -1470,6 +2001,9 @@ function openSlash(st, frame, context, lastSlash) {
       literal.specDepth = specStack.length;
       literal.confirmedLen = st.regex.confirmed?.length ?? 0;
       literal.innerSpecsAt = st.regex.innerSpecs;
+      literal.dirtyPosAt = st.regex.dirtyPos;
+      literal.rootFailPosAt = st.regex.rootFailPos;
+      literal.rootFailMinDepthAt = st.regex.rootFailMinDepth;
       innerStack.push(literal);
     }
   } else {
@@ -1484,11 +2018,10 @@ function openSlash(st, frame, context, lastSlash) {
 
 // Scan Ruby and each interpolation with the same literal rules. Record each literal as one token in
 // its parent expression so redaction can jump over it even when it contains an arbitrarily deep expression.
-function scanRuby(s, scopes) {
+function scanRuby(s, scopes, diag) {
   const root = makeExprFrame(undefined, undefined, scopes && [], undefined, 0);
   if (scopes) scopes.push(root.tokens);
   const lastSlash = s.lastIndexOf('/');
-  const lastQuote = Math.max(s.lastIndexOf('"'), s.lastIndexOf("'"), s.lastIndexOf('`'));
   const hasAt = s.includes('@');
   const hasOpenBracket = s.includes('[');
   const st = {
@@ -1504,8 +2037,9 @@ function scanRuby(s, scopes) {
     nextSpecId: 1,
     retryBudget: Math.max(s.length * 8, 8192),
     retrySteps: 0,
+    lastSlash,
     lastClassEnd: undefined,
-    lastQuote,
+    tailQuoteMask: undefined,
     hasOpenBracket,
     comment: false,
     groupDrop: undefined,
@@ -1513,9 +2047,15 @@ function scanRuby(s, scopes) {
     groupDrop1: undefined,
     literalDrop: undefined,
     frameDrop: undefined,
-    failedSlash: undefined,
+    fcGroupDrop: undefined,
+    rgGroupDrop: undefined,
+    fcLiteralDrop: undefined,
+    fcFrameDrop: undefined,
+    candBodyFail: undefined,
+    fcCandFail: undefined,
     authorityAt: undefined,
     authInterpEnd: undefined,
+    authFailedSlash: undefined,
     pathSuffixEnd: undefined,
     pool0: undefined,
     nextPairId: 4,
@@ -1533,11 +2073,20 @@ function scanRuby(s, scopes) {
     const c = s[i];
     // Reaching the root is provisional until the surrounding groups and any
     // trailing quotes in this statement also balance.
-    if (st.regex && st.stackTop === 1 && !root.group && isRootCommit(st, i)) {
-      if (commitAllSpecs(st)) continue;
+    if (st.regex && st.stackTop === 1 && !root.group) {
+      if (specStack.length >= 2 && i > st.regex.dirtyPos) st.regex.dirtyPos = i;
+      if (isRootCommit(st, i)) {
+        if (commitAllSpecs(st)) continue;
+      }
     }
     if (st.regex && i >= st.regex.limit) {
-      retryAsDivision(st, i === s.length && specStack.length === 1);
+      if (i === s.length) {
+        const openCand = innerStack.length > 0
+          ? innerStack[innerStack.length - 1]
+          : (st.stackTop > st.regex.level && stack[st.regex.level] === st.regex.literal ? st.regex.literal : null);
+        if (openCand) recordCandBodyFail(st, openCand);
+      }
+      retryAsDivision(st, i === s.length);
       continue;
     }
     if (i === s.length) break;
@@ -1545,8 +2094,12 @@ function scanRuby(s, scopes) {
     const candidate = innerStack.length > 0 ? innerStack[innerStack.length - 1] : st.regex?.literal;
     let literal;
     let context;
-    if (c === '\\') {
-      const end = Math.min(i + 2, s.length);
+    let gEnd;
+    if (!frame.expression && c === frame.close && frame.close === '\\' && !frame.inClass && (!frame.open || frame.depth === 1)) {
+      closeFrame(st, frame, candidate, hasAt);
+    } else if (c === '\\') {
+      const lim = st.regex ? st.regex.limit : s.length;
+      const end = !frame.expression && frame.interpolate ? scanRubyEscape(s, i, lim) : Math.min(i + 2, lim);
       if (!st.regex) frame.tokens?.push({ kind: 'escape', start: i, end });
       st.i = end;
     } else if (frame.slash && c === '[') {
@@ -1565,6 +2118,24 @@ function scanRuby(s, scopes) {
     } else if (c === frame.close && !frame.inClass && (!frame.open || frame.depth === 1)) {
       closeFrame(st, frame, candidate, hasAt);
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
+      if (st.regex && frame === candidate && !frame.inClass && !st.regex.probe && st.regex.limit >= s.length) {
+        if (innerStack.length === 0 && specStack.length === 1 && st.regex.innerSpecs === 0) {
+          if (st.candBodyFail?.has(i)) {
+            recordCandBodyFail(st, frame);
+            retryAsDivision(st);
+            continue;
+          }
+          (frame.bodyTrail ??= []).push(i);
+        } else if (innerStack.length > 0 || isFailClosed(st)) {
+          if (st.fcCandFail?.has(i)) {
+            recordCandBodyFail(st, frame);
+            if (innerStack.length === 0 && i > st.regex.dirtyPos) st.regex.dirtyPos = i;
+            retryAsDivision(st, false, true);
+            continue;
+          }
+          (frame.bodyTrail ??= []).push(i);
+        }
+      }
       if (!st.regex && frame.token) {
         const token = frame.token;
         token.interpolated = true;
@@ -1575,15 +2146,18 @@ function scanRuby(s, scopes) {
       if (hasAt && frame.spanStart !== undefined && !frame.slash) {
         auth = frame.inAuthority ?? 0;
         if (frame.spanStart < i) {
-          const span = s.slice(frame.spanStart, i);
-          if (auth === 1 && /[/?#]/.test(span)) auth = 0;
-          else if (auth === 2 && /[ "'`<>/?#]/.test(span)) auth = 0;
-          if (!auth && (span.includes('/') || span.includes('\\'))) {
-            const ta = trailingAuthority(span, frame.spanStart === frame.bodyOrigin);
-            if (ta) auth = ta.leading ? 1 : 2;
+          if (auth && findAuthorityBoundary(s, frame.spanStart, i, auth === 2, frame.close === '\\') >= 0) auth = 0;
+          if (!auth) {
+            const span = s.slice(frame.spanStart, i);
+            if (span.includes('/') || span.includes('\\')) {
+              const ta = trailingAuthority(span, frame.spanStart === frame.bodyOrigin);
+              if (ta) auth = ta.leading ? 1 : 2;
+            }
           }
-          if (st.regex) saveFrame(st, frame, st.stackTop - 1);
-          frame.inAuthority = auth;
+          if (frame.inAuthority !== auth) {
+            dirtyFrame(st, frame);
+            frame.inAuthority = auth;
+          }
         }
       }
       const exprTokens = !st.regex && scopes ? [] : undefined;
@@ -1597,7 +2171,9 @@ function scanRuby(s, scopes) {
         frame.depth++;
         st.i = i + 1;
       } else if (c === frame.close && !frame.inClass && frame.open) {
-        if (st.regex && !st.comment && !frame.isCandidate) recordLitDrops(st, st.stackTop, frame.depth, i);
+        if (st.regex && !st.comment && !frame.isCandidate) {
+          recordLitDrops(st, st.stackTop, frame.depth, i, undefined, 0, false, Boolean(frame === st.regex.enclosingLit && frame.open));
+        }
         dirtyFrame(st, frame);
         frame.depth--;
         st.i = i + 1;
@@ -1609,21 +2185,60 @@ function scanRuby(s, scopes) {
         if (frame.bracesLeft && !frame.inClass && c === '}') {
           frame.afterBrace = true;
           if (--frame.bracesLeft === 0) frame.closeBracePos = i;
+          if (frame === candidate && innerStack.length > 0 && !canPromoteInner(st, frame, true)) {
+            retryFailClosedInner(st, frame, true);
+            continue;
+          }
         }
         if (frame.isCandidate) {
-          if (c === '"' || c === "'" || c === '`') frame.hasQuote = true;
-          else if (c === '#') frame.hasHash = true;
-          else if (c === '(') frame.openGroups |= 1;
+          let qBit = 0;
+          if (c === '"') qBit = 1;
+          else if (c === "'") qBit = 2;
+          else if (c === '`') qBit = 4;
+          if (qBit) {
+            frame.hasQuote = true;
+            frame.quoteMask |= qBit;
+            if (frame === candidate && innerStack.length > 0 && !canPromoteInner(st, frame, frame.afterBrace)) {
+              retryFailClosedInner(st, frame, frame.afterBrace);
+              continue;
+            }
+          } else if (c === '(') frame.openGroups |= 1;
           else if (c === '[') frame.openGroups |= 2;
           else if (c === '{') frame.openGroups |= 4;
         }
-        const textRe = frame.slash && frame.inClass ? CLASS_TEXT : LITERAL_TEXT;
-        textRe.lastIndex = i;
-        st.i = textRe.test(s) ? Math.min(textRe.lastIndex, st.regex ? st.regex.limit : s.length) : i + 1;
+        const lim = st.regex ? st.regex.limit : s.length;
+        let end = i + 1;
+        if (frame.slash && frame.inClass) {
+          while (end < lim) {
+            const cc = s.charCodeAt(end);
+            if (cc === 93 || cc === 92 || cc === 35 || cc === 34 || cc === 39 || cc === 96 || cc === 40 || cc === 123) break;
+            end++;
+          }
+        } else {
+          while (end < lim) {
+            const cc = s.charCodeAt(end);
+            if (!isWordChar(cc) && cc !== 32 && cc !== 9) break;
+            end++;
+          }
+        }
+        st.i = end;
       }
+    } else if (c === '$' && (gEnd = rubyGlobalEnd(s, i, st.regex ? st.regex.limit : s.length))) {
+      if (!st.regex) {
+        if (!frame.hasVal && frame !== root) flushPrevDelim(frame);
+        frame.hasVal = true;
+        frame.tokens?.push({ kind: 'global', start: i, end: gEnd });
+      }
+      if (st.regex) saveFrame(st, frame, st.stackTop - 1);
+      frame.literalEnd = gEnd;
+      if (frame.noQuote) {
+        frame.noQuote = false;
+        frame.fSig = undefined;
+      }
+      st.i = gEnd;
     } else if (c === '"' || c === "'" || c === '`') {
       if (st.regex && frame.noQuote) {
-        retryAsDivision(st, specStack.length === 1);
+        retryAsDivision(st, true);
         continue;
       }
       const token = !st.regex && frame.tokens ? { kind: c, start: i, end: s.length, bodyStart: i + 1 } : undefined;
@@ -1636,7 +2251,7 @@ function scanRuby(s, scopes) {
       if (hasAt) { lit.bodyOrigin = i + 1; lit.spanStart = i + 1; lit.inAuthority = 0; }
       pushFrame(st, lit);
       st.i = i + 1;
-    } else if (c === '%' && (literal = percentLiteral(s, i))) {
+    } else if (c === '%' && (literal = percentLiteral(s, i, frame.literalEnd))) {
       const bodyOrigin = literal.start + 1;
       const token = !st.regex && frame.tokens ? { kind: '%', start: i, end: s.length, bodyStart: bodyOrigin } : undefined;
       if (token) {
@@ -1651,8 +2266,9 @@ function scanRuby(s, scopes) {
       st.i = bodyOrigin;
     } else if (c === '/' && (context = regexContext(s, i, frame.literalEnd))) {
       openSlash(st, frame, context, lastSlash);
-    } else if (c === '?' && charLiteral(s, i)) {
-      const end = Math.min(i + (s[i + 1] === '\\' ? 3 : 2), s.length);
+    } else if (c === '?' && charLiteral(s, i, frame.literalEnd)) {
+      const lim = st.regex ? st.regex.limit : s.length;
+      const end = s[i + 1] === '\\' ? scanRubyEscape(s, i + 1, lim) : Math.min(i + 2, lim);
       if (!st.regex) frame.tokens?.push({ kind: 'char', start: i, end });
       if (st.regex) saveFrame(st, frame, st.stackTop - 1);
       frame.literalEnd = end;
@@ -1660,7 +2276,7 @@ function scanRuby(s, scopes) {
     } else if (c === '#') {
       if (frame === root) {
         if (st.regex) {
-          retryAsDivision(st, specStack.length === 1);
+          retryAsDivision(st, true);
           continue;
         }
         if (!scopes) return i;
@@ -1670,7 +2286,7 @@ function scanRuby(s, scopes) {
         st.i = i + 1;
       } else {
         if (!st.regex) break;
-        retryAsDivision(st, specStack.length === 1);
+        retryAsDivision(st, true);
       }
     } else {
       const needGroup = (st.regex || i < lastSlash) && !st.comment;
@@ -1742,10 +2358,9 @@ function scanRuby(s, scopes) {
               if (!checkFrameMemo(st, false)) checkGroupMemo(st, frame, false);
               continue;
             }
-            const { groupTrail, slashTrail } = st.regex;
-            if ((groupTrail.length > 0 && (groupTrail[groupTrail.length - 3] > st.stackTop
-                || (groupTrail[groupTrail.length - 3] === st.stackTop && groupTrail[groupTrail.length - 2] > frame.group.depth)))
-                || slashTrail.length > 0) {
+            const { groupTrail } = st.regex;
+            if (groupTrail.length > 0 && (groupTrail[groupTrail.length - 3] > st.stackTop
+                || (groupTrail[groupTrail.length - 3] === st.stackTop && groupTrail[groupTrail.length - 2] > frame.group.depth))) {
               pruneGroupTrails(st, st.stackTop, frame.group.depth, false);
             }
             st.i = i + 1;
@@ -1759,7 +2374,7 @@ function scanRuby(s, scopes) {
           const gDepth = frame.group?.depth ?? 0;
           recordGroupDrops(st, st.stackTop, gDepth, c, i);
           pruneGroupTrails(st, st.stackTop, gDepth, true);
-          retryAsDivision(st, specStack.length === 1);
+          retryAsDivision(st, true);
           continue;
         }
       }
@@ -1811,6 +2426,7 @@ function scanRuby(s, scopes) {
       st.i = end;
     }
   }
+  if (diag && (st.retrySteps >= st.retryBudget || st.stackTop > 1)) diag.degraded = true;
   for (let sIdx = 1; sIdx < st.stackTop; sIdx++) {
     const f = stack[sIdx];
     if (f.expression && f.hasVal && f.tokens) scopes.push(f.tokens);
@@ -1821,7 +2437,7 @@ function scanRuby(s, scopes) {
 // Normalize [\t\n\r] and URL separators before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@.
 // Shared across addresses, pod notes, option values, and runtime text. Returns [text, tainted].
 function scrubAuthority(s) {
-  const flat0 = s.replace(/[\t\n\r]/g, '');
+  const flat0 = stripUrlCtl(s);
   let out = flat0;
   let tainted = flat0 !== s || /[\x00-\x1f\x7f]/.test(flat0);
   const m = SCHEME_SEP.exec(out);
@@ -1944,7 +2560,7 @@ function secretValueAt(line, tokens, i) {
 function maskUrlSpan(line, start, end, edits) {
   if (start === undefined || start >= end) return;
   const inner = line.slice(start, end);
-  if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
+  if (inner.includes('@') && SCHEME_SEP.test(stripUrlCtl(inner))) {
     edits.set(start, { end, text: scrubUrl(inner)[0] });
   }
 }
@@ -1954,11 +2570,24 @@ function maskUrlSpan(line, start, end, edits) {
 function trailingAuthority(text, allowLeading = true) {
   if (!text.includes('/') && !text.includes('\\')) return null;
   if (allowLeading) {
-    const compact = text.replace(/[\t\n\r]/g, '');
+    const compact = stripUrlCtl(text);
     const head = SCHEME_SEP.exec(compact)?.[0];
     if (head && !/[/?#]/.test(compact.slice(head.length))) {
       let start = 0;
-      for (let n = 0; n < head.length; start++) if (!'\t\n\r'.includes(text[start])) n++;
+      if (compact === text) {
+        start = head.length;
+      } else {
+        for (let n = 0; n < head.length && start < text.length; ) {
+          if (text[start] === '\\') {
+            if (text[start + 1] === '\\') { start += 2; n += 2; continue; }
+            if (text[start + 1] === 'c' && '\t\n\r'.includes(text[start + 2])) { start += 3; n += 3; continue; }
+            if (text[start + 1] === 'C' && text[start + 2] === '-' && '\t\n\r'.includes(text[start + 3])) { start += 4; n += 4; continue; }
+          }
+          if ('\t\n\r'.includes(text[start])) { start++; continue; }
+          start++;
+          n++;
+        }
+      }
       return { start, leading: true };
     }
   }
@@ -1972,17 +2601,19 @@ function trailingAuthority(text, allowLeading = true) {
 
 // Cache the last @ reachable from each span before the authority ends. Even a literal
 // with many false URL starts only scans its static text once per delimiter rule.
-function authorityTails(line, spans, stop) {
+function authorityTails(line, spans, embedded) {
   const tails = [];
   let tail;
   for (let i = spans.length - 1; i > 0; i--) {
     const [start, end] = spans[i];
-    const text = line.slice(start, end);
-    const boundary = text.search(stop);
+    const boundary = findAuthorityBoundary(line, start, end, embedded, false);
     if (boundary >= 0) tail = undefined;
     if (!tail) {
-      const at = (boundary < 0 ? text : text.slice(0, boundary)).lastIndexOf('@');
-      if (at >= 0) tail = { span: i, at: start + at };
+      const lim = boundary < 0 ? end : boundary;
+      if (lim > start) {
+        const at = line.lastIndexOf('@', lim - 1);
+        if (at >= start) tail = { span: i, at };
+      }
     }
     tails[i - 1] = tail;
   }
@@ -2004,8 +2635,8 @@ function maskLiteralUrls(line, token, edits, cuts) {
     const spanEnd = spans[i][1];
     const authority = i + 1 < spans.length && trailingAuthority(line.slice(start, spanEnd));
     const tail = authority && (authority.leading
-      ? (leadingTails ??= authorityTails(line, spans, /[/?#]/))[i]
-      : (embeddedTails ??= authorityTails(line, spans, /[ "'`<>/?#]/))[i]);
+      ? (leadingTails ??= authorityTails(line, spans, false))[i]
+      : (embeddedTails ??= authorityTails(line, spans, true))[i]);
     if (tail) {
       const { span: lastSpan, at } = tail;
       const userinfo = start + authority.start;
@@ -2035,10 +2666,173 @@ function maskLiteralUrls(line, token, edits, cuts) {
 
 const hideCodeText = (s) => hideText(s, { code: true });
 
+// Strictly O(N) fail-closed defense-in-depth pass run only when scanRuby hits a retry cap or
+// ends with an unclosed literal/interpolation, so secret assignments and URL credentials never leak.
+function fallbackQuiet(s) {
+  let out = '';
+  let last = 0;
+  const len = s.length;
+  for (let i = 0; i < len; ) {
+    const c = s[i];
+    const cc = s.charCodeAt(i);
+    let keyStart = -1;
+    let keyEnd = -1;
+    let afterKey = i;
+    let isQuotedKey = false;
+    if (isWordStart(cc) && (i === 0 || !isWordChar(s.charCodeAt(i - 1)))) {
+      let end = i + 1;
+      while (end < len && isWordChar(s.charCodeAt(end))) end++;
+      keyStart = i;
+      keyEnd = end;
+      afterKey = end;
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      const maxEnd = Math.min(len, i + 128);
+      while (j < maxEnd && s[j] !== c && s[j] !== ';' && s[j] !== '=' && s[j] !== '\n') {
+        if (s[j] === '\\') j = c === '"' ? scanRubyEscape(s, j, maxEnd) : Math.min(j + 2, maxEnd);
+        else j++;
+      }
+      if (j < maxEnd && s[j] === c) {
+        keyStart = i + 1;
+        keyEnd = j;
+        afterKey = j + 1;
+        isQuotedKey = true;
+      }
+    }
+    if (keyStart !== -1 && keyEnd - keyStart >= 3 && SECRET.test(s.slice(keyStart, keyEnd))) {
+      let p = afterKey;
+      if (s[p] === ']') {
+        p++;
+        const maxIdxEnd = Math.min(len, p + 256);
+        while (p < maxIdxEnd && s[p] === '[') {
+          let depth = 1;
+          let q = p + 1;
+          while (q < maxIdxEnd && depth > 0) {
+            if (s[q] === '\\') q += 2;
+            else if (s[q] === '[') { depth++; q++; }
+            else if (s[q] === ']') { depth--; q++; }
+            else q++;
+          }
+          if (depth !== 0) break;
+          p = q;
+        }
+      }
+      let opEnd = -1;
+      if (p === afterKey && s[p] === ':' && s[p + 1] !== ':') {
+        const prev = i > 0 ? s[i - 1] : '';
+        if (!isQuotedKey || prev === '' || ' \t{(,'.includes(prev)) opEnd = p + 1;
+      } else {
+        let q = p;
+        while (q < len && (s[q] === ' ' || s[q] === '\t')) q++;
+        if (s[q] === '=' && s[q + 1] === '>') opEnd = q + 2;
+        else if (s[q] === '=' && s[q + 1] !== '=' && s[q + 1] !== '~') opEnd = q + 1;
+        else if (s[q] === '+' && s[q + 1] === '=') opEnd = q + 2;
+        else if ((s[q] === '|' || s[q] === '&') && s[q + 1] === s[q] && s[q + 2] === '=') opEnd = q + 3;
+      }
+      if (opEnd !== -1) {
+        let v = opEnd;
+        while (v < len && (s[v] === ' ' || s[v] === '\t')) v++;
+        const vc = s[v];
+        if (vc === '"' || vc === "'" || vc === '`') {
+          let ve = v + 1;
+          while (ve < len && s[ve] !== vc) {
+            if (s[ve] === '\\') ve = vc !== "'" ? scanRubyEscape(s, ve, len) : Math.min(ve + 2, len);
+            else ve++;
+          }
+          const valEnd = ve < len ? ve + 1 : len;
+          if (s.slice(v + 1, ve) !== HIDDEN) {
+            out += s.slice(last, v) + mask(vc);
+            last = valEnd;
+          }
+          i = valEnd;
+          continue;
+        }
+        if (vc === '%') {
+          const lit = percentLiteral(s, v);
+          if (lit) {
+            let ve = lit.start + 1;
+            let depth = 1;
+            while (ve < len && depth > 0) {
+              if (s[ve] === lit.close && (!lit.open || depth === 1)) { depth = 0; ve++; break; }
+              if (s[ve] === '\\' && lit.close !== '\\') ve = lit.interpolate ? scanRubyEscape(s, ve, len) : Math.min(ve + 2, len);
+              else if (lit.open && s[ve] === lit.open) { depth++; ve++; }
+              else if (lit.open && s[ve] === lit.close) { depth--; ve++; }
+              else ve++;
+            }
+            out += s.slice(last, v) + mask('"');
+            last = ve;
+            i = ve;
+            continue;
+          }
+        }
+      }
+    }
+    i = isQuotedKey ? i + 1 : Math.max(i + 1, afterKey);
+  }
+  const masked = last ? out + s.slice(last) : s;
+  if (!masked.includes('@')) return masked;
+  const scrubbed = scrubUrlsInText(masked);
+  if (!scrubbed.includes('@')) return scrubbed;
+  // Single-pass scan over quoted/percent spans for leading-authority URLs (including spaces in userinfo).
+  let urlOut = '';
+  let urlLast = 0;
+  for (let p = 0; p < scrubbed.length; ) {
+    const ch = scrubbed[p];
+    let bodyStart = -1;
+    let close = '';
+    let open;
+    let interp = false;
+    if (ch === '"' || ch === "'" || ch === '`') {
+      bodyStart = p + 1;
+      close = ch;
+      interp = ch !== "'";
+    } else if (ch === '%') {
+      const lit = percentLiteral(scrubbed, p);
+      if (lit) {
+        bodyStart = lit.start + 1;
+        open = lit.open;
+        close = lit.close;
+        interp = lit.interpolate;
+      }
+    }
+    if (bodyStart === -1) {
+      p++;
+      continue;
+    }
+    let q = bodyStart;
+    let depth = 1;
+    let sawAt = false;
+    while (q < scrubbed.length && depth > 0) {
+      const qc = scrubbed[q];
+      if (qc === close && (!open || depth === 1)) { depth = 0; break; }
+      if (qc === '\\' && close !== '\\') q = interp ? scanRubyEscape(scrubbed, q, scrubbed.length) : Math.min(q + 2, scrubbed.length);
+      else if (open && qc === open) { depth++; q++; }
+      else if (open && qc === close) { depth--; q++; }
+      else {
+        if (qc === '@') sawAt = true;
+        q++;
+      }
+    }
+    if (sawAt) {
+      const chunk = scrubbed.slice(bodyStart, q);
+      if (SCHEME_SEP.test(stripUrlCtl(chunk))) {
+        const rep = scrubUrl(chunk)[0];
+        if (rep !== chunk) {
+          urlOut += scrubbed.slice(urlLast, bodyStart) + rep;
+          urlLast = q;
+        }
+      }
+    }
+    p = q < scrubbed.length ? q + 1 : scrubbed.length;
+  }
+  return urlLast ? urlOut + scrubbed.slice(urlLast) : scrubbed;
+}
+
 // Match secret assignments in each Ruby expression, including interpolations, before generic redaction.
 function quiet(line, state) {
   const scopes = [];
-  scanRuby(line, scopes);
+  const diag = { degraded: false };
+  scanRuby(line, scopes, diag);
   const edits = new Map();
   const cuts = new Set();
   const hasUserinfo = line.includes('@');
@@ -2066,27 +2860,32 @@ function quiet(line, state) {
       }
     }
   }
-  if (!edits.size && !cuts.size) return hideCodeText(line);
-  let out = '';
-  let chunk = '';
-  let start = 0;
-  const points = cuts.size ? [...new Set([...edits.keys(), ...cuts])].sort((a, b) => a - b) : [...edits.keys()].sort((a, b) => a - b);
-  for (const i of points) {
-    if (i < start || i >= line.length) continue;
-    const edit = edits.get(i);
-    const cut = cuts.has(i);
-    chunk += line.slice(start, i);
-    start = i;
-    if (cut) {
-      out += hideCodeText(chunk);
-      chunk = '';
+  let res;
+  if (!edits.size && !cuts.size) {
+    res = hideCodeText(line);
+  } else {
+    let out = '';
+    let chunk = '';
+    let start = 0;
+    const points = cuts.size ? [...new Set([...edits.keys(), ...cuts])].sort((a, b) => a - b) : [...edits.keys()].sort((a, b) => a - b);
+    for (const i of points) {
+      if (i < start || i >= line.length) continue;
+      const edit = edits.get(i);
+      const cut = cuts.has(i);
+      chunk += line.slice(start, i);
+      start = i;
+      if (cut) {
+        out += hideCodeText(chunk);
+        chunk = '';
+      }
+      if (edit) {
+        chunk += edit.text;
+        start = edit.end;
+      }
     }
-    if (edit) {
-      chunk += edit.text;
-      start = edit.end;
-    }
+    res = out + hideCodeText(chunk + line.slice(start));
   }
-  return out + hideCodeText(chunk + line.slice(start));
+  return diag.degraded ? fallbackQuiet(res) : res;
 }
 const codeOf = (bare) => bare.slice(0, scanRuby(bare)).trimEnd();
 // Where a trailing do (with optional |args|) starts on an already comment-stripped, right-trimmed line, else null.
@@ -2105,7 +2904,7 @@ const BLOCK_WORD = /^(?:if|unless|case|while|until|begin|def|class|module|for)\b
 const doAt = (bare) => (bare.includes('do') ? doIn(codeOf(bare)) : null);
 const opens = (bare) => BLOCK_WORD.test(bare) || doAt(bare) !== null;
 
-const hideValue = (s) => (SCHEME_SEP.test(s.replace(/[\t\n\r]/g, '')) ? scrubUrl(s)[0] : hideText(s));
+const hideValue = (s) => (SCHEME_SEP.test(stripUrlCtl(s)) ? scrubUrl(s)[0] : hideText(s));
 const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideValue(v.text));
 
 // Scrub collection values before call() flattens them, while each scalar still has its own boundary.

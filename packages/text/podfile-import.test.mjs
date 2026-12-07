@@ -1619,3 +1619,178 @@ test('hasAuthorityAt and PATH_SUFFIX memoize and charge rescans in linear time u
     assert.equal(JSON.stringify(doc).includes('S3CRET'), false);
   }
 });
+
+test('nested innerStack speculations, drop confirmation ranges, and char-class scans stay linear in time and heap', () => {
+  // Finding 1: repeated and nested #{a /b} inside a double-quoted string with trailing /"
+  for (const n of [22, 30, 500, 5_000]) {
+    const repeated = `a = 1; b = 1; x = "${'#{a /b}'.repeat(n)}/"`;
+    const nested = `a = 1; b = 1; x = "${'#{a /'.repeat(n)}${'b}'.repeat(n)}/"`;
+    for (const payload of [repeated, nested]) {
+      const { doc } = underBudget(100, () => fromPodfile(payload, { budget: 2_000_000 }));
+      assert.ok(validate(doc).ok);
+    }
+  }
+  // Finding 2: O(1) confirmed-range descriptors avoid O(N^2) time and >2 GB heap blowup
+  const n2 = 12_000;
+  const f2Cases = [
+    `foo /"a"/ ; ${'"#{a; '.repeat(n2)}${'b /x/; '.repeat(n2)}${'}"'.repeat(n2)} ;`,
+    `foo /"a"/ ; %Q(${'(#{1}'.repeat(n2)}#{${'b /x/; '.repeat(n2)}}${')'.repeat(n2)}) ;`,
+  ];
+  for (const payload of f2Cases) {
+    const h0 = process.memoryUsage().heapUsed;
+    const { doc } = underBudget(150, () => fromPodfile(payload, { budget: 2_000_000 }));
+    const hDelta = process.memoryUsage().heapUsed - h0;
+    assert.ok(validate(doc).ok);
+    assert.ok(hDelta < 60 * 1024 * 1024, `heap grew ${(hDelta / 1048576).toFixed(1)} MB`);
+  }
+  // Finding 3: limit-bounded char-class scan stays linear on repeated open classes
+  for (const payload of [`${'a /[ '.repeat(40_000)}]`, `${'a /[ '.repeat(40_000)}] /'`]) {
+    const { doc } = underBudget(100, () => fromPodfile(payload, { budget: 2_000_000 }));
+    assert.ok(validate(doc).ok);
+  }
+});
+
+test('Ruby control/meta escapes, nested URL control escapes, and WHATWG special schemes stay aligned and hide secrets', () => {
+  // Finding 4: control/meta escapes in strings, char literals, percent literals, pod options, and hooks
+  const f4Lines = [
+    String.raw`x = "\c\"" ; API_TOKEN = "SECRET_F4A"`,
+    String.raw`x = "\c"" ; API_TOKEN = "SECRET_F4A2"`,
+    String.raw`x = "\C-\"" ; API_TOKEN = "SECRET_F4B"`,
+    String.raw`x = "\C-"" ; API_TOKEN = "SECRET_F4B2"`,
+    String.raw`x = "\M-\"" ; API_TOKEN = "SECRET_F4C"`,
+    String.raw`x = "\M-"" ; API_TOKEN = "SECRET_F4C2"`,
+    String.raw`x = "\c#{" ; API_TOKEN = "SECRET_F4D"`,
+    String.raw`x = "\M-#{" ; API_TOKEN = "SECRET_F4D2"`,
+    String.raw`x = ?\c" ; API_TOKEN = "SECRET_F4E"`,
+    String.raw`x = ?\M-" ; API_TOKEN = "SECRET_F4E2"`,
+    String.raw`x = ?\C-\M-" ; API_TOKEN = "SECRET_F4E3"`,
+    String.raw`x = %Q(\c() ; API_TOKEN = "SECRET_F4F"`,
+    String.raw`x = %Q(\M-() ; API_TOKEN = "SECRET_F4F2"`,
+    String.raw`pod "Foo", :note => "\M-\"", :api_key => "SECRET_F4G"`,
+    String.raw`pod "Foo", :note => "\M-"", :api_key => "SECRET_F4G2"`,
+  ];
+  for (const line of f4Lines) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('SECRET_F4'), false, line);
+  }
+  for (const body of [String.raw`x = "\M-""`, String.raw`x = "\c" ; end"`]) {
+    const hook = ['post_install do |i|', `  ${body}`, '  pod "EscapedPod"', 'end', 'pod "Outside"'].join('\n');
+    const { doc } = fromPodfile(hook);
+    assert.ok(validate(doc).ok, body);
+    const tables = doc.blocks.filter((b) => b.type === 'table');
+    assert.equal(tables.length, 1, body);
+    assert.deepEqual(tables[0].rows.map((row) => words(row[0])), ['`Outside`'], body);
+    assert.equal(doc.blocks.find((b) => b.type === 'code').value.includes('pod "EscapedPod"'), true, body);
+  }
+  // Finding 5: nested control escapes in ESC_WS_BODY and single-backslash WHATWG special schemes
+  const f5Lines = [
+    String.raw`puts "https:/\c\x49/bot:SECRET_F5A@example.invalid/specs"`,
+    String.raw`puts "https:/\C-\x49/bot:SECRET_F5B@example.invalid/specs"`,
+    String.raw`puts "https:/\c\111/bot:SECRET_F5C@example.invalid/specs"`,
+    `puts "https:/\\c\t/bot:SECRET_F5D@example.invalid/specs"`,
+    `puts "https:\\c\t/bot:SECRET_F5D2@example.invalid/specs"`,
+    String.raw`puts "https:\c-/bot:SECRET_F5D3@example.invalid/specs"`,
+    String.raw`source "ftp:\\bot:SECRET_F5E1@example.invalid/specs"`,
+    String.raw`puts 'ftp:\bot:SECRET_F5E2@example.invalid/specs'`,
+    String.raw`puts 'ws:\bot:SECRET_F5E3@example.invalid/specs'`,
+    String.raw`puts 'wss:\bot:SECRET_F5E4@example.invalid/specs'`,
+    String.raw`puts 'see wss:\bot:SECRET_F5E5@example.invalid/specs'`,
+    String.raw`puts 'FTP:\bot:SECRET_F5E6@example.invalid/specs'`,
+  ];
+  for (const line of f5Lines) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('SECRET_F5'), false, line);
+    assert.equal(JSON.stringify(doc).includes('"type":"link"'), false, line);
+  }
+  // Nested control escapes stay linear (no ReDoS)
+  for (const payload of [
+    `puts "https://${'\\c\\x49'.repeat(15_000)}@"`,
+    `puts "https://${'\\C-\\x49'.repeat(15_000)}@"`,
+    `puts "see https://${'\\M-"'.repeat(15_000)}@"`,
+  ]) {
+    underBudget(100, () => fromPodfile(payload, { budget: 2_000_000 }));
+  }
+});
+
+test('memo soundness preserves noQuote, fail-closed isolation, inAuthority, root commits, and command regex boundaries', () => {
+  const pad = 'x'.repeat(40);
+  const cases = [
+    // Finding 6: frame.noQuote included in memo context and replayed accurately
+    `a = 1; a /"/ ; %%" ; b /"/ ; %[c]"d" ; API_TOKEN = "SECRET_F6"`,
+    // Finding 7A: specStack>=2 and post-sp1-rollback fail-closed results never poison clean literalDrop
+    `a = 1; f(a /"b", %q(c/), (bar /'/ ; %Q(#{1}${pad}#{grep /}[)]/}))) ; API_TOKEN = 'SECRET_F7A'`,
+    `a = 1; f("#{a /"a"}!" + "1 /, 0" + (bar /'/ ; " }" + "#{p /"x"/}" + "#{q /"y"/}" + %Q(#{1}${pad}#{grep /}[)]/}))) ; API_TOKEN = 'SECRET_F7A2'`,
+    // Finding 7B: litKey includes frame.inAuthority
+    `a = 1; x = "https://bot:#{a /"a"}!" ; d = "1 /, 0; "; bar /'/ ; y = "}#{1}${pad}#{grep /}@"/}" ; API_TOKEN = 'SECRET_F7B'`,
+    // Finding 8: root commit handles trailing comment quotes and regexes containing #
+    `g /'/ ; API_TOKEN = "SECRET_F8A" # don't`,
+    `g /"#/ ; API_TOKEN = 'SECRET_F8B' # ok`,
+    // Finding 9: command regex containing } followed by quote or semicolon speculates cleanly
+    `x = "#{c /a}"b/}" ; API_TOKEN = 'SECRET_F9' # "`,
+    `x = "#{c /a}"; b/}" ; API_TOKEN = 'SECRET_F9B' # "`,
+    // Finding 10: scanAuthInterp command regexes, escapes, backslash percent literals, globals, and escaped quotes in hasAuthorityAt/authorityTails
+    `puts "https://bot:#{foo /}/}SECRET_F10A@example.invalid/"`,
+    String.raw`puts "https://bot:#{"\M-""}SECRET_F10B@example.invalid/"`,
+    String.raw`a = 1; b = 1; puts "see https://bot:#{a /b}\"SECRET_F10C@example.invalid/ ; }"`,
+    String.raw`a = 1; b = 1; puts "see https://bot:#{a /b}\M-\"SECRET_F10C2@example.invalid/ ; }"`,
+    String.raw`a = 1; b = 1; puts "see https://bot:#{a /b}\M-"SECRET_F10C3@example.invalid/ ; }"`,
+    String.raw`puts "see https://bot:\M-"SECRET_F10C4@example.invalid/"`,
+    String.raw`puts "https://bot:#{%q\}\}SECRET_F10D@example.invalid/"`,
+    `puts "https://bot:#{$" ; 1}SECRET_F10E@example.invalid/"`,
+    // Finding 11: afterBrace follower allowlist rejects binary/ternary/keyword operators with identifier RHS
+    `a = 1; b = 1; x = "#{a /b}/ == x" ; API_TOKEN = "S3CRET_EQ"`,
+    `a = 1; b = 1; x = "#{a /b}/ != x" ; API_TOKEN = "S3CRET_NE"`,
+    `a = 1; b = 1; x = "#{a /b}/ =~ x" ; API_TOKEN = "S3CRET_MATCH"`,
+    `a = 1; b = 1; x = "#{a /b}/ !~ x" ; API_TOKEN = "S3CRET_NMATCH"`,
+    `a = 1; b = 1; x = "#{a /b}/ && x" ; API_TOKEN = "S3CRET_AND"`,
+    `a = 1; b = 1; x = "#{a /b}/ || x" ; API_TOKEN = "S3CRET_OR"`,
+    `a = 1; b = 1; x = "#{a /b}/ ? x : y" ; API_TOKEN = "S3CRET_TERN"`,
+    `a = 1; b = 1; x = "#{a /b}/ and x" ; API_TOKEN = "S3CRET_KW_AND"`,
+    `a = 1; b = 1; x = "#{a /b}/ if x" ; API_TOKEN = "S3CRET_KW_IF"`,
+  ];
+  for (const line of cases) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('SECRET_F'), false, line);
+    assert.equal(JSON.stringify(doc).includes('S3CRET_'), false, line);
+  }
+});
+
+test('Ruby punctuation globals, backslash-delimited percent literals, and degraded fallback quiet never leak secrets', () => {
+  // Finding 12: punctuation globals and backslash-delimited percent literals
+  const f12Lines = [
+    `x = $" ; API_TOKEN = "SECRET_F12A"`,
+    `x = $' ; API_TOKEN = "SECRET_F12B"`,
+    'x = $` ; API_TOKEN = "SECRET_F12C"',
+    `x = $$?"a":"b" ; API_TOKEN = "SECRET_F12D"`,
+    String.raw`x = %q\a\ ; API_TOKEN = "SECRET_F12E"`,
+    String.raw`x = %Q\a\ ; API_TOKEN = "SECRET_F12E2"`,
+    String.raw`x = %r\a\ ; API_TOKEN = "SECRET_F12E3"`,
+    `$API_TOKEN = "SECRET_F12G"`,
+  ];
+  for (const line of f12Lines) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('SECRET_F12'), false, line);
+  }
+  const hook = ['post_install do |i|', '  x = $"', '  if true', '  end', '  pod "EscapedGlobalPod"', 'end', 'pod "Outside"'].join('\n');
+  const { doc: hookDoc } = fromPodfile(hook);
+  assert.ok(validate(hookDoc).ok);
+  const tables = hookDoc.blocks.filter((b) => b.type === 'table');
+  assert.equal(tables.length, 1);
+  assert.deepEqual(tables[0].rows.map((row) => words(row[0])), ['`Outside`']);
+  assert.equal(hookDoc.blocks.find((b) => b.type === 'code').value.includes('pod "EscapedGlobalPod"'), true);
+
+  // Defense-in-depth fallbackQuiet on degraded/unclosed lines
+  const degradedCases = [
+    `x = "unclosed ; API_TOKEN = 'SECRET_DID1'`,
+    `x = "unclosed https://bot:SECRET_DID2@example.invalid/specs`,
+  ];
+  for (const line of degradedCases) {
+    const { doc } = fromPodfile(line);
+    assert.ok(validate(doc).ok, line);
+    assert.equal(JSON.stringify(doc).includes('SECRET_DID'), false, line);
+  }
+});
