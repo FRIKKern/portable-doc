@@ -144,10 +144,14 @@ function allMono(pieces, paraMono) {
   return seen;
 }
 
-// Whether a whitespace-only or empty paragraph carries monospace formatting (monospace runs, or empty with a monospace paragraph mark/style font).
+// Whether a whitespace-only or empty paragraph carries monospace formatting (monospace runs, including empty ones,
+// or an empty paragraph with a monospace paragraph mark/style font).
 function isBlankMono(pieces, pPr, paraMono) {
-  const nonEmpty = pieces.filter((p) => !p.ref && p.text);
+  const textRuns = pieces.filter((p) => !p.ref && p.text !== undefined);
+  const nonEmpty = textRuns.filter((p) => p.text);
   if (nonEmpty.length) return nonEmpty.every((p) => !p.inlineCode && (p.mono === true || (p.mono === undefined && paraMono)));
+  const styledRuns = textRuns.filter((p) => p.mono !== undefined || p.inlineCode);
+  if (styledRuns.length) return styledRuns.every((p) => !p.inlineCode && p.mono === true);
   const pFont = rFont(child(pPr, 'rPr'));
   return pFont ? MONO.test(pFont) : paraMono;
 }
@@ -203,6 +207,7 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
     const name = localName(n.name);
     if (name === 'r') {
       const own = { ...around, ...runMarks(child(n, 'rPr'), ctx.styles) };
+      if (n.children.every((c) => localName(c.name) === 'rPr')) out.pieces.push({ ...own, text: '' });
       for (const c of n.children) {
         const k = localName(c.name);
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;

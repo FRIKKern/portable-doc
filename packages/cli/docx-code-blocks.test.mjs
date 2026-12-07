@@ -381,3 +381,29 @@ test('older DOCX exports (without InlineCode character style) keep font-inferred
     { type: 'code', value: 'npm test' },
   ]);
 });
+
+test('an empty Consolas run preserves a blank line in a listing while unformatted or Calibri empty paragraphs split blocks', () => {
+  const emptyWithT = p(r('first', font('Consolas'))) + p(r('', font('Consolas'))) + p(r('second', font('Consolas')));
+  assert.deepEqual(readValid(word(emptyWithT)).doc.blocks, [{ type: 'code', value: 'first\n\nsecond' }]);
+
+  const emptyNoT =
+    p(r('first', font('Consolas'))) +
+    p(`<w:r><w:rPr>${font('Consolas')}</w:rPr></w:r>`) +
+    p(r('second', font('Consolas')));
+  assert.deepEqual(readValid(word(emptyNoT)).doc.blocks, [{ type: 'code', value: 'first\n\nsecond' }]);
+
+  const separated =
+    p(r('one', font('Consolas'))) +
+    p('') +
+    p(r('two', font('Consolas'))) +
+    p(r('')) +
+    p(r('three', font('Consolas'))) +
+    p(r('', font('Calibri'))) +
+    p(r('four', font('Consolas')));
+  assert.deepEqual(readValid(word(separated)).doc.blocks, [
+    { type: 'code', value: 'one' },
+    { type: 'code', value: 'two' },
+    { type: 'code', value: 'three' },
+    { type: 'code', value: 'four' },
+  ]);
+});
