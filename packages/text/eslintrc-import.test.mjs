@@ -169,7 +169,24 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.match(fromEslintrc('{"rules": {"semi": error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
     assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
 
-    // 2 MB whitespace padding after `{` in extensionless flow YAML (including path/scoped/plugin plain scalars) still emits eslintrc_refused quickly.
+    // Malformed JSONC, duplicate commas, and invalid double-quoted escapes must fail as JSON errors (exit 2), never eslintrc_refused.
+    for (const bad of [
+      '{"rules":{"semi":[2/*x*/,,]}}\n',
+      '{"rules":{"semi":[2//x\n,,]}}\n',
+      '{"extends": ./base,, "rules": {"semi": error}}\n',
+      '{"extends": ./base, "rules": {"semi": "bad\\q"}}\n',
+      '{"extends": ./base, "rules": {"semi": "\\u123"}}\n',
+      '{a: 1 b: 2}\n',
+    ]) {
+      fs.writeFileSync(flowRc, bad);
+      const badRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
+      assert.equal(badRes.status, 2, `${bad}: ${badRes.stdout} ${badRes.stderr}`);
+      const badOut = JSON.parse(badRes.stdout);
+      assert.equal(badOut.ok, false, bad);
+      assert.match(badOut.error?.message ?? '', /not JSON/, bad);
+    }
+
+    // 2 MB whitespace padding after `{` or `[` in extensionless flow YAML (including path/scoped/plugin plain scalars) still emits eslintrc_refused quickly.
     const pad = ' '.repeat(2_000_000);
     for (const padded of [
       `{${pad}rules: {semi: error}}\n`,
@@ -177,16 +194,18 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
       `{${pad}extends: [../base, @scope/pkg, plugin:foo/bar], rules: {semi: error}}\n`,
+      `[${pad}../base, @scope/pkg, plugin:foo/bar]\n`,
     ]) {
       const out = underBudget(1000, () => fromEslintrc(padded, undefined, { name: '.eslintrc' }));
       assert.ok(validate(out.doc).ok);
       assert.deepEqual(out.notices.map((n) => n.code), [REFUSED]);
       assert.match(short(out.doc.blocks[0]), /is YAML, so it was not read/);
     }
-    // Verify CLI exit 0 + eslintrc_refused on 2 MB whitespace-padded `.eslintrc` with `./base` for both unquoted and quoted keys.
+    // Verify CLI exit 0 + eslintrc_refused on 2 MB whitespace-padded `.eslintrc` flow mappings and standalone flow sequence.
     for (const padded of [
       `{${pad}extends: ./base, rules: {semi: error}}\n`,
       `{${pad}"extends": ./base, "rules": {"semi": error}}\n`,
+      `[${pad}../base, @scope/pkg, plugin:foo/bar]\n`,
     ]) {
       fs.writeFileSync(flowRc, padded);
       const cliRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });

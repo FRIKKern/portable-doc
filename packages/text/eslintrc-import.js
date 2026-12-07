@@ -9,6 +9,7 @@
 // work is drawn from the import's work meter (import-work.js); where it runs out the rest is left out, said in
 // a last paragraph and the budget notice. Nothing is fetched and no other file is read.
 
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { importMeta } from './import-meta.js';
 import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { stringOf } from './number-text.js';
@@ -60,112 +61,211 @@ const decodeKey = (raw) => {
     return '';
   }
 };
+const YAML_SIMPLE_ESCAPES = new Set(['0', 'a', 'b', 't', 'n', 'v', 'f', 'r', 'e', ' ', '"', '/', '\\', 'N', '_', 'L', 'P']);
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\r' || c === '\n';
-// Linear scan for a YAML flow mapping (e.g. `{rules: {semi: error}}` or `{"rules": {"semi": error}}`):
-// skips leading/inline/trailing `#` comments, matches balanced delimiters, and requires a YAML-only key, value, `#` comment, or single-quoted string.
-const isYamlFlowMapping = (src) => {
+const isHex = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+const readDoubleQuoted = (src, start) => {
+  let i = start + 1;
+  let yamlEsc = false;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"') return { next: i + 1, yamlEsc };
+    if (ch === '\r' || ch === '\n') return null;
+    if (ch === '\\') {
+      i++;
+      if (i >= src.length) return null;
+      const esc = src[i];
+      if (esc === '\r' || esc === '\n') {
+        yamlEsc = true;
+        i += esc === '\r' && src[i + 1] === '\n' ? 2 : 1;
+      } else if (YAML_SIMPLE_ESCAPES.has(esc)) {
+        if (!'"\\/bfnrt'.includes(esc)) yamlEsc = true;
+        i++;
+      } else if (esc === 'x' || esc === 'u' || esc === 'U') {
+        const len = esc === 'x' ? 2 : esc === 'u' ? 4 : 8;
+        if (esc !== 'u') yamlEsc = true;
+        if (i + len >= src.length) return null;
+        for (let k = 1; k <= len; k++) if (!isHex(src[i + k])) return null;
+        i += len + 1;
+      } else return null;
+      continue;
+    }
+    i++;
+  }
+  return null;
+};
+const readSingleQuoted = (src, start) => {
+  let i = start + 1;
+  while (i < src.length) {
+    if (src[i] === "'") {
+      if (src[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return -1;
+};
+const readPlainScalar = (src, start) => {
+  const first = src[start];
+  if ('{},[]:"\'#|>%`&*!?'.includes(first)) return null;
+  let i = start;
+  while (i < src.length && !isSpace(src[i]) && !'{},[]'.includes(src[i])) {
+    if (src[i] === '/' && (src[i + 1] === '*' || (src[i + 1] === '/' && (i === start || src[i - 1] !== ':')))) return null;
+    if (src[i] === ':' && (i + 1 >= src.length || isSpace(src[i + 1]) || '{},[]'.includes(src[i + 1]))) break;
+    if (src[i] === '#' && i > start && isSpace(src[i - 1])) break;
+    i++;
+  }
+  if (i === start) return null;
+  const token = src.slice(start, i);
+  const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
+  return { next: i, isJsonPrimitive };
+};
+// Strict, iterative, bounded-depth O(N) YAML 1.2 flow recognizer for root `{...}` mappings and `[...]` sequences:
+// enforces exact state transitions, validates double/single-quoted escapes, skips `#` comments, rejects malformed JSONC,
+// and requires at least one YAML-only construct (unquoted key/value, single-quoted string, YAML escape, or `#` comment).
+const isYamlFlow = (src) => {
   let sawComment = false;
-  const skipWsAndComments = (s, start) => {
+  const skipWsAndComments = (start) => {
     let i = start;
-    while (i < s.length) {
-      while (i < s.length && isSpace(s[i])) i++;
-      if (s[i] === '#') {
+    while (i < src.length) {
+      while (i < src.length && isSpace(src[i])) i++;
+      if (src[i] === '#' && (i === 0 || isSpace(src[i - 1]))) {
         sawComment = true;
-        while (i < s.length && s[i] !== '\r' && s[i] !== '\n') i++;
+        while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
       } else break;
     }
     return i;
   };
-  let i = skipWsAndComments(src, 0);
-  if (src[i] !== '{') return false;
-  const stack = [];
-  let prev = '';
+  let i = skipWsAndComments(0);
+  const open = src[i];
+  if (open !== '{' && open !== '[') return false;
+  const stack = [{ kind: open === '{' ? 'map' : 'seq', expect: open === '{' ? 'keyOrEnd' : 'itemOrEnd' }];
   let yamlFeature = sawComment;
-  while (i < src.length) {
+  i++;
+  while (stack.length > 0) {
+    i = skipWsAndComments(i);
+    if (i >= src.length) return false;
+    const frame = stack[stack.length - 1];
     const ch = src[i];
-    if (isSpace(ch)) {
-      i++;
-      continue;
-    }
-    if (ch === '#' && (i === 0 || isSpace(src[i - 1]))) {
-      yamlFeature = true;
-      while (i < src.length && src[i] !== '\r' && src[i] !== '\n') i++;
-      continue;
-    }
-    if (ch === '"') {
-      i++;
-      while (i < src.length && src[i] !== '"') {
-        if (src[i] === '\r' || src[i] === '\n') return false;
-        i += src[i] === '\\' ? 2 : 1;
-      }
-      if (src[i] !== '"') return false;
-      i++;
-      prev = 'val';
-      continue;
-    }
-    if (ch === "'") {
-      i++;
-      while (i < src.length) {
-        if (src[i] === "'") {
-          if (src[i + 1] === "'") {
-            i += 2;
-            continue;
-          }
-          break;
+    if (frame.kind === 'map') {
+      if (frame.expect === 'keyOrEnd') {
+        if (ch === '}') {
+          stack.pop();
+          i++;
+          continue;
         }
-        i++;
+        if (ch === '"') {
+          const dq = readDoubleQuoted(src, i);
+          if (!dq) return false;
+          if (dq.yamlEsc) yamlFeature = true;
+          i = dq.next;
+        } else if (ch === "'") {
+          const next = readSingleQuoted(src, i);
+          if (next === -1) return false;
+          yamlFeature = true;
+          i = next;
+        } else {
+          const ps = readPlainScalar(src, i);
+          if (!ps) return false;
+          yamlFeature = true;
+          i = ps.next;
+        }
+        frame.expect = 'colon';
+        continue;
       }
-      if (src[i] !== "'") return false;
-      i++;
-      yamlFeature = true;
-      prev = 'val';
+      if (frame.expect === 'colon') {
+        if (ch !== ':') return false;
+        i++;
+        frame.expect = 'val';
+        continue;
+      }
+      if (frame.expect === 'commaOrEnd') {
+        if (ch === '}') {
+          stack.pop();
+          i++;
+          continue;
+        }
+        if (ch === ',') {
+          i++;
+          frame.expect = 'keyOrEnd';
+          continue;
+        }
+        return false;
+      }
+      if (ch === '{' || ch === '[') {
+        if (stack.length >= MAX_VALUE_DEPTH) return false;
+        frame.expect = 'commaOrEnd';
+        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd' });
+        i++;
+        continue;
+      }
+      if (ch === '"') {
+        const dq = readDoubleQuoted(src, i);
+        if (!dq) return false;
+        if (dq.yamlEsc) yamlFeature = true;
+        i = dq.next;
+      } else if (ch === "'") {
+        const next = readSingleQuoted(src, i);
+        if (next === -1) return false;
+        yamlFeature = true;
+        i = next;
+      } else {
+        const ps = readPlainScalar(src, i);
+        if (!ps) return false;
+        if (!ps.isJsonPrimitive) yamlFeature = true;
+        i = ps.next;
+      }
+      frame.expect = 'commaOrEnd';
       continue;
     }
-    if (ch === '{' || ch === '[') {
-      stack.push(ch);
-      prev = ch;
+    if (frame.expect === 'itemOrEnd') {
+      if (ch === ']') {
+        stack.pop();
+        i++;
+        continue;
+      }
+      if (ch === '{' || ch === '[') {
+        if (stack.length >= MAX_VALUE_DEPTH) return false;
+        frame.expect = 'commaOrEnd';
+        stack.push({ kind: ch === '{' ? 'map' : 'seq', expect: ch === '{' ? 'keyOrEnd' : 'itemOrEnd' });
+        i++;
+        continue;
+      }
+      if (ch === '"') {
+        const dq = readDoubleQuoted(src, i);
+        if (!dq) return false;
+        if (dq.yamlEsc) yamlFeature = true;
+        i = dq.next;
+      } else if (ch === "'") {
+        const next = readSingleQuoted(src, i);
+        if (next === -1) return false;
+        yamlFeature = true;
+        i = next;
+      } else {
+        const ps = readPlainScalar(src, i);
+        if (!ps) return false;
+        if (!ps.isJsonPrimitive) yamlFeature = true;
+        i = ps.next;
+      }
+      frame.expect = 'commaOrEnd';
+      continue;
+    }
+    if (ch === ']') {
+      stack.pop();
       i++;
       continue;
     }
-    if (ch === '}' || ch === ']') {
-      const open = stack.pop();
-      if ((ch === '}' && open !== '{') || (ch === ']' && open !== '[')) return false;
-      prev = 'val';
+    if (ch === ',') {
       i++;
-      if (stack.length === 0) break;
+      frame.expect = 'itemOrEnd';
       continue;
     }
-    if (ch === ':' || ch === ',') {
-      prev = ch;
-      i++;
-      continue;
-    }
-    // Reject JSONC comment openers (`/*`, `//`) inside a failed parse: never valid YAML flow scalars.
-    if (ch === '/' && (src[i + 1] === '*' || src[i + 1] === '/')) return false;
-    // YAML flow plain scalar (number, boolean/null, unquoted key, or unquoted value like `./base`, `../base`, `@scope/pkg`, `plugin:foo/bar`).
-    const start = i;
-    while (i < src.length && !isSpace(src[i]) && !'{},[]'.includes(src[i])) {
-      if (src[i] === ':' && (i + 1 >= src.length || isSpace(src[i + 1]) || '{},[]'.includes(src[i + 1]))) break;
-      if (src[i] === '#' && i > start && isSpace(src[i - 1])) break;
-      i++;
-    }
-    if (i === start) return false;
-    const token = src.slice(start, i);
-    const isJsonPrimitive = token === 'true' || token === 'false' || token === 'null' || /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token);
-    if (!isJsonPrimitive) {
-      let j = i;
-      while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++;
-      const isKey = src[j] === ':';
-      const inArray = stack.at(-1) === '[';
-      const isVal = prev === ':' || (inArray && (prev === '[' || prev === ','));
-      if (!isKey && !isVal) return false;
-      yamlFeature = true;
-    }
-    prev = 'val';
+    return false;
   }
-  if (stack.length > 0) return false;
-  const end = skipWsAndComments(src, i);
-  return end === src.length && (yamlFeature || sawComment);
+  return skipWsAndComments(i) === src.length && (yamlFeature || sawComment);
 };
 
 /** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
@@ -215,7 +315,7 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   try {
     config = JSON.parse(plain);
   } catch {
-    if (!isJsonName && ((!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src)) || isYamlFlowMapping(src))) {
+    if (!isJsonName && ((!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src)) || isYamlFlow(src))) {
       return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
