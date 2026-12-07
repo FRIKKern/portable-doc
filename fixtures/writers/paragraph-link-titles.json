@@ -1,0 +1,46 @@
+{
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Setup guide and Field notes: read "
+        },
+        {
+          "type": "text",
+          "value": "the setup guide",
+          "marks": [
+            {
+              "type": "link",
+              "href": "https://example.com/setup",
+              "title": "Setup guide"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "value": " or "
+        },
+        {
+          "type": "link",
+          "href": "https://example.com/notes",
+          "title": "Field notes",
+          "children": [
+            {
+              "type": "text",
+              "value": "the field notes"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "value": "."
+        }
+      ]
+    }
+  ],
+  "markdown": "Setup guide and Field notes: read [the setup guide](https://example.com/setup) or [the field notes](https://example.com/notes).\n",
+  "text": "Setup guide and Field notes: read the setup guide (https://example.com/setup) or the field notes (https://example.com/notes).\n",
+  "html": "<p>Setup guide and Field notes: read <a href=\"https://example.com/setup\" title=\"Setup guide\">the setup guide</a> or <a href=\"https://example.com/notes\" title=\"Field notes\">the field notes</a>.</p>"
+}

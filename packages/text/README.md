@@ -1253,8 +1253,11 @@ Where it differs from Barkpark, on purpose:
   `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
-  over empty cells, with one notice `{ code: 'html_table_spans_spread', path,
-  line, lines }` (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
+  over empty cells, and one in the body is kept as the table's `spans`
+  (`{ row, col, rowspan, colspan }`, row 0 the first body row). One in the head
+  row, cut at the last row, or overlapping another is noticed once:
+  `{ code: 'html_table_spans_spread', path, line, lines }`
+  (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
   list, a block element in a cell, or words outside its cells is kept as its
   words, as before, with one notice
   `{ code: 'html_table_kept_as_text', path, line, lines, why }`
@@ -1387,8 +1390,8 @@ its white space; `<hr>` a divider; an `<img>` on its own an image (its alt,
 and a plain number width and height); a `<figure>` of one picture with its
 `<figcaption>` a figure. A `<table>` is a table block, read as
 [`fromMarkdown`](#from-markdown) reads a raw HTML table: its head row, cell
-marks and links, align, and spans spread with an `html_table_spans_spread`
-notice; one holding a list, a block or a nested table keeps its words, as
+marks and links, align, and body spans kept as its `spans` (others spread with
+an `html_table_spans_spread` notice); one holding a list, a block or a nested table keeps its words, as
 before, with an `html_table_kept_as_text` notice naming why. A `<details>`
 with a `<summary>` is an expandable (`open` kept), its body read as blocks. A
 rendered alert box is a callout: GitHub's `div.markdown-alert-note` (`tip`,
@@ -1940,7 +1943,7 @@ is stale or an importer emits a code not in it.
 | `fence_id_used` | a portabledoc fence with an id an earlier fence uses is kept as code | markdown |
 | `fence_place` | a portabledoc fence where no blocks may sit is kept as code or text | markdown |
 | `html_table_kept_as_text` | an HTML table that cannot be read keeps its words (`why`) | markdown, html |
-| `html_table_spans_spread` | colspan and rowspan cells are spread over empty cells | markdown, html |
+| `html_table_spans_spread` | colspan or rowspan cells that could not be kept as body spans are spread over empty cells | markdown, html |
 | `iframe_not_embedded` | an `<iframe>` is kept as before, not embedded (`host`) | markdown |
 | `shortcode_kept_as_text` | a Hugo shortcode with no doc form is kept as written | markdown |
 | `shortcode_options_dropped` | a Hugo shortcode is read without some of its arguments (`options`) | markdown |
