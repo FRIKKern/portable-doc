@@ -65,6 +65,7 @@
   {"name":"accessibility","order":8.75,"synopsis":"<file or folder...> [--min <score>] [--json]","summary":"score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most"},
   {"name":"tui-surface","order":8.76,"synopsis":"[file] [--json]","summary":"check reading order and terminal widths for the TUI surface"},
   {"name":"email-audit","order":8.77,"synopsis":"[file] [--json]","summary":"check a doc before adapting it to email"},
+  {"name":"web-audit","order":8.78,"synopsis":"[file] [--json]","summary":"check reading order, media and responsive fit for the Web surface"},
   {"name":"preflight","order":8.79,"synopsis":"[folder] [--json] [--skip area[,area]]","summary":"run the release checks a docs team needs before publishing and print pass or fail per area"},
   {"name":"check","order":8.8,"synopsis":"<file...>","summary":"run validate, lint, links --check and size budgets over docs with one exit code"},
   {"name":"approve","order":8.81,"synopsis":"<file> --by <name> [--note <text>] [--date <date>] [--status]","summary":"record who approved a doc's exact text, or list docs as approved, stale or unapproved"},

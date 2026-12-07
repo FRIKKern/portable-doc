@@ -99,6 +99,8 @@ const CASES = [
   ...read('email-audit').slice(1),
   ['email-audit', 'ok', [email]],
   ['email-audit', 'findings', [clean], /checkpoint needs changes/],
+  ...read('web-audit'),
+  ['web-audit', 'findings', [jump], /checkpoint needs changes/],
   ...read('inventory'),
   ...read('badge', ['--metric', 'docs']),
   ['accessibility', 'below --min', ['--min', '100', jump], /below --min/],

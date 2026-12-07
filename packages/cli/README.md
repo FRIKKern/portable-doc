@@ -18,7 +18,7 @@ A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
 `find`, `words`, `excerpt`, `get`, `set`, `apply`, `links`, `images`, `relink`, `replace`,
-`lint`, `tui-surface`, `email-audit`, `upgrade`, `ids`, `split` and `merge`.
+`lint`, `tui-surface`, `email-audit`, `web-audit`, `upgrade`, `ids`, `split` and `merge`.
 `diff` takes `-` for one side, and `preview` needs a real file.
 
 `check`, `lint`, `validate` and `format` take `--stdin-filename <path>` for an
@@ -110,6 +110,7 @@ published before `@portable-doc/cli`.
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
 | [`tui-surface [file] [--json]`](#tui-surface) | check reading order and terminal widths for the TUI surface |
 | [`email-audit [file] [--json]`](#email-audit) | check a doc before adapting it to email |
+| [`web-audit [file] [--json]`](#web-audit) | check reading order, media and responsive fit for the Web surface |
 | [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
@@ -4152,6 +4153,19 @@ when the checkpoint needs changes and 2 on usage or input errors. Run
 `validate` for schema checks.
 
 JavaScript callers can import `auditEmail` from `@portable-doc/cli/email-audit`.
+
+## Web audit
+
+`portable-doc web-audit guide.json` checks heading and landmark order, image alt
+text and dimensions, URL safety, and whether the body contains readable content.
+It estimates table and code overflow at 1280, 768 and 375px using fixed pixel
+budgets. Use `--json` for the Stage 1 checkpoint and Stage 2 layout hints.
+JSON pointers address the input directly (`/blocks/0` for an object, `/0`
+for a bare array). Pipe JSON through stdin or give one file. The command exits
+1 when the checkpoint needs changes and 2 on usage or input errors. Run
+`validate` for schema checks.
+
+JavaScript callers can import `auditWebSurface` from `@portable-doc/cli/web-audit`.
 
 ## Preflight
 
