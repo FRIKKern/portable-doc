@@ -97,7 +97,7 @@ test('the page lists a dropped file\'s notices, a click marks the line in a text
   const picked = JSON.parse(area().value.slice(area().selectionStart, area().selectionEnd));
   assert.equal(picked.type, 'code', 'the fence kept as code is block 3');
 
-  drop('page.html', '<p>Hi</p>\n<table><tr><td colspan="2">wide</td></tr><tr><td>a</td><td>b</td></tr></table>\n<img src="x" onerror="alert(1)">');
+  drop('page.html', '<p>Hi</p>\n<table><tr><th colspan="2">wide</th></tr><tr><td>a</td><td>b</td></tr></table>\n<img src="x" onerror="alert(1)">');
   await until(() => panel()?.querySelector('.pg-notices > li[data-code="html_table_spans_spread"]'), 'the HTML file\'s notice');
   panel().querySelector('.pg-jump').click();
   await until(() => panel().querySelector('.pg-source'), 'the source view');
