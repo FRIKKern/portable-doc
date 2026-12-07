@@ -1505,3 +1505,151 @@ test('P2-v9-3: bare URL containing ))) escapes in toXWiki so grouped list items 
   const normalOut = toXWiki(normalUrlDoc);
   assert.ok(normalOut.includes('https://example.com/wiki?a=1&b=2'), `expected normal bare URL unescaped: ${normalOut}`);
 });
+
+test('P2-v10-1: multiline ##...## inside blockquote crosses quoted block-opener lines while unquoted unclosed ## still stops at block openers', () => {
+  const quotedMacroOpener = '{{warning}}\n> ##A\n> {{warning}} literal##\n{{/warning}}';
+  const { doc: quotedDoc, notices: quotedNotices } = fromXWiki(quotedMacroOpener);
+  assert.equal(validate(quotedDoc).ok, true);
+  assert.deepEqual(quotedNotices, []);
+  assert.deepEqual(quotedDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [],
+      slots: { body: [{ type: 'blockquote', content: [{ type: 'code', value: 'A\n{{warning}} literal' }] }] },
+    },
+  ]);
+
+  const quotedBlankLine = '{{warning}}\n> ##A\n>\n> {{/warning}} literal##\n{{/warning}}';
+  const { doc: blankQuoteDoc, notices: blankQuoteNotices } = fromXWiki(quotedBlankLine);
+  assert.equal(validate(blankQuoteDoc).ok, true);
+  assert.deepEqual(blankQuoteNotices, []);
+  assert.deepEqual(blankQuoteDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [],
+      slots: { body: [{ type: 'blockquote', content: [{ type: 'code', value: 'A\n\n{{/warning}} literal' }] }] },
+    },
+  ]);
+
+  const unclosedTwoCallouts = '{{warning}}\n##unclosed {{/warning}}\n{{warning}}Inner ##code##\n{{/warning}}';
+  const { doc: twoDoc } = fromXWiki(unclosedTwoCallouts);
+  assert.equal(validate(twoDoc).ok, true);
+  assert.deepEqual(twoDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    { type: 'callout', tone: 'warning', content: [t('Inner '), { type: 'code', value: 'code' }] },
+  ]);
+});
+
+test('P2-v10-2: single-pass inMonoEnd keeps closed ##...## spans with closer+opener pairs intact without breaking unclosed ## containers', () => {
+  const multiSpanMacro = '{{warning}}\n##A {{/warning}} {{warning}}##\n##B {{warning}} {{/warning}} {{warning}}##\n{{/warning}}';
+  const { doc: macroDoc, notices: macroNotices } = fromXWiki(multiSpanMacro);
+  assert.equal(validate(macroDoc).ok, true);
+  assert.deepEqual(macroNotices, []);
+  assert.deepEqual(macroDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [
+        { type: 'code', value: 'A {{/warning}} {{warning}}' },
+        t('\n'),
+        { type: 'code', value: 'B {{warning}} {{/warning}} {{warning}}' },
+      ],
+    },
+  ]);
+
+  const multiSpanGroup = '* (((\n##A ))) (((##\n##B ((( ))) (((##\n)))\n* next';
+  const { doc: groupDoc } = fromXWiki(multiSpanGroup);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.deepEqual(groupDoc.blocks, [
+    {
+      type: 'list',
+      ordered: false,
+      items: [
+        [
+          { type: 'code', value: 'A ))) (((' },
+          t('\n'),
+          { type: 'code', value: 'B ((( ))) (((' },
+        ],
+        [t('next')],
+      ],
+    },
+  ]);
+
+  const unclosedInlineTail = '{{warning}}\n##unclosed {{/warning}} tail ##code##';
+  const { doc: tailDoc } = fromXWiki(unclosedInlineTail);
+  assert.equal(validate(tailDoc).ok, true);
+  assert.deepEqual(tailDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail '), { type: 'code', value: 'code' }),
+  ]);
+
+  const twoCalloutsAfterSplit = '{{warning}}\n##a {{/warning}} b##\n{{warning}}\nsecond\n{{/warning}}';
+  const { doc: splitDoc } = fromXWiki(twoCalloutsAfterSplit);
+  assert.equal(validate(splitDoc).ok, true);
+  assert.deepEqual(splitDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##a')] },
+    p(t('b##')),
+    { type: 'callout', tone: 'warning', content: [t('second')] },
+  ]);
+
+  const unclosedFollowedByMacro = '{{warning}}\n##unclosed {{/warning}}\n{{warning}}Inner ##code##\n{{/warning}}';
+  const { doc: followDoc } = fromXWiki(unclosedFollowedByMacro);
+  assert.equal(validate(followDoc).ok, true);
+  assert.deepEqual(followDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    { type: 'callout', tone: 'warning', content: [t('Inner '), { type: 'code', value: 'code' }] },
+  ]);
+});
+
+test('P2-v10-3: verbatim lookahead in scanStructure scales linearly via single O(N) verbMap', () => {
+  for (const n of [2000, 4000, 8000]) {
+    const input = `{{warning}}\n${'##A {{{##\n'.repeat(n)}${'}}}'.repeat(n)}\n{{/warning}}`;
+    const { doc, notices } = underBudget(80, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, `n=${n}`);
+    assert.deepEqual(notices, [], `n=${n}`);
+    assert.equal(doc.blocks.length, 1, `n=${n}`);
+    assert.equal(doc.blocks[0].type, 'callout', `n=${n}`);
+  }
+
+  // Literal {{{ inside a closed ##...## span whose matching }}} lies past {{/warning}} must not skip the closer.
+  const verbPastCloser = '{{warning}}\n##A {{{##\n{{/warning}}\n}}}';
+  const { doc: pastDoc, notices: pastNotices } = fromXWiki(verbPastCloser);
+  assert.equal(validate(pastDoc).ok, true);
+  assert.deepEqual(pastNotices, []);
+  assert.deepEqual(pastDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'A {{{' }] },
+    p(t('}}}')),
+  ]);
+});
+
+test('P2-v10-4: URL_RUN matches importer WEB across ~ and \\ while escaping hazard URLs cleanly', () => {
+  const headingHazard = {
+    blocks: [{ type: 'heading', level: 2, content: [t('https://example.com/~name/a)))b.')] }],
+  };
+  const headingXWiki = toXWiki(headingHazard);
+  const { doc: headingRoundTrip } = fromXWiki(headingXWiki);
+  assert.equal(validate(headingRoundTrip).ok, true);
+  assert.deepEqual(headingRoundTrip.blocks, headingHazard.blocks, `heading hazard failed via ${JSON.stringify(headingXWiki)}`);
+
+  const headingQuery = {
+    blocks: [{ type: 'heading', level: 2, content: [t('https://example.com/~name?a=1')] }],
+  };
+  const queryXWiki = toXWiki(headingQuery);
+  const { doc: queryRoundTrip } = fromXWiki(queryXWiki);
+  assert.equal(validate(queryRoundTrip).ok, true);
+  assert.deepEqual(queryRoundTrip.blocks, headingQuery.blocks, `heading query failed via ${JSON.stringify(queryXWiki)}`);
+
+  const backslashUrls = {
+    blocks: [p(t('See https://example.com/a\\b and https://example.com/a\\\\b here'))],
+  };
+  const bsXWiki = toXWiki(backslashUrls);
+  const { doc: bsRoundTrip } = fromXWiki(bsXWiki);
+  assert.equal(validate(bsRoundTrip).ok, true);
+  assert.deepEqual(bsRoundTrip.blocks, backslashUrls.blocks, `backslash URL failed via ${JSON.stringify(bsXWiki)}`);
+
+  const normalTilde = { blocks: [p(t('Visit https://example.com/~name today'))] };
+  const normalTildeOut = toXWiki(normalTilde);
+  assert.equal(normalTildeOut, 'Visit https://example.com/~name today\n');
+});

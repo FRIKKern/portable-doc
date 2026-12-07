@@ -679,57 +679,43 @@ export function fromXWiki(xwiki, limits) {
           }
         }
       }
-      let verbCacheLine = Infinity;
-      let verbCacheCol = Infinity;
-      const verbCache = new Map();
-      const inVerbCache = (lineIdx, colIdx) => lineIdx > verbCacheLine || (lineIdx === verbCacheLine && colIdx >= verbCacheCol);
+      let verbMap = null;
       const matchVerbatimFrom = (startLine, startCol) => {
-        if (inVerbCache(startLine, startCol)) return verbCache.get(`${startLine}:${startCol}`) ?? null;
-        const st = [{ line: startLine, pos: startCol }];
-        let local = null;
-        let lj = startLine;
-        let li = startCol + 3;
-        while (lj < lines.length) {
-          const lrow = lines[lj];
-          if (li >= lrow.length) {
-            lj++;
-            li = 0;
-            continue;
-          }
-          const c = lrow.charCodeAt(li);
-          if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
-            st.push({ line: lj, pos: li });
-            li += 3;
-          } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
-            const open = st.pop();
-            if (st.length === 0) return { line: lj, pos: li };
-            if (!local) local = [];
-            local.push([open, { line: lj, pos: li }]);
-            li += 3;
-          } else {
-            li++;
+        if (!verbMap) {
+          verbMap = new Map();
+          const st = [];
+          for (let lj = 0; lj < lines.length && !meter.over; lj++) {
+            const lrow = lines[lj];
+            if (!meter.spend(lrow.length + 1)) break;
+            for (let li = 0; li < lrow.length; ) {
+              const c = lrow.charCodeAt(li);
+              if (c === 126 && st.length === 0) li = skipEscape(lrow, li);
+              else if (c === 123 && lrow.charCodeAt(li + 1) === 123 && lrow.charCodeAt(li + 2) === 123) {
+                st.push({ line: lj, pos: li });
+                li += 3;
+              } else if (c === 125 && lrow.charCodeAt(li + 1) === 125 && lrow.charCodeAt(li + 2) === 125) {
+                if (st.length) {
+                  const open = st.pop();
+                  verbMap.set(`${open.line}:${open.pos}`, { line: lj, pos: li });
+                }
+                li += 3;
+              } else li++;
+            }
           }
         }
-        verbCacheLine = startLine;
-        verbCacheCol = startCol;
-        if (local) {
-          for (const [open, close] of local) verbCache.set(`${open.line}:${open.pos}`, close);
-        }
-        return null;
+        return verbMap.get(`${startLine}:${startCol}`) ?? null;
       };
       // Pre-pass: index real non-verbatim, non-escaped, non-raw macro and group tokens in document order
       // and compute suffix unmatched closer counts (`availFromHere`) for any position after a closed span.
-      // Closed ##...## spans that contain no closer for a currently open container are skipped so literal
-      // openers inside code spans never enter macroTokens/groupTokens or cancel a real closer.
+      // Inside a closed ##...## span (`inMonoEnd`), closers are recorded only in `allMacroCloses`/`allGroupCloses`
+      // while neither openers nor closers enter `macroTokens`/`groupTokens`.
       let pj = 0;
       let pi = 0;
       let prow = lines[0] ?? '';
       let preMacroCache = null;
       let preLinkCache = null;
       const preRawCursor = new Map();
-      const preMacroDepth = new Map();
       const preGroupLines = [];
-      let preGroupDepth = 0;
       let preLineInfo = null;
       let preLineOpenMacros = 0;
       let preLineMacros = null;
@@ -738,10 +724,7 @@ export function fromXWiki(xwiki, limits) {
       let preMonoPosCol = -1;
       let preMonoLimitLine = -1;
       let preMonoQuoteMode = null;
-      let preMonoCloseLine = -1;
-      let preMonoCloseCol = -1;
-      let preSpanLinkLine = -1;
-      let preSpanLinkCache = null;
+      let inMonoEnd = null;
       const getPreLineInfo = () => {
         if (!preLineInfo) preLineInfo = computeLineInfo(prow);
         return preLineInfo;
@@ -767,14 +750,7 @@ export function fromXWiki(xwiki, limits) {
           const rRow = lines[r];
           if (r > startLine) {
             if (!meter.spend(1)) break;
-            if (inQuote && !QUOTE.test(rRow)) {
-              preMonoPosLine = -1;
-              preMonoPosCol = -1;
-              preMonoLimitLine = r;
-              return null;
-            }
-            const inner = inQuote ? rRow.replace(QUOTE, '') : rRow;
-            if (isMonoBoundary(inner)) {
+            if (inQuote ? !QUOTE.test(rRow) : isMonoBoundary(rRow)) {
               preMonoPosLine = -1;
               preMonoPosCol = -1;
               preMonoLimitLine = r;
@@ -796,80 +772,6 @@ export function fromXWiki(xwiki, limits) {
         preMonoLimitLine = lines.length;
         return null;
       };
-      const preHasActiveCloser = (startLine, startCol, endLine, endCol) => {
-        if (preMacroDepth.size === 0 && preGroupDepth === 0) return false;
-        if (!meter.spend(1)) return false;
-        let sj = startLine;
-        let si = startCol;
-        let srow = lines[sj] ?? '';
-        while (sj < endLine || (sj === endLine && si < endCol)) {
-          const lim = sj === endLine ? endCol : srow.length;
-          if (si >= lim) {
-            if (sj >= endLine) break;
-            sj++;
-            si = 0;
-            srow = lines[sj] ?? '';
-            if (!meter.spend(srow.length + 1)) return false;
-            continue;
-          }
-          const c = srow.charCodeAt(si);
-          if (c === 126) {
-            si = skipEscape(srow, si);
-            continue;
-          }
-          if (c === 123 && srow.charCodeAt(si + 1) === 123) {
-            if (srow.charCodeAt(si + 2) === 123) {
-              const end = matchVerbatimFrom(sj, si);
-              if (end) {
-                if (end.line !== sj) {
-                  sj = end.line;
-                  srow = lines[sj] ?? '';
-                }
-                si = end.pos + 3;
-                continue;
-              }
-              si += 3;
-              continue;
-            }
-            if (preMacroDepth.size > 0 && srow.charCodeAt(si + 2) === 47) {
-              TAG_HEAD.lastIndex = si + 2;
-              const hm = TAG_HEAD.exec(srow);
-              if (hm) {
-                const lower = hm[2].toLowerCase();
-                let p = TAG_HEAD.lastIndex;
-                while (p < srow.length && (srow.charCodeAt(p) === 32 || srow.charCodeAt(p) === 9)) p++;
-                if (srow.charCodeAt(p) === 125 && srow.charCodeAt(p + 1) === 125) {
-                  if (!RAW_MACROS.has(lower) && (preMacroDepth.get(lower) ?? 0) > 0) return true;
-                  si = p + 2;
-                  continue;
-                }
-              }
-            }
-            si += 2;
-            continue;
-          }
-          if (c === 91 && srow.charCodeAt(si + 1) === 91) {
-            if (preSpanLinkLine !== sj) {
-              preSpanLinkLine = sj;
-              preSpanLinkCache = newLinkCache();
-            }
-            const span = scanLinkSpan(srow, si + 2, preSpanLinkCache);
-            if (span) {
-              si = span.end + 2;
-              continue;
-            }
-            si += 2;
-            continue;
-          }
-          if (c === 41 && srow.charCodeAt(si + 1) === 41 && srow.charCodeAt(si + 2) === 41) {
-            if (preGroupDepth > 0) return true;
-            si += 3;
-            continue;
-          }
-          si++;
-        }
-        return false;
-      };
       const preJumpTo = (lineIdx, colIdx) => {
         if (lineIdx !== pj) {
           pj = lineIdx;
@@ -889,6 +791,16 @@ export function fromXWiki(xwiki, limits) {
           preJumpTo(pj + 1, 0);
           continue;
         }
+        if (inMonoEnd) {
+          if (pj === inMonoEnd.line && pi === inMonoEnd.pos) {
+            inMonoEnd = null;
+            pi += 2;
+            continue;
+          }
+          if (pj > inMonoEnd.line || (pj === inMonoEnd.line && pi > inMonoEnd.pos)) {
+            inMonoEnd = null;
+          }
+        }
         const ch = prow.charCodeAt(pi);
         if (ch === 126) {
           pi = skipEscape(prow, pi);
@@ -898,6 +810,11 @@ export function fromXWiki(xwiki, limits) {
           if (prow.charCodeAt(pi + 2) === 123) {
             const end = matchVerbatimFrom(pj, pi);
             if (end) {
+              if (inMonoEnd && (end.line > inMonoEnd.line || (end.line === inMonoEnd.line && end.pos + 3 > inMonoEnd.pos))) {
+                preJumpTo(inMonoEnd.line, inMonoEnd.pos + 2);
+                inMonoEnd = null;
+                continue;
+              }
               preJumpTo(end.line, end.pos + 3);
               continue;
             }
@@ -916,12 +833,9 @@ export function fromXWiki(xwiki, limits) {
               if (prow.charCodeAt(p) === 125 && prow.charCodeAt(p + 1) === 125) {
                 if (!RAW_MACROS.has(lower)) {
                   allMacroCloses.push({ line: pj, pos: pi, lower });
-                  const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
-                  toks.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
-                  const d = preMacroDepth.get(lower) ?? 0;
-                  if (d > 0) {
-                    if (d === 1) preMacroDepth.delete(lower);
-                    else preMacroDepth.set(lower, d - 1);
+                  if (!inMonoEnd) {
+                    const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
+                    toks.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
                     const ld = preLineMacros?.get(lower) ?? 0;
                     if (ld > 0) {
                       if (ld === 1) preLineMacros.delete(lower);
@@ -933,7 +847,7 @@ export function fromXWiki(xwiki, limits) {
                 pi = p + 2;
                 continue;
               }
-            } else {
+            } else if (!inMonoEnd) {
               if (!preMacroCache) preMacroCache = newMacroCache();
               const end = scanMacroEnd(prow, afterName, preMacroCache);
               if (end !== -1) {
@@ -952,7 +866,6 @@ export function fromXWiki(xwiki, limits) {
                 } else if (!selfClosing) {
                   const toks = macroTokens.get(lower) ?? macroTokens.set(lower, []).get(lower);
                   toks.push({ line: pj, pos: pi, isClose: false, availFromHere: 0 });
-                  preMacroDepth.set(lower, (preMacroDepth.get(lower) ?? 0) + 1);
                   preLineOpenMacros++;
                   if (!preLineMacros) preLineMacros = new Map();
                   preLineMacros.set(lower, (preLineMacros.get(lower) ?? 0) + 1);
@@ -969,6 +882,11 @@ export function fromXWiki(xwiki, limits) {
           if (!preLinkCache) preLinkCache = newLinkCache();
           const span = scanLinkSpan(prow, pi + 2, preLinkCache);
           if (span) {
+            if (inMonoEnd && pj === inMonoEnd.line && span.end + 2 > inMonoEnd.pos) {
+              pi = inMonoEnd.pos + 2;
+              inMonoEnd = null;
+              continue;
+            }
             pi = span.end + 2;
             continue;
           }
@@ -976,51 +894,36 @@ export function fromXWiki(xwiki, limits) {
           continue;
         }
         if (ch === 35 && prow.charCodeAt(pi + 1) === 35) {
-          if (preMonoCloseLine !== -1) {
-            if (pj === preMonoCloseLine && pi === preMonoCloseCol) {
-              preMonoCloseLine = -1;
-              preMonoCloseCol = -1;
-              pi += 2;
-              continue;
+          if (!inMonoEnd) {
+            const info = getPreLineInfo();
+            const singleLine = info.isHeadingOrRow
+              || (info.isItem && preGroupLines.at(-1) !== pj)
+              || (info.isBlockMacro && preLineOpenMacros === 0);
+            const mEnd = preFindMonoClose(pj, pi + 2, singleLine, info.inQuote);
+            if (mEnd) {
+              if (mEnd.line === pj && mEnd.pos === pi + 2) {
+                pi++;
+                continue;
+              }
+              inMonoEnd = mEnd;
             }
-            if (pj > preMonoCloseLine || (pj === preMonoCloseLine && pi > preMonoCloseCol)) {
-              preMonoCloseLine = -1;
-              preMonoCloseCol = -1;
-            }
-          }
-          const info = getPreLineInfo();
-          const singleLine = info.isHeadingOrRow
-            || (info.isItem && preGroupLines.at(-1) !== pj)
-            || (info.isBlockMacro && preLineOpenMacros === 0);
-          const mEnd = preFindMonoClose(pj, pi + 2, singleLine, info.inQuote);
-          if (mEnd) {
-            if (mEnd.line === pj && mEnd.pos === pi + 2) {
-              pi++;
-              continue;
-            }
-            if (!preHasActiveCloser(pj, pi + 2, mEnd.line, mEnd.pos)) {
-              preJumpTo(mEnd.line, mEnd.pos + 2);
-              continue;
-            }
-            preMonoCloseLine = mEnd.line;
-            preMonoCloseCol = mEnd.pos;
           }
           pi += 2;
           continue;
         }
         if (ch === 40 && prow.charCodeAt(pi + 1) === 40 && prow.charCodeAt(pi + 2) === 40) {
-          groupTokens.push({ line: pj, pos: pi, isClose: false, availFromHere: 0 });
-          preGroupLines.push(pj);
-          preGroupDepth++;
+          if (!inMonoEnd) {
+            groupTokens.push({ line: pj, pos: pi, isClose: false, availFromHere: 0 });
+            preGroupLines.push(pj);
+          }
           pi += 3;
           continue;
         }
         if (ch === 41 && prow.charCodeAt(pi + 1) === 41 && prow.charCodeAt(pi + 2) === 41) {
           allGroupCloses.push({ line: pj, pos: pi });
-          groupTokens.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
-          if (preGroupDepth > 0) {
-            preGroupLines.pop();
-            preGroupDepth--;
+          if (!inMonoEnd) {
+            groupTokens.push({ line: pj, pos: pi, isClose: true, availFromHere: 0 });
+            if (preGroupLines.length > 0) preGroupLines.pop();
           }
           pi += 3;
           continue;
@@ -1134,15 +1037,7 @@ export function fromXWiki(xwiki, limits) {
           const rRow = lines[r];
           if (r > startLine) {
             if (!meter.spend(1)) break;
-            if (inQuote && !QUOTE.test(rRow)) {
-              monoPosLine = -1;
-              monoPosCol = -1;
-              monoLimitLine = r;
-              monoLimitCol = 0;
-              return null;
-            }
-            const inner = inQuote ? rRow.replace(QUOTE, '') : rRow;
-            if (isMonoBoundary(inner)) {
+            if (inQuote ? !QUOTE.test(rRow) : isMonoBoundary(rRow)) {
               monoPosLine = -1;
               monoPosCol = -1;
               monoLimitLine = r;

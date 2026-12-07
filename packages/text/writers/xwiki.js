@@ -20,8 +20,8 @@ const norm = (s) => str(s).replace(/\r\n?/g, '\n');
 const MARKUP = /[~[\]{}|\\<>]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
 const MARKUP_HEADING = /[~[\]{}|\\<>=]|([*/_#^,-])\1+|\({3,}|\){3,}|\((?=%)|%(?=\))/g;
 // A web address in text stays as written, so XWiki links it; it ends where XWiki's would.
-const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|\\~]+/gu;
-const URL_HAZARD = /\({3,}|\){3,}|\(%|%\)|([*/_#^,-])\1+/;
+const URL_RUN = /(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'[\]{}|]+/gu;
+const URL_HAZARD = /\\|\({3,}|\){3,}|\(%|%\)|([*/_#^,-])\1+/;
 const tilde = (run) => run.replace(/[^]/g, '~$&');
 /** Text as XWiki shows it as written: the one escape every word of the doc outside code goes through. */
 const esc = (s, inHeading = false) => {
