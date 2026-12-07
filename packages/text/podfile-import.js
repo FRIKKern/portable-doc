@@ -44,7 +44,7 @@ const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and',
 const SCHEME_SEP = /^([\x00-\x20]*)(?:(https?:)([/\\]+)|((?:[a-z][a-z0-9+.-]{0,30}:)?[/\\]{2,}))/i;
 const TEXT_SCHEME = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:[\t\n\r]*[/\\][/\\\t\n\r]*|[a-z][a-z0-9+.-]{0,30}:\/[\t\n\r]*\/[/\t\n\r]*)/i;
 // Start a relative URL at a text or Ruby delimiter, never at the inner slashes of a path.
-const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
+const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\w\s]))[/\\][\t\n\r]*[/\\][/\\\t\n\r]*/;
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
 const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
 const URL_SEPARATORS = /[/\\][\t\n\r]*[/\\]/;
@@ -114,14 +114,14 @@ function scanRuby(s, scopes) {
     stack.push(literal);
   };
   const retryAsDivision = (until) => {
-    // Treat an unterminated regex as division. Suppress speculation across the part already scanned
-    // so each portion of the line is retried at most once.
-    const { start, level, scopesLength } = regex;
+    // Only command slashes need speculation. Retry each consumed span once, still allowing literal regexes.
+    const { start, level, depth, scopesLength, tokensLength } = regex;
     stack.length = level;
     const parent = stack.at(-1);
+    parent.depth = depth;
     if (scopes) {
       scopes.length = scopesLength;
-      parent.tokens.pop();
+      parent.tokens.length = tokensLength;
       parent.tokens.push({ kind: '/', start, end: start + 1 });
     }
     i = start + 1;
@@ -153,20 +153,31 @@ function scanRuby(s, scopes) {
       i++;
       if (frame.flags) while (i < s.length && /[a-z]/i.test(s[i])) i++;
       if (frame.token) frame.token.end = i;
-      if (regex?.level === stack.length) regex = null;
-    } else if (frame.afterBrace && !frame.inClass && c === frame.stringClose && regex?.level === stack.length - 1) {
+      if (frame.expression && stack.at(-1).token) stack.at(-1).token.bodyStart = i;
+      // A slash after the interpolation braces may belong to the outer string. Commit only
+      // when the interpolation actually closes, or when the regex closes before those braces.
+      if (regex && (stack.length < regex.level || regex.literal === frame && !frame.afterBrace)) regex = null;
+    } else if (frame.afterBrace && frame.bracesLeft === 0 && !frame.inClass && c === frame.stringClose && regex?.literal === frame) {
       // A command slash may be division. Once both enclosing delimiters have passed, a slash in
       // the surrounding code cannot terminate the candidate regex.
       retryAsDivision(i + 1);
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
-      if (frame.token) frame.token.interpolated = true;
+      if (frame.token) {
+        const token = frame.token;
+        token.interpolated = true;
+        if (token.bodyStart < i) (token.staticSpans ??= []).push([token.bodyStart, i]);
+        token.bodyStart = undefined;
+      }
       const tokens = scopes && [];
       if (scopes) scopes.push(tokens);
       stack.push({ open: '{', close: '}', depth: 1, expression: true, tokens, stringClose: frame.close });
       i += 2;
     } else if (!frame.expression) {
       if (c === frame.open) frame.depth++;
-      if (frame.stringClose && !frame.inClass && c === '}') frame.afterBrace = true;
+      if (frame.bracesLeft && !frame.inClass && c === '}') {
+        frame.afterBrace = true;
+        frame.bracesLeft--;
+      }
       LITERAL_TEXT.lastIndex = i;
       i = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : i + 1;
     } else if (c === '"' || c === "'" || c === '`') {
@@ -174,10 +185,17 @@ function scanRuby(s, scopes) {
     } else if (c === '%' && (literal = percentLiteral(s, i))) {
       pushLiteral(frame, i, '%', literal);
       i = literal.start + 1;
-    } else if (c === '/' && i >= retryUntil && i < lastSlash && (context = regexContext(s, i))) {
-      regex ??= { start: i, level: stack.length, scopesLength: scopes?.length };
-      const stringClose = context === 'command' && frame.depth === 1 ? frame.stringClose : undefined;
-      pushLiteral(frame, i++, 'regex', { close: '/', interpolate: true, slash: true, flags: true, stringClose });
+    } else if (c === '/' && (context = regexContext(s, i)) && (context === 'literal' || i >= retryUntil && i < lastSlash)) {
+      literal = { close: '/', interpolate: true, slash: true, flags: true };
+      if (context === 'command' && !regex) {
+        const { depth, stringClose } = frame;
+        regex = { literal, start: i, level: stack.length, depth, scopesLength: scopes?.length, tokensLength: frame.tokens?.length };
+        if (stringClose) {
+          literal.stringClose = stringClose;
+          literal.bracesLeft = depth;
+        }
+      }
+      pushLiteral(frame, i++, 'regex', literal);
     } else if (c === '?' && charLiteral(s, i)) {
       const end = Math.min(i + (s[i + 1] === '\\' ? 3 : 2), s.length);
       frame.tokens?.push({ kind: 'char', start: i, end });
@@ -191,7 +209,7 @@ function scanRuby(s, scopes) {
         i++;
       } else {
         if (!regex) break;
-        retryAsDivision(s.length);
+        retryAsDivision(i + 1);
       }
     } else {
       if (c === frame.open) frame.depth++;
@@ -325,6 +343,14 @@ function secretValueAt(line, tokens, i) {
   return SECRET.test(name) ? op + 1 : null;
 }
 
+function maskUrlSpan(line, start, end, edits) {
+  if (start === undefined || start === end) return;
+  const inner = line.slice(start, end);
+  if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
+    edits.set(start, { end, text: scrubUrl(inner)[0] });
+  }
+}
+
 // Match secret assignments in each Ruby expression, including interpolations, before generic redaction.
 function maskCodeSecrets(line, state) {
   const scopes = [];
@@ -339,11 +365,9 @@ function maskCodeSecrets(line, state) {
       const at = secretValueAt(line, tokens, i);
       if (at === null) {
         const token = tokens[i];
-        if ((quoted(token) || token.kind === '%') && token.bodyEnd !== undefined && !token.interpolated) {
-          const inner = line.slice(token.bodyStart, token.bodyEnd);
-          if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) {
-            edits.set(token.bodyStart, { end: token.bodyEnd, text: scrubUrl(inner)[0] });
-          }
+        if (quoted(token) || token.kind === '%') {
+          if (token.staticSpans) for (const [start, end] of token.staticSpans) maskUrlSpan(line, start, end, edits);
+          maskUrlSpan(line, token.bodyStart, token.bodyEnd ?? token.end, edits);
         }
         i++;
         continue;

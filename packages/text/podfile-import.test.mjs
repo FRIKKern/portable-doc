@@ -737,6 +737,30 @@ test('division inside interpolation recovers before trailing text and chained ca
   assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
 });
 
+test('a slash after an interpolation brace leaves division and later literal regexes aligned', () => {
+  const lines = [
+    `puts "#{a /b}/path"; MY_KEY = 'val_1c'`,
+    `puts "#{a /b} [x"; if line =~ /'/; MY_KEY = 'val_1b'; end`,
+    `puts "#{a /b} #{c /d}"; if line =~ /'/; MY_KEY = 'val_1a'; end`,
+    `puts "#{items.map { |a| a /b }}"; if line =~ /'/; MY_KEY = 'val_1d'; end`,
+    `puts %Q~#{a /b}/path # still text~; MY_KEY = 'val_1e'`,
+    `puts "#{items.map { |a| a /b } /d}"; if line =~ /'/; MY_KEY = 'val_1f'; end`,
+  ];
+  const hook = [
+    'post_install do |installer|',
+    '  items.grep("#{a /b}/path") do |x|',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...lines, hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), lines.map((line) => '`' + line.replace(/val_1[a-f]/, '(hidden)') + '`'));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
 test('multiline secret arrays stay masked across blank and comment lines', () => {
   const array = [
     'API_TOKENS = [',
@@ -776,6 +800,26 @@ test('percent literal URLs hide entire userinfo and preserve the outer delimiter
   const { doc } = fromPodfile(literals.map((literal) => render(literal)).join('\n'));
   assert.ok(validate(doc).ok);
   assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), literals.map((literal) => '`' + render(literal, true) + '`'));
+});
+
+test('static URL chunks in interpolated and multiline Ruby literals hide the entire userinfo', () => {
+  const lines = ['~', '-', '+', '*', '^'].flatMap((delimiter) =>
+    ['Q', 'W', 'I', ''].flatMap((type) =>
+      ['bot:a@b_3a', 'bot\t:v_3b'].map((userinfo) => `puts %${type}${delimiter}//${userinfo}@example.invalid/#{repo}${delimiter}`),
+    ),
+  );
+  lines.push(
+    'puts %q~//bot:a@b_uncl@example.invalid/specs',
+    'continued~',
+    'puts %Q(https://bot:space v_3g@example.invalid/#{repo})',
+    'puts "https://bot:space v_3h@example.invalid/#{repo}"',
+    'puts %Q~#{repo} //bot:space trailing@example.invalid/#{tag} https://bot:space final@example.invalid/specs~',
+  );
+  const expected = lines.map((line) => '`' + line.replace(/bot:[^\n]*?@(?=example\.invalid)|bot\t:v_3b@/g, '(hidden)@') + '`');
+  const { doc } = fromPodfile([...lines, '# See %Q^//bot:a@b_note@example.invalid/#{repo}^', 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), expected);
+  assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), 'See %Q^//(hidden)@example.invalid/#{repo}^');
 });
 
 test('long interpolation retries, array trivia and percent literal credentials stay within the CPU budget', () => {
