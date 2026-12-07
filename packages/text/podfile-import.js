@@ -56,6 +56,9 @@ const OPERATOR = /(?:=>|\|\|=|&&=|\+=|=(?![=~])|:(?!:))/y;
 // These characters cannot be Ruby literal delimiters or introduce an escape or interpolation.
 const LITERAL_TEXT = /[A-Za-z0-9_ \t]+/y;
 const OPEN_GROUP = new Set(['[', '(', '{']);
+const REGEX_FLAG = /[imxoensu]/;
+// A command regex can be followed by a separator, a closing delimiter or an operator.
+const REGEX_FOLLOWER = /(?:[\t\v\f\r #;,.})\]+*%&|^<>?:-]|[!=][=~]|=>|\\?$)/y;
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
 function percentLiteral(s, i) {
@@ -103,7 +106,8 @@ function scanRuby(s, scopes) {
   const stack = [root];
   const lastSlash = s.lastIndexOf('/');
   let regex = null;
-  let retryUntil = 0;
+  const retryBudget = Math.max(s.length * 2, 1024);
+  let retrySteps = 0;
   let comment = false;
   let i = 0;
   const pushLiteral = (frame, start, kind, literal) => {
@@ -114,24 +118,38 @@ function scanRuby(s, scopes) {
     }
     stack.push(literal);
   };
-  const retryAsDivision = (until) => {
-    // Only command slashes need speculation. Retry each consumed span once, still allowing literal regexes.
-    const { start, level, depth, scopesLength, tokensLength } = regex;
-    stack.length = level;
-    const parent = stack.at(-1);
-    parent.depth = depth;
+  const checkpoint = (frame) => ({
+    frame, depth: frame.depth, tokensLength: frame.tokens?.length,
+    token: frame.token && { bodyEnd: undefined, interpolated: undefined, staticSpans: undefined, ...frame.token },
+    spansLength: frame.token?.staticSpans?.length,
+  });
+  const retryAsDivision = () => {
+    const { start, level, frames, scopesLength, limit } = regex;
+    // Only one slash is speculative at a time. Charge the replay to the line's budget
+    // and restore just the existing frames it reached.
+    retrySteps += Math.min(i, limit) - start;
+    stack.length = level - frames.length;
+    for (let n = frames.length - 1; n >= 0; n--) {
+      const { frame, depth, tokensLength, token, spansLength } = frames[n];
+      frame.depth = depth;
+      if (frame.tokens) frame.tokens.length = tokensLength;
+      if (token) {
+        if (token.staticSpans) token.staticSpans.length = spansLength;
+        Object.assign(frame.token, token);
+      }
+      stack.push(frame);
+    }
     if (scopes) {
       scopes.length = scopesLength;
-      parent.tokens.length = tokensLength;
-      parent.tokens.push({ kind: '/', start, end: start + 1 });
+      stack.at(-1).tokens.push({ kind: '/', start, end: start + 1 });
     }
+    // Resume after this slash. Later command slashes may still open regexes.
     i = start + 1;
     regex = null;
-    retryUntil = until;
   };
   while (i < s.length || regex) {
-    if (i === s.length) {
-      retryAsDivision(s.length);
+    if (regex && i >= regex.limit) {
+      retryAsDivision();
       continue;
     }
     const c = s[i];
@@ -139,12 +157,10 @@ function scanRuby(s, scopes) {
     const candidate = regex?.literal;
     let literal;
     let context;
-    if (candidate?.afterBrace && candidate.bracesLeft === 0 && (frame === candidate || stack.length === regex.level)
-        && (c === candidate.stringClose && c !== frame.close || c === '#' && s[i + 1] === '{'
-          || i === regex.end && (c === '"' || c === "'" || c === '`'))) {
-      // After the interpolation's brace, an outer delimiter or another interpolation can
-      // disprove the regex even if a slash in the string tentatively closed it.
-      retryAsDivision(i + 1);
+    if (frame === candidate && candidate.bracesLeft === 0
+        && (c === candidate.stringClose && c !== '}' && c !== frame.close || c === '#' && s[i + 1] === '{')) {
+      // An outer delimiter or another interpolation can disprove a slash that is still open.
+      retryAsDivision();
     } else if (c === '\\') {
       const end = Math.min(i + 2, s.length);
       frame.tokens?.push({ kind: 'escape', start: i, end });
@@ -159,13 +175,26 @@ function scanRuby(s, scopes) {
       stack.pop();
       if (frame.token) frame.token.bodyEnd = i;
       i++;
-      if (frame.flags) while (i < s.length && /[a-z]/i.test(s[i])) i++;
+      const input = regex?.input ?? s;
+      if (frame.flags) {
+        const flag = frame === candidate ? REGEX_FLAG : /[a-z]/i;
+        while (i < input.length && flag.test(input[i])) i++;
+      }
       if (frame.token) frame.token.end = i;
+      if (frame === candidate) {
+        REGEX_FOLLOWER.lastIndex = i;
+        if (!REGEX_FOLLOWER.test(s)) {
+          retryAsDivision();
+          continue;
+        }
+      }
+      if (regex) {
+        // A slash that crossed the interpolation brace may belong to outer literal text.
+        // Keep its checkpoint until every enclosing frame has closed.
+        if (stack.length === 1 || frame === candidate && !frame.afterBrace) regex = null;
+        else if (stack.length === regex.level - regex.frames.length) regex.frames.push(checkpoint(stack.at(-1)));
+      }
       if (frame.expression && stack.at(-1).token) stack.at(-1).token.bodyStart = i;
-      // A slash after the interpolation braces may belong to the outer string. Commit only
-      // when the interpolation actually closes, or when the regex closes before those braces.
-      if (regex && (stack.length < regex.level || candidate === frame && !frame.afterBrace)) regex = null;
-      else if (candidate === frame) regex.end = i;
     } else if (frame.interpolate && c === '#' && s[i + 1] === '{') {
       if (frame.token) {
         const token = frame.token;
@@ -184,17 +213,19 @@ function scanRuby(s, scopes) {
         frame.bracesLeft--;
       }
       LITERAL_TEXT.lastIndex = i;
-      i = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : i + 1;
+      i = LITERAL_TEXT.test(regex?.input ?? s) ? LITERAL_TEXT.lastIndex : i + 1;
     } else if (c === '"' || c === "'" || c === '`') {
       pushLiteral(frame, i++, c, { close: c, interpolate: c !== "'" });
     } else if (c === '%' && (literal = percentLiteral(s, i))) {
       pushLiteral(frame, i, '%', literal);
       i = literal.start + 1;
-    } else if (c === '/' && (context = regexContext(s, i)) && (context === 'literal' || i >= retryUntil && i < lastSlash)) {
+    } else if (c === '/' && (context = regexContext(s, i)) && (context === 'literal' || retrySteps < retryBudget && i < lastSlash)) {
       literal = { close: '/', interpolate: true, slash: true, flags: true };
       if (context === 'command' && !regex) {
         const { depth, stringClose } = frame;
-        regex = { literal, start: i, level: stack.length, depth, scopesLength: scopes?.length, tokensLength: frame.tokens?.length };
+        const limit = Math.min(s.length, i + retryBudget - retrySteps);
+        regex = { literal, start: i, level: stack.length, frames: [checkpoint(frame)], scopesLength: scopes?.length,
+          limit, input: limit === s.length ? s : s.slice(0, limit) };
         if (stringClose) {
           literal.stringClose = stringClose;
           literal.bracesLeft = depth;
@@ -214,7 +245,7 @@ function scanRuby(s, scopes) {
         i++;
       } else {
         if (!regex) break;
-        retryAsDivision(i + 1);
+        retryAsDivision();
       }
     } else {
       if (c === frame.open) frame.depth++;
@@ -224,7 +255,7 @@ function scanRuby(s, scopes) {
       }
       // Consume identifiers and operators as units. Keep ::, == and =~ from becoming labels or assignments.
       WORD.lastIndex = OPERATOR.lastIndex = i;
-      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.exec(s)?.[0];
+      const word = (i === 0 || !/[A-Za-z0-9_]/.test(s[i - 1])) && WORD.exec(regex?.input ?? s)?.[0];
       const op = !word && OPERATOR.exec(s)?.[0];
       const other = !word && !op && (c === ':' && s[i + 1] === ':' || c === '=' && /[=~]/.test(s[i + 1] ?? ''));
       const end = i + (word?.length || op?.length || (other ? 2 : 1));
@@ -298,6 +329,7 @@ function pairGroups(tokens) {
 }
 
 const quoted = (token) => token.kind === '"' || token.kind === "'";
+const quotedValue = (token) => quoted(token) || token.kind === '`';
 const mask = (quote) => `${quote}${HIDDEN}${quote}`;
 
 // Keep array delimiters and commas. Mask the entire expression of each leaf element, including
@@ -308,7 +340,7 @@ function maskArray(tokens, start, depth, edits) {
   const hideElement = () => {
     if (element === i) return;
     const first = tokens[element];
-    const quote = element + 1 === i && quoted(first) ? first.kind : '"';
+    const quote = element + 1 === i && quotedValue(first) ? first.kind : '"';
     edits.set(first.start, { end: tokens[i - 1].end, text: mask(quote) });
   };
   while (i < tokens.length) {
@@ -343,7 +375,7 @@ function secretValueAt(line, tokens, i) {
     // A Ruby label has no gap before its colon. Quoted labels follow a call or hash delimiter.
     if (op !== i + 1 || operator.start !== key.end || (quoted(key) && !['{', '(', ','].includes(tokens[i - 1]?.kind))) return null;
   } else if (!['=', '=>', '||=', '&&=', '+='].includes(operator.kind)) return null;
-  if (!quoted(value) && value.kind !== '%' && value.kind !== '[') return null;
+  if (!quotedValue(value) && value.kind !== '%' && value.kind !== '[') return null;
   const name = quoted(key) ? line.slice(key.start + 1, key.end - 1) : line.slice(key.start, key.end);
   return SECRET.test(name) ? op + 1 : null;
 }
@@ -455,7 +487,7 @@ function quiet(line, state) {
       const at = secretValueAt(line, tokens, i);
       if (at === null) {
         const token = tokens[i];
-        if (quoted(token) || token.kind === '%' || token.kind === '`') maskLiteralUrls(line, token, edits, cuts);
+        if (quotedValue(token) || token.kind === '%') maskLiteralUrls(line, token, edits, cuts);
         i++;
         continue;
       }
@@ -465,7 +497,7 @@ function quiet(line, state) {
         if (root) state.depth = depth;
         i = next;
       } else {
-        edits.set(value.start, { end: value.end, text: mask(quoted(value) ? value.kind : '"') });
+        edits.set(value.start, { end: value.end, text: mask(quotedValue(value) ? value.kind : '"') });
         i = at + 1;
       }
     }

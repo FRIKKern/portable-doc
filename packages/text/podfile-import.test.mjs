@@ -792,6 +792,69 @@ test('division recovery leaves later command regexes enabled on the same line', 
   assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), lines.map((line) => "`" + line + "; MY_KEY = ['(hidden)', '(hidden)']`"));
 });
 
+test('division inside interpolation leaves brace literals and punctuated string text aligned', () => {
+  const literals = [
+    ...['Q', '', 'W', 'I', 'x', 'r'].map((type) => `%${type}{#{a /b}/path}`),
+    `"#{a /b}/mix-1's"`,
+    `"#{a /b}/a/b's"`,
+    '"#{a /b}/a-b`s"',
+  ];
+  const lines = literals.map((literal) => [`puts ${literal}; MY_KEY = 'synth_outer'`, `puts ${literal}; MY_KEY = '(hidden)'`]);
+  lines.push(
+    [`puts "#{a /b; MY_KEY = 'synth_inner'}/path}"`, `puts "#{a /b; MY_KEY = '(hidden)'}/path}"`],
+    [`puts %Q{#{a /b; MY_KEY = 'synth_flag_path'}/im}`, `puts %Q{#{a /b; MY_KEY = '(hidden)'}/im}`],
+    [`puts "outer #{%Q{#{a /b; MY_KEY = 'synth_nested_path'}/im}}"`, `puts "outer #{%Q{#{a /b; MY_KEY = '(hidden)'}/im}}"`],
+    ['puts "https://bot:#{a /b}synth_url_div@example.invalid/path}"', 'puts "https://(hidden)#{a /b}@example.invalid/path}"'],
+  );
+  const hook = [
+    'post_install do |installer|',
+    ...literals.map((literal) => `  items.grep(${literal}) do |x| # }`).flatMap((line) => [line, '    puts x', '  end']),
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...lines.map(([line]) => line), hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value),
+    lines.map(([, expected]) => expected));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('a later command regex survives division recovery at root and inside interpolation', () => {
+  const code = [
+    `x = a /b; y = "["; grep /'#/`,
+    `x = a /b; grep /'#name/`,
+    `puts "#{a /b; grep /'bar/}"`,
+    `puts %Q{#{grep /} items/im}}`,
+    `puts "#{grep /} items/s; "visible"}"`,
+    `grep /'#name/i.match(line)`,
+  ];
+  const render = (prefix, value) => `${prefix}; MY_KEY = '${value}'`;
+  const hook = (value) => [
+    'post_install do |installer|',
+    `  ${render(`x = a /b; grep /'#name/`, value)}`,
+    `  ${render(`puts "#{a /b; grep /'bar/}"`, value)}`,
+    `  items.grep("#{a /b; grep /'#name/}") do |x| # }`,
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile([...code.map((line) => render(line, 'synth_later')), hook('synth_hook'), 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), code.map((line) => '`' + render(line, '(hidden)') + '`'));
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook('(hidden)'));
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('backtick assignment values keep their delimiters when redacted', () => {
+  const input = 'MY_KEY = `echo synth_cmd`; API_CMD = `echo visible`; puts "#{MY_KEY = `echo synth_nested`}"; MY_KEYS = [`echo synth_array`]';
+  const { doc } = fromPodfile(input);
+  assert.ok(validate(doc).ok);
+  assert.equal(doc.blocks.find((block) => block.type === 'list').items[0].content[0].value,
+    'MY_KEY = `(hidden)`; API_CMD = `echo visible`; puts "#{MY_KEY = `(hidden)`}"; MY_KEYS = [`(hidden)`]');
+});
+
 test('multiline secret arrays stay masked across blank and comment lines', () => {
   const array = [
     'API_TOKENS = [',
@@ -876,6 +939,8 @@ test('long interpolation retries, array trivia and percent literal credentials s
   const credential = 'x '.repeat(75_000) + 'synth_long_url';
   const retry = 'puts "#{a /b} tail"; ';
   const retries = retry.repeat(Math.floor(150_000 / retry.length));
+  const bracket = 'a /b; y = "["; ';
+  const openClasses = bracket.repeat(Math.floor(150_000 / bracket.length));
   const suffix = "if line =~ /'/; API_TOKEN = 'synth_long_retry'; end";
   const maskedSuffix = suffix.replace('synth_long_retry', '(hidden)');
   const inputs = [
@@ -884,6 +949,7 @@ test('long interpolation retries, array trivia and percent literal credentials s
       ['`puts "#{a /b} ' + tail + '"; ' + maskedSuffix + '`'],
     ],
     [retries + suffix, ['`' + retries + maskedSuffix + '`']],
+    [openClasses + suffix, ['`' + openClasses + maskedSuffix + '`']],
     [
       `API_TOKENS = [${trivia}\n  'synth_long_array',\n]`,
       ['`API_TOKENS = [`', "`'(hidden)',`", '`]`'],
