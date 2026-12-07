@@ -39,23 +39,113 @@ const depthOf = (tk) => tk.reduce((n, [k, v]) => n + (k !== 'p' ? 0 : '[{'.inclu
 const goesOn = (o) => o.depth > 0 || o.tk.at(-1)?.[0] === 'p' && (o.tk.at(-1)[1] === ',' || o.tk.at(-1)[1] === '=>');
 // Arguments after a word that takes no name first (platform :ios, '15.0' / use_frameworks! :linkage => :static).
 const args = (tk) => call([['s', ''], ['p', ','], ...tk]);
-// A line of code with credentials hidden: hideSecrets, then a quoted value after a secret-named key or variable.
-const quiet = (line) => hideSecrets(line, { code: true }).replace(/\b([A-Za-z_]\w{0,63})((?:["']\])?\s*(?:=>|=|:)\s*)(["'])[^"'\n]*\3/g, (all, name, op, q) => (SECRET.test(name) ? `${name}${op}${q}${HIDDEN}${q}` : all));
-// Where a trailing do (with its |args| and a # comment) starts on a trimmed line, else null. Linear: the shared
-// OPENS pattern backtracks over a long run of spaces after "do", so the comment and the spaces are cut first.
-function doAt(bare) {
-  const h = bare.lastIndexOf(' #');
-  const s = (h !== -1 && !/["']/.test(bare.slice(h)) ? bare.slice(0, h) : bare).trimEnd();
-  return /\sdo(?:\s*\|[^|]*\|)?$/.exec(s);
+const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`/?#]*@/gi;
+const SECRET_ASSIGN = /\b([A-Za-z_]\w{0,63})((?:["']\]?)?\s*(?:=>|=|:)\s*)(?:"(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}')/g;
+// A line of code with credentials hidden: URL userinfo, hideSecrets, then a quoted value after a secret-named key or variable.
+const quiet = (line) =>
+  hideSecrets(line.replace(URL_USERINFO, `$1${HIDDEN}@`), { code: true }).replace(SECRET_ASSIGN, (all, name, op) => {
+    if (!SECRET.test(name)) return all;
+    const q = all.at(-1);
+    return `${name}${op}${q}${HIDDEN}${q}`;
+  });
+// The part of a trimmed line before its first unquoted #, trimmed on the right. Single linear pass over quotes and \ escapes.
+function codeOf(bare) {
+  let q = '';
+  for (let i = 0; i < bare.length; i++) {
+    const c = bare[i];
+    if (q) {
+      if (c === '\\') i++;
+      else if (c === q) q = '';
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === '#') return bare.slice(0, i).trimEnd();
+  }
+  return bare.trimEnd();
 }
-const opens = (bare) => /^(?:if|unless|case|while|until|begin|def|class|module|for)\b/.test(bare) || doAt(bare) !== null;
-const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideSecrets(v.text));
+// Where a trailing do (with optional |args|) starts on an already comment-stripped, right-trimmed line, else null.
+function doIn(s) {
+  if (!s) return null;
+  let end = s.length;
+  if (s.endsWith('|')) {
+    const open = s.lastIndexOf('|', end - 2);
+    if (open === -1) return null;
+    end = s.slice(0, open).trimEnd().length;
+  }
+  return /\sdo$/.exec(s.slice(0, end));
+}
+const doAt = (bare) => doIn(codeOf(bare));
+const opens = (bare) => {
+  const s = codeOf(bare);
+  return s !== '' && (/^(?:if|unless|case|while|until|begin|def|class|module|for)\b/.test(s) || doIn(s) !== null);
+};
 
-// An address as inline nodes: a link when it is http(s), safe and holds no credentials; else text, credentials hidden.
+// Normalize [\t\n\r] before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@, then hideSecrets.
+// Returns [text, tainted], where tainted is true whenever credentials or control characters were present.
+function scrubUrl(s) {
+  const flat0 = s.replace(/[\t\n\r]/g, '');
+  let out = flat0;
+  let tainted = flat0 !== s || /[\x00-\x1f\x7f]/.test(flat0);
+  const m = /^([\x00-\x20]*)(?:[a-z][a-z0-9+.-]{0,30}:)?\/\//i.exec(out);
+  if (m) {
+    const head = m[0];
+    const rest = out.slice(head.length);
+    const end = rest.search(/[/?#]/);
+    const at = (end === -1 ? rest : rest.slice(0, end)).lastIndexOf('@');
+    if (at !== -1) {
+      out = `${head}${HIDDEN}@${rest.slice(at + 1)}`;
+      tainted = true;
+    }
+  }
+  const hidden = hideSecrets(out);
+  return [hidden, tainted || hidden !== out];
+}
+
+const hideValue = (s) => (/^[\x00-\x20]*(?:[a-z][a-z0-9+.-]{0,30}:)?\/\//i.test(s.replace(/[\t\n\r]/g, '')) ? scrubUrl(s)[0] : hideSecrets(s));
+const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideValue(v.text));
+
+// Mask SECRET-named key values (and scrub URL credentials) inside { ... } hash tokens before call() flattens them.
+function scrubHashTokens(tk) {
+  const out = [];
+  let depth = 0;
+  for (let i = 0; i < tk.length; i++) {
+    const cur = tk[i];
+    if (cur[0] === 'p' && cur[1] === '{') {
+      depth++;
+      out.push(cur);
+      continue;
+    }
+    if (depth > 0 && cur[0] === 'p' && cur[1] === '}') {
+      depth--;
+      out.push(cur);
+      continue;
+    }
+    if (depth > 0) {
+      let key = null;
+      let valAt = -1;
+      if (cur[0] === 'k') {
+        key = cur[1];
+        valAt = i + 1;
+      } else if ((cur[0] === 's' || cur[0] === 'y') && tk[i + 1]?.[0] === 'p' && tk[i + 1][1] === '=>') {
+        key = cur[1];
+        valAt = i + 2;
+      }
+      if (key !== null && valAt < tk.length && 'synw'.includes(tk[valAt][0])) {
+        for (let j = i; j < valAt; j++) out.push(tk[j]);
+        const val = tk[valAt];
+        out.push([val[0], SECRET.test(key) ? HIDDEN : hideValue(val[1])]);
+        i = valAt;
+        continue;
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+// An address as inline nodes: a link when it is http(s), safe and holds no credentials or control chars; else text, credentials hidden.
 function address(s) {
-  const out = hideSecrets(s);
-  const href = out === s && /^https?:\/\//i.test(s) ? safeUrl(s) : null;
-  return href ? [{ type: 'link', href, children: t(s) }] : t(out);
+  const [out, tainted] = scrubUrl(s);
+  const href = !tainted && /^https?:\/\//i.test(out) ? safeUrl(out) : null;
+  return href ? [{ type: 'link', href, children: t(out) }] : t(out);
 }
 
 // Where a pod comes from, as inline nodes: git (with branch, tag or commit), a path or a podspec, never read.
@@ -90,8 +180,11 @@ export function fromPodfile(source, limits, { title } = {}) {
   let stop = null;
   let runtimeAt = 0;
   const keep = (lines, line) => {
-    runtimeAt ||= line;
-    for (const l of lines) runtime.push(quiet(l));
+    for (const l of lines) {
+      if (!l.trim()) continue;
+      runtimeAt ||= line;
+      runtime.push(quiet(l));
+    }
     note = [];
   };
   // A setting: in the facts table at the top level, else under its target.
@@ -100,13 +193,14 @@ export function fromPodfile(source, limits, { title } = {}) {
   // A whole call read; one it cannot read is runtime code.
   function finish(o) {
     note = [];
-    const got = o.word === 'pod' ? call(o.tk) : args(o.tk);
+    const tk = scrubHashTokens(o.tk);
+    const got = o.word === 'pod' ? call(tk) : args(tk);
     const words = hideSecrets(o.trail.join(' ') || o.note);
     const named = o.word === 'source' || o.word === 'workspace';
     if (!got || got.more.some((v) => v.kind !== 's' && v.kind !== 'y') || (named && (got.more.length !== 1 || got.opts.length))) return keep(o.lines, o.line);
     const opts = (list) => list.map((kv) => `${kv[0]}: ${shown(kv)}`).join('; ');
     const all = [...got.more.map((v) => hideSecrets(v.text)), opts(got.opts)].filter(Boolean).join(o.word === 'platform' ? ' ' : ', ');
-    if (o.word === 'source') return void (frames.length > 1 ? frames.at(-1).settings.push(`source ${hideSecrets(got.more[0].text)}`) : facts.Sources.push(got.more[0].text));
+    if (o.word === 'source') return void (frames.length > 1 ? frames.at(-1).settings.push(`source ${scrubUrl(got.more[0].text)[0]}`) : facts.Sources.push(got.more[0].text));
     if (o.word !== 'pod') return void set(o.word.endsWith('!') ? 'Flags' : o.word[0].toUpperCase() + o.word.slice(1), o.word.endsWith('!') ? flat(`${o.word} ${all}`) : all);
     if (got.more.some((v) => v.kind !== 's')) return keep(o.lines, o.line);
     const rest = got.opts.filter(([k]) => !SOURCE_KEYS.includes(k) && k !== 'subspecs');

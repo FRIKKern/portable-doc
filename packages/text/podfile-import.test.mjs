@@ -116,3 +116,189 @@ test('100,000 pod lines, 20,000 nested target blocks, an unclosed do of 1 MB and
     assert.ok(validate(underBudget(1000, () => fromPodfile(text)).doc).ok, name);
   }
 });
+
+test('URLs with control characters or @ in passwords never become links and hide all userinfo, including target-level source', () => {
+  const podfile = [
+    'source "https://user\\t:tab_pass@git.example.com/acme/Specs.git"',
+    "source 'https://user:p@ss_top@git.example.com/acme/Specs.git'",
+    'source "ht\\ttps://cdn.cocoapods.org/"',
+    "source 'https://example.com/pkg@1.0/Specs.git'",
+    "target 'App' do",
+    '  source "https://tuser\\t:tp@ss_tgt@git.example.com/target/Specs.git"',
+    '  pod "TabGit", :git => "https://guser:gpass\\n@git.example.com/org/repo.git"',
+    "  pod 'AtGit', :git => 'https://guser2:p@s@s_git@git.example.com/org/repo.git'",
+    '  pod "SpecCtl", :podspec => "https://puser\\t:p@ss_spec@git.example.com/a.podspec?foo=@bar"',
+    '  pod "CleanCtl", :git => "https://github.com/org/repo.git\\n"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const raw = JSON.stringify(doc);
+  for (const leak of ['tab_pass', 'p@ss_top', 'ss_top', 'tuser', 'tp@ss_tgt', 'ss_tgt', 'guser', 'gpass', 'guser2', 's_git', 'puser', 'p@ss_spec', 'ss_spec']) {
+    assert.ok(!raw.includes(leak), `leaked: ${leak}`);
+  }
+  const head = 'Pod | Constraint | Source | Subspecs | Note';
+  assert.deepEqual(doc.blocks.map(short), [
+    [
+      'Field | Value',
+      'Sources | https://(hidden)@git.example.com/acme/Specs.git, https://(hidden)@git.example.com/acme/Specs.git, https://cdn.cocoapods.org/, [https://example.com/pkg@1.0/Specs.git](https://example.com/pkg@1.0/Specs.git)',
+    ],
+    '## Target App',
+    'Settings: source https://(hidden)@git.example.com/target/Specs.git',
+    [
+      head,
+      '`TabGit` |  | git https://(hidden)@git.example.com/org/repo.git |  | ',
+      '`AtGit` |  | git https://(hidden)@git.example.com/org/repo.git |  | ',
+      '`SpecCtl` |  | podspec https://(hidden)@git.example.com/a.podspec?foo=@bar |  | ',
+      '`CleanCtl` |  | git https://github.com/org/repo.git |  | ',
+    ],
+  ]);
+  // Only the clean https://example.com/pkg@1.0/Specs.git URL is emitted as a link.
+  const links = raw.match(/"type":"link"/g) ?? [];
+  assert.equal(links.length, 1);
+});
+
+test('comments with apostrophes, multiple #, or trailing do do not misparse targets, pods, hooks, or runtime blocks', () => {
+  const podfile = [
+    "target 'App' do # don't touch",
+    "  pod 'Alamofire', '~> 5.8' # don't do",
+    "  pod 'Kingfisher' # first # don't do",
+    "  target 'App#1' do # first # second",
+    '    target "App\\"#2" do # don\'t',
+    "      pod 'Nested'",
+    '    end',
+    '  end',
+    'end',
+    '',
+    'post_install do |installer| # don\'t touch',
+    '  # things to do',
+    "  # another # comment to do",
+    "  puts 'hi' # don't do",
+    "  installer.pods_project.targets.each do |t| # don't touch # later",
+    '    t.run',
+    '  end',
+    'end',
+    '',
+    "if ENV['CI'] # don't",
+    '  # things to do',
+    "  pod 'Skip' # don't do",
+    "  items.each do |x| # don't touch # later",
+    '    puts x',
+    '  end',
+    'end',
+    '',
+    "pod 'AfterAll'",
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const head = 'Pod | Constraint | Source | Subspecs | Note';
+  assert.deepEqual(doc.blocks.map(short), [
+    '## Pods for every target',
+    [head, '`AfterAll` |  |  |  | '],
+    '## Target App',
+    [head, "`Alamofire` | ~> 5.8 |  |  | don't do", "`Kingfisher` |  |  |  | first # don't do"],
+    '### Target App#1',
+    '#### Target App"#2',
+    [head, '`Nested` |  |  |  | '],
+    '## post_install hook',
+    'Shown as written; CocoaPods would run it, this import did not.',
+    [
+      "post_install do |installer| # don't touch",
+      '  # things to do',
+      '  # another # comment to do',
+      "  puts 'hi' # don't do",
+      "  installer.pods_project.targets.each do |t| # don't touch # later",
+      '    t.run',
+      '  end',
+      'end',
+    ].join('\n'),
+    '## Evaluated at runtime',
+    'These lines use Ruby beyond the Podfile words. They were not run, so the pods they would add are not in the tables above.',
+    [
+      "`if ENV['CI'] # don't`",
+      '`# things to do`',
+      "`pod 'Skip' # don't do`",
+      "`items.each do |x| # don't touch # later`",
+      '`puts x`',
+      '`end`',
+      '`end`',
+    ],
+  ]);
+});
+
+test('quiet masks opposite and escaped quotes cleanly, and hash pod options mask SECRET-named keys', () => {
+  const podfile = [
+    "target 'App' do",
+    "  pod 'Net', :headers => { :api_key => 'SUPER_SECRET_123', 'X-Auth-Token' => 'TOK_456', password: 'a, b_secret', :accept => 'application/json' }",
+    "  pod 'Multi',",
+    '    :headers => {',
+    '      :client_secret => "MULTI_SECRET_789",',
+    "      :env => 'prod'",
+    '    }',
+    'end',
+    '',
+    'API_TOKEN = "it\'s_super_secret"',
+    'ACCESS_KEY = \'say "hi" single_secret\'',
+    'SECRET_KEY = "esc\\"quoted_secret"',
+    "DB_PASSWORD = 'esc\\'single_esc_secret'",
+    "if ENV['CI']",
+    "  pod 'Beta', :git => 'https://deploy:p@ss_rt@git.example.com/beta.git'",
+    'end',
+    '',
+    'post_install do |installer|',
+    '  c.build_settings[\'CLIENT_SECRET\'] = "it\'s_\\"escaped\\"_hook_secret"',
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const raw = JSON.stringify(doc);
+  for (const leak of [
+    'SUPER_SECRET_123',
+    'TOK_456',
+    'a, b_secret',
+    'b_secret',
+    'MULTI_SECRET_789',
+    'super_secret',
+    'single_secret',
+    'quoted_secret',
+    'single_esc_secret',
+    'p@ss_rt',
+    'ss_rt',
+    'hook_secret',
+  ]) {
+    assert.ok(!raw.includes(leak), `leaked: ${leak}`);
+  }
+  const head = 'Pod | Constraint | Source | Subspecs | Note';
+  assert.deepEqual(doc.blocks.map(short), [
+    '## Target App',
+    [
+      head,
+      '`Net` |  |  |  | headers: api_key: (hidden), X-Auth-Token: (hidden), password: (hidden), accept: application/json',
+      '`Multi` |  |  |  | headers: client_secret: (hidden), env: prod',
+    ],
+    '## post_install hook',
+    'Shown as written; CocoaPods would run it, this import did not.',
+    'post_install do |installer|\n  c.build_settings[\'CLIENT_SECRET\'] = "(hidden)"\nend',
+    '## Evaluated at runtime',
+    'These lines use Ruby beyond the Podfile words. They were not run, so the pods they would add are not in the tables above.',
+    [
+      '`API_TOKEN = "(hidden)"`',
+      "`ACCESS_KEY = '(hidden)'`",
+      '`SECRET_KEY = "(hidden)"`',
+      "`DB_PASSWORD = '(hidden)'`",
+      "`if ENV['CI']`",
+      "`pod 'Beta', :git => 'https://(hidden)@git.example.com/beta.git'`",
+      '`end`',
+    ],
+  ]);
+});
+
+test('multiline pod fallback with blank lines does not emit empty runtime list items', () => {
+  const { doc, notices } = fromPodfile("pod 'Foo',\n\n   \n  bar()\n");
+  assert.ok(validate(doc).ok);
+  const list = doc.blocks.find((b) => b.type === 'list');
+  assert.ok(list);
+  assert.deepEqual(short(list), ["`pod 'Foo',`", '`bar()`']);
+  for (const item of list.items) assert.ok(item.content.length > 0);
+  assert.deepEqual(notices.map((n) => [n.code, n.line]), [[RUNTIME, 1]]);
+});
