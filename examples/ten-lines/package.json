@@ -1,0 +1,12 @@
+{
+  "name": "portable-doc-ten-lines-example",
+  "description": "Renders doc.json to an HTML page in a new app: one npm i, no build step, under 10 lines.",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/react": "0.1.0-alpha.1"
+  },
+  "scripts": {
+    "start": "node render.mjs"
+  }
+}

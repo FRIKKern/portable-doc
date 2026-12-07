@@ -495,6 +495,12 @@ export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, n
 /** The address cleaned when the renderer would link it (http, https, mailto, tel, a root-relative /path, #, ?, ./ or ../), else null. */
 export function safeUrl(href: unknown): string | null;
 
+/** `text` with the password of each URL in it (scheme://user:password@host…, any scheme) shown as (hidden), all else kept as written; a non-string is returned as is. */
+export function hideUrlPassword<T>(text: T): T;
+
+/** Where the passwords of the URLs in `text` sit, in order: the characters between user: and @. A password shown as (hidden) or [redacted …] already is left out. */
+export function urlPasswords(text: unknown): { start: number; end: number }[];
+
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts

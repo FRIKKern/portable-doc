@@ -18,24 +18,91 @@ import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 
 export const HIDDEN = '(hidden)';
 const CUT = "The rest of this file was not read: the import's work budget ran out.";
-// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else.
-const TOKEN = /\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|=(?!>))+/g;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
+// A token: a comment to the line's end, a quoted string, =>, a bracket or comma, or a run of anything else. A // right
+// after a : is a URL's (https://user:password@host in a replace), never a comment, so it stays in its token.
+const TOKEN = /(?<!:)\/\/.*|"(?:[^"\\]|\\.)*"?|`[^`]*`?|=>|[()[\],]|(?:[^\s"`()[\],/=]|\/(?!\/)|(?<=:)\/\/|=(?!>))+/g;
+// A NAME=value or NAME: value: a name from a word's start up to = or : (--api-key, ${GITHUB_TOKEN}, {"api_key"),
+// spaces around the = or : allowed, and its value: an Authorization scheme and its credential, a quoted run (to the
+// closing quote, or the end when it is never closed) or a word. Each word start is tried once, so it is linear.
+// A word that itself ends in : or = is a name, not a value (creds: password: S), so the pair after it is matched.
+const NAMED_VALUE = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|(?!\S*[:=](?:\s|$|["']))\S+)/g;
+// The same with any word as the value, for a second pass: a secret name's value ending in = or : (base64 padding,
+// API_KEY=c2VjcmV0==) is still its value.
+const NAMED_ANY = /(?<!\S)([^\s=:]+)(\s*[=:]\s*)((?:[Bb]earer|[Bb]asic|[Tt]oken|[Dd]igest)[ \t]+\S+|"[^"]*"?|'[^']*'?|\S+)/g;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|(?:^|_)PASS(?:$|_)|(?:^|_)PAT(?:$|_)|AUTH(?!ORS?(?:$|_))|CREDENTIAL/i;
 const LOCAL = /^(?:\.{1,2}(?:[/\\]|$)|[/\\]|[A-Za-z]:[/\\])/;
 
-const t = (value) => (value ? [{ type: 'text', value }] : []);
-const code = (value) => (value ? [{ type: 'code', value }] : []);
+// Every cell the doc shows goes through hide(), so no place a go.mod carries text (a version, go, toolchain, tool,
+// retract, a note) shows a secret, whatever directive it came from.
+const t = (value) => (value ? [{ type: 'text', value: hide(value) }] : []);
+const code = (value) => (value ? [{ type: 'code', value: hide(value) }] : []);
 
 /** `text` with URL credentials and secret-named values shown as (hidden); linear in its length. */
 export function hide(text) {
-  return text
-    .replace(/:\/\/[^\s/@?#]*@/g, `://${HIDDEN}@`)
-    .split(/(\s+)/)
-    .map((word) => {
-      const at = word.search(/[=:]/);
-      return at > 0 && at < word.length - 1 && SECRET_NAME.test(word.slice(0, at)) ? `${word.slice(0, at + 1)}${HIDDEN}` : word;
-    })
-    .join('');
+  if (text === HIDDEN) return text;
+  const once = named(innerPairs(userAtHost(hideUrls(text))), 2);
+  return once.replace(NAMED_ANY, (all, name, sep, value) => (value !== HIDDEN && SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : all));
+}
+
+/** NAMED_VALUE over `text`: a secret name's value hidden; a harmless name's value read again (TODO: API_KEY=X), `depth` times. */
+const named = (text, depth) =>
+  text.replace(NAMED_VALUE, (all, name, sep, value) =>
+    value === HIDDEN ? all : SECRET_NAME.test(name) ? `${name}${sep}${HIDDEN}` : depth > 0 && /[=:]/.test(value) ? `${name}${sep}${named(value.replace(/^["']/, (q) => `${q} `), depth - 1).replace(/^(["']) /, '$1')}` : all,
+  );
+
+/** Each word's NAME=value parts split at ; , & and ? (x=1;token=X, a=b&api_key=X) with a secret one's value hidden. */
+const innerPairs = (text) =>
+  text.replace(/[^\s;,&?]+/g, (part) => {
+    // Trailing = are a value's base64 padding, not a pair's =.
+    const last = part.replace(/=+$/, '').lastIndexOf('=');
+    // A quoted value (NAME="a b") is left whole to NAMED_VALUE, which reads it to its closing quote.
+    if (last <= 0 || last === part.length - 1 || part[last + 1] === '"' || part[last + 1] === "'") return part;
+    const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last);
+    return SECRET_NAME.test(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
+  });
+
+/** A word user:password@host with no scheme (deploy:S@git.example.com) with the password hidden; no / before the :. */
+const userAtHost = (text) =>
+  text.replace(/\S+/g, (word) => {
+    const at = word.lastIndexOf('@');
+    const colon = word.indexOf(':');
+    if (at <= 0 || colon <= 0 || colon > at || word.includes('//') || word.slice(0, colon).includes('/')) return word;
+    return `${word.slice(0, colon + 1)}${HIDDEN}${word.slice(at)}`;
+  });
+
+/**
+ * `text` with each URL's user and password hidden: from each //, the last @ before the host's first / ? or # ends the
+ * user part (so an @ in the password is hidden too). Each character is read once.
+ */
+function hideUrls(text) {
+  // From each //: the first @ before the host's first / ends the user part (https://TOKEN@host/mod@v1 keeps its path);
+  // with none there, the last @ does when a : comes before that first / (a password holding / # ? or @).
+  let out = '';
+  let at = 0;
+  for (let i = text.indexOf('//'); i !== -1; ) {
+    // Read to the end of the word, or to the next // (the next URL of a list, a,b or a|b), so each character is read
+    // once whatever the number of URLs.
+    let firstSlash = -1;
+    let atBeforeSlash = -1;
+    let lastAt = -1;
+    let colonBeforeSlash = false;
+    let j = i + 2;
+    for (; j < text.length && text[j] !== ' ' && text[j] !== '\t' && text[j] !== '\n' && !(text[j] === '/' && text[j + 1] === '/'); j++) {
+      const c = text[j];
+      if (c === '/' && firstSlash === -1) firstSlash = j;
+      else if (c === '@') {
+        lastAt = j;
+        if (firstSlash === -1 && atBeforeSlash === -1) atBeforeSlash = j;
+      } else if (c === ':' && firstSlash === -1) colonBeforeSlash = true;
+    }
+    const end = atBeforeSlash !== -1 ? atBeforeSlash : colonBeforeSlash ? lastAt : -1;
+    if (end > i + 2) {
+      out += text.slice(at, i + 2) + HIDDEN;
+      at = end;
+    }
+    i = text.indexOf('//', Math.max(j, end, i + 2));
+  }
+  return at ? out + text.slice(at) : text;
 }
 
 /** A token as written, its quotes taken off. */
@@ -105,7 +172,8 @@ export function fromGoMod(text, limits, { title } = {}) {
       if (dep >= 0) deprecated = hide(notes.slice(dep).join(' ').replace(/^Deprecated:\s*/, ''));
     } else if (verb === 'go') facts.push(['Go', code(args[0] ?? '')]);
     else if (verb === 'toolchain') facts.push(['Toolchain', code(args[0] ?? '')]);
-    else if (verb === 'godebug') facts.push(['Godebug', code(hide(args.join(' ')))]);
+    // A quoted value keeps its quotes, so hide() reads x_token="a b" as one value.
+    else if (verb === 'godebug') facts.push(['Godebug', code(hide(args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ').replace(/= "/g, '="')))]);
     else if (verb === 'tool') facts.push(['Tool', code(args[0] ?? '')]);
     else if (verb === 'require') {
       const ind = comment !== null && /^indirect(?:;|$)/.test(comment);

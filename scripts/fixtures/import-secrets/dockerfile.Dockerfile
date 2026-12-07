@@ -7,3 +7,4 @@ ENV DATABASE_URL=postgres://app:@@dsn-password@@@db.example.com:5432/app
 LABEL org.example.client-secret="@@client-secret@@"
 EXPOSE 8080
 CMD ["node", "server.js"]
+ENV JDBC_URL=jdbc:sqlserver://db.example.com;user=app;password=@@quoted-secret@@;db=app
