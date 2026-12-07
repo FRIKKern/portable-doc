@@ -29,6 +29,21 @@ const map = (value) => value !== null && typeof value === 'object' && !Array.isA
 const string = (value) => typeof value === 'string' ? value : '';
 const nonblank = (value) => string(value).trim();
 const hasVisibleText = (text) => /[^\p{C}\p{Z}]/u.test(text);
+const REPLACING_MARKS = new Set(['tag', 'wikilink', 'blockref', 'valueref']);
+const markType = (mark) => typeof mark === 'string' ? mark : mark?.type;
+
+function leafText(leaf, fallback) {
+  // ADR 0015 keeps the first replacing mark, even a wikilink without an alias.
+  const mark = list(leaf.marks).find((entry) => REPLACING_MARKS.has(markType(entry)));
+  const attr = (name) => string(mark?.attrs?.[name] ?? mark?.[name]);
+  switch (markType(mark)) {
+    case 'tag': return `#${attr('name')}`;
+    case 'wikilink': return attr('alias') || fallback;
+    case 'blockref': return `^${attr('anchor')}`;
+    case 'valueref': return nonblank(attr('resolved')) || attr('fallback');
+    default: return fallback;
+  }
+}
 
 /** Reading text for the measured blocks. Keep inline words, even under marks and links. */
 function inline(value, depth = 0) {
@@ -37,15 +52,22 @@ function inline(value, depth = 0) {
   const next = (child) => inline(child, depth + 1);
   if (Array.isArray(value)) return value.map(next).join('');
   if (!map(value)) return '';
-  if (value.type === 'hardBreak' || value.type === 'br') return '\n';
+  if (value.type === 'break' || value.type === 'hardBreak' || value.type === 'br') return '\n';
   if (value.type === 'valueref') return nonblank(value.resolved) || string(value.fallback);
   if (value.type === 'tag') return `#${string(value.name)}`;
   if (value.type === 'blockref') return `^${string(value.anchor)}`;
-  return string(value.alias) || next(value.value ?? value.text ?? value.children ?? value.content ?? value.label ?? value.target);
+  const text = string(value.alias) || next(value.value ?? value.text ?? value.children ?? value.content ?? value.label ?? value.target);
+  return value.type === 'text' ? leafText(value, text) : text;
 }
 
 const prose = (block) => list(block.content).length ? inline(block.content) : string(block.text);
 const printableLine = (text) => shown(text.replace(/\s+/gu, ' ').trim());
+
+function codeText(block) {
+  const choices = ['value', 'code', 'content', 'text'].map((key) => block?.[key]).filter((value) => typeof value === 'string' || Array.isArray(value));
+  const source = choices.find((value) => typeof value === 'string' ? value.trim() : value.length) ?? choices[0];
+  return inline(source);
+}
 
 /** Measure terminal cells under a fixed narrow-ambiguous, wide CJK/emoji policy.
  * Prose wraps at spaces and between CJK graphemes. Code keeps physical lines and tab stops.
@@ -77,7 +99,7 @@ function tableWidth(block) {
   let head = list(block.head).length ? block.head : list(block.header);
   const columns = list(block.columns);
   const keyed = !head.length && columns.length > 0 && columns.every((column) => map(column) && nonblank(column.key));
-  if (!head.length && columns.length && columns.every(map)) head = columns.map((column) => column.text ?? column.label ?? column.key);
+  if (!head.length) head = columns.map((column) => map(column) ? column.text ?? column.label ?? column.key : column);
   const natural = [];
   const minimum = [];
   const addCell = (cell, index) => {
@@ -211,16 +233,10 @@ export function analyzeTuiSurface(doc) {
 
     switch (type) {
       case 'table': width(type, tableWidth(block)); break;
-      case 'code': {
-        const choices = ['value', 'code', 'content', 'text'].map((key) => block[key]).filter((value) => typeof value === 'string' || Array.isArray(value));
-        const source = choices.find((value) => typeof value === 'string' ? value.trim() : value.length) ?? choices[0];
-        width(type, measure(inline(source), true), BLOCK_INSET);
-        break;
-      }
+      case 'code': width(type, measure(codeText(block), true), BLOCK_INSET); break;
       case 'code-tabs':
         list(block.tabs).forEach((tab, index) => {
-          const source = string(tab?.value) || string(tab?.code);
-          width('code', measure(source, true), BLOCK_INSET, `${path}/tabs/${index}`);
+          width('code', measure(codeText(tab), true), BLOCK_INSET, `${path}/tabs/${index}`);
         });
         break;
       case 'callout':

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { auditEmail } from './email-audit.js';
+import { auditEmail } from '@portable-doc/cli/email-audit';
 
 const url = 'https://example.com/harbour';
 const text = (value, marks) => ({ type: 'text', value, ...(marks && { marks }) });
@@ -27,6 +27,8 @@ test('the renderer’s first heading can supply a title and stored preview copy 
   const heading = { type: 'h1', content: [text('Harbour notes')] };
   assert.deepEqual(findings({ meta: { preheader: 'A preview' }, blocks: [heading] }), []);
   assert.deepEqual(findings({ meta: { description: 'A preview' }, blocks: [heading] }), []);
+  const section = { type: 'section', blocks: [para(text('Welcome')), { type: 'section', blocks: [heading] }] };
+  assert.deepEqual(findings({ preheader: 'A preview', blocks: [section] }), []);
   assert.deepEqual(findings([heading]), [['missing_preheader', '/preheader']]);
 
   const blankHeading = { type: 'heading', level: 1, content: [text('\u200b')] };
@@ -34,16 +36,23 @@ test('the renderer’s first heading can supply a title and stored preview copy 
     ['missing_title', '/title'],
     ['missing_preheader', '/preheader'],
   ]);
+  assert.deepEqual(findings({ preheader: 'A preview', blocks: [{ type: 'section', blocks: [blankHeading] }, heading] }), [
+    ['missing_title', '/title'],
+  ]);
   assert.deepEqual(findings(doc()), [['empty_body', '/blocks']]);
+  assert.deepEqual(findings(doc(null, {})), [['empty_body', '/blocks']]);
+  assert.deepEqual(findings(doc(null, {}, para(text('Harbour')))), []);
   assert.deepEqual(findings(null), [['not_a_doc', '/blocks']]);
 });
 
-test('images need visible alt text and each dimension as a positive integer', () => {
+test('images need a source, visible alt text and each dimension as a positive integer', () => {
   const input = doc(
     { type: 'image', src: image.src },
     { type: 'figure', child: { ...image, alt: ' \u200b ', width: '600', height: 0 } },
     { type: 'card', slots: { media: [{ src: image.src, alt: image.alt, width: 600, height: 2.5 }] } },
     image,
+    { type: 'image', alt: image.alt, width: image.width, height: image.height },
+    { ...image, src: '  ' },
   );
   assert.deepEqual(findings(input), [
     ['missing_image_alt', '/blocks/0/alt'],
@@ -53,6 +62,8 @@ test('images need visible alt text and each dimension as a positive integer', ()
     ['missing_image_dimensions', '/blocks/1/child/width'],
     ['missing_image_dimensions', '/blocks/1/child/height'],
     ['missing_image_dimensions', '/blocks/2/slots/media/0/height'],
+    ['missing_image_src', '/blocks/4/src'],
+    ['missing_image_src', '/blocks/5/src'],
   ]);
 });
 
@@ -84,6 +95,12 @@ test('raw markup is flagged and literal examples in code pass', () => {
     para(text('A <SCRIPT> tag'), '<!-- an HTML comment -->'),
     { type: 'code', value: '<div>Harbour</div>', lang: 'html' },
     para({ type: 'code', value: '<b>' }, text('<i>', ['code']), text('3 < 5 and &lt;b&gt;')),
+    { type: 'code-tabs', tabs: [
+      { label: 'HTML', value: '<div>Harbour</div>' },
+      { label: '<b>Markup in the label</b>', code: '<b>Harbour</b>' },
+      { content: [{ type: 'raw-html', value: '<img>' }] },
+      { text: '<span>Harbour</span>' },
+    ] },
   );
   assert.deepEqual(findings(input), [
     ['raw_html', '/blocks/0'],
@@ -92,6 +109,7 @@ test('raw markup is flagged and literal examples in code pass', () => {
     ['raw_html', '/blocks/3/html'],
     ['raw_html', '/blocks/4/content/0/value'],
     ['raw_html', '/blocks/4/content/1'],
+    ['raw_html', '/blocks/7/tabs/1/label'],
   ]);
 });
 
@@ -105,6 +123,11 @@ test('unsafe and unsupported addresses are located without echoing their values'
     { type: 'action', label: 'Read more', href: '/more' },
     para(text('Examples of protocols: javascript: and file:')),
     { ...image, src: 'HTTP://example.com/harbour.png' },
+    para({ ...link(text('Email')), href: 'mailto:' }),
+    para(text('Email', [{ type: 'link', attrs: { href: 'mailto:?subject=Hello' } }])),
+    { type: 'embed', url: 'mailto:team@example.com' },
+    { type: 'embed', url },
+    para({ ...link(text('Email')), href: 'mailto:team@example.com,crew@example.org?subject=Hello' }),
   );
   assert.deepEqual(findings(input), [
     ['unsafe_url', '/blocks/0/content/0/href'],
@@ -113,6 +136,9 @@ test('unsafe and unsupported addresses are located without echoing their values'
     ['unsafe_url', '/blocks/3/poster'],
     ['unsafe_url', '/blocks/4/url'],
     ['unsafe_url', '/blocks/5/href'],
+    ['unsafe_url', '/blocks/8/content/0/href'],
+    ['unsafe_url', '/blocks/9/content/0/marks/0/attrs/href'],
+    ['unsafe_url', '/blocks/10/url'],
   ]);
   assert.ok(auditEmail(input).issues.every(({ message }) => !message.includes('example.com')));
 });
@@ -150,6 +176,26 @@ test('nesting counts blocks through layouts, slots and list items, with later ch
     ['nesting_too_deep', '/blocks/1/columns/0/0/slots/body/0/items/0/children/0/children/0'],
     ['missing_image_dimensions', '/blocks/1/columns/0/0/slots/body/0/items/0/children/0/children/0/width'],
     ['nesting_too_deep', '/blocks/2/blocks/0/blocks/0/blocks/0/blocks/0'],
+  ]);
+});
+
+test('counts typed list item blocks while checking inline children at the depth limit', () => {
+  const section = (...blocks) => ({ type: 'section', blocks });
+  const root = '/blocks/0/blocks/0/blocks/0/blocks';
+  const input = doc(section(section(section(
+    { type: 'paragraph', children: [link({ type: 'em', children: [text('<b>Inline</b>')] })] },
+    { type: 'ordered-list', items: [
+      { type: 'list-item', content: [text('List item')], children: [para(text('<b>Nested</b>'))] },
+      [link({ type: 'strong', children: [text('<i>Another label</i>')] })],
+      '<b>Legacy item</b>',
+    ] },
+  ))));
+  assert.deepEqual(findings(input), [
+    ['raw_html', `${root}/0/children/0/children/0/children/0/value`],
+    ['nesting_too_deep', `${root}/1/items/0/children/0`],
+    ['raw_html', `${root}/1/items/0/children/0/content/0/value`],
+    ['raw_html', `${root}/1/items/1/0/children/0/children/0/value`],
+    ['raw_html', `${root}/1/items/2`],
   ]);
 });
 

@@ -18,8 +18,8 @@ A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
 `find`, `words`, `excerpt`, `get`, `set`, `apply`, `links`, `images`, `relink`, `replace`,
-`lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
-real file.
+`lint`, `tui-surface`, `email-audit`, `upgrade`, `ids`, `split` and `merge`.
+`diff` takes `-` for one side, and `preview` needs a real file.
 
 `check`, `lint`, `validate` and `format` take `--stdin-filename <path>` for an
 editor or a hook that pipes unsaved text: the doc comes from stdin, while
@@ -108,6 +108,8 @@ published before `@portable-doc/cli`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`accessibility <file or folder...> [--min <score>] [--json]`](#accessibility) | score each doc from 0 to 100 for readers on screen readers and keyboards, with the fixes that help most |
+| [`tui-surface [file] [--json]`](#tui-surface) | check reading order and terminal widths for the TUI surface |
+| [`email-audit [file] [--json]`](#email-audit) | check a doc before adapting it to email |
 | [`preflight [folder] [--json] [--skip area[,area]]`](#preflight) | run the release checks a docs team needs before publishing and print pass or fail per area |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`approve <file> --by <name> [--note <text>] [--date <date>] [--status]`](#approvals) | record who approved a doc's exact text, or list docs as approved, stale or unapproved |
@@ -4125,6 +4127,31 @@ prints `[{ doc, score, findings, top }]`, and `--min 90` exits 1 when any
 doc scores below 90, for CI. `report` shows each doc's score in its
 Accessibility column, and the MCP `accessibility` tool gives the same JSON.
 Exit 0 scored, 1 below `--min`, 2 for a usage error or a doc that cannot be read.
+
+## TUI surface
+
+`portable-doc tui-surface guide.json` checks headings, image fallbacks and
+layout at 80×24, 100×32 and 160×48 terminal cells. The report points to the
+blocks that overflow even with ordinary wrapping. Use `--json` for the full
+Stage 1 checkpoint, including reading order and block paths, and Stage 2
+translation hints. Pipe JSON through stdin or give one file. The command
+exits 1 when the checkpoint needs changes and 2 on usage or input errors.
+Run `validate` for schema checks.
+
+JavaScript callers can import `analyzeTuiSurface` from
+`@portable-doc/cli/tui-surface`.
+
+## Email audit
+
+`portable-doc email-audit newsletter.json` checks for a subject and preheader,
+labeled links, absolute addresses, image alt text and dimensions, raw HTML, and
+content that exceeds the 600px email column's table or nesting budgets. Use
+`--json` for the checkpoint result with the code, JSON pointer and message of
+each finding. Pipe JSON through stdin or give one file. The command exits 1
+when the checkpoint needs changes and 2 on usage or input errors. Run
+`validate` for schema checks.
+
+JavaScript callers can import `auditEmail` from `@portable-doc/cli/email-audit`.
 
 ## Preflight
 

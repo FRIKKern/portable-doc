@@ -1,0 +1,119 @@
+{
+  "description": "tui-surface --json: the terminal checkpoints and translation hints",
+  "type": "object",
+  "required": ["stage1", "stage2"],
+  "additionalProperties": false,
+  "properties": {
+    "stage1": {
+      "type": "object",
+      "required": ["ok", "readingOrder", "headings", "images", "issues", "viewports"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "type": "boolean" },
+        "readingOrder": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "type"], "additionalProperties": false,
+            "properties": { "path": { "type": "string" }, "type": { "type": "string" }, "id": { "type": "string" } }
+          }
+        },
+        "headings": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "level", "text"], "additionalProperties": false,
+            "properties": { "path": { "type": "string" }, "level": { "type": "integer" }, "text": { "type": "string" } }
+          }
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "kind", "text"], "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "kind": { "enum": ["alt", "decorative", "missing-alt"] },
+              "text": { "type": "string" }
+            }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["path", "rule"], "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "rule": { "type": "string" },
+              "from": { "type": "integer" },
+              "to": { "type": "integer" },
+              "limit": { "type": "integer" }
+            }
+          }
+        },
+        "viewports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["columns", "rows", "kin", "ok", "checks", "issues"],
+            "additionalProperties": false,
+            "properties": {
+              "columns": { "type": "integer" },
+              "rows": { "type": "integer" },
+              "kin": { "enum": ["compact", "wide"] },
+              "ok": { "type": "boolean" },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "type", "availableCells", "naturalCells", "minimumCells", "status"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string" },
+                    "type": { "type": "string" },
+                    "availableCells": { "type": "integer" },
+                    "naturalCells": { "type": "integer" },
+                    "minimumCells": { "type": "integer" },
+                    "status": { "enum": ["fits", "wraps", "overflows"] },
+                    "columnCount": { "type": "integer" }
+                  }
+                }
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "rule", "availableCells", "minimumCells"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string" },
+                    "rule": { "type": "string" },
+                    "availableCells": { "type": "integer" },
+                    "minimumCells": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "stage2": {
+      "type": "object", "required": ["hints"], "additionalProperties": false,
+      "properties": {
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "feature", "action", "treatment", "preserve"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "feature": { "type": "string" },
+              "action": { "enum": ["omit", "reinterpret"] },
+              "treatment": { "type": "string" },
+              "preserve": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

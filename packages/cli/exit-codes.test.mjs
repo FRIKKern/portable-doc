@@ -49,6 +49,7 @@ const bad = put('bad.json', '{ "blocks": [ }');
 const notDoc = put('package.json', { name: 'pkg' });
 const invalid = put('invalid.json', { blocks: [5] });
 const jump = put('jump.json', { blocks: [{ type: 'heading', level: 2, text: 'Tides' }, { type: 'heading', level: 4, text: 'Times' }] });
+const email = put('email.json', { preheader: 'A preview', blocks: [{ type: 'h1', text: 'Harbour' }] });
 const deadLink = put('dead-link.json', { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'see', marks: [{ type: 'link', href: './gone.json' }] }] }] });
 const deadImage = put('dead-image.json', { blocks: [{ type: 'image', src: './gone.png', alt: 'A picture' }] });
 const cites = put('cites.json', { blocks: [{ type: 'paragraph', content: [{ type: 'code', value: '[@nobody2001]' }] }] });
@@ -93,6 +94,11 @@ const CASES = [
   ...['missing', 'json', 'not a doc'].map((cause) => ['approve', cause, [{ missing, json: bad, 'not a doc': notDoc }[cause], '--by', 'Ana']]),
   ...read('redact'),
   ...read('accessibility'),
+  ...read('tui-surface'),
+  ['tui-surface', 'findings', [jump], /checkpoint needs changes/],
+  ...read('email-audit').slice(1),
+  ['email-audit', 'ok', [email]],
+  ['email-audit', 'findings', [clean], /checkpoint needs changes/],
   ...read('inventory'),
   ...read('badge', ['--metric', 'docs']),
   ['accessibility', 'below --min', ['--min', '100', jump], /below --min/],
