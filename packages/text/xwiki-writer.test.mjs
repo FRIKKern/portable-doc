@@ -1328,3 +1328,97 @@ test('P2-v7-4: 3-arg anchor() recovers freed suffixes after delete/clear while t
   assert.ok(out.includes('[[first>>||anchor="HOverview"]]'));
   assert.ok(out.includes('[[last>>||anchor="HOverview-7999"]]'));
 });
+
+test('P2-v8-1: closed ##...## containing closer + opener keeps one code run inside its container while unclosed ## still stops before real closers', () => {
+  const sameLineMacro = '{{warning}}\n##{{/warning}} {{warning}}##\n{{/warning}}';
+  const { doc: macroDoc } = fromXWiki(sameLineMacro);
+  assert.equal(validate(macroDoc).ok, true);
+  assert.deepEqual(macroDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: '{{/warning}} {{warning}}' }] },
+  ]);
+
+  const sameLineGroup = '* (((\n##))) (((##\n)))';
+  const { doc: groupDoc } = fromXWiki(sameLineGroup);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.deepEqual(groupDoc.blocks, [
+    { type: 'list', ordered: false, items: [[{ type: 'code', value: '))) (((' }]] },
+  ]);
+
+  const multiLineMacro = '{{warning}}\n##first {{/warning}}\n{{warning}}##\n{{/warning}}';
+  const { doc: multiDoc } = fromXWiki(multiLineMacro);
+  assert.equal(validate(multiDoc).ok, true);
+  assert.deepEqual(multiDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'first {{/warning}}\n{{warning}}' }] },
+  ]);
+
+  // Unclosed ## still stops before a real closer followed by another container.
+  const unclosedFollowedByMacro = '{{warning}}\n##unclosed {{/warning}}\n{{warning}}\nInner ##code##\n{{/warning}}\n';
+  const { doc: unclosedDoc } = fromXWiki(unclosedFollowedByMacro);
+  assert.equal(validate(unclosedDoc).ok, true);
+  assert.deepEqual(unclosedDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    { type: 'callout', tone: 'warning', content: [t('Inner '), { type: 'code', value: 'code' }] },
+  ]);
+});
+
+test('P2-v8-2: multiline ##...## closing on a line that starts with a literal macro or group closer stays inside its container', () => {
+  const quotedMacro = '{{warning}}\n> ##first\n> {{/warning}}##\n{{/warning}}';
+  const { doc: quotedDoc } = fromXWiki(quotedMacro);
+  assert.equal(validate(quotedDoc).ok, true);
+  assert.deepEqual(quotedDoc.blocks, [
+    {
+      type: 'callout',
+      tone: 'warning',
+      content: [],
+      slots: { body: [{ type: 'blockquote', content: [{ type: 'code', value: 'first\n{{/warning}}' }] }] },
+    },
+  ]);
+
+  const unquotedMacro = '{{warning}}\n##first\n{{/warning}}##\n{{/warning}}';
+  const { doc: unquotedDoc } = fromXWiki(unquotedMacro);
+  assert.equal(validate(unquotedDoc).ok, true);
+  assert.deepEqual(unquotedDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [{ type: 'code', value: 'first\n{{/warning}}' }] },
+  ]);
+
+  const groupCloseLine = '* (((\n##first\n)))##\n)))';
+  const { doc: groupDoc } = fromXWiki(groupCloseLine);
+  assert.equal(validate(groupDoc).ok, true);
+  assert.deepEqual(groupDoc.blocks, [
+    { type: 'list', ordered: false, items: [[{ type: 'code', value: 'first\n)))' }]] },
+  ]);
+});
+
+test('P2-v8-3: explicit block id matching title slug takes precedence over title anchor while unclaimed title slug still links to title', () => {
+  const claimedDoc = {
+    title: 'Overview',
+    blocks: [
+      { type: 'heading', level: 2, id: 'overview', content: [t('Details')] },
+      p(t('go', link('#overview'))),
+    ],
+  };
+  const claimedOut = toXWiki(claimedDoc);
+  assert.ok(claimedOut.includes('[[go>>||anchor="overview"]]'), `expected explicit id anchor="overview": ${claimedOut}`);
+
+  const unclaimedDoc = {
+    title: 'Overview',
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Details')] },
+      p(t('go', link('#overview'))),
+    ],
+  };
+  const unclaimedOut = toXWiki(unclaimedDoc);
+  assert.ok(unclaimedOut.includes('[[go>>||anchor="HOverview"]]'), `expected title anchor="HOverview": ${unclaimedOut}`);
+});
+
+test('P2-v8-4: grouped lists and macros with 128,000 leading blank lines trim in O(N)', () => {
+  const bigGroup = `* (((\n${'\n'.repeat(128_000)}item\n)))`;
+  const { doc: groupDoc } = underBudget(200, () => fromXWiki(bigGroup));
+  assert.equal(validate(groupDoc).ok, true);
+  assert.deepEqual(groupDoc.blocks, [{ type: 'list', ordered: false, items: [[t('item')]] }]);
+
+  const bigMacro = `{{warning}}\n${'\n'.repeat(128_000)}item\n{{/warning}}`;
+  const { doc: macroDoc } = underBudget(200, () => fromXWiki(bigMacro));
+  assert.equal(validate(macroDoc).ok, true);
+  assert.deepEqual(macroDoc.blocks, [{ type: 'callout', tone: 'warning', content: [t('item')] }]);
+});

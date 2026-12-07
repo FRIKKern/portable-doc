@@ -526,11 +526,7 @@ function collectAnchors(all, titleText, notesBlock) {
   const nextSpaced = new Map();
   const seenXWiki = { used: new Set(), next: new Map() };
 
-  if (titleText) {
-    const xid = xwikiHeadingId(seenXWiki, titleText);
-    const s = slug(titleText);
-    if (s) anchors.set(s, xid);
-  }
+  const titleXid = titleText ? xwikiHeadingId(seenXWiki, titleText) : '';
 
   const recordId = (id) => {
     const clean = typeof id === 'string' ? id.trim() : '';
@@ -585,6 +581,10 @@ function collectAnchors(all, titleText, notesBlock) {
   };
 
   walk(all, 0);
+  if (titleText) {
+    const s = slug(titleText);
+    if (s && !anchors.has(s)) anchors.set(s, titleXid);
+  }
   return anchors;
 }
 
