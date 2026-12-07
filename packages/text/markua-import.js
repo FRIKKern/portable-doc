@@ -15,9 +15,10 @@
 // Headings, marks, links (safeUrl), tables, code fences and [^n] footnotes are the Markdown import's own
 // (heading-attrs.js readMarkdown), on the same meter. Nothing is fetched and no file is read.
 
+import { ANY as ANY_KEY, EACH, slotPaths } from './fence-blocks.js';
 import { readMarkdown } from './heading-attrs.js';
 import { meterFor } from './import-work.js';
-import { barePath, safeImageUrl } from './util.js';
+import { barePath, isMap, safeImageUrl } from './util.js';
 
 export const MARKUA_PART = 'markua_part';
 export const MARKUA_TONE_NONE = 'markua_tone_none';
@@ -68,39 +69,60 @@ const inFolder = (src) => {
 const IMAGE_DROP_FIX = 'an image is read only from a path in the manuscript folder; its words are kept';
 const imageWords = (b) => (typeof b.alt === 'string' && b.alt.trim()) || (typeof b.src === 'string' ? b.src : '');
 
-// Markdown fallback readers can also emit image blocks (e.g. HTML <img>, callout bodies, tabs, ref/angled/indented links).
-function sanitizeBlock(node, path, notices) {
-  if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) {
+// Walk one schema-defined block-container path (`steps` from fence-blocks.js), copying only along changed branches.
+function mapSteps(value, steps, idx, path, fn) {
+  if (idx === steps.length) return fn(value, path);
+  const step = steps[idx];
+  if (step === EACH) {
+    if (!Array.isArray(value)) return value;
     let out = null;
-    for (let j = 0; j < node.length; j++) {
-      const next = sanitizeBlock(node[j], `${path}/${j}`, notices);
-      if (next !== node[j] && !out) out = node.slice(0, j);
+    for (let j = 0; j < value.length; j++) {
+      const next = mapSteps(value[j], steps, idx + 1, `${path}/${j}`, fn);
+      if (next !== value[j] && !out) out = value.slice(0, j);
       if (out) out.push(next);
     }
-    return out ?? node;
+    return out ?? value;
   }
+  if (!isMap(value)) return value;
+  if (step === ANY_KEY) {
+    let out = null;
+    for (const [k, v] of Object.entries(value)) {
+      const next = mapSteps(v, steps, idx + 1, `${path}/${k}`, fn);
+      if (next !== v && !out) out = { ...value };
+      if (out) out[k] = next;
+    }
+    return out ?? value;
+  }
+  if (!Object.hasOwn(value, step)) return value;
+  const next = mapSteps(value[step], steps, idx + 1, `${path}/${step}`, fn);
+  return next === value[step] ? value : { ...value, [step]: next };
+}
+
+// Markdown fallback readers can also emit image blocks (e.g. HTML <img>, callout bodies, expandables, ref/angled/indented links).
+// Traverse only schema-defined block-container slots (slotPaths from fence-blocks.js), never data fields such as chart.series.
+function sanitizeBlock(node, path, notices, line) {
+  if (!isMap(node)) return node;
+  const atLine = line !== undefined ? { line } : {};
+  const id = typeof node.id === 'string' ? { id: node.id } : {};
   if (node.type === 'image') {
     if (inFolder(node.src)) return node;
-    notices.push({ code: MARKUA_IMAGE_DROPPED, path, fix: IMAGE_DROP_FIX });
-    return { type: 'paragraph', content: [{ type: 'text', value: imageWords(node) }] };
+    notices.push({ code: MARKUA_IMAGE_DROPPED, path, ...atLine, fix: IMAGE_DROP_FIX });
+    return { ...id, type: 'paragraph', content: [{ type: 'text', value: imageWords(node) }] };
   }
   if (node.type === 'figure' && node.child?.type === 'image') {
     if (inFolder(node.child.src)) return node;
-    notices.push({ code: MARKUA_IMAGE_DROPPED, path, fix: IMAGE_DROP_FIX });
+    notices.push({ code: MARKUA_IMAGE_DROPPED, path, ...atLine, fix: IMAGE_DROP_FIX });
     const alt = typeof node.child.alt === 'string' ? node.child.alt.trim() : '';
     const cap = typeof node.caption === 'string' ? node.caption.trim() : '';
     const text = alt && cap ? (alt === cap ? alt : `${alt} ${cap}`) : alt || cap || imageWords(node.child);
-    return { type: 'paragraph', content: [{ type: 'text', value: text }] };
+    return { ...id, type: 'paragraph', content: [{ type: 'text', value: text }] };
   }
-  let out = null;
-  for (const [k, v] of Object.entries(node)) {
-    if (!v || typeof v !== 'object') continue;
-    const next = sanitizeBlock(v, `${path}/${k}`, notices);
-    if (next !== v && !out) out = { ...node };
-    if (out) out[k] = next;
+  if (typeof node.type !== 'string') return node;
+  let out = node;
+  for (const steps of slotPaths(node.type).blocks) {
+    out = mapSteps(out, steps, 0, path, (b, p) => sanitizeBlock(b, p, notices));
   }
-  return out ?? node;
+  return out;
 }
 
 // Index entries {i: "x"} out of a line, scanned once: an entry ends at the first } after it.
@@ -137,7 +159,7 @@ export function fromMarkua(text, limits) {
     while (seen.has(c) && c < '') c = String.fromCharCode(c.charCodeAt(0) + 1);
   }
   const out = []; // { md, at }: a line handed on and its source line (from 1)
-  const marks = []; // what a marked line stands for: { attrs, line } | { block, line } | { words, line }
+  const marks = []; // what a marked line stands for: { attrs, line } | { block, line }
   const push = (md, at) => out.push({ md, at });
   const mark = (m, at) => {
     push('', at);
@@ -198,8 +220,8 @@ export function fromMarkua(text, limits) {
     if (image) {
       const [, alt, rawAddr] = image;
       const address = rawAddr.startsWith('<') && rawAddr.endsWith('>') ? rawAddr.slice(1, -1) : rawAddr;
-      if (inFolder(address)) mark({ block: { type: 'image', src: safeImageUrl(address), ...(alt.trim() ? { alt: alt.trim() } : {}) }, line: at }, at);
-      else mark({ words: alt.trim() || address, line: at }, at);
+      const src = inFolder(address) ? safeImageUrl(address) : address;
+      mark({ block: { type: 'image', src, ...(alt.trim() ? { alt: alt.trim() } : {}) }, line: at }, at);
       continue;
     }
     const open = OPEN.exec(line);
@@ -262,12 +284,12 @@ export function fromMarkua(text, limits) {
       pending = m;
       continue;
     }
-    let block = m?.block ? { ...m.block } : m ? { type: 'paragraph', content: [{ type: 'text', value: m.words }] } : sanitizeBlock(x, `/blocks/${blocks.length}`, notices);
-    if (m?.words !== undefined) notices.push({ code: MARKUA_IMAGE_DROPPED, path: `/blocks/${blocks.length}`, line: m.line, fix: IMAGE_DROP_FIX });
+    let block = m ? { ...m.block } : isMap(x) ? { ...x } : x;
     if (pending) block = apply(pending, block);
     pending = null;
-    if (!m && x?.type === 'paragraph' && Array.isArray(x.content)) {
-      for (const t of x.content) if (t?.type === 'text' && typeof t.value === 'string' && t.value.includes(c)) t.value = t.value.replace(ANY, '');
+    block = sanitizeBlock(block, `/blocks/${blocks.length}`, notices, m?.line);
+    if (!m && x?.type === 'paragraph' && Array.isArray(block?.content)) {
+      for (const t of block.content) if (t?.type === 'text' && typeof t.value === 'string' && t.value.includes(c)) t.value = t.value.replace(ANY, '');
     }
     blocks.push(block);
   }

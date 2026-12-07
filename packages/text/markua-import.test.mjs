@@ -191,6 +191,34 @@ test('Markdown fallback image blocks apply the same Markua folder policy everywh
   assert.deepEqual(validBlurb.doc.blocks[0].slots.body, [{ type: 'image', src: './resources/a.png', alt: 'Ok' }]);
 });
 
+test('Markua caption and alt attributes survive when a fallback or direct image is dropped', () => {
+  const fallback = fromMarkua('{caption: "Manuscript caption", alt: "Edited alt"}\n![Original alt](../sample.png \'Title\')\n');
+  assert.deepEqual(validate(fallback.doc), { ok: true });
+  assert.deepEqual(fallback.doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: 'Edited alt Manuscript caption' }] }]);
+  assert.deepEqual(fallback.notices.map((n) => n.code), [MARKUA_IMAGE_DROPPED]);
+
+  const direct = fromMarkua('{id: fig-sample, caption: "Manuscript caption", alt: "Edited alt"}\n![Original alt](../sample.png)\n');
+  assert.deepEqual(validate(direct.doc), { ok: true });
+  assert.deepEqual(direct.doc.blocks, [{ id: 'fig-sample', type: 'paragraph', content: [{ type: 'text', value: 'Edited alt Manuscript caption' }] }]);
+  assert.deepEqual(direct.notices.map((n) => n.code), [MARKUA_IMAGE_DROPPED]);
+  assert.equal(direct.notices[0].line, 2);
+});
+
+test('sanitizeBlock traverses only schema-defined block-container slots, leaving chart.series data untouched', () => {
+  const chart = { type: 'chart', kind: 'bar', series: [{ type: 'image', name: 'Synthetic series', data: [1, 2] }] };
+  const fenced = fromMarkua(`\`\`\`portabledoc\n${JSON.stringify([chart])}\n\`\`\`\n`);
+  assert.deepEqual(validate(fenced.doc), { ok: true });
+  assert.deepEqual(fenced.doc.blocks, [chart]);
+  assert.deepEqual(fenced.notices, []);
+
+  // Nested schema-defined block containers (e.g. expandable.blocks) still enforce the folder policy.
+  const exp = fromMarkua('<details><summary>More</summary>\n\n![Inside](../secret.png \'t\')\n\n</details>\n');
+  assert.deepEqual(validate(exp.doc), { ok: true });
+  assert.equal(exp.doc.blocks[0].type, 'expandable');
+  assert.deepEqual(exp.doc.blocks[0].blocks, [{ type: 'paragraph', content: [{ type: 'text', value: 'Inside' }] }]);
+  assert.deepEqual(exp.notices.map((n) => [n.code, n.path]), [[MARKUA_IMAGE_DROPPED, '/blocks/0/blocks/0']]);
+});
+
 test('{ } < > in the text stay text, in paragraphs and blurbs alike', () => {
   const { doc } = fromMarkua('Keep { braces } and 1 < 2 > 0 as written.\n\n{not an attribute}\n\nI> A tip with {x} and a < b > c.\n');
   assert.deepEqual(validate(doc), { ok: true });
