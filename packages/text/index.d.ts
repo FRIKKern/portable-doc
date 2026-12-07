@@ -1123,7 +1123,7 @@ export interface FenceKeptAsCodeNotice {
 
 /** The code of the notice that a raw HTML <table> in the Markdown is kept as its words. */
 export const HTML_TABLE_KEPT_AS_TEXT: 'html_table_kept_as_text';
-/** The code of the notice that a raw HTML <table>'s colspan or rowspan cells were spread over empty cells. */
+/** The code of the notice that a raw HTML <table> had colspan or rowspan cells spread over empty cells, not kept as spans. */
 export const HTML_TABLE_SPANS_SPREAD: 'html_table_spans_spread';
 
 /**
@@ -1138,7 +1138,7 @@ export interface HtmlTableKeptAsTextNotice {
   why: 'nested_table' | 'list' | 'block' | 'text_outside_cells' | 'too_big';
 }
 
-/** A raw HTML <table> read as the table at `path`, its colspan and rowspan cells spread over empty cells. */
+/** A raw HTML <table> read as the table at `path`, with colspan or rowspan cells that could not be kept as body spans spread over empty cells. */
 export interface HtmlTableSpansSpreadNotice {
   code: 'html_table_spans_spread';
   path: string;

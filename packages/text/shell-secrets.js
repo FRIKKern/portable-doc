@@ -42,13 +42,13 @@ const TABLES = { mysql: MYSQL, cookie: COOKIE_FLAG, '-u': USER_FLAG['-u'], '-U':
 const LABELS = new Map();
 for (const [label, names] of Object.entries(TABLES)) for (const name of names) LABELS.set(name, [...(LABELS.get(name) ?? []), label]);
 const WRAPPERS = /^(?:env|exec|sudo|nohup|doas|nice|timeout|flock|chroot|setsid|stdbuf|ionice|runuser|su)$/;
+const flagTail = (name) => name.slice(Math.max(name.lastIndexOf('-'), name.lastIndexOf('_')) + 1);
 
 /** Whether `name` (a flag with its dashes taken off) carries a secret value. */
 export function secretFlag(name) {
   const n = name.toLowerCase();
   if (n.startsWith('no-') || PASS_THROUGH.has(n) || n.endsWith('less')) return false;
-  const parts = n.split(/[-_]/);
-  const last = parts.at(-1);
+  const last = flagTail(n);
   if (NOT_A_VALUE.has(last)) return false;
   // camelCase too: --accessToken, --apiToken, --clientSecret, --dbPassword.
   return SECRET_LAST.has(last) || SECRET_PART.some((p) => n.includes(p)) || n.includes('api-key') || n.includes('api_key') || /[a-z0-9](?:Token|Password|Passwd|Secret|Key|Pat|Auth)$/.test(name);
@@ -57,9 +57,8 @@ export function secretFlag(name) {
 /** Whether an environment or option name carries a secret value. */
 export const secretName = (name) => SECRET_NAME.test(name);
 
-const isWordChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_' || c === '-';
-// What may not come right before a JWT: a letter, digit or _ (a - may: -eyJ... after a flag).
-const isNameChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_';
+// A letter, digit or _ cannot come right before a JWT (a - may, as in -eyJ... after a flag).
+const isNameChar = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
 
 /**
  * Whether `s` holds a JWT (a JWS: three base64url parts, the first two starting eyJ; or a JWE: five parts, the first
@@ -68,21 +67,23 @@ const isNameChar = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c
  */
 export function holdsJwt(s) {
   for (let i = s.indexOf('eyJ'); i !== -1; ) {
-    if (i === 0 || !isNameChar(s[i - 1])) {
-      // Read the dotted run from here once: its parts and where it ends.
-      const parts = [];
-      let start = i;
+    if (i === 0 || !isNameChar(s.charCodeAt(i - 1))) {
+      // Count the parts without allocating a string for every dot in a long run.
+      let parts = 1;
+      let firstLength = 0;
+      let secondStartsWithEyJ = false;
       let j = i;
-      for (; j <= s.length; j++) {
-        const c = s[j];
-        if (j < s.length && isWordChar(c)) continue;
-        parts.push(s.slice(start, j));
-        if (c !== '.') break;
-        start = j + 1;
+      for (; j < s.length; j++) {
+        const c = s.charCodeAt(j);
+        if (c === 45 || isNameChar(c)) continue;
+        if (c !== 46) break;
+        if (parts === 1) {
+          firstLength = j - i;
+          secondStartsWithEyJ = s.startsWith('eyJ', j + 1);
+        }
+        parts++;
+        if (firstLength > 3 && (parts === 5 || (parts === 3 && secondStartsWithEyJ))) return true;
       }
-      const jws = parts.length >= 3 && parts[0].length > 3 && parts[1].startsWith('eyJ');
-      const jwe = parts.length >= 5 && parts[0].length > 3;
-      if (jws || jwe) return true;
       i = s.indexOf('eyJ', Math.max(j, i + 1));
     } else i = s.indexOf('eyJ', i + 1);
   }
@@ -97,6 +98,14 @@ export function shellWords(line) {
   const words = [];
   const n = line.length;
   const space = (c) => c === ' ' || c === '\t' || c === '\n';
+  const bare = /[^ \t\n'"\\]+/y;
+  const quoted = /[^"\\]*/y;
+  const escaped = /(?:\\[\s\S])+/y;
+  const unescape = (start) => {
+    escaped.lastIndex = start;
+    const [run] = escaped.exec(line);
+    return run.length === 2 ? run[1] : run.replace(/\\([\s\S])/g, '$1');
+  };
   let i = 0;
   while (i < n) {
     while (i < n && space(line[i])) i++;
@@ -113,25 +122,28 @@ export function shellWords(line) {
       } else if (c === '"') {
         // Runs between escapes are taken as slices, so a long quoted word costs one pass, not one append per character.
         i++;
-        for (let from = i; ; ) {
-          while (i < n && line[i] !== '"' && line[i] !== '\\') i++;
-          value += line.slice(from, i);
+        for (;;) {
+          quoted.lastIndex = i;
+          value += quoted.exec(line)[0];
+          i = quoted.lastIndex;
           if (i < n && line[i] === '\\' && i + 1 < n) {
-            value += line[i + 1];
-            i += 2;
-            from = i;
+            value += unescape(i);
+            i = escaped.lastIndex;
             continue;
           }
           break;
         }
         i++;
       } else if (c === '\\' && i + 1 < n) {
-        value += line[i + 1];
-        i += 2;
+        value += unescape(i);
+        i = escaped.lastIndex;
+      } else if (c === '\\') {
+        value += c;
+        i++;
       } else {
-        const from = i++;
-        while (i < n && !space(line[i]) && line[i] !== "'" && line[i] !== '"' && line[i] !== '\\') i++;
-        value += line.slice(from, i);
+        bare.lastIndex = i;
+        value += bare.exec(line)[0];
+        i = bare.lastIndex;
       }
     }
     words.push({ start, end: Math.min(i, n), value });
@@ -189,8 +201,7 @@ export function hideShellSecrets(line, depth = 0) {
     const nextValue = next && !(next.end - next.start <= 2 && SEPARATORS.has(line.slice(next.start, next.end))) ? next.value : undefined;
     const eqAt = v.indexOf('=');
     if (v[0] !== '-' && !(eqAt > 0 && /^[A-Za-z_][\w.]*=/.test(v))) {
-      let name = v.slice(v.lastIndexOf('/') + 1);
-      while (name && '-@+!:&|;'.includes(name[0])) name = name.slice(1);
+      const name = v.slice(v.lastIndexOf('/') + 1).replace(/^[-@+!:&|;]+/, '');
       if (name) {
         const labels = LABELS.get(name);
         if (labels) for (const label of labels) seen.add(label);
@@ -210,7 +221,7 @@ export function hideShellSecrets(line, depth = 0) {
         if (eq === -1) set(k + 1, shown), k++;
         else set(k, `--${name}=${shown}`);
       };
-      const last = name.split(/[-_]/).at(-1);
+      const last = flagTail(name);
       if (name === 'user' || name === 'proxy-user') take(value === undefined ? value : userPassword(value));
       else if (name === 'env' || name === 'build-arg' || name === 'set-env') take(value === undefined ? value : namedPair(value));
       else if (ADDRESS_LAST.has(last)) take(value === undefined ? value : userAtHost(urlCredentials(value)));
@@ -228,12 +239,12 @@ export function hideShellSecrets(line, depth = 0) {
       // -Dname=value (a Java property): hidden when its name is a secret one.
       if (flag === '-D' && joined.includes('=')) {
         const name = joined.slice(0, joined.indexOf('='));
-        if (secretName(name) || secretFlag(name.split('.').at(-1))) set(k, `-D${name}=${HIDDEN}`);
+        if (secretName(name) || secretFlag(name.slice(name.lastIndexOf('.') + 1))) set(k, `-D${name}=${HIDDEN}`);
         continue;
       }
       // A single-dash flag with = (-token=X, -api-key=X, -encrypt=X): hidden after its = when its last part is secret.
       const eqd = v.indexOf('=');
-      if (eqd > 2 && /^-[A-Za-z][\w-]*=/.test(v) && SECRET_LAST.has(v.slice(1, eqd).toLowerCase().split(/[-_]/).at(-1))) {
+      if (eqd > 2 && /^-[A-Za-z][\w-]*=/.test(v) && SECRET_LAST.has(flagTail(v.slice(1, eqd).toLowerCase()))) {
         set(k, `${v.slice(0, eqd)}=${HIDDEN}`);
         continue;
       }
@@ -248,7 +259,7 @@ export function hideShellSecrets(line, depth = 0) {
       }
       // A single-dash long flag (-token X, -storepass X, -password X, -passin pass:X).
       // Only by its whole last part (a joined -pVALUE that merely holds a secret word is -p's value, not a flag).
-      if (joined.length > 1 && v.length <= 64 && /^[A-Za-z][\w-]*$/.test(v.slice(1)) && SECRET_LAST.has(v.slice(1).toLowerCase().split(/[-_]/).at(-1)) && secretFlag(v.slice(1))) {
+      if (joined.length > 1 && v.length <= 64 && /^[A-Za-z][\w-]*$/.test(v.slice(1)) && SECRET_LAST.has(flagTail(v.slice(1).toLowerCase())) && secretFlag(v.slice(1))) {
         if (nextValue !== undefined && !nextValue.startsWith('--')) set(k + 1, HIDDEN), k++;
         continue;
       }
@@ -345,13 +356,17 @@ function userAtHost(value) {
  * The NAME=value pairs in `s` (split at spaces, ; , & and ?) with each secret one's value hidden; a pair's name is what
  * comes between its last = and the = before it (--from-literal=password=X, db.password=X, -opassword=X).
  */
-const hidePairs = (s) =>
-  s.replace(/[^;\s,&?]+/g, (part) => {
+function hidePairs(s) {
+  // Check for the words used by SECRET_NAME before splitting runs of ordinary pairs. Boundaries
+  // such as PASS at the end of a name are checked below, within each name.
+  if (!/key|token|secret|pass|pwd|auth|cookie|session|credential|private|sid|pat/i.test(s)) return s;
+  return s.replace(/[^;\s,&?]+/g, (part) => {
     const last = part.lastIndexOf('=');
     if (last <= 0 || last === part.length - 1) return part;
     const name = part.slice(part.lastIndexOf('=', last - 1) + 1, last).replace(/^-+/, '');
     return name && secretName(name) ? `${part.slice(0, last + 1)}${HIDDEN}` : part;
   });
+}
 
 /** A user:password value with its password hidden; a numeric uid:gid (docker -u 1000:1000) or a bare user stays. */
 function userPassword(value) {
@@ -380,6 +395,7 @@ function header(value) {
  * once per //.
  */
 export function urlCredentials(word) {
+  if (!word.includes('@')) return word;
   let out = '';
   let at = 0;
   for (let i = word.indexOf('//'); i !== -1; ) {

@@ -303,6 +303,11 @@ function markName(m: unknown): string {
   return ''
 }
 
+function linkTitleAttr(raw: unknown): string {
+  const title = str(raw)
+  return title.trim() === '' ? '' : ` title="${escapeAttr(title)}"`
+}
+
 function markAttr(m: unknown, key: string): string {
   if (!isMap(m)) return ''
   const attrs = isMap(m.attrs) ? m.attrs : undefined
@@ -352,7 +357,8 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
       case 'link': {
         const href = markAttr(m, 'href')
         const url = safeUrl(href)
-        acc = i === anchorAt ? `<a href="${url}"${linkTarget(url)}>${acc}</a>` : `<span>${acc}</span>`
+        const title = linkTitleAttr(markAttr(m, 'title'))
+        acc = i === anchorAt ? `<a href="${url}"${title}${linkTarget(url)}>${acc}</a>` : `<span>${acc}</span>`
         bare = false
         break
       }
@@ -592,7 +598,8 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
     case 'link': {
       if (insideLink) return `<span>${renderInlineChildren(node.children, depth + 1, true)}</span>`
       const url = safeUrl(str(node.href))
-      return `<a href="${url}"${linkTarget(url)}>${renderInlineChildren(node.children, depth + 1, true)}</a>`
+      const title = linkTitleAttr(node.title)
+      return `<a href="${url}"${title}${linkTarget(url)}>${renderInlineChildren(node.children, depth + 1, true)}</a>`
     }
     case 'wikilink': {
       const target = escapeHtml(str(node.target))
