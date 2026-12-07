@@ -46,10 +46,15 @@ export function endingOf(name) {
   return dot === -1 || dot === base.length - 1 ? '' : base.slice(dot + 1);
 }
 
+/** The first file row of `rows` that claims `name` by its exact lowercase file name (`names`); undefined when none. */
+export function namedRow(name, rows = INPUT_FORMATS) {
+  const base = baseOf(name);
+  return base ? rows.find((row) => !row.folder && row.names?.includes(base)) : undefined;
+}
+
 /** The first row of `rows` (no folder row) that claims `name` by its exact file name (`names`), else has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
-  const base = baseOf(name);
-  const named = base ? rows.find((row) => !row.folder && row.names?.includes(base)) : undefined;
+  const named = namedRow(name, rows);
   if (named) return named;
   const end = endingOf(name);
   const fits = rows.filter((row) => !row.folder && row.ends.includes(end));

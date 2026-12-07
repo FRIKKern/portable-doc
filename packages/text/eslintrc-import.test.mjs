@@ -132,7 +132,7 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
   const bin = fileURLToPath(new URL('../cli/bin/portable-doc.mjs', import.meta.url));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-eslintrc-cli-'));
   try {
-    // Rules-only .eslintrc.json imports as a lint rules doc (not Markdown).
+    // Rules-only .eslintrc.json imports as a lint rules doc (not Markdown) and converts without --from.
     const rulesOnly = path.join(tmp, '.eslintrc.json');
     fs.writeFileSync(rulesOnly, '{ "rules": { "semi": 2 } }\n');
     const jsonRes = spawnSync(process.execPath, [bin, 'import', rulesOnly, '--json'], { encoding: 'utf8' });
@@ -142,6 +142,23 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
     assert.deepEqual(jsonOut.notices, []);
     assert.ok(validate(jsonOut.doc).ok);
     assert.deepEqual(jsonOut.doc.blocks.map(short), ['# Rules', ['Rule | Level | Options', `[\`semi\`](${RULE}semi) | error | `]]);
+    const rulesMd = path.join(tmp, 'rules.md');
+    const rulesConv = spawnSync(process.execPath, [bin, 'convert', rulesOnly, rulesMd], { encoding: 'utf8' });
+    assert.equal(rulesConv.status, 0, rulesConv.stderr);
+    assert.match(fs.readFileSync(rulesMd, 'utf8'), /semi.*error/);
+
+    // Extensionless .eslintrc containing a YAML flow mapping emits eslintrc_refused, while malformed .eslintrc.json fails as not JSON.
+    const flowRc = path.join(tmp, '.eslintrc');
+    fs.writeFileSync(flowRc, '{rules: {semi: error}}\n');
+    const flowRes = spawnSync(process.execPath, [bin, 'import', flowRc, '--json'], { encoding: 'utf8' });
+    assert.equal(flowRes.status, 0, flowRes.stderr);
+    const flowOut = JSON.parse(flowRes.stdout);
+    assert.equal(flowOut.ok, true);
+    assert.ok(validate(flowOut.doc).ok);
+    assert.deepEqual(flowOut.notices.map((n) => n.code), [REFUSED]);
+    assert.match(short(flowOut.doc.blocks[0]), /is YAML, so it was not read/);
+    assert.match(fromEslintrc('{rules: {semi: error}}\n', undefined, { name: '.eslintrc.json' }).failure?.message ?? '', /not JSON/);
+    assert.match(fromEslintrc('{ "rules": ', undefined, { name: '.eslintrc' }).failure?.message ?? '', /not JSON/);
 
     for (const [name, body, why] of [
       ['.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n', /is code, so it was not read/],
@@ -165,6 +182,11 @@ test('portable-doc import and convert route named ESLint configs (.eslintrc.json
       const convDoc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
       assert.ok(validate(convDoc).ok, `convert ${name}`);
       assert.match(short(convDoc.blocks[0]), why, `convert ${name}`);
+      const outMd = path.join(tmp, `${name}.md`);
+      const convAuto = spawnSync(process.execPath, [bin, 'convert', file, outMd], { encoding: 'utf8' });
+      assert.equal(convAuto.status, 0, `convert auto ${name}: ${convAuto.stderr}`);
+      assert.match(convAuto.stderr, new RegExp(REFUSED), `convert auto ${name}`);
+      assert.match(fs.readFileSync(outMd, 'utf8'), why, `convert auto ${name}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

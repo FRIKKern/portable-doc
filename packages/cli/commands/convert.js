@@ -8,7 +8,7 @@ import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
 import { untilStopped } from '../convert-watch.js';
 import { dryRun } from '../dry-run.js';
-import { INPUT_FORMATS, fileRow } from '../import-formats.js';
+import { INPUT_FORMATS, fileRow, namedRow } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
@@ -71,8 +71,14 @@ Exit: 0 converted, 1 the doc is invalid (without --force) or, with --strict, a f
 error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
 
 const endings = (table) => Object.entries(table).flatMap(([f, ends]) => ends.map((e) => `${e} (${f})`)).join(', ');
-// A .json file is a doc, though a Slack export's day is one too: --from slack names it.
-const formatOf = (table, file) => (table.json?.includes(path.extname(file).toLowerCase()) ? 'json' : Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase())));
+// Exact-named files (such as .eslintrc.json, .eslintrc.yaml) win before suffix matching; a generic .json is a doc.
+const formatOf = (table, file) => {
+  if (table === FROM) {
+    const named = namedRow(file);
+    if (named) return named.from ?? named.id;
+  }
+  return table.json?.includes(path.extname(file).toLowerCase()) ? 'json' : Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase()));
+};
 
 /** The format of `file` on `side` ('from' or 'to'): `given`, else its ending's; a usage error naming the formats when neither. */
 function pick(side, given, file) {
@@ -183,12 +189,14 @@ function plan(input, outFolder, opts) {
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('the output must be a folder when converting a folder');
   const kinds = opts.from === undefined ? FOLDER_FROM : [pick('from', opts.from)];
   if (kinds[0] === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
-  const files = filesUnder(input, kinds.flatMap((f) => FROM[f]), kinds.join(', '));
+  const endings = kinds.flatMap((f) => FROM[f]);
+  const names = kinds.flatMap((f) => fileRow(f)?.names ?? []);
+  const files = filesUnder(input, endings, kinds.join(', '), undefined, names);
   const ending = TO[to][0] ?? '.html';
   const target = (file) => path.join(outFolder, path.relative(input, file).replace(/\.[^./\\]+$/, '') + ending);
   const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
-  return { files, to, target, endings: kinds.flatMap((f) => FROM[f]) };
+  return { files, to, target, endings, names };
 }
 
 /** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
@@ -196,7 +204,7 @@ async function folder(input, outFolder, opts, io, rows) {
   const { files, to, target } = plan(input, outFolder, opts);
   let worst = 0;
   for (const file of files) {
-    const from = opts.from ?? formatOf(FROM, file);
+    const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
     const args = passed(opts, from, to);
     fs.mkdirSync(path.dirname(target(file)), { recursive: true });
     const code = await converted(file, target(file), from, to, args, io, rows);
@@ -250,9 +258,12 @@ async function reconvert(input, output, from, to, args, io) {
 /** --watch: after the first conversion, watch the input file's folder (that file only) or the input folder, as watch does. */
 function watching(input, output, opts, io, hooks) {
   if (fs.existsSync(input) && isFolder(input)) {
-    const { files, to, target, endings } = plan(input, output, opts);
-    const inputAt = (rel) => (endings.includes(path.extname(rel).toLowerCase()) ? path.join(input, rel) : undefined);
-    const again = (file) => reconvert(file, target(file), formatOf(FROM, file), to, passed(opts, formatOf(FROM, file), to), io);
+    const { files, to, target, endings, names } = plan(input, output, opts);
+    const inputAt = (rel) => (names.includes(path.basename(rel).toLowerCase()) || endings.includes(path.extname(rel).toLowerCase()) ? path.join(input, rel) : undefined);
+    const again = (file) => {
+      const from = opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, file);
+      return reconvert(file, target(file), from, to, passed(opts, from, to), io);
+    };
     return untilStopped({ root: input, recursive: true, pick: inputAt, inputs: files, target, reconvert: again, prune: opts.prune, io, ...hooks });
   }
   const from = pick('from', opts.from, input);
@@ -282,7 +293,7 @@ function dryRunConvert(input, output, opts, io) {
       if (from === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
       code = await converted(input, out, from, to, passed(opts, from, to), quiet, rows);
     }
-    return { code, rows: rows.map((row) => ({ input: row.input, format: opts.from ?? formatOf(FROM, row.input), output: row.output, notices: row.notices })) };
+    return { code, rows: rows.map((row) => ({ input: row.input, format: opts.from !== undefined ? pick('from', opts.from) : formatOf(FROM, row.input), output: row.output, notices: row.notices })) };
   }, io, opts.json);
 }
 

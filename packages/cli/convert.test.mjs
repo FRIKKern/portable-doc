@@ -131,6 +131,45 @@ test('convert --from isolates sibling files while preserving the input filename 
   assert.match(text(outJson), /is code, so it was not read/);
 });
 
+test('convert dispatches exact ESLint filenames before suffix matching for single files and folders without claiming generic .json or .yaml', async () => {
+  const rulesOnly = put('es-single/.eslintrc.json', '{ "rules": { "semi": 2 } }\n');
+  const yamlCfg = put('es-single/.eslintrc.yaml', 'rules:\n  semi: error\n');
+  const ymlCfg = put('es-single/.eslintrc.yml', 'rules:\n  semi: warn\n');
+  const genericYaml = put('es-single/config.yaml', 'rules:\n  semi: error\n');
+  const genericDoc = put('es-single/doc.json', JSON.stringify({ title: 'Doc', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Hello' }] }] }));
+  fs.mkdirSync(at('es-single-out'), { recursive: true });
+
+  const rJson = await call(['convert', rulesOnly, at('es-single-out/rules.md')]);
+  assert.equal(rJson.status, 0, rJson.stderr);
+  assert.match(text(at('es-single-out/rules.md')), /semi.*error/);
+
+  for (const [file, outName] of [[yamlCfg, 'yaml.md'], [ymlCfg, 'yml.md']]) {
+    const r = await call(['convert', file, at(`es-single-out/${outName}`)]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /eslintrc_refused/);
+    assert.match(text(at(`es-single-out/${outName}`)), /is YAML, so it was not read/);
+  }
+
+  // Generic .json stays a Portable Doc; generic .yaml stays an unknown input ending.
+  const rDoc = await call(['convert', genericDoc, at('es-single-out/doc.md')]);
+  assert.equal(rDoc.status, 0, rDoc.stderr);
+  assert.match(text(at('es-single-out/doc.md')), /Hello/);
+  const rGenYaml = await call(['convert', genericYaml, at('es-single-out/config.md')]);
+  assert.equal(rGenYaml.status, 2);
+
+  // Folder conversion with --from eslintrc picks up .eslintrc.yaml/.yml and skips generic .yaml.
+  put('es-dir/a/.eslintrc.yaml', 'rules:\n  semi: error\n');
+  put('es-dir/b/.eslintrc.yml', 'rules:\n  semi: warn\n');
+  put('es-dir/c/.eslintrc.json', '{ "rules": { "eqeqeq": "warn" } }\n');
+  put('es-dir/ignored.yaml', 'rules:\n  semi: error\n');
+  const rDir = await call(['convert', at('es-dir'), at('es-dir-out'), '--from', 'eslintrc', '--to', 'markdown']);
+  assert.equal(rDir.status, 0, rDir.stderr);
+  assert.match(text(at('es-dir-out/a/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-dir-out/b/.eslintrc.md')), /is YAML, so it was not read/);
+  assert.match(text(at('es-dir-out/c/.eslintrc.md')), /eqeqeq.*warn/);
+  assert.equal(fs.existsSync(at('es-dir-out/ignored.md')), false);
+});
+
 const ORG = '#+TITLE: Trip\n\n* Plan\n\nPack *light*.\n\n- train\n- boat\n';
 
 test('convert a.org a.md writes what import then render markdown writes, and a folder converts its .org notes with its .md ones', async () => {

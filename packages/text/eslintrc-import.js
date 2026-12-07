@@ -60,6 +60,29 @@ const decodeKey = (raw) => {
     return '';
   }
 };
+// True when `src` looks like a YAML flow mapping (e.g. `{rules: {semi: error}}`): optional `#` comment lines,
+// `{ ... }` with an unquoted or single-quoted key outside double-quoted strings, and no unclosed `/*`.
+const isYamlFlowMapping = (src) => {
+  const sample = src.slice(0, ROOT_BYTES);
+  let i = 0;
+  while (i < sample.length) {
+    while (i < sample.length && (sample[i] === ' ' || sample[i] === '\t' || sample[i] === '\r' || sample[i] === '\n')) i++;
+    if (sample[i] === '#') {
+      while (i < sample.length && sample[i] !== '\r' && sample[i] !== '\n') i++;
+    } else break;
+  }
+  if (sample[i] !== '{') return false;
+  const close = src.lastIndexOf('}');
+  if (close <= i) return false;
+  for (let j = close + 1; j < src.length; ) {
+    while (j < src.length && (src[j] === ' ' || src[j] === '\t' || src[j] === '\r' || src[j] === '\n')) j++;
+    if (j >= src.length) break;
+    if (src[j] !== '#') return false;
+    while (j < src.length && src[j] !== '\r' && src[j] !== '\n') j++;
+  }
+  const noStrings = sample.slice(i).replace(/"(?:[^"\\\r\n]|\\.)*"?/g, '""');
+  return /[{,][ \t\r\n]*[A-Za-z_'][\w'-]*[ \t]*:/.test(noStrings);
+};
 
 /** True when `end` is eslintrc, or the first 16 kB of `text` are a JSON object with a rules object and an extends or plugins key at its top. */
 export function eslintrcRoot(text, end) {
@@ -107,7 +130,7 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   try {
     config = JSON.parse(plain);
   } catch {
-    if (!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(0, ROOT_BYTES))) {
+    if ((!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(0, ROOT_BYTES))) || (!/\.json$/i.test(str(name)) && isYamlFlowMapping(src))) {
       return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };
