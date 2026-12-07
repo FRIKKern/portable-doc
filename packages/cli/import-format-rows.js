@@ -4,7 +4,7 @@
 // both hand them here, so the two tables are the same. Nothing here imports a node: module.
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
-const KEYS = new Set(['order', 'id', 'from', 'name', 'ends', 'text', 'browser', 'root', 'read', 'module', 'is', 'run', 'owns', 'folder', 'help', 'sample']);
+const KEYS = new Set(['order', 'id', 'from', 'name', 'ends', 'names', 'text', 'browser', 'root', 'read', 'module', 'is', 'run', 'owns', 'folder', 'help', 'sample']);
 
 /**
  * The rows of `files`, [file name, module] pairs, as import's table: each module's `format`, frozen, in
@@ -26,6 +26,9 @@ export function formatRows(files) {
     if (typeof row.name !== 'string' || !row.name) fail('format.name says what the format is, in words');
     if (!Array.isArray(row.ends) || row.ends.some((end) => typeof end !== 'string' || end !== end.toLowerCase() || end.startsWith('.'))) fail('format.ends lists its endings, lowercase with no dot');
     if (row.folder ? row.ends.length : !row.ends.length) fail(row.folder ? 'a folder format has no endings' : 'format.ends names at least one ending');
+    if (row.names !== undefined && (row.folder || !Array.isArray(row.names) || row.names.some((n) => typeof n !== 'string' || !n || n !== n.toLowerCase() || /[/\\]/.test(n)))) {
+      fail(row.folder ? 'a folder format has no file names' : 'format.names lists exact file names, lowercase with no path');
+    }
     if (!row.folder && typeof row.read !== 'function' && !(row.module && row.is && row.run)) fail('format reads a file: `read`, or `module`, `is` and `run` for one Node reads');
     const unknown = Object.keys(row).filter((key) => !KEYS.has(key));
     if (unknown.length) fail(`format has keys import's table does not know: ${unknown.join(', ')}`);

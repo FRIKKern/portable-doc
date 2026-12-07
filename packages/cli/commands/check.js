@@ -14,6 +14,7 @@ import { changedDocs, mergeBase, stagedDocs } from '../changed-docs.js';
 import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
+import { writeInside } from '../inside-folder.js';
 import { cachePath, openCache, settingsOf } from '../check-cache.js';
 import { CLI_RULE_NAMES, checksOf, isWanted, near, unknownOf, unreached, wantedRules } from '../check-rules.js';
 import { fixFiles } from '../check-fix.js';
@@ -555,7 +556,7 @@ export async function run(args, given) {
     const fixed = stream.entries ? stream.entries.filter((e) => names.has(e.file) && checks.includes(e.check) && !stream.now.has(e.fingerprint)) : [];
     if (opts.pruneBaseline && fixed.length) {
       try {
-        fs.writeFileSync(baselineFile, jsonText(stream.all.filter((e) => !fixed.includes(e))));
+        writeInside(path.dirname(path.resolve(baselineFile)), path.resolve(baselineFile), jsonText(stream.all.filter((e) => !fixed.includes(e))));
       } catch (error) {
         io.stderr(`${shown(baselineFile)}: ${writeWords(error)}\n`);
         return 2;
@@ -596,7 +597,7 @@ export async function run(args, given) {
     const rewrite = opts.writeBaseline !== undefined ? entries : opts.pruneBaseline && held.fixed.length ? entries.filter((e) => !held.fixed.includes(e)) : null;
     if (rewrite) {
       try {
-        fs.writeFileSync(baselineFile, jsonText(rewrite));
+        writeInside(path.dirname(path.resolve(baselineFile)), path.resolve(baselineFile), jsonText(rewrite));
       } catch (error) {
         io.stderr(`${shown(baselineFile)}: ${writeWords(error)}\n`);
         return 2;

@@ -110,3 +110,23 @@ test('check --cache checks again only what changed and prints what a full run pr
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('check --cache never writes through a .portable-doc-cache.json that is a symlink (a repo can hold one)', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'check-cache-link-')));
+  const away = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'check-cache-away-')));
+  try {
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.mkdirSync(path.join(dir, 'docs'));
+    fs.writeFileSync(path.join(dir, 'docs', name(1)), JSON.stringify(docOf(2)));
+    fs.writeFileSync(path.join(away, 'victim.txt'), 'KEEP');
+    fs.symlinkSync(path.join(away, 'victim.txt'), path.join(dir, '.portable-doc-cache.json'));
+    const r = await call(dir, ['check', 'docs', '--cache']);
+    assert.equal(fs.readFileSync(path.join(away, 'victim.txt'), 'utf8'), 'KEEP');
+    assert.equal(fs.lstatSync(path.join(dir, '.portable-doc-cache.json')).isSymbolicLink(), true);
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /\.portable-doc-cache\.json: .*not written through/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(away, { recursive: true, force: true });
+  }
+});
