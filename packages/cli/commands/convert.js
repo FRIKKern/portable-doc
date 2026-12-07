@@ -102,24 +102,17 @@ function passed(opts, from, to) {
   return out;
 }
 
-/** Convert one file: import into a doc in a temporary folder (with --from, the input seen under an ending import reads), render that doc. */
+/** Convert one file: import into a doc in a temporary folder (passing --from when the input's ending differs), render that doc. */
 async function one(input, output, from, to, args, io) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-convert-'));
   try {
     const stem = path.basename(output === '-' ? input : output, path.extname(output === '-' ? input : output)) || 'doc';
     let doc = input;
     if (from !== 'json') {
-      let source = input;
-      if (formatOf(FROM, input) !== from) {
-        // In a folder of the input's folder name, which an importer may title the doc by (a Slack export's channel).
-        const folder = path.join(tmp, 'in', path.basename(path.dirname(path.resolve(input))));
-        fs.mkdirSync(folder, { recursive: true });
-        fs.symlinkSync(path.resolve(input), (source = path.join(folder, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
-      }
+      const fromId = fileRow(from)?.id;
+      const fromArgs = formatOf(FROM, input) !== from && fromId ? ['--from', fromId] : [];
       doc = path.join(tmp, `${stem}.json`);
-      // Names under the temporary folder are said as the input, so each line on stderr names the file given.
-      const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
-      const code = await importCommand.run([...args.import, '-o', to === 'json' ? output : doc, '--', source], named);
+      const code = await importCommand.run([...args.import, ...fromArgs, '-o', to === 'json' ? output : doc, '--', input], io);
       if (code !== 0 || to === 'json') return code;
     }
     const named = { ...io, varsFrom: input, stderr: (t) => io.stderr(t.split(shown(doc)).join(shown(input))) };

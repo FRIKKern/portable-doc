@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import * as text from '@portable-doc/text';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fileTypeOf, fileTypes } from '../../scripts/playground/file-types.js';
 import { FORMATS, formatsOf } from '../mcp/tools/import.js';
 import { fromFormats, usage as convertUsage } from './commands/convert.js';
@@ -122,6 +123,7 @@ test('a row with exact file names (.eslintrc.js, .eslintrc.cjs) dispatches by fi
   }
   assert.equal(formatOf('app.js', 'module.exports = { rules: {} };\n'), undefined);
   assert.equal(formatOf('index.cjs', 'module.exports = { rules: {} };\n'), undefined);
+  assert.equal(underBudget(1000, () => formatOf(`${'a'.repeat(50_000)}//`, '')), undefined);
 });
 
 test('a row added to the table is in import, convert, MCP import and the playground', () => {

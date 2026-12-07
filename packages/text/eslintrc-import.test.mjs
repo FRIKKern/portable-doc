@@ -107,11 +107,17 @@ test('a .json is taken only by its root: never a doc, a package.json or a rules 
   assert.equal(eslintrcRoot('{"\\u0072\\u0075les":{},"\\u0070lugins":["react"]}', 'json'), true);
   assert.equal(eslintrcRoot('{"r\\u0075les{":1,"extends":"x"}', 'json'), false);
   assert.equal(eslintrcRoot('{"r\\x75les":{},"extends":"x"}', 'json'), false);
+  assert.equal(eslintrcRoot('{"rules":{},"r\\u0075les":[],"extends":"x"}', 'json'), false);
+  assert.equal(eslintrcRoot('{"rules":{},"rules":null,"extends":"x"}', 'json'), false);
+  assert.equal(eslintrcRoot('{"rules":[],"r\\u0075les":{},"extends":"x"}', 'json'), true);
+  assert.equal(eslintrcRoot('{"rules":{"rules":1},"extends":"x"}', 'json'), true);
+  assert.equal(eslintrcRoot('{\r// comment\r"extends":"x",\r"rules":{}\r}', 'json'), true);
   assert.equal(eslintrcRoot('anything', 'eslintrc'), true);
   assert.equal(formatOf('doc.json', JSON.stringify({ title: 'Doc', blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'rules extends' }] }] })), undefined);
   assert.notEqual(formatOf('package.json', JSON.stringify({ name: 'x', version: '1.0.0', eslintConfig: { extends: 'x', rules: {} } }))?.id, 'eslintrc');
   assert.equal(formatOf('.eslintrc.json', CONFIG)?.id, 'eslintrc');
   assert.equal(formatOf('.eslintrc.json', '{"r\\u0075les":{"semi":2},"extends":"x"}')?.id, 'eslintrc');
+  assert.equal(formatOf('.eslintrc.json', '{"rules":{},"r\\u0075les":[],"extends":"x"}'), undefined);
   assert.equal(formatOf('.eslintrc', '{"rules": {}}')?.id, 'eslintrc');
   assert.equal(formatOf('.eslintrc.js', 'module.exports = { rules: { semi: 2 } };\n')?.id, 'eslintrc');
   assert.equal(formatOf('sub/.eslintrc.cjs', '{ "rules": {} }')?.id, 'eslintrc');
@@ -135,6 +141,13 @@ test('portable-doc import routes .eslintrc.js and .eslintrc.cjs by filename to e
       assert.ok(validate(out.doc).ok, name);
       assert.deepEqual(out.notices.map((n) => n.code), [REFUSED], name);
       assert.match(short(out.doc.blocks[0]), /is code, so it was not read/, name);
+      const outFile = path.join(tmp, `${name}.out.json`);
+      const conv = spawnSync(process.execPath, [bin, 'convert', file, outFile, '--from', 'eslintrc'], { encoding: 'utf8' });
+      assert.equal(conv.status, 0, `convert ${name}: ${conv.stderr}`);
+      assert.match(conv.stderr, new RegExp(REFUSED), `convert ${name}`);
+      const convDoc = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+      assert.ok(validate(convDoc).ok, `convert ${name}`);
+      assert.match(short(convDoc.blocks[0]), /is code, so it was not read/, `convert ${name}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -144,6 +157,7 @@ test('portable-doc import routes .eslintrc.js and .eslintrc.cjs by filename to e
 test('malformed JSONC (unclosed block comments and lone/leading/duplicate commas) is rejected while valid JSONC succeeds', () => {
   for (const bad of [
     '{ "rules": { "semi": 2 } } /* never closed',
+    '{"extends":"x","rules":{}} // comment\r/* unclosed',
     '{ "rules": {} } /*/',
     '/* never closed\n{\n  "rules": {}\n}',
     '{ "rules": { "semi": [,] } }',
@@ -156,11 +170,17 @@ test('malformed JSONC (unclosed block comments and lone/leading/duplicate commas
     assert.equal(out.doc, null, bad);
     assert.match(out.failure?.message ?? '', /not JSON/, bad);
   }
-  // Unclosed /* repeated many times must still fail in linear time.
+  // Unclosed /* repeated many times and 16k blank lines must still fail in linear time.
   const many = underBudget(1000, () => fromEslintrc('/*'.repeat(50_000)));
   assert.equal(many.doc, null);
   assert.match(many.failure?.message ?? '', /not JSON/);
-  // Closed empty/non-empty block comments and genuine trailing commas still import cleanly.
+  const blanks = underBudget(1000, () => fromEslintrc('\n'.repeat(16_000)));
+  assert.equal(blanks.doc, null);
+  assert.match(blanks.failure?.message ?? '', /not JSON/);
+  // CR-terminated // line comments, closed block comments and genuine trailing commas still import cleanly.
+  const cr = fromEslintrc('{\r// comment\r"extends":"x",\r"rules":{}\r}');
+  assert.deepEqual(cr.notices, []);
+  assert.ok(validate(cr.doc).ok);
   const ok = fromEslintrc('/**/ { "extends": ["eslint:recommended",], "rules": { "semi": ["error", /* opt */ "always",], }, }');
   assert.deepEqual(ok.notices, []);
   assert.ok(validate(ok.doc).ok);

@@ -33,12 +33,12 @@ const strings = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filte
 
 // JSON with comments and trailing commas as plain JSON, in two linear passes that keep strings and syntax errors as they are.
 const uncomment = (src) =>
-  src.replace(/("(?:[^"\\\n]|\\.)*"?)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (all, s) =>
+  src.replace(/("(?:[^"\\\r\n]|\\.)*"?)|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (all, s) =>
     s ?? (all.startsWith('/*') && (all.length < 4 || !all.endsWith('*/')) ? all : ' '),
   );
 const dropTrailingCommas = (src) => {
   let prev = '';
-  return src.replace(/("(?:[^"\\\n]|\\.)*"?)|(,)(?=\s*[}\]])|([^\s",]+|,)/g, (all, s, comma, run) => {
+  return src.replace(/("(?:[^"\\\r\n]|\\.)*"?)|(,)(?=\s*[}\]])|([^\s",]+|,)/g, (all, s, comma, run) => {
     if (s) {
       prev = '"';
       return s;
@@ -69,15 +69,15 @@ export function eslintrcRoot(text, end) {
   let hasRules = false;
   let hasExtendsOrPlugins = false;
   let depth = 0;
-  for (const m of s.matchAll(/"((?:[^"\\\n]|\\.)*)"(\s*:\s*\{)?(\s*:)?|[{}[\]]/g)) {
+  for (const m of s.matchAll(/"((?:[^"\\\r\n]|\\.)*)"(\s*:(\s*\{)?)?|[{}[\]]/g)) {
     if (m[0] === '{' || m[0] === '[') depth++;
     else if (m[0] === '}' || m[0] === ']') depth--;
-    else if (depth === 1 && (m[2] || m[3])) {
+    else if (depth === 1 && m[2]) {
       const key = decodeKey(m[1]);
-      if (key === 'rules' && m[2]) hasRules = true;
+      if (key === 'rules') hasRules = Boolean(m[3]);
       else if (key === 'extends' || key === 'plugins') hasExtendsOrPlugins = true;
     }
-    if (m[2]) depth++;
+    if (m[3]) depth++;
   }
   return hasRules && hasExtendsOrPlugins;
 }
@@ -93,7 +93,7 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   const lines = () => src.split('\n').length;
   const refuse = (what, why, fix) => ({ doc: importMeta({ title, blocks: [para(`This ESLint config is ${what}, so it was not read: ${why}.`)] }), notices: [{ code: REFUSED, path: '/blocks/0', line: 1, fix }] });
   const head = uncomment(src.slice(0, ROOT_BYTES));
-  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!/^\s*(?:\{|\/\*)/.test(head) && /^\s*(?:module\.exports\b|export\s+default\b|(?:import|const|let|var)\s)/m.test(head))) {
+  if (/\.(?:[cm]?js|[cm]?ts)$/i.test(str(name)) || (!/^\s*(?:\{|\/\*)/.test(head) && /^[ \t]*(?:module\.exports\b|export[ \t]+default\b|(?:import|const|let|var)\s)/m.test(head))) {
     return refuse('code', 'ESLint runs such a config, and an import runs nothing', 'ESLint configs in JavaScript run as code and are not read; save it as .eslintrc.json to import it');
   }
   const cut = (blocks) => ({ doc: importMeta({ title, blocks: [...blocks, para(CUT)] }), notices: [budgetNotice(meter, `/blocks/${blocks.length}`, 1, lines())] });
@@ -104,7 +104,7 @@ export function fromEslintrc(text, limits, { title = '.eslintrc.json', name = ''
   try {
     config = JSON.parse(plain);
   } catch {
-    if (!/^\s*(?:[[{]|\/\*)/.test(plain) && /^\s*[\w"'-]+\s*:/m.test(src.slice(0, ROOT_BYTES))) {
+    if (!/^\s*(?:[[{]|\/\*)/.test(plain) && /^[ \t]*[\w"'-]+[ \t]*:/m.test(src.slice(0, ROOT_BYTES))) {
       return refuse('YAML', 'this import reads JSON configs only', 'ESLint configs in YAML are not read; save it as .eslintrc.json to import it');
     }
     return { doc: null, notices: [], failure: { message: 'its text is not JSON (comments and trailing commas allowed)' } };

@@ -22,7 +22,10 @@ const samples = () =>
  * root rule takes the text; when none does, the rows with its ending and no root rule (formatOf's fallback).
  */
 function claimsOf(name, text, rows = FILES) {
-  const base = /([^/\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
+  let s = String(name ?? '');
+  if (s.endsWith('/') || s.endsWith('\\')) s = s.slice(0, -1);
+  const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  const base = (slash === -1 ? s : s.slice(slash + 1)).toLowerCase();
   const named = base ? rows.filter((row) => !row.folder && row.names?.includes(base)) : [];
   if (named.length) return named;
   const end = endingOf(name);

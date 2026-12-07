@@ -31,9 +31,20 @@ export const INPUT_FORMATS = FORMAT_ROWS;
 /** The rows read from text alone: what MCP import offers and import's importText reads. */
 export const TEXT_READS = INPUT_FORMATS.filter((row) => row.read);
 
+/** A path's file name, lowercase ('' for none); a folder's trailing slash is passed over. */
+function baseOf(name) {
+  let s = String(name ?? '');
+  if (s.endsWith('/') || s.endsWith('\\')) s = s.slice(0, -1);
+  const slash = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  return (slash === -1 ? s : s.slice(slash + 1)).toLowerCase();
+}
+
 /** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
-export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
-const baseOf = (name) => /([^/\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
+export function endingOf(name) {
+  const base = baseOf(name);
+  const dot = base.lastIndexOf('.');
+  return dot === -1 || dot === base.length - 1 ? '' : base.slice(dot + 1);
+}
 
 /** The first row of `rows` (no folder row) that claims `name` by its exact file name (`names`), else has `name`'s ending and a root rule that takes `text`, else the first with that ending and no root rule; undefined when none. */
 export function formatOf(name, text = '', rows = INPUT_FORMATS) {
