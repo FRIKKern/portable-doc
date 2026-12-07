@@ -429,3 +429,126 @@ test('render of a folder rejects case-colliding new outputs on an empty case-ins
   assert.equal(checkFolderPlans(probeOut, collidingPlans, { caseInsensitive: false }), null);
   assert.deepEqual(fs.readdirSync(probeOut), []);
 });
+
+test('render of a folder rejects Unicode case-folding aliases (ſ/s, ς/σ, µ/μ) on case-insensitive volumes with zero leftovers', () => {
+  const work = path.join(tmp, 'p2-unicode-aliases');
+  const out = path.join(work, 'out');
+  fs.mkdirSync(out, { recursive: true });
+  const diskFoldsCase = fs.existsSync(path.join(work, 'OUT')) && fs.statSync(path.join(work, 'OUT')).ino === fs.statSync(out).ino;
+  const pairs = [
+    ['\u017f.md', 's.md'],
+    ['\u03c2.md', '\u03c3.md'],
+    ['\u00b5.md', '\u03bc.md'],
+  ];
+  for (const [a, b] of pairs) {
+    const plans = [
+      { file: path.join(work, 'src', a.replace(/\.md$/, '.json')), rel: a, target: path.join(out, a) },
+      { file: path.join(work, 'src', b.replace(/\.md$/, '.json')), rel: b, target: path.join(out, b) },
+    ];
+    if (diskFoldsCase) {
+      assert.throws(() => checkFolderPlans(out, plans), UsageError, `expected UsageError on APFS/NTFS for ${a} vs ${b}`);
+      assert.deepEqual(fs.readdirSync(out), [], `must leave zero probe files for ${a} vs ${b}`);
+    }
+    assert.throws(() => checkFolderPlans(out, plans, { caseInsensitive: true }), UsageError, `expected UsageError with caseInsensitive=true for ${a} vs ${b}`);
+    assert.equal(checkFolderPlans(out, plans, { caseInsensitive: false }), null, `must allow ${a} vs ${b} on case-sensitive disk`);
+    assert.deepEqual(fs.readdirSync(out), [], `must leave zero probe files after explicit checks for ${a} vs ${b}`);
+  }
+});
+
+test('render of a folder rejects file-vs-directory conflicts (planned and existing on disk) before writing any file', () => {
+  // (a) Exact repro: docs/0.json, docs/a.json, and docs/a.md/b.json with existing out/0.md.
+  const work = path.join(tmp, 'p2-file-blocks-dir');
+  fs.mkdirSync(path.join(work, 'docs', 'a.md'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', '0.json'), doc('Zero', 'New zero.'));
+  fs.writeFileSync(path.join(work, 'docs', 'a.json'), doc('A', 'File A.'));
+  fs.writeFileSync(path.join(work, 'docs', 'a.md', 'b.json'), doc('B', 'Nested B.'));
+  const out = path.join(work, 'out');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, '0.md'), 'KEEP ZERO\n');
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(path.join(out, '0.md'), 'utf8'), 'KEEP ZERO\n', 'must not clobber out/0.md before rejecting');
+  assert.equal(fs.existsSync(path.join(out, 'a.md')), false, 'must not create out/a.md before rejecting');
+
+  // Case/Unicode-folded planned file vs planned ancestor directory.
+  const foldOut = path.join(work, 'fold-out');
+  fs.mkdirSync(foldOut, { recursive: true });
+  for (const [fileRel, nestedRel] of [
+    ['A.md', path.join('a.md', 'b.md')],
+    ['\u017f.md', path.join('s.md', 'b.md')],
+  ]) {
+    const plans = [
+      { file: 'x.json', rel: fileRel, target: path.join(foldOut, fileRel) },
+      { file: 'y.json', rel: nestedRel, target: path.join(foldOut, nestedRel) },
+    ];
+    assert.throws(() => checkFolderPlans(foldOut, plans, { caseInsensitive: true }), UsageError, `${fileRel} vs ${nestedRel}`);
+    assert.deepEqual(fs.readdirSync(foldOut), []);
+  }
+
+  // (b) Existing non-directory file on disk occupies a needed ancestor directory.
+  const workFile = path.join(tmp, 'p2-existing-file-dir');
+  fs.mkdirSync(path.join(workFile, 'docs', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(workFile, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(workFile, 'docs', 'sub', 'b.json'), doc('B', 'Nested.'));
+  const outFile = path.join(workFile, 'out');
+  fs.mkdirSync(outFile, { recursive: true });
+  fs.writeFileSync(path.join(outFile, '0.md'), 'KEEP ZERO\n');
+  fs.writeFileSync(path.join(outFile, 'sub'), 'EXISTING PLAIN FILE\n');
+
+  const rFile = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: workFile, encoding: 'utf8' });
+  assert.equal(rFile.status, 2, rFile.stderr);
+  assert.equal(rFile.stdout, '');
+  assert.equal(fs.readFileSync(path.join(outFile, '0.md'), 'utf8'), 'KEEP ZERO\n');
+  assert.equal(fs.readFileSync(path.join(outFile, 'sub'), 'utf8'), 'EXISTING PLAIN FILE\n');
+
+  // (c) Existing directory on disk occupies a planned output file path.
+  const workDir = path.join(tmp, 'p2-existing-dir-file');
+  fs.mkdirSync(path.join(workDir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(workDir, 'docs', '0.json'), doc('Zero', 'Zero.'));
+  fs.writeFileSync(path.join(workDir, 'docs', 'page.json'), doc('Page', 'Page.'));
+  const outDir = path.join(workDir, 'out');
+  fs.mkdirSync(path.join(outDir, 'page.md'), { recursive: true });
+  fs.writeFileSync(path.join(outDir, '0.md'), 'KEEP ZERO\n');
+
+  const rDir = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: workDir, encoding: 'utf8' });
+  assert.equal(rDir.status, 2, rDir.stderr);
+  assert.equal(rDir.stdout, '');
+  assert.equal(fs.readFileSync(path.join(outDir, '0.md'), 'utf8'), 'KEEP ZERO\n');
+});
+
+test('render of a folder refuses overwriting --css stylesheet or loaded portable-doc.json config before writing', () => {
+  // Exact repro: docs/a.json, docs/b.json, and CSS file at out/a.html.
+  const work = path.join(tmp, 'p2-css-overwrite');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', 'a.json'), doc('Doc A', 'First page.'));
+  fs.writeFileSync(path.join(work, 'docs', 'b.json'), doc('Doc B', 'Second page.'));
+  const cssFile = path.join(work, 'out', 'a.html');
+  fs.writeFileSync(cssFile, 'body { color: navy; }\n');
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--format', 'html', '--standalone', '--css', path.join('out', 'a.html')], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /-o would overwrite an input file/);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.readFileSync(cssFile, 'utf8'), 'body { color: navy; }\n', 'must not overwrite --css file');
+  assert.equal(fs.existsSync(path.join(work, 'out', 'b.html')), false, 'must write zero files before rejecting');
+
+  // Loaded portable-doc.json config in working directory is also protected against overwrite on case-folding disks.
+  const workCfg = path.join(tmp, 'p2-config-overwrite');
+  fs.mkdirSync(path.join(workCfg, 'docs'), { recursive: true });
+  const cfgText = JSON.stringify({ exclude: [] });
+  fs.writeFileSync(path.join(workCfg, 'portable-doc.json'), cfgText);
+  fs.writeFileSync(path.join(workCfg, 'docs', 'a.json'), doc('Doc A', 'First.'));
+  const diskFoldsCase = fs.existsSync(path.join(workCfg, 'PORTABLE-DOC.JSON')) && fs.statSync(path.join(workCfg, 'PORTABLE-DOC.JSON')).ino === fs.statSync(path.join(workCfg, 'portable-doc.json')).ino;
+  if (diskFoldsCase) {
+    fs.writeFileSync(path.join(workCfg, 'docs', 'Portable-Doc.json'), doc('Config Twin', 'Should not overwrite config.'));
+    const rCfg = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', '.', '--format', 'pandoc-json'], { cwd: workCfg, encoding: 'utf8' });
+    assert.equal(rCfg.status, 2, rCfg.stderr);
+    assert.match(rCfg.stderr, /-o would overwrite an input file/);
+    assert.equal(rCfg.stdout, '');
+    assert.equal(fs.readFileSync(path.join(workCfg, 'portable-doc.json'), 'utf8'), cfgText);
+    assert.equal(fs.existsSync(path.join(workCfg, 'a.json')), false);
+  }
+});

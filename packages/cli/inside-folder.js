@@ -97,8 +97,8 @@ export function symlinkDirInside(root, p) {
 }
 
 /** The canonical real path `p` inside `root` has or would have (using native realpath for on-disk casing), else null. */
-export function canonicalInside(root, p) {
-  const real = insideFolder(root, p);
+export function canonicalInside(root, p, opts) {
+  const real = insideFolder(root, p, opts);
   if (real === null) return null;
   const native = fs.realpathSync.native ?? fs.realpathSync;
   const tail = [];
@@ -128,33 +128,34 @@ export function nativeRealPath(p) {
 
 const swapAsciiCase = (name) => name.replace(/[A-Za-z]/g, (c) => (c >= 'a' ? c.toUpperCase() : c.toLowerCase()));
 
+function nearestExistingDir(dir) {
+  for (let cur = path.resolve(dir); ; ) {
+    try {
+      if (fs.statSync(cur).isDirectory()) return cur;
+    } catch {}
+    const up = path.dirname(cur);
+    if (up === cur) return null;
+    cur = up;
+  }
+}
+
+function lstatIdOf(p) {
+  try {
+    const s = fs.lstatSync(p, { bigint: true });
+    return `${s.dev}:${s.ino}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether the volume holding `dir` (or its nearest existing ancestor directory) folds ASCII letter case.
  * Probes an existing cased entry inside that folder first (read-only); if none exists, creates a unique
  * probe file with O_EXCL and unlinks it in a finally block so nothing is left behind.
  */
 export function isCaseInsensitiveDir(dir) {
-  let base = null;
-  for (let cur = path.resolve(dir); ; ) {
-    try {
-      if (fs.statSync(cur).isDirectory()) {
-        base = cur;
-        break;
-      }
-    } catch {}
-    const up = path.dirname(cur);
-    if (up === cur) break;
-    cur = up;
-  }
+  const base = nearestExistingDir(dir);
   if (base === null) return process.platform === 'darwin' || process.platform === 'win32';
-  const lstatId = (p) => {
-    try {
-      const s = fs.lstatSync(p, { bigint: true });
-      return `${s.dev}:${s.ino}`;
-    } catch {
-      return null;
-    }
-  };
   try {
     const names = fs.readdirSync(base);
     const nameSet = new Set(names);
@@ -162,9 +163,9 @@ export function isCaseInsensitiveDir(dir) {
       const flipped = swapAsciiCase(name);
       if (flipped === name) continue;
       if (nameSet.has(flipped)) return false;
-      const id1 = lstatId(path.join(base, name));
+      const id1 = lstatIdOf(path.join(base, name));
       if (id1 === null) continue;
-      const id2 = lstatId(path.join(base, flipped));
+      const id2 = lstatIdOf(path.join(base, flipped));
       return id2 !== null && id1 === id2;
     }
   } catch {}
@@ -176,8 +177,8 @@ export function isCaseInsensitiveDir(dir) {
     fd = fs.openSync(lower, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
     fs.closeSync(fd);
     fd = undefined;
-    const id1 = lstatId(lower);
-    const id2 = lstatId(upper);
+    const id1 = lstatIdOf(lower);
+    const id2 = lstatIdOf(upper);
     return id1 !== null && id2 !== null && id1 === id2;
   } catch {
     return process.platform === 'darwin' || process.platform === 'win32';
@@ -189,6 +190,81 @@ export function isCaseInsensitiveDir(dir) {
     }
     try {
       fs.unlinkSync(lower);
+    } catch {}
+  }
+}
+
+/**
+ * Probes `entries` (`[{ segs, plan }]`) inside a short-lived temporary directory on the volume holding `dir`
+ * (always removed in a finally block) to detect OS-level Unicode/case filename or file-vs-directory collisions
+ * (such as `ſ.md`/`s.md`, `ς.md`/`σ.md`, `µ.md`/`μ.md`, or `ſ.md` vs `s.md/b.md` on APFS). Returns the first
+ * colliding `[planA, planB]` pair, or null if all paths stay distinct on this volume.
+ */
+export function findFsPathCollision(dir, entries) {
+  const base = nearestExistingDir(dir);
+  if (base === null) return null;
+  let probeDir;
+  try {
+    probeDir = fs.mkdtempSync(path.join(base, '.pd-probe-'));
+  } catch {
+    return null;
+  }
+  const fileOwners = new Map();
+  const dirOwners = new Map();
+  try {
+    for (const { segs, plan } of entries) {
+      let cur = probeDir;
+      for (let i = 0; i < segs.length - 1; i++) {
+        cur = path.join(cur, segs[i]);
+        let st = null;
+        try {
+          st = fs.lstatSync(cur);
+        } catch {}
+        if (st !== null) {
+          if (!st.isDirectory()) {
+            const id = lstatIdOf(cur);
+            return [(id !== null ? fileOwners.get(id) : undefined) ?? entries[0].plan, plan];
+          }
+        } else {
+          try {
+            fs.mkdirSync(cur);
+            const id = lstatIdOf(cur);
+            if (id !== null && !dirOwners.has(id)) dirOwners.set(id, plan);
+          } catch (error) {
+            if (error.code === 'EEXIST') {
+              const id = lstatIdOf(cur);
+              if (id !== null && fileOwners.has(id)) return [fileOwners.get(id), plan];
+            }
+          }
+        }
+      }
+      const at = path.join(cur, segs[segs.length - 1]);
+      let leaf = null;
+      try {
+        leaf = fs.lstatSync(at);
+      } catch {}
+      if (leaf !== null) {
+        const id = lstatIdOf(at);
+        const prev = id !== null ? (leaf.isDirectory() ? dirOwners.get(id) : fileOwners.get(id)) : undefined;
+        return [prev ?? entries[0].plan, plan];
+      }
+      try {
+        const fd = fs.openSync(at, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+        fs.closeSync(fd);
+        const id = lstatIdOf(at);
+        if (id !== null) fileOwners.set(id, plan);
+      } catch (error) {
+        if (error.code === 'EEXIST') {
+          const id = lstatIdOf(at);
+          const prev = id !== null ? (fileOwners.get(id) ?? dirOwners.get(id)) : undefined;
+          return [prev ?? entries[0].plan, plan];
+        }
+      }
+    }
+    return null;
+  } finally {
+    try {
+      fs.rmSync(probeDir, { recursive: true, force: true });
     } catch {}
   }
 }

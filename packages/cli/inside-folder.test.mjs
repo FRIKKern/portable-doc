@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { existsInside, insideFolder, isCaseInsensitiveDir, isFileInside, mkdirInside, moveInside, readInside, removeInside, statInside, writeInside } from './inside-folder.js';
+import { existsInside, findFsPathCollision, insideFolder, isCaseInsensitiveDir, isFileInside, mkdirInside, moveInside, readInside, removeInside, statInside, writeInside } from './inside-folder.js';
 
 const made = [];
 after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -160,4 +160,18 @@ test('writeInside gates internal directory symlinks behind rejectSymlinkDirs and
   assert.deepEqual(fs.readdirSync(emptyDir), [], 'probe must leave empty dir clean');
   assert.equal(isCaseInsensitiveDir(path.join(emptyDir, 'not-yet')), expectedFold);
   assert.deepEqual(fs.readdirSync(emptyDir), [], 'probe on missing child must leave ancestor clean');
+
+  // findFsPathCollision directly detects OS Unicode/case collisions and file-vs-dir collisions with zero leftovers.
+  const planA = { target: 'a' };
+  const planB = { target: 'b' };
+  const fileHit = findFsPathCollision(emptyDir, [{ segs: ['\u017f.md'], plan: planA }, { segs: ['s.md'], plan: planB }]);
+  const dirHit = findFsPathCollision(emptyDir, [{ segs: ['\u017f.md'], plan: planA }, { segs: ['s.md', 'child.md'], plan: planB }]);
+  assert.deepEqual(fs.readdirSync(emptyDir), [], 'findFsPathCollision must remove its temporary probe directory');
+  if (expectedFold) {
+    assert.deepEqual(fileHit, [planA, planB]);
+    assert.deepEqual(dirHit, [planA, planB]);
+  } else {
+    assert.equal(fileHit, null);
+    assert.equal(dirHit, null);
+  }
 });
