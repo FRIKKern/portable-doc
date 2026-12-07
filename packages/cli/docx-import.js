@@ -130,13 +130,14 @@ function monoStyleOf(styles, id) {
 }
 
 // Whether every non-empty text piece in the paragraph is in a monospace font (its own, or its paragraph style's
-// when the run sets none).
+// when the run sets none) with no inline emphasis marks (bold, italic, strike) that a code block would strip.
 function allMono(pieces, paraMono) {
   let seen = false;
   for (const p of pieces) {
     if (p.ref || !p.text.trim()) continue;
     seen = true;
-    if (!(p.code === true || (p.code === undefined && paraMono))) return false;
+    if (p.bold || p.italic || p.strike) return false;
+    if (!(p.mono === true || (p.mono === undefined && paraMono))) return false;
   }
   return seen;
 }
@@ -144,7 +145,7 @@ function allMono(pieces, paraMono) {
 // Whether a whitespace-only or empty paragraph carries monospace formatting (monospace runs, or empty with a monospace paragraph mark/style font).
 function isBlankMono(pieces, pPr, paraMono) {
   const nonEmpty = pieces.filter((p) => !p.ref && p.text);
-  if (nonEmpty.length) return nonEmpty.every((p) => p.code === true || (p.code === undefined && paraMono));
+  if (nonEmpty.length) return nonEmpty.every((p) => p.mono === true || (p.mono === undefined && paraMono));
   const pFont = rFont(child(pPr, 'rPr'));
   return pFont ? MONO.test(pFont) : paraMono;
 }
@@ -176,7 +177,7 @@ function runMarks(rPr, styles) {
       if (set.length) marks[mark] = set.some(on);
     }
     const font = rFont(p);
-    if (font) marks.code = MONO.test(font);
+    if (font) marks.mono = marks.code = MONO.test(font);
   }
   if (/code|verbatim/i.test(style?.name ?? '')) marks.code = true;
   return marks;
@@ -329,7 +330,7 @@ function paragraph(p, ctx) {
   if (!words && !hasRef) {
     // An empty paragraph adds nothing and leaves an open list open; a blank code or monospace one inside a code block holds its blank line.
     const blankCode = !heading && !isList && !hasLink ? codeStyle ?? (isBlankMono(got.pieces, pPr, paraMono) ? {} : null) : null;
-    if (blankCode && ctx.code && ctx.code.block.lang === blankCode.lang) ctx.code.gap.push(raw);
+    if (blankCode && ctx.code && (blankCode.lang === undefined || ctx.code.block.lang === blankCode.lang)) ctx.code.gap.push(raw);
     else ctx.code = null;
   } else if (heading === 'title' && ctx.title === undefined) {
     add();

@@ -58,7 +58,7 @@ test('three consecutive Code-style paragraphs with w:br, leading spaces and w:ta
 
 test('a paragraph whose non-empty runs are all Consolas becomes a code block, and consecutive ones join', () => {
   const body =
-    p(r('const ', font('Consolas') + '<w:b/>') + r('port = 8080;', font('Consolas'))) +
+    p(r('const ', font('Consolas') + '<w:color w:val="0000FF"/>') + r('port = 8080;', font('Consolas'))) +
     p(r('  listen(port);', font('Consolas')) + '<w:r><w:br/></w:r>' + r('  ready();', font('Consolas')));
   const got = readValid(word(body));
   assert.deepEqual(got.doc.blocks, [
@@ -294,4 +294,48 @@ test('a blank monospace line inside a monospace listing stays in one code block 
   const styles = styleDef('Listing', 'Listing', `<w:rPr>${font('Inconsolata')}</w:rPr>`);
   const styledBlank = readValid(word(styled('Listing', r('alpha')) + styled('Listing', '') + styled('Listing', r('beta')), styles));
   assert.deepEqual(styledBlank.doc.blocks, [{ type: 'code', value: 'alpha\n\nbeta' }]);
+});
+
+test('a blank monospace line inside a language-tagged listing stays in the listing without splitting it', () => {
+  const styles = styleDef('CodePython', 'Code Python') + styleDef('CodeBash', 'Code Bash');
+  const body =
+    styled('CodePython', r('def add(a, b):')) +
+    p(r('  ', font('Courier New'))) +
+    styled('CodePython', r('    return a + b')) +
+    p(r('  ', font('Courier New'))) +
+    styled('CodeBash', r('echo done'));
+  const got = readValid(word(body, styles));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'code', lang: 'python', value: 'def add(a, b):\n  \n    return a + b' },
+    { type: 'code', lang: 'bash', value: 'echo done' },
+  ]);
+});
+
+test('a proportional run with a character style named "Postal Code" is not promoted to a code block', () => {
+  const styles = '<w:style w:type="character" w:styleId="PostalCode"><w:name w:val="Postal Code"/></w:style>';
+  const body =
+    p(r('0150 Oslo', '<w:rStyle w:val="PostalCode"/>' + font('Calibri'))) +
+    p(r('5003 Bergen', '<w:rStyle w:val="PostalCode"/>'));
+  const got = readValid(word(body, styles));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'paragraph', content: [{ type: 'code', value: '0150 Oslo' }] },
+    { type: 'paragraph', content: [{ type: 'code', value: '5003 Bergen' }] },
+  ]);
+});
+
+test('DOCX round-trip preserves emphasis on inline-code-only paragraphs while explicit Code styles keep code blocks', () => {
+  const input = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'strong', children: [{ type: 'code', value: 'npm test' }] }] },
+      { type: 'paragraph', content: [{ type: 'em', children: [{ type: 'code', value: 'git status' }] }] },
+      { type: 'paragraph', content: [{ type: 'strikethrough', children: [{ type: 'code', value: 'old-cmd' }] }] },
+      { type: 'code', value: 'plain code block' },
+    ],
+  };
+  const got = readValid(toDocx(input).data);
+  assert.deepEqual(got.doc.blocks, input.blocks);
+
+  // Explicit Code style with syntax-highlighting bold runs still becomes a code block.
+  const styledCode = readValid(word(styled('Code', r('const ', '<w:b/>') + r('x = 1;')), styleDef('Code', 'Code')));
+  assert.deepEqual(styledCode.doc.blocks, [{ type: 'code', value: 'const x = 1;' }]);
 });
