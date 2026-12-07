@@ -29,7 +29,7 @@ import { findConfigs, readConfigSources, varsFor } from '../config.js';
 import { fillVars } from '../vars.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
-import { citeError, citeFor } from '../render-cite.js';
+import { citeError, citeFor, referencesFile } from '../render-cite.js';
 import { changeLine, readBack, readBackList, readerOf } from '../read-back.js';
 import { searchParts } from '../render-search.js';
 import { metaProgress, progressParts } from '../render-progress.js';
@@ -434,8 +434,10 @@ async function renderFolder(folder, opts, io) {
   }
   if (opts.css !== undefined) recordFileIdentity(opts.css, inputPaths, inputIds);
   if (opts.references !== undefined) recordFileIdentity(opts.references, inputPaths, inputIds);
+  let wikiFiles = null;
   if (opts.wikilinks !== undefined) {
-    for (const file of jsonFiles(opts.wikilinks)) recordFileIdentity(file, inputPaths, inputIds);
+    wikiFiles = jsonFiles(opts.wikilinks);
+    for (const file of wikiFiles) recordFileIdentity(file, inputPaths, inputIds);
   }
   const checkedConfigDirs = new Set();
   const recordConfigsFrom = (dir) => {
@@ -463,9 +465,32 @@ async function renderFolder(folder, opts, io) {
   }
   const problem = checkFolderPlans(out, plans);
   if (problem !== null) return io.stderr(`${problem}\n`), 2;
+  let preloadedWikiPages = null;
+  if (wikiFiles !== null) {
+    const docs = [];
+    for (const file of wikiFiles) {
+      const d = await loadDoc(file, io);
+      if (d.failure) return io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`), 2;
+      docs.push({ file, doc: d.doc });
+    }
+    preloadedWikiPages = wikiPages(docs);
+  }
+  let referencesCache = null;
+  if (opts.cite !== undefined) {
+    referencesCache = new Map();
+    for (const { file } of plans) {
+      const target = referencesFile(opts, file, io);
+      const key = path.resolve(target);
+      if (referencesCache.has(key)) continue;
+      const name = shown(path.relative(process.cwd(), target) || target);
+      const loaded = await load(target, io);
+      if (loaded.failure) return io.stderr(`${name}: not read as the references doc: ${loaded.failure.message}\n`), 2;
+      referencesCache.set(key, { target, name, doc: loaded.doc });
+    }
+  }
   let worst = 0;
   for (const { file, rel, target } of plans) {
-    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel });
+    const code = await renderFile([file], { ...opts, output: target }, io, parsed, { root: out, rel, wikiPages: preloadedWikiPages, referencesCache });
     if (code === 0 || code === 3) io.stdout(`wrote ${shown(target)}\n`);
     if (SEVERITY.indexOf(code) > SEVERITY.indexOf(worst)) worst = code;
   }
@@ -596,7 +621,7 @@ async function renderFile(files, opts, io, parsed, folderOut) {
   let bibliography;
   let entries = null;
   if (opts.cite !== undefined) {
-    const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name);
+    const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name, folderOut?.referencesCache);
     if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
     ({ doc, bibliography } = cited);
     // In HTML each References entry gets its id, so the markers' links land on it.
@@ -604,13 +629,18 @@ async function renderFile(files, opts, io, parsed, folderOut) {
   }
   let resolve = null;
   if (opts.wikilinks !== undefined) {
-    const docs = [];
-    for (const file of jsonFiles(opts.wikilinks)) {
-      const d = await loadDoc(file, io);
-      if (d.failure) io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`);
-      else docs.push({ file, doc: d.doc });
+    let pages;
+    if (folderOut?.wikiPages) {
+      pages = folderOut.wikiPages.slice();
+    } else {
+      const docs = [];
+      for (const file of jsonFiles(opts.wikilinks)) {
+        const d = await loadDoc(file, io);
+        if (d.failure) io.stderr(`${d.name}: not read for --wikilinks: ${d.failure.message}\n`);
+        else docs.push({ file, doc: d.doc });
+      }
+      pages = wikiPages(docs);
     }
-    const pages = wikiPages(docs);
     const file = files[0] ?? '-';
     let here = pages.find((p) => sameFile(p.file, file));
     if (here === undefined) pages.push((here = wikiPages([{ file, doc: input.doc }])[0]));

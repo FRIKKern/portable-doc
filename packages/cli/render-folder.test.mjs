@@ -750,3 +750,156 @@ test('render of a folder fails in preflight with zero writes on broken nested co
     assert.equal(fs.existsSync(path.join(dir, 'out')), false, `${label}: must not create out/ before rejecting`);
   }
 });
+
+test('render of a folder protects baseline and index files across local, extended, and layered configs', () => {
+  for (const key of ['baseline', 'index']) {
+    const sentinel = `{"keep":"${key}"}\n`;
+
+    // Local config.
+    const localWork = path.join(tmp, `p2-${key}-local`);
+    fs.mkdirSync(path.join(localWork, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(localWork, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(localWork, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(localWork, 'portable-doc.json'), JSON.stringify({ [key]: 'out/z.md' }));
+    fs.writeFileSync(path.join(localWork, 'out', 'z.md'), sentinel);
+    fs.writeFileSync(path.join(localWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+    fs.writeFileSync(path.join(localWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+    const rLocal = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: localWork, encoding: 'utf8' });
+    assert.equal(rLocal.status, 2, `${key} local: ${rLocal.stderr}`);
+    assert.match(rLocal.stderr, /-o would overwrite an input file/);
+    assert.equal(rLocal.stdout, '');
+    assert.equal(fs.readFileSync(path.join(localWork, 'out', 'z.md'), 'utf8'), sentinel);
+    assert.equal(fs.existsSync(path.join(localWork, 'out', '0.md')), false);
+
+    // Extended config.
+    const extWork = path.join(tmp, `p2-${key}-extends`);
+    fs.mkdirSync(path.join(extWork, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(extWork, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(extWork, 'settings'), { recursive: true });
+    fs.mkdirSync(path.join(extWork, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(extWork, 'portable-doc.json'), JSON.stringify({ extends: 'settings/shared.json' }));
+    fs.writeFileSync(path.join(extWork, 'settings', 'shared.json'), JSON.stringify({ [key]: '../out/z.md' }));
+    fs.writeFileSync(path.join(extWork, 'out', 'z.md'), sentinel);
+    fs.writeFileSync(path.join(extWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+    fs.writeFileSync(path.join(extWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+    const rExt = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: extWork, encoding: 'utf8' });
+    assert.equal(rExt.status, 2, `${key} extends: ${rExt.stderr}`);
+    assert.match(rExt.stderr, /-o would overwrite an input file/);
+    assert.equal(rExt.stdout, '');
+    assert.equal(fs.readFileSync(path.join(extWork, 'out', 'z.md'), 'utf8'), sentinel);
+    assert.equal(fs.existsSync(path.join(extWork, 'out', '0.md')), false);
+
+    // Layered parent config with child portable-doc.json in docs/.
+    const layerWork = path.join(tmp, `p2-${key}-layered`);
+    fs.mkdirSync(path.join(layerWork, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(layerWork, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(layerWork, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(layerWork, 'portable-doc.json'), JSON.stringify({ [key]: 'out/z.md' }));
+    fs.writeFileSync(path.join(layerWork, 'docs', 'portable-doc.json'), '{}\n');
+    fs.writeFileSync(path.join(layerWork, 'out', 'z.md'), sentinel);
+    fs.writeFileSync(path.join(layerWork, 'docs', '0.json'), doc('Zero', 'Zero.'));
+    fs.writeFileSync(path.join(layerWork, 'docs', 'z.json'), doc('Zed', 'Zed.'));
+
+    const rLayer = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out'], { cwd: layerWork, encoding: 'utf8' });
+    assert.equal(rLayer.status, 2, `${key} layered: ${rLayer.stderr}`);
+    assert.match(rLayer.stderr, /-o would overwrite an input file/);
+    assert.equal(rLayer.stdout, '');
+    assert.equal(fs.readFileSync(path.join(layerWork, 'out', 'z.md'), 'utf8'), sentinel);
+    assert.equal(fs.existsSync(path.join(layerWork, 'out', '0.md')), false);
+  }
+});
+
+test('render of a folder fails in preflight with zero writes on malformed --wikilinks corpus', () => {
+  const work = path.join(tmp, 'p2-wikilinks-broken');
+  fs.mkdirSync(path.join(work, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(work, 'wiki'), { recursive: true });
+  fs.writeFileSync(path.join(work, 'docs', '0.json'), doc('Alpha', 'See [[Beta]].'));
+  fs.writeFileSync(path.join(work, 'docs', '1.json'), doc('Beta', 'Target page.'));
+  fs.writeFileSync(path.join(work, 'wiki', 'broken.json'), '{ broken');
+
+  const r = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--wikilinks', 'wiki'], { cwd: work, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.equal(fs.existsSync(path.join(work, 'out')), false, 'must write nothing when --wikilinks corpus is malformed');
+  assert.match(r.stderr, /broken\.json: not read for --wikilinks:/);
+  assert.equal((r.stderr.match(/not read for --wikilinks/g) ?? []).length, 1, 'must report corpus error once in preflight, not once per rendered doc');
+
+  // Valid --wikilinks corpus preloads once and resolves wikilinks across rendered docs.
+  const okWork = path.join(tmp, 'p2-wikilinks-valid');
+  fs.mkdirSync(path.join(okWork, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(okWork, 'wiki'), { recursive: true });
+  const wikiDoc = (title, target) => JSON.stringify({
+    title,
+    blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See ' }, { type: 'wikilink', target, children: [] }, { type: 'text', value: '.' }] }],
+  });
+  fs.writeFileSync(path.join(okWork, 'docs', '0.json'), wikiDoc('Alpha', 'Beta'));
+  fs.writeFileSync(path.join(okWork, 'docs', '1.json'), wikiDoc('Gamma', 'Beta'));
+  fs.writeFileSync(path.join(okWork, 'wiki', 'beta.json'), doc('Beta', 'Target page.'));
+
+  const ok = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--wikilinks', 'wiki'], { cwd: okWork, encoding: 'utf8' });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(fs.readFileSync(path.join(okWork, 'out', '0.md'), 'utf8'), /\[Beta\]\(beta\.md\)/);
+  assert.match(fs.readFileSync(path.join(okWork, 'out', '1.md'), 'utf8'), /\[Beta\]\(beta\.md\)/);
+});
+
+test('render of a folder fails in preflight with zero writes on malformed or missing nested references with --cite', () => {
+  const citeDocJson = (title, key) => JSON.stringify({
+    title,
+    blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'See ' }, { type: 'code', value: `[@${key}]` }, { type: 'text', value: '.' }] }],
+  });
+  const refsJson = (id, label) => JSON.stringify({
+    title: 'References',
+    blocks: [{ id, type: 'paragraph', content: [{ type: 'text', value: label }] }],
+  });
+
+  // Malformed nested references file.
+  const badWork = path.join(tmp, 'p2-cite-nested-malformed');
+  fs.mkdirSync(path.join(badWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(badWork, 'docs', 'zz-topic'), { recursive: true });
+  fs.writeFileSync(path.join(badWork, 'portable-doc.json'), JSON.stringify({ references: 'refs.json' }));
+  fs.writeFileSync(path.join(badWork, 'refs.json'), refsJson('knuth1984', 'Knuth 1984.'));
+  fs.writeFileSync(path.join(badWork, 'docs', '0.json'), citeDocJson('Zero', 'knuth1984'));
+  fs.writeFileSync(path.join(badWork, 'docs', 'zz-topic', 'late.json'), citeDocJson('Late', 'knuth1984'));
+  fs.writeFileSync(path.join(badWork, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ references: 'bad-refs.json' }));
+  fs.writeFileSync(path.join(badWork, 'docs', 'zz-topic', 'bad-refs.json'), '{ broken');
+
+  const rBad = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--cite', 'numeric'], { cwd: badWork, encoding: 'utf8' });
+  assert.equal(rBad.status, 2, rBad.stderr);
+  assert.equal(rBad.stdout, '');
+  assert.match(rBad.stderr, /bad-refs\.json: not read as the references doc:/);
+  assert.equal(fs.existsSync(path.join(badWork, 'out')), false, 'must not write out/0.md before failing on malformed nested references');
+
+  // Missing nested references file.
+  const missWork = path.join(tmp, 'p2-cite-nested-missing');
+  fs.mkdirSync(path.join(missWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(missWork, 'docs', 'zz-topic'), { recursive: true });
+  fs.writeFileSync(path.join(missWork, 'portable-doc.json'), JSON.stringify({ references: 'refs.json' }));
+  fs.writeFileSync(path.join(missWork, 'refs.json'), refsJson('knuth1984', 'Knuth 1984.'));
+  fs.writeFileSync(path.join(missWork, 'docs', '0.json'), citeDocJson('Zero', 'knuth1984'));
+  fs.writeFileSync(path.join(missWork, 'docs', 'zz-topic', 'late.json'), citeDocJson('Late', 'knuth1984'));
+  fs.writeFileSync(path.join(missWork, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ references: 'missing-refs.json' }));
+
+  const rMiss = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--cite', 'numeric'], { cwd: missWork, encoding: 'utf8' });
+  assert.equal(rMiss.status, 2, rMiss.stderr);
+  assert.equal(rMiss.stdout, '');
+  assert.match(rMiss.stderr, /missing-refs\.json: not read as the references doc:/);
+  assert.equal(fs.existsSync(path.join(missWork, 'out')), false, 'must not write out/0.md before failing on missing nested references');
+
+  // Valid distinct references across root and nested configs succeed using preloaded cache.
+  const okWork = path.join(tmp, 'p2-cite-nested-valid');
+  fs.mkdirSync(path.join(okWork, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(okWork, 'docs', 'zz-topic'), { recursive: true });
+  fs.writeFileSync(path.join(okWork, 'portable-doc.json'), JSON.stringify({ references: 'refs.json' }));
+  fs.writeFileSync(path.join(okWork, 'refs.json'), refsJson('knuth1984', 'Knuth 1984.'));
+  fs.writeFileSync(path.join(okWork, 'docs', '0.json'), citeDocJson('Zero', 'knuth1984'));
+  fs.writeFileSync(path.join(okWork, 'docs', 'zz-topic', 'late.json'), citeDocJson('Late', 'lamport1994'));
+  fs.writeFileSync(path.join(okWork, 'docs', 'zz-topic', 'portable-doc.json'), JSON.stringify({ references: '../../local-refs.json' }));
+  fs.writeFileSync(path.join(okWork, 'local-refs.json'), refsJson('lamport1994', 'Lamport 1994.'));
+
+  const rOk = spawnSync(process.execPath, [bin, 'render', 'docs', '-o', 'out', '--cite', 'numeric'], { cwd: okWork, encoding: 'utf8' });
+  assert.equal(rOk.status, 0, rOk.stderr);
+  assert.match(fs.readFileSync(path.join(okWork, 'out', '0.md'), 'utf8'), /Knuth 1984\./);
+  assert.match(fs.readFileSync(path.join(okWork, 'out', 'zz-topic', 'late.md'), 'utf8'), /Lamport 1994\./);
+});

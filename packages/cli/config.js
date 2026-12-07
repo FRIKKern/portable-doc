@@ -143,7 +143,10 @@ export function readConfigSources(from = process.cwd(), { file: given, profile }
   }
   const config = { file, dir: file ? fs.realpathSync(path.dirname(file)) : dir, ...parsed, templates: at(parsed.templates), index: at(parsed.index), references: at(parsed.references), journal: at(parsed.journal), ...(profile === undefined ? {} : { profile }), layers };
   for (const src of sources.values()) if (typeof src === 'string' && !src.startsWith('profile:')) files.add(src);
-  if (config.references) files.add(config.references);
+  for (const key of PATH_KEYS) {
+    const p = at(parsed[key]);
+    if (p) files.add(p);
+  }
   if (Array.isArray(config.lint?.dictionaries)) {
     for (const d of config.lint.dictionaries) if (typeof d === 'string') files.add(path.resolve(config.dir, d));
   }
@@ -294,7 +297,7 @@ function sharedConfig(root, dir, files = new Set()) {
     }
     const { lint } = parseConfig(data, name, real, files);
     const realDir = path.dirname(real);
-    if (typeof data.references === 'string') files.add(path.resolve(realDir, data.references));
+    for (const key of PATH_KEYS) if (typeof data[key] === 'string') files.add(path.resolve(realDir, data[key]));
     if (Array.isArray(data.lint?.dictionaries)) {
       for (const d of data.lint.dictionaries) if (typeof d === 'string') files.add(path.resolve(realDir, d));
     }

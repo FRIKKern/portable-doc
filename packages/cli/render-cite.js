@@ -22,7 +22,7 @@ export function citeError(opts, format) {
 }
 
 /** The path of the references doc: --references, inside the doc's folder, else portable-doc.json's. */
-function referencesFile(opts, file, io) {
+export function referencesFile(opts, file, io) {
   const folder = file === '-' ? configFrom(io) : path.dirname(path.resolve(file));
   if (opts.references === undefined) {
     const named = readConfig(folder)?.references ?? null;
@@ -43,11 +43,14 @@ function referencesFile(opts, file, io) {
 /**
  * `doc` with its citations as --cite asks: { doc, entries } (with --latex-bib the doc as it is and
  * toLatex's bibliography option instead), each unknown key named on stderr; or { failure } to print.
+ * `referencesCache`, when given, reuses already-loaded references docs keyed by resolved path.
  */
-export async function citeFor(doc, opts, file, io, inputName) {
+export async function citeFor(doc, opts, file, io, inputName, referencesCache = null) {
   const target = referencesFile(opts, file, io);
-  const name = shown(path.relative(process.cwd(), target) || target);
-  const loaded = await load(target, io);
+  const key = path.resolve(target);
+  const cached = referencesCache?.get(key);
+  const name = cached?.name ?? shown(path.relative(process.cwd(), target) || target);
+  const loaded = cached ? { doc: cached.doc } : await load(target, io);
   if (loaded.failure) return { failure: `${name}: not read as the references doc: ${loaded.failure.message}` };
   const cited = citeDoc(doc, loaded.doc, { style: opts.cite });
   for (const { key, path: at } of cited.missing) io.stderr(`${inputName}: ${at}: [@${shown(key)}] names no entry of ${name}; kept as written\n`);
