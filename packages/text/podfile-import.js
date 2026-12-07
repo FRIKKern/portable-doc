@@ -39,25 +39,243 @@ const depthOf = (tk) => tk.reduce((n, [k, v]) => n + (k !== 'p' ? 0 : '[{'.inclu
 const goesOn = (o) => o.depth > 0 || o.tk.at(-1)?.[0] === 'p' && (o.tk.at(-1)[1] === ',' || o.tk.at(-1)[1] === '=>');
 // Arguments after a word that takes no name first (platform :ios, '15.0' / use_frameworks! :linkage => :static).
 const args = (tk) => call([['s', ''], ['p', ','], ...tk]);
-const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`/?#]*@/gi;
-const SECRET_ASSIGN = /\b([A-Za-z_]\w{0,63})((?:["']\]?)?\s*(?:=>|=|:)\s*)(?:"(?:[^"\\\n]|\\.){0,4096}"|'(?:[^'\\\n]|\\.){0,4096}')/g;
-// A line of code with credentials hidden: URL userinfo, hideSecrets, then a quoted value after a secret-named key or variable.
-const quiet = (line) =>
-  hideSecrets(line.replace(URL_USERINFO, `$1${HIDDEN}@`), { code: true }).replace(SECRET_ASSIGN, (all, name, op) => {
-    if (!SECRET.test(name)) return all;
-    const q = all.at(-1);
-    return `${name}${op}${q}${HIDDEN}${q}`;
+const PAIRS = { '(': ')', '[': ']', '{': '}', '<': '>' };
+const REGEX_KEYWORDS = new Set(['if', 'unless', 'while', 'until', 'when', 'and', 'or', 'not', 'return', 'yield', 'case', 'in', 'then', 'else', 'elsif', 'do', 'begin', 'rescue']);
+const SCHEME_SEP = /^([\x00-\x20]*)(?:(https?:)([/\\]+)|((?:[a-z][a-z0-9+.-]{0,30}:)?[/\\]{2,}))/i;
+const TEXT_URL = /(?:h\t*t\t*t\t*p\t*s?\t*:\t*[/\\][/\\\t]*|[a-z][a-z0-9+.-]{0,30}:\/\t*\/[/\t]*)[^ "'`<>/?#\n\r]*/gi;
+
+// Scan a single-, double-, or backtick-quoted literal from its opening quote at s[i]. Returns end index, or -1 if unterminated.
+function scanQuoted(s, i) {
+  const q = s[i];
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === '\\') j++;
+    else if (s[j] === q) return j + 1;
+  }
+  return -1;
+}
+
+// Scan a Ruby percent literal (%q/%Q/%w/%W/%i/%I/%r/%s/%x or bare % + delimiter) at s[i] === '%'.
+// Returns end index, -1 if unterminated, or 0 if s[i] does not open a percent literal.
+function scanPercent(s, i) {
+  let p = i + 1;
+  if (p >= s.length) return 0;
+  const hasType = /[qQwWiIrsx]/.test(s[p]);
+  if (hasType) p++;
+  if (p >= s.length) return 0;
+  const open = s[p];
+  if (/[\sA-Za-z0-9_]/.test(open)) return 0;
+  if (!hasType && i > 0 && /[A-Za-z0-9_)\]}"']/.test(s[i - 1])) return 0;
+  const close = PAIRS[open] ?? open;
+  const paired = close !== open;
+  let depth = 1;
+  for (let j = p + 1; j < s.length; j++) {
+    const c = s[j];
+    if (c === '\\') j++;
+    else if (paired && c === open) depth++;
+    else if (c === close && --depth === 0) {
+      j++;
+      if (hasType && s[i + 1] === 'r') while (j < s.length && /[a-z]/i.test(s[j])) j++;
+      return j;
+    }
+  }
+  return -1;
+}
+
+function canStartRegex(s, i) {
+  let p = i - 1;
+  while (p >= 0 && (s[p] === ' ' || s[p] === '\t')) p--;
+  if (p < 0) return true;
+  const prev = s[p];
+  if ('([,{;=~!?:&|+-*<>^%'.includes(prev)) return true;
+  if (/[A-Za-z0-9_?!]/.test(prev)) {
+    if (p === i - 1) return false;
+    let start = p;
+    while (start > 0 && /[A-Za-z0-9_?!]/.test(s[start - 1])) start--;
+    const word = s.slice(start, p + 1);
+    if (/^\d/.test(word)) return false;
+    if (REGEX_KEYWORDS.has(word)) return true;
+    return i + 1 < s.length && s[i + 1] !== ' ' && s[i + 1] !== '\t';
+  }
+  return false;
+}
+
+function scanRegex(s, i) {
+  let inClass = false;
+  for (let j = i + 1; j < s.length; j++) {
+    const c = s[j];
+    if (c === '\\') j++;
+    else if (c === '[' && !inClass) inClass = true;
+    else if (c === ']' && inClass) inClass = false;
+    else if (c === '/' && !inClass) {
+      j++;
+      while (j < s.length && /[a-z]/i.test(s[j])) j++;
+      return j;
+    }
+  }
+  return -1;
+}
+
+// Normalize [\t\n\r] and URL separators before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@.
+// Shared across addresses, pod notes, option values, and runtime text. Returns [text, tainted].
+function scrubAuthority(s) {
+  const flat0 = s.replace(/[\t\n\r]/g, '');
+  let out = flat0;
+  let tainted = flat0 !== s || /[\x00-\x1f\x7f]/.test(flat0);
+  const m = SCHEME_SEP.exec(out);
+  if (m) {
+    const head = m[0];
+    if ((m[3] && m[3] !== '//') || (m[4] && !/^(?:[a-z][a-z0-9+.-]{0,30}:)?\/\/$/i.test(m[4]))) tainted = true;
+    const rest = out.slice(head.length);
+    const end = rest.search(/[/?#]/);
+    const at = (end === -1 ? rest : rest.slice(0, end)).lastIndexOf('@');
+    if (at !== -1) {
+      out = `${head}${HIDDEN}@${rest.slice(at + 1)}`;
+      tainted = true;
+    }
+  }
+  return [out, tainted];
+}
+
+function scrubUrl(s) {
+  const [out, tainted] = scrubAuthority(s);
+  const hidden = hideSecrets(out);
+  return [hidden, tainted || hidden !== out];
+}
+
+const scrubUrlsInText = (text) =>
+  text.replace(TEXT_URL, (m) => {
+    if (!m.includes('@')) return m;
+    const trimmed = m.replace(/\t+$/, '');
+    return scrubAuthority(trimmed)[0] + m.slice(trimmed.length);
   });
-// The part of a trimmed line before its first unquoted #, trimmed on the right. Single linear pass over quotes and \ escapes.
+
+const hideText = (s, opts) => hideSecrets(scrubUrlsInText(s), opts);
+
+// If a secret key ends at `afterKey` and is followed by an optional `]` + assignment/pair operator + quoted or percent value,
+// return [valStart, valEnd, quote] (valEnd === -1 when unterminated); else null.
+function secretValueAt(line, afterKey, allowBracket) {
+  let k = afterKey;
+  if (allowBracket) {
+    while (k < line.length && (line[k] === ' ' || line[k] === '\t')) k++;
+    if (line[k] === ']') k++;
+  }
+  while (k < line.length && (line[k] === ' ' || line[k] === '\t')) k++;
+  if (k >= line.length) return null;
+  let opEnd = -1;
+  if (line[k] === '=' && line[k + 1] === '>') opEnd = k + 2;
+  else if (((line[k] === '|' && line[k + 1] === '|') || (line[k] === '&' && line[k + 1] === '&')) && line[k + 2] === '=') opEnd = k + 3;
+  else if (line[k] === '=' && line[k + 1] !== '=' && line[k + 1] !== '~') opEnd = k + 1;
+  else if (line[k] === ':' && line[k + 1] !== ':') opEnd = k + 1;
+  if (opEnd === -1) return null;
+  let v = opEnd;
+  while (v < line.length && (line[v] === ' ' || line[v] === '\t')) v++;
+  if (v >= line.length) return null;
+  if (line[v] === '"' || line[v] === "'") return [v, scanQuoted(line, v), line[v]];
+  if (line[v] === '%') {
+    const end = scanPercent(line, v);
+    if (end !== 0) return [v, end, '"'];
+  }
+  return null;
+}
+
+// Programmatically scan whole keys (quoted or identifier) and quoted/percent values before generic redaction.
+// Also scrubs URL userinfo inside quoted strings (including literal tabs/extra slashes). Never emits unscanned secret text.
+function maskCodeSecrets(line) {
+  let out = '';
+  let noRegex = false;
+  for (let i = 0; i < line.length; ) {
+    const c = line[i];
+    if (c === '"' || c === "'") {
+      const end = scanQuoted(line, i);
+      if (end === -1) {
+        out += scrubUrlsInText(line.slice(i));
+        break;
+      }
+      const inner = line.slice(i + 1, end - 1);
+      const val = SECRET.test(inner) ? secretValueAt(line, end, true) : null;
+      if (val) {
+        const [vStart, vEnd, q] = val;
+        out += `${line.slice(i, vStart)}${q}${HIDDEN}${q}`;
+        i = vEnd === -1 ? line.length : vEnd;
+        continue;
+      }
+      if (inner.includes('@') && SCHEME_SEP.test(inner.replace(/[\t\n\r]/g, ''))) out += `${c}${scrubAuthority(inner)[0]}${c}`;
+      else out += line.slice(i, end);
+      i = end;
+    } else if (c === '`') {
+      const end = scanQuoted(line, i);
+      if (end === -1) {
+        out += scrubUrlsInText(line.slice(i));
+        break;
+      }
+      out += scrubUrlsInText(line.slice(i, end));
+      i = end;
+    } else if (c === '%') {
+      const end = scanPercent(line, i);
+      if (end === -1) {
+        out += scrubUrlsInText(line.slice(i));
+        break;
+      }
+      if (end > 0) {
+        out += scrubUrlsInText(line.slice(i, end));
+        i = end;
+        continue;
+      }
+      out += c;
+      i++;
+    } else if (c === '/' && !noRegex && canStartRegex(line, i)) {
+      const end = scanRegex(line, i);
+      if (end === -1) (noRegex = true), (out += c), i++;
+      else (out += line.slice(i, end)), (i = end);
+    } else if (/[A-Za-z_]/.test(c) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1]))) {
+      let end = i + 1;
+      while (end < line.length && /[A-Za-z0-9_]/.test(line[end])) end++;
+      const name = line.slice(i, end);
+      const val = SECRET.test(name) ? secretValueAt(line, end, false) : null;
+      if (val) {
+        const [vStart, vEnd, q] = val;
+        out += `${line.slice(i, vStart)}${q}${HIDDEN}${q}`;
+        i = vEnd === -1 ? line.length : vEnd;
+        continue;
+      }
+      out += name;
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+// A line of code with credentials hidden: whole-key/value scan, shared URL scrubber, then hideSecrets.
+const quiet = (line) => hideText(maskCodeSecrets(line), { code: true });
+
+// The part of a trimmed line before its first unquoted #, trimmed on the right. Single linear pass over Ruby
+// strings, backticks, percent literals (%q/%Q/%w/%r/...), regex literals (/.../), and \ escapes.
 function codeOf(bare) {
-  let q = '';
-  for (let i = 0; i < bare.length; i++) {
+  let noRegex = false;
+  for (let i = 0; i < bare.length; ) {
     const c = bare[i];
-    if (q) {
-      if (c === '\\') i++;
-      else if (c === q) q = '';
-    } else if (c === '"' || c === "'") q = c;
-    else if (c === '#') return bare.slice(0, i).trimEnd();
+    if (c === '"' || c === "'" || c === '`') {
+      const end = scanQuoted(bare, i);
+      if (end === -1) return bare.slice(0, i).trimEnd();
+      i = end;
+    } else if (c === '%') {
+      const end = scanPercent(bare, i);
+      if (end === -1) return bare.slice(0, i).trimEnd();
+      i = end || i + 1;
+    } else if (c === '/' && !noRegex && canStartRegex(bare, i)) {
+      const end = scanRegex(bare, i);
+      if (end === -1) (noRegex = true), i++;
+      else i = end;
+    } else if (c === '?' && (i === 0 || !/[A-Za-z0-9_?!)\]}"']/.test(bare[i - 1])) && i + 1 < bare.length && !/\s/.test(bare[i + 1])) {
+      i += bare[i + 1] === '\\' ? 3 : 2;
+    } else if (c === '#') {
+      return bare.slice(0, i).trimEnd();
+    } else {
+      i++;
+    }
   }
   return bare.trimEnd();
 }
@@ -78,28 +296,7 @@ const opens = (bare) => {
   return s !== '' && (/^(?:if|unless|case|while|until|begin|def|class|module|for)\b/.test(s) || doIn(s) !== null);
 };
 
-// Normalize [\t\n\r] before hiding authority userinfo up to the last @ (before [/?#]) as (hidden)@, then hideSecrets.
-// Returns [text, tainted], where tainted is true whenever credentials or control characters were present.
-function scrubUrl(s) {
-  const flat0 = s.replace(/[\t\n\r]/g, '');
-  let out = flat0;
-  let tainted = flat0 !== s || /[\x00-\x1f\x7f]/.test(flat0);
-  const m = /^([\x00-\x20]*)(?:[a-z][a-z0-9+.-]{0,30}:)?\/\//i.exec(out);
-  if (m) {
-    const head = m[0];
-    const rest = out.slice(head.length);
-    const end = rest.search(/[/?#]/);
-    const at = (end === -1 ? rest : rest.slice(0, end)).lastIndexOf('@');
-    if (at !== -1) {
-      out = `${head}${HIDDEN}@${rest.slice(at + 1)}`;
-      tainted = true;
-    }
-  }
-  const hidden = hideSecrets(out);
-  return [hidden, tainted || hidden !== out];
-}
-
-const hideValue = (s) => (/^[\x00-\x20]*(?:[a-z][a-z0-9+.-]{0,30}:)?\/\//i.test(s.replace(/[\t\n\r]/g, '')) ? scrubUrl(s)[0] : hideSecrets(s));
+const hideValue = (s) => (SCHEME_SEP.test(s.replace(/[\t\n\r]/g, '')) ? scrubUrl(s)[0] : hideText(s));
 const shown = ([k, v]) => (SECRET.test(k) ? HIDDEN : hideValue(v.text));
 
 // Mask SECRET-named key values (and scrub URL credentials) inside { ... } hash tokens before call() flattens them.
@@ -195,11 +392,11 @@ export function fromPodfile(source, limits, { title } = {}) {
     note = [];
     const tk = scrubHashTokens(o.tk);
     const got = o.word === 'pod' ? call(tk) : args(tk);
-    const words = hideSecrets(o.trail.join(' ') || o.note);
+    const words = hideText(o.trail.join(' ') || o.note);
     const named = o.word === 'source' || o.word === 'workspace';
     if (!got || got.more.some((v) => v.kind !== 's' && v.kind !== 'y') || (named && (got.more.length !== 1 || got.opts.length))) return keep(o.lines, o.line);
     const opts = (list) => list.map((kv) => `${kv[0]}: ${shown(kv)}`).join('; ');
-    const all = [...got.more.map((v) => hideSecrets(v.text)), opts(got.opts)].filter(Boolean).join(o.word === 'platform' ? ' ' : ', ');
+    const all = [...got.more.map((v) => hideValue(v.text)), opts(got.opts)].filter(Boolean).join(o.word === 'platform' ? ' ' : ', ');
     if (o.word === 'source') return void (frames.length > 1 ? frames.at(-1).settings.push(`source ${scrubUrl(got.more[0].text)[0]}`) : facts.Sources.push(got.more[0].text));
     if (o.word !== 'pod') return void set(o.word.endsWith('!') ? 'Flags' : o.word[0].toUpperCase() + o.word.slice(1), o.word.endsWith('!') ? flat(`${o.word} ${all}`) : all);
     if (got.more.some((v) => v.kind !== 's')) return keep(o.lines, o.line);

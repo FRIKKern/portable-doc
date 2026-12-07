@@ -302,3 +302,140 @@ test('multiline pod fallback with blank lines does not emit empty runtime list i
   for (const item of list.items) assert.ok(item.content.length > 0);
   assert.deepEqual(notices.map((n) => [n.code, n.line]), [[RUNTIME, 1]]);
 });
+
+test('extra URL slashes, pod notes with @ passwords, and literal tab userinfo in runtime lines never leak credentials', () => {
+  const podfile = [
+    "source 'https:///bot:p@fixture_top@example.invalid/'",
+    'source "https:/\\\\bot:p@fixture_bs@example.invalid/"',
+    "target 'App' do",
+    "  source 'https:///bot:p@fixture_tgt@example.invalid/'",
+    '  # Mirror https://bot:p@fixture_lead@example.invalid/ for specs',
+    "  pod 'LeadNote'",
+    "  pod 'TrailNote' # See https://bot:p@fixture_trail@example.invalid/ and https:///bot:p@fixture_triple@example.invalid/",
+    'end',
+    "if ENV['CI']",
+    "  pod 'TabQuoted', :git => \"https://bot\t:p@fixture_rt_tab@example.invalid/repo.git\"",
+    "  # See https://bot\t:p@fixture_rt_note@example.invalid/docs",
+    'end',
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const raw = JSON.stringify(doc);
+  for (const leak of ['fixture_top', 'fixture_bs', 'fixture_tgt', 'fixture_lead', 'fixture_trail', 'fixture_triple', 'fixture_rt_tab', 'fixture_rt_note', 'bot:']) {
+    assert.ok(!raw.includes(leak), `leaked: ${leak}`);
+  }
+  assert.equal((raw.match(/"type":"link"/g) ?? []).length, 0);
+  const head = 'Pod | Constraint | Source | Subspecs | Note';
+  assert.deepEqual(doc.blocks.map(short), [
+    ['Field | Value', 'Sources | https:///(hidden)@example.invalid/, https:/\\(hidden)@example.invalid/'],
+    '## Target App',
+    'Settings: source https:///(hidden)@example.invalid/',
+    [
+      head,
+      '`LeadNote` |  |  |  | Mirror https://(hidden)@example.invalid/ for specs',
+      '`TrailNote` |  |  |  | See https://(hidden)@example.invalid/ and https:///(hidden)@example.invalid/',
+    ],
+    '## Evaluated at runtime',
+    'These lines use Ruby beyond the Podfile words. They were not run, so the pods they would add are not in the tables above.',
+    [
+      "`if ENV['CI']`",
+      '`pod \'TabQuoted\', :git => "https://(hidden)@example.invalid/repo.git"`',
+      '`# See https://(hidden)@example.invalid/docs`',
+      '`end`',
+    ],
+  ]);
+});
+
+test('quiet masks >4096-char secrets, unterminated secrets, quoted hyphenated keys, and parenthesized pod fallbacks', () => {
+  const longSecret = `${'a'.repeat(4090)}LONG_TAIL_LEAK`;
+  assert.ok(longSecret.length > 4096);
+  const podfile = [
+    `API_TOKEN = "${longSecret}"`,
+    'API_TOKEN = "unterminated_secret_tail',
+    "settings['artifact-token-ios'] = 'fixture_bracket_tok'",
+    "pod('MyPod', 'artifact-token-ios' => 'fixture_pod_arrow')",
+    'pod("MyPod2", "artifact-token-ios": "fixture_pod_colon")',
+    'API_TOKEN = %q(fixture_percent_tok)',
+    "puts %q(don't touch); SECRET_KEY = 'fixture_after_pct'",
+    "if line =~ /'/; ACCESS_KEY = 'fixture_after_regex'; end",
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const raw = JSON.stringify(doc);
+  for (const leak of [
+    'LONG_TAIL_LEAK',
+    'unterminated_secret_tail',
+    'fixture_bracket_tok',
+    'fixture_pod_arrow',
+    'fixture_pod_colon',
+    'fixture_percent_tok',
+    'fixture_after_pct',
+    'fixture_after_regex',
+  ]) {
+    assert.ok(!raw.includes(leak), `leaked: ${leak}`);
+  }
+  const list = doc.blocks.find((b) => b.type === 'list');
+  assert.deepEqual(short(list), [
+    '`API_TOKEN = "(hidden)"`',
+    '`API_TOKEN = "(hidden)"`',
+    "`settings['artifact-token-ios'] = '(hidden)'`",
+    "`pod('MyPod', 'artifact-token-ios' => '(hidden)')`",
+    '`pod("MyPod2", "artifact-token-ios": "(hidden)")`',
+    '`API_TOKEN = "(hidden)"`',
+    "`puts %q(don't touch); SECRET_KEY = '(hidden)'`",
+    "`if line =~ /'/; ACCESS_KEY = '(hidden)'; end`",
+  ]);
+});
+
+test('Ruby percent literals and regex literals containing # do not move pods across hook or conditional boundaries', () => {
+  const podfile = [
+    'post_install do |installer|',
+    '  puts %q(literal do # text)',
+    '  puts %Q{nested {do # text}}',
+    '  puts %w[a #b do]',
+    '  x = a / b / c # don\'t do',
+    'end',
+    "pod 'AfterHook'",
+    '',
+    "if ENV['CI']",
+    "  ['#'].grep(/#/) do |line|",
+    '    puts line',
+    '  end',
+    "  ['#'].grep(%r(#)i) do |line|",
+    '    puts line',
+    '  end',
+    "  pod 'ConditionalOnly'",
+    'end',
+    "pod 'AfterConditional'",
+  ].join('\n');
+  const { doc } = fromPodfile(podfile);
+  assert.ok(validate(doc).ok);
+  const head = 'Pod | Constraint | Source | Subspecs | Note';
+  assert.deepEqual(doc.blocks.map(short), [
+    '## Pods for every target',
+    [head, '`AfterHook` |  |  |  | ', '`AfterConditional` |  |  |  | '],
+    '## post_install hook',
+    'Shown as written; CocoaPods would run it, this import did not.',
+    [
+      'post_install do |installer|',
+      '  puts %q(literal do # text)',
+      '  puts %Q{nested {do # text}}',
+      '  puts %w[a #b do]',
+      "  x = a / b / c # don't do",
+      'end',
+    ].join('\n'),
+    '## Evaluated at runtime',
+    'These lines use Ruby beyond the Podfile words. They were not run, so the pods they would add are not in the tables above.',
+    [
+      "`if ENV['CI']`",
+      "`['#'].grep(/#/) do |line|`",
+      '`puts line`',
+      '`end`',
+      "`['#'].grep(%r(#)i) do |line|`",
+      '`puts line`',
+      '`end`',
+      "`pod 'ConditionalOnly'`",
+      '`end`',
+    ],
+  ]);
+});
