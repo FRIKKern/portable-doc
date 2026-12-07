@@ -564,6 +564,31 @@ test('every URL in a pod option or source hides userinfo with @ and control char
   ]);
 });
 
+test('embedded HTTP URLs with one slash or backslash hide userinfo in options, notes and runtime strings', () => {
+  const prefixes = [
+    ['https:/', 'https:/'],
+    ['http:/', 'http:/'],
+    ['https:\\', 'https:\\'],
+    ['http:\\', 'http:\\'],
+    ['ht\ttps:/', 'https:/'],
+    ['http\rs:\t/', 'https:/'],
+  ];
+  for (const [prefix, expected] of prefixes) {
+    const url = `${prefix}bot:v@example.invalid/specs`;
+    const safe = `${expected}(hidden)@example.invalid/specs`;
+    const { doc } = fromPodfile([
+      `# see ${url}`,
+      `pod "A", :info => "see ${url.replaceAll('\\', '\\\\')}"`,
+      `puts "see ${url}"`,
+    ].join('\n'));
+    assert.ok(validate(doc).ok);
+    assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), `info: see ${safe}; see ${safe}`, JSON.stringify(prefix));
+    assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), [`\`puts "see ${safe}"\``], JSON.stringify(prefix));
+  }
+  const { doc } = fromPodfile(String.raw`pod "A", :info => "see ht\ntps:/bot:v@example.invalid/specs"`);
+  assert.equal(words(doc.blocks.find((block) => block.type === 'table').rows[0][4]), 'info: see https:/(hidden)@example.invalid/specs');
+});
+
 test('Ruby interpolation skips nested regex and percent literals and masks the full assignment', () => {
   const literals = [
     '"#{x.sub(/}/, "fixture_regex")}"',
@@ -827,6 +852,7 @@ test('a later command regex survives division recovery at root and inside interp
     `puts "#{a /b; grep /'bar/}"`,
     `puts %Q{#{grep /} items/im}}`,
     `puts "#{grep /} items/s; "visible"}"`,
+    `foo("#{grep /} items/is.match("visible")}")`,
     `grep /'#name/i.match(line)`,
   ];
   const render = (prefix, value) => `${prefix}; MY_KEY = '${value}'`;
@@ -844,6 +870,34 @@ test('a later command regex survives division recovery at root and inside interp
   assert.ok(validate(doc).ok);
   assert.deepEqual(short(doc.blocks.find((block) => block.type === 'list')), code.map((line) => '`' + render(line, '(hidden)') + '`'));
   assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook('(hidden)'));
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
+});
+
+test('division before slash-like string text preserves surrounding groups and statements', () => {
+  const lines = [
+    ...['im', 'i.txt', '-x'].map((tail) => `h = { path: %Q{#{a /b}/${tail}}, api_key: "val_x" }`),
+    'foo(items.each { %Q(#{a /b}/im) }, api_key: "val_x")',
+    'arr = [items.each { %Q[#{a /b}/im] }, MY_KEY = "val_x"]',
+    'puts %Q{#{a /b}/im}; puts "}"; MY_KEY = "val_x"',
+    'puts "#{a /b}/i.txt"; MY_KEY = "val_x"; puts "}"',
+  ];
+  const hook = [
+    'post_install do |i|',
+    '  items.each { |c| puts %Q{#{a /b}/im}; c.build_settings["MY_KEY"] = "val_x" }',
+    '  items.grep(%Q{#{a /b}/im}) do |x| # }',
+    '    puts x',
+    '  end',
+    '  pod "HookOnly"',
+    'end',
+  ].join('\n');
+  const url = 'puts "https://bot:#{a /b}val@example.invalid/i.txt"; puts "}"';
+  const { doc } = fromPodfile([...lines, url, hook, 'pod "Outside"'].join('\n'));
+  assert.ok(validate(doc).ok);
+  assert.deepEqual(doc.blocks.find((block) => block.type === 'list').items.map((item) => item.content[0].value), [
+    ...lines.map((line) => line.replace('val_x', '(hidden)')),
+    'puts "https://(hidden)#{a /b}@example.invalid/i.txt"; puts "}"',
+  ]);
+  assert.equal(doc.blocks.find((block) => block.type === 'code').value, hook.replace('val_x', '(hidden)'));
   assert.deepEqual(doc.blocks.find((block) => block.type === 'table').rows.map((row) => words(row[0])), ['`Outside`']);
 });
 

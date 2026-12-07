@@ -48,7 +48,6 @@ const RELATIVE_SCHEME = /(?:^|(?<=[\s"'`<({[=,:;!|])|(?<=%[qQwWiIrsx]?[^\w\s]))[
 const TEXT_PREFIX = `(?:${TEXT_SCHEME.source}|${RELATIVE_SCHEME.source})`;
 const TEXT_URL_HEAD = new RegExp(`^${TEXT_PREFIX}`, 'i');
 const TEXT_URL = new RegExp(String.raw`${TEXT_PREFIX}(?:[^ "'` + '`' + String.raw`<>/?#\t\n\r]|[\t\n\r](?!${TEXT_PREFIX}))*`, 'gi');
-const URL_SEPARATORS = /[/\\][\t\n\r]*[/\\]/;
 const URL_SCHEMES = new RegExp(String.raw`([\t\n\r]?)(${TEXT_SCHEME.source})`, 'gi');
 
 const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
@@ -59,6 +58,8 @@ const OPEN_GROUP = new Set(['[', '(', '{']);
 const REGEX_FLAG = /[imxoensu]/;
 // A command regex can be followed by a separator, a closing delimiter or an operator.
 const REGEX_FOLLOWER = /(?:[\t\v\f\r #;,.})\]+*%&|^<>?:-]|[!=][=~]|=>|\\?$)/y;
+const REGEX_PREFIX_END = /[^/\\#[\]}]*[\[}]/y;
+const PATH_SUFFIX = /[.-][A-Za-z0-9_.-]+/y;
 
 // Read a Ruby percent literal's delimiter and mode, or return null for a modulo operator.
 function percentLiteral(s, i) {
@@ -108,7 +109,9 @@ function scanRuby(s, scopes) {
   let regex = null;
   const retryBudget = Math.max(s.length * 2, 1024);
   let retrySteps = 0;
+  let lastClassEnd;
   let comment = false;
+  let rootGroup;
   let i = 0;
   const pushLiteral = (frame, start, kind, literal) => {
     literal.at = start;
@@ -143,16 +146,21 @@ function scanRuby(s, scopes) {
       scopes.length = scopesLength;
       stack.at(-1).tokens.push({ kind: '/', start, end: start + 1 });
     }
+    rootGroup = regex.rootGroup;
     // Resume after this slash. Later command slashes may still open regexes.
     i = start + 1;
     regex = null;
   };
   while (i < s.length || regex) {
+    const c = s[i];
+    // Reaching the root is provisional until the surrounding groups and any
+    // trailing quotes in this statement also balance.
+    if (regex && stack.length === 1 && !rootGroup && (c === ';' || c === '#' || c === undefined)) regex = null;
     if (regex && i >= regex.limit) {
       retryAsDivision();
       continue;
     }
-    const c = s[i];
+    if (i === s.length) break;
     const frame = stack.at(-1);
     const candidate = regex?.literal;
     let literal;
@@ -187,11 +195,19 @@ function scanRuby(s, scopes) {
           retryAsDivision();
           continue;
         }
+        // A URL or other path can look like regex flags followed by a method or
+        // subtraction. When that suffix runs into the original quote, use division.
+        PATH_SUFFIX.lastIndex = i;
+        if (frame.afterBrace && /["'`]/.test(frame.stringClose) && PATH_SUFFIX.test(input)
+            && s[PATH_SUFFIX.lastIndex] === frame.stringClose) {
+          retryAsDivision();
+          continue;
+        }
       }
       if (regex) {
         // A slash that crossed the interpolation brace may belong to outer literal text.
         // Keep its checkpoint until every enclosing frame has closed.
-        if (stack.length === 1 || frame === candidate && !frame.afterBrace) regex = null;
+        if (frame === candidate && !frame.afterBrace) regex = null;
         else if (stack.length === regex.level - regex.frames.length) regex.frames.push(checkpoint(stack.at(-1)));
       }
       if (frame.expression && stack.at(-1).token) stack.at(-1).token.bodyStart = i;
@@ -220,11 +236,29 @@ function scanRuby(s, scopes) {
       pushLiteral(frame, i, '%', literal);
       i = literal.start + 1;
     } else if (c === '/' && (context = regexContext(s, i)) && (context === 'literal' || retrySteps < retryBudget && i < lastSlash)) {
+      const speculative = context === 'command' && !regex;
+      REGEX_PREFIX_END.lastIndex = i + 1;
+      if (speculative && REGEX_PREFIX_END.test(s)) {
+        const end = REGEX_PREFIX_END.lastIndex;
+        // Reject an unclosable class or plain outer text followed by its delimiter.
+        let division = s[end - 1] === '[' && end > (lastClassEnd ??= s.lastIndexOf(']'));
+        const { stringClose } = frame;
+        if (s[end - 1] === '}' && frame.depth === 1 && stringClose && stringClose !== '}' && stringClose !== '/') {
+          LITERAL_TEXT.lastIndex = end;
+          const afterText = LITERAL_TEXT.test(s) ? LITERAL_TEXT.lastIndex : end;
+          division = s[afterText] === stringClose;
+        }
+        if (division) {
+          frame.tokens?.push({ kind: '/', start: i, end: i + 1 });
+          i++;
+          continue;
+        }
+      }
       literal = { close: '/', interpolate: true, slash: true, flags: true };
-      if (context === 'command' && !regex) {
+      if (speculative) {
         const { depth, stringClose } = frame;
         const limit = Math.min(s.length, i + retryBudget - retrySteps);
-        regex = { literal, start: i, level: stack.length, frames: [checkpoint(frame)], scopesLength: scopes?.length,
+        regex = { literal, start: i, level: stack.length, frames: [checkpoint(frame)], scopesLength: scopes?.length, rootGroup,
           limit, input: limit === s.length ? s : s.slice(0, limit) };
         if (stringClose) {
           literal.stringClose = stringClose;
@@ -238,6 +272,10 @@ function scanRuby(s, scopes) {
       i = end;
     } else if (c === '#') {
       if (frame === root) {
+        if (regex) {
+          retryAsDivision();
+          continue;
+        }
         if (!scopes) return i;
         // Runtime comments can contain secret assignments too. Keep their tokens out of code groups.
         if (!comment) scopes.push((root.tokens = []));
@@ -249,6 +287,11 @@ function scanRuby(s, scopes) {
       }
     } else {
       if (c === frame.open) frame.depth++;
+      if (lastSlash !== -1 && frame === root && !comment) {
+        // Each checkpoint can restore the group stack even after several pops.
+        if (OPEN_GROUP.has(c)) rootGroup = { close: PAIRS[c], parent: rootGroup };
+        else if (c === rootGroup?.close) rootGroup = rootGroup.parent;
+      }
       if (!frame.tokens || c === ' ' || c === '\t') {
         i++;
         continue;
@@ -302,7 +345,7 @@ function scrubUrl(s) {
 }
 
 function scrubUrlsInText(text) {
-  if (!URL_SEPARATORS.test(text)) return text;
+  if (!text.includes('@')) return text;
   return text.replace(TEXT_URL, (m) => {
     if (!m.includes('@')) return m;
     let end = m.length;
