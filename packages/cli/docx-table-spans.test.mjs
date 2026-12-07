@@ -276,6 +276,22 @@ test('Word import: malformed gridSpan, mismatched vMerge, stray continue, and vM
   ]).doc;
   const fullWithAfterHtml = (await renderHtml(fullWithAfter)).html;
   assert.match(fullWithAfterHtml, /<tr><td class="bp-table__td"><span>A<\/span><\/td><td class="bp-table__td"><span>B<\/span><\/td><td class="bp-table__td"><span>C<\/span><\/td><\/tr>/);
+
+  // 10. >64 gridBefore/gridAfter within a declared tblGrid keep exact columns and merges.
+  const wideGridMerge = read([
+    grid(67),
+    `<w:tr><w:trPr><w:gridBefore w:val="65"/></w:trPr>${tc('Anchor', restart)}${tc('End')}</w:tr>`,
+    tr([tc('L', span(32)), tc('R', span(33)), tc('', '<w:vMerge/>'), tc('Tail')]),
+  ]).doc;
+  const wideGridMergeHtml = (await renderHtml(wideGridMerge)).html;
+  assert.match(wideGridMergeHtml, /<td class="bp-table__td" rowspan="2"><span>Anchor<\/span><\/td><td class="bp-table__td"><span>End<\/span><\/td>/);
+
+  const wideGridAfter = read([
+    grid(66),
+    `<w:tr><w:trPr><w:gridAfter w:val="65"/></w:trPr>${tc('First')}</w:tr>`,
+  ]).doc;
+  const wideGridAfterHtml = (await renderHtml(wideGridAfter)).html;
+  assert.equal(wideGridAfterHtml.match(/<td class="bp-table__td">/g)?.length, 66);
 });
 
 test('Word import: w:gridBefore (in trPr or tblPrEx) offsets cells and vMerge to the true table grid', () => {
@@ -425,4 +441,37 @@ test('Word import: out-of-range w:gridBefore (>= tblGrid gridCol count) is ignor
   assert.equal(validate(partialOverflowAfter).ok, true);
   assert.deepEqual(partialOverflowAfter.blocks[0].rows, [[[], [text('Mid')]]]);
   assert.deepEqual(roundTrip(partialOverflowAfter), partialOverflowAfter.blocks[0]);
+});
+
+test('Word import: gridBefore and gridAfter above 64 are preserved when they fit a declared tblGrid', () => {
+  // 67-col tblGrid: gridBefore="65" aligns column 65 (1-based 66) with 32+33 preceding spans below.
+  const wideBefore = read([
+    grid(67),
+    `<w:tr><w:trPr><w:gridBefore w:val="65"/></w:trPr>${tc('Anchor', restart)}${tc('End')}</w:tr>`,
+    tr([tc('L', span(32)), tc('R', span(33)), tc('', '<w:vMerge/>'), tc('Tail')]),
+  ]).doc;
+  assert.equal(validate(wideBefore).ok, true);
+  assert.equal(wideBefore.blocks[0].rows[0].length, 67);
+  assert.equal(wideBefore.blocks[0].rows[1].length, 67);
+  assert.deepEqual(wideBefore.blocks[0].rows[0][65], [text('Anchor')]);
+  assert.deepEqual(wideBefore.blocks[0].rows[0][66], [text('End')]);
+  assert.deepEqual(wideBefore.blocks[0].spans, [
+    { row: 0, col: 65, rowspan: 2 },
+    { row: 1, col: 0, colspan: 32 },
+    { row: 1, col: 32, colspan: 33 },
+  ]);
+  assert.deepEqual(roundTrip(wideBefore), wideBefore.blocks[0]);
+
+  // 66-col tblGrid: 1 cell + gridAfter="65" preserves all 66 columns through import and round-trip.
+  const wideAfter = read([
+    grid(66),
+    `<w:tr><w:trPr><w:gridAfter w:val="65"/></w:trPr>${tc('First')}</w:tr>`,
+  ]).doc;
+  assert.equal(validate(wideAfter).ok, true);
+  assert.equal(wideAfter.blocks[0].rows[0].length, 66);
+  assert.deepEqual(wideAfter.blocks[0].rows[0][0], [text('First')]);
+  assert.equal('spans' in wideAfter.blocks[0], false);
+  const wideAfterRt = roundTrip(wideAfter);
+  assert.equal(wideAfterRt.rows[0].length, 66);
+  assert.deepEqual(wideAfterRt, wideAfter.blocks[0]);
 });
