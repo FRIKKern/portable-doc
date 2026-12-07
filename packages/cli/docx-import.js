@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // `import file.docx -o doc.json`: a Word file (Office Open XML) as a doc. word/document.xml is read with
 // styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
-// and document.xml.rels (links, images); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// and document.xml.rels (links, images), footnotes.xml and endnotes.xml (a [n] marker at each reference, the
+// notes in one footnote block at the end); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+// A link to a bookmark in a heading (a table of contents entry, a cross-reference) is a #link to that heading's anchor.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { importMeta } from '@portable-doc/text';
+import { importMeta, toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { anchors } from './anchors.js';
+import { eachBlock, isHeading } from './block-walk.js';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -28,6 +32,9 @@ const child = (node, name) => kids(node, name)[0];
 const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => localName(k) === name)?.[1] : undefined);
 // A toggle such as <w:b/> is on unless its val says 0, false, off or none.
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
+const INSIDE = 'a link to a place within the document (its words kept)';
+// A link to bookmark `name` until the heading anchors are known: no address import keeps (only http, https, mailto) starts so.
+const BOOKMARK = 'bookmark:';
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
 // The elements named `name` under `node`, not those inside one found or inside a text box (w:txbxContent)
@@ -116,7 +123,7 @@ function runMarks(rPr, styles) {
 }
 
 // A paragraph's (or cell's) inline parts: text pieces with their marks and link, pictures and text boxes.
-function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [] }) {
+function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [], bookmarks: [] }) {
   // Depth first, in document order, with a stack of [node, marks around it] instead of recursion, so wrappers nested deep cost no call stack.
   const stack = [];
   const push = (children, around) => {
@@ -133,14 +140,19 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
         if (piece !== null) out.pieces.push({ ...own, text: piece });
         else if (['drawing', 'pict', 'object', 'AlternateContent'].includes(k)) media(k === 'AlternateContent' ? c.children[0] ?? c : c, out);
-        else if (/^(?:footnote|endnote|comment)Reference$/.test(k)) ctx.drop('a footnote, endnote or comment');
+        else if (k === 'footnoteReference' || k === 'endnoteReference') {
+          if (ctx.ref) out.pieces.push({ ...around, text: ctx.ref(k === 'footnoteReference' ? 'footnote' : 'endnote', attr(c, 'id')) });
+          else ctx.drop('a note reference inside a footnote or endnote');
+        } else if (k === 'commentReference') ctx.drop('a comment');
       }
     } else if (name === 'hyperlink') {
       const rel = ctx.rels.get(attr(n, 'id'));
-      const href = rel?.external ? safeHref(rel.target) : null;
-      if (!href) ctx.drop(attr(n, 'anchor') !== undefined ? 'a link to a place within the document (its words kept)' : 'a link that is not http, https or mailto (its words kept)');
+      const anchor = attr(n, 'anchor');
+      const href = rel?.external ? safeHref(rel.target) : anchor !== undefined && ctx.inHeadings?.has(anchor) ? BOOKMARK + anchor : null;
+      if (!href) ctx.drop(anchor !== undefined ? INSIDE : 'a link that is not http, https or mailto (its words kept)');
       push(n.children, href ? { ...around, href } : around);
-    } else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
+    } else if (name === 'bookmarkStart') out.bookmarks.push(attr(n, 'name'));
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
     else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) push(n.children, around);
   }
   return out;
@@ -195,20 +207,134 @@ function cellWords(node, ctx, content, depth = 0) {
   }
 }
 
+// Direct `target` children (`tr` in `tbl`, `tc` in `tr`) plus those wrapped in content controls (w:sdt/w:sdtContent,
+// w:customXml), in document order with a stack so deep wrappers cost no call stack and nested tables are never entered.
+function tableChildren(parent, target) {
+  const found = [];
+  const stack = [...(parent?.children ?? [])].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
+    const name = localName(n.name);
+    if (name === target) found.push(n);
+    else if (name === 'sdt') push(kids(n, 'sdtContent'));
+    else if (name === 'sdtContent' || name === 'customXml') push(n.children);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+  }
+  return found;
+}
+
+// A table. A cell merged across columns (w:gridSpan) is padded with empty cells and one merged down rows
+// (w:vMerge restart, then continue in the cells below) keeps its empty continue cells; both are kept as the
+// table's spans, { row, col, rowspan, colspan } over body rows and grid columns, as the Word writer reads them.
 function table(tbl, ctx) {
-  const rows = kids(tbl, 'tr').map((tr) => ({
-    head: on(child(child(tr, 'trPr'), 'tblHeader')),
-    cells: kids(tr, 'tc').flatMap((tc) => {
+  const MAX_SPAN = 64;
+  const MAX_TABLE_COLS = 1_000;
+  const MAX_TABLE_CELLS = 100_000;
+  const trNodes = tableChildren(tbl, 'tr');
+  if (!trNodes.length) return null;
+  const parseDecimal = (node, min) => {
+    const raw = (attr(node, 'val') ?? '').trim();
+    if (!/^\+?\d+$/.test(raw)) return BigInt(min);
+    const n = BigInt(raw.startsWith('+') ? raw.slice(1) : raw);
+    return n >= BigInt(min) ? n : BigInt(min);
+  };
+  const gridCols = BigInt(kids(child(tbl, 'tblGrid'), 'gridCol').length);
+  const gridVal = (tr, trPr, name) => parseDecimal(child(trPr, name) ?? child(child(tr, 'tblPrEx'), name), 0);
+  const gridCount = (n) => (gridCols > 0n ? Number(n) : n > BigInt(MAX_SPAN) ? MAX_SPAN : Number(n));
+  // Check projected table width and expanded cell budget before allocating or padding any cell arrays.
+  let width = 0;
+  const specs = trNodes.map((tr) => {
+    const trPr = child(tr, 'trPr');
+    const beforeVal = gridVal(tr, trPr, 'gridBefore');
+    const rawBefore = gridCols > 0n && beforeVal >= gridCols ? 0n : beforeVal;
+    const before = gridCount(rawBefore);
+    let rowWidth = before;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    let srcCol = rawBefore;
+    const tcSpecs = [];
+    for (const tc of tableChildren(tr, 'tc')) {
+      const tcPr = child(tc, 'tcPr');
+      const srcSpan = parseDecimal(child(tcPr, 'gridSpan'), 1);
+      const span = srcSpan > BigInt(MAX_SPAN) ? MAX_SPAN : Number(srcSpan);
+      rowWidth += span;
+      if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+      tcSpecs.push([tc, tcPr, span, srcCol, srcSpan]);
+      srcCol += srcSpan;
+    }
+    const afterVal = gridVal(tr, trPr, 'gridAfter');
+    const rawAfter = gridCols > 0n && (afterVal >= gridCols || srcCol + afterVal > gridCols) ? 0n : afterVal;
+    const after = gridCount(rawAfter);
+    rowWidth += after;
+    if (rowWidth > MAX_TABLE_COLS) throw new Error(`table is too wide (over ${MAX_TABLE_COLS} columns)`);
+    if (rowWidth > width) {
+      width = rowWidth;
+      const projected = trNodes.length * width;
+      if (projected > MAX_TABLE_CELLS || ctx.tableCells + projected > MAX_TABLE_CELLS) {
+        throw new Error(`table has too many cells (over ${MAX_TABLE_CELLS} expanded cells)`);
+      }
+    }
+    return { trPr, before, after, tcSpecs };
+  });
+  if (!width) return null;
+  ctx.tableCells += specs.length * width;
+  const rows = specs.map(({ trPr, before, after, tcSpecs }) => {
+    const merges = []; // [col, colspan, srcCol, srcSpan, vMerge: 'restart' | 'continue' | undefined]
+    const cells = Array.from({ length: before }, () => []);
+    for (const [tc, tcPr, span, srcCol, srcSpan] of tcSpecs) {
       const content = [];
       cellWords(tc, ctx, content);
-      const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
-      return [content, ...Array.from({ length: span - 1 }, () => [])];
-    }),
-  }));
-  const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
-  if (!width) return null;
+      const vNode = child(tcPr, 'vMerge');
+      const vVal = attr(vNode, 'val');
+      const vMerge = !vNode ? undefined : vVal === 'restart' ? 'restart' : vVal === undefined || vVal === 'continue' ? 'continue' : undefined;
+      merges.push([cells.length, span, srcCol, srcSpan, vMerge]);
+      cells.push(content);
+      for (let i = 1; i < span; i++) cells.push([]);
+    }
+    for (let i = 0; i < after; i++) cells.push([]);
+    return { head: on(child(trPr, 'tblHeader')), cells, merges };
+  });
   const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
-  return rows[0].head ? { type: 'table', head: pad(rows[0]), rows: rows.slice(1).map(pad) } : { type: 'table', rows: rows.map(pad) };
+  const body = rows[0].head ? rows.slice(1) : rows;
+  const continues = body.map((r) => new Map(r.merges.filter((m) => m[4] === 'continue').map((m) => [m[2], [m[0], m[1], m[3]]])));
+  const absorbed = body.map(() => new Set());
+  const spans = [];
+  body.forEach((r, row) => {
+    for (const [col, colspan, srcCol, srcSpan, v] of r.merges) {
+      if (v === 'continue') {
+        if (!absorbed[row].has(srcCol) && colspan > 1) spans.push({ row, col, colspan });
+        continue;
+      }
+      let rowspan = 1;
+      if (v === 'restart') {
+        const end = col + colspan;
+        const srcEnd = srcCol + srcSpan;
+        while (row + rowspan < body.length) {
+          const next = continues[row + rowspan];
+          const matched = [];
+          let cur = col;
+          let curSrc = srcCol;
+          while (curSrc < srcEnd) {
+            const hit = next.get(curSrc);
+            if (!hit || absorbed[row + rowspan].has(curSrc)) break;
+            const [cCol, cSpan, cSrcSpan] = hit;
+            if (cCol !== cur || cur + cSpan > end || curSrc + cSrcSpan > srcEnd) break;
+            matched.push(curSrc);
+            cur += cSpan;
+            curSrc += cSrcSpan;
+          }
+          if (cur !== end || curSrc !== srcEnd) break;
+          for (const c of matched) absorbed[row + rowspan].add(c);
+          rowspan++;
+        }
+      }
+      if (rowspan > 1 || colspan > 1) spans.push({ row, col, ...(rowspan > 1 ? { rowspan } : {}), ...(colspan > 1 ? { colspan } : {}) });
+    }
+  });
+  const block = rows[0].head ? { type: 'table', head: pad(rows[0]), rows: body.map(pad) } : { type: 'table', rows: body.map(pad) };
+  return spans.length ? { ...block, spans } : block;
 }
 
 // A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
@@ -245,8 +371,11 @@ function paragraph(p, ctx) {
   } else if (heading === 'title' && ctx.title === undefined) {
     add();
     ctx.title = words.replace(/\s+/g, ' ');
-  } else if (heading) add({ type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) });
-  else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
+  } else if (heading) {
+    const block = { type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) };
+    for (const name of got.bookmarks) if (!ctx.bookmarks.has(name)) ctx.bookmarks.set(name, block);
+    add(block);
+  } else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
   else add({ type: 'paragraph', content: inline(got.pieces) });
   for (const pic of got.pictures) {
     const rel = ctx.rels.get(pic.id);
@@ -295,6 +424,116 @@ function body(nodes, ctx) {
   }
 }
 
+// A reference's stand-in while the body is read: its kind's letter and its place among that kind's references.
+// Footnotes are numbered before endnotes, so the numbers are known only once the whole body is read.
+const REF = /\uE001([fe])(\d+)\uE002/gu;
+
+// Pieces with the whitespace at their start and end taken off (a note's text starts after its own number and a space).
+function trimmed(pieces) {
+  const out = pieces.map((x) => ({ ...x }));
+  while (out.length && !out[0].text.trimStart()) out.shift();
+  while (out.length && !out.at(-1).text.trimEnd()) out.pop();
+  if (out.length) {
+    out[0].text = out[0].text.trimStart();
+    out.at(-1).text = out.at(-1).text.trimEnd();
+  }
+  return out;
+}
+
+// The referenced notes of `kind` (footnote or endnote) in reading order, each { text, content }: its paragraphs'
+// words with their marks and links, the part's own rels for its links. null for a reference whose note is missing.
+function readNotes(kind, ids, ctx, text) {
+  const xml = text(`word/${kind}s.xml`);
+  const byId = new Map();
+  // Word's separator and continuation notes are the line above the notes, no note of the doc's.
+  for (const n of xml === undefined ? [] : kids(parseXml(xml), kind)) if (!/separator|continuation/i.test(attr(n, 'type') ?? '')) byId.set(attr(n, 'id'), n);
+  const nctx = { ...ctx, rels: readRels(text(`word/_rels/${kind}s.xml.rels`)), ref: null };
+  return ids.map((id) => {
+    const note = byId.get(id);
+    if (!note) return null;
+    const content = [];
+    const words = [];
+    for (const p of nearest(note, 'p')) {
+      const got = inlineOf(p.children, nctx);
+      if (got.pictures.length) ctx.drop('an image in a footnote or endnote');
+      if (got.boxes.length) ctx.drop('a text box in a footnote or endnote');
+      const pieces = trimmed(got.pieces);
+      if (!pieces.length) continue;
+      if (content.length) content.push({ type: 'text', value: '\n' });
+      for (const node of inline(pieces)) content.push(node);
+      words.push(pieces.map((x) => x.text).join('').replace(/\s+/g, ' '));
+    }
+    return { text: words.join(' '), content };
+  });
+}
+
+// Each text node under `value` (and its title) with the references' stand-ins written `swap` gives; read with a stack, not recursion.
+function swapRefs(value, swap) {
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) for (const x of v) stack.push(x);
+    else if (v && typeof v === 'object') {
+      if (v.type === 'text' && typeof v.value === 'string') v.value = v.value.replace(REF, swap);
+      else for (const x of Object.values(v)) stack.push(x);
+    }
+  }
+}
+
+// The names of the bookmarks in heading paragraphs (a text box's own paragraphs too): a link to one is read as a link.
+function headingMarks(root, styles) {
+  const names = new Set();
+  for (const p of find(root, 'p')) {
+    const pPr = child(p, 'pPr');
+    if (typeof headingOf(styles, attr(child(pPr, 'pStyle'), 'val'), attr(child(pPr, 'outlineLvl'), 'val')) !== 'number') continue;
+    for (const b of nearest(p, 'bookmarkStart')) names.add(attr(b, 'name'));
+  }
+  return names;
+}
+
+// Each link to a bookmark as a #link to the anchor of the heading block the bookmark is in, as anchorsOf names it; a
+// bookmark that made no heading block (an empty heading, one in a table cell) leaves the link's words, with a notice.
+function resolveBookmarks(blocks, ctx) {
+  const heads = [];
+  eachBlock(blocks, (b) => {
+    if (isHeading(b)) heads.push(b);
+  });
+  const ids = anchors(heads.map((b) => ({ id: b.id, text: toPlainText([b]).trim() })));
+  const anchorOf = new Map(heads.map((b, i) => [b, ids[i]]));
+  const stack = [blocks];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) {
+      const kept = [];
+      for (const x of v) {
+        const id = x?.type === 'link' && typeof x.href === 'string' && x.href.startsWith(BOOKMARK) ? anchorOf.get(ctx.bookmarks.get(x.href.slice(BOOKMARK.length))) ?? null : undefined;
+        if (id === null) {
+          ctx.drop(INSIDE);
+          for (const c of x.children) kept.push(c);
+          continue;
+        }
+        if (id !== undefined) x.href = `#${id}`;
+        kept.push(x);
+      }
+      v.length = 0;
+      for (const x of kept) {
+        v.push(x);
+        stack.push(x);
+      }
+    } else if (v && typeof v === 'object') for (const x of Object.values(v)) stack.push(x);
+  }
+}
+
+function readRels(xml) {
+  const rels = new Map();
+  for (const r of find(parseXml(xml ?? '<Relationships/>'), 'Relationship')) {
+    const external = attr(r, 'TargetMode') === 'External';
+    const target = attr(r, 'Target') ?? '';
+    rels.set(attr(r, 'Id'), { external, target, file: external ? undefined : target.startsWith('/') ? target.slice(1) : path.posix.normalize(`word/${target}`) });
+  }
+  return rels;
+}
+
 /**
  * Word file `bytes` as { doc, notices, pictures } or { error }: pictures [{ name, data }] the embedded images,
  * each named `<stem>-images/<file>` and pointed at by its image block. Notices name, by kind and count, what was left out.
@@ -309,24 +548,43 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
   if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
   const dropped = new Map();
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
-  let part = 'word/document.xml';
+  // Each kind's referenced note ids in reading order; a reference is a stand-in until its number is known.
+  const refs = { footnote: new Map(), endnote: new Map() };
+  const ref = (kind, id) => {
+    if (!refs[kind].has(id)) refs[kind].set(id, refs[kind].size);
+    return `\uE001${kind[0]}${refs[kind].get(id)}\uE002`;
+  };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), bookmarks: new Map(), title: undefined, boxDepth: 0, tableCells: 0, ref, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  let part = 'word/_rels/document.xml.rels';
+  const notes = [];
+  const numbers = { f: [], e: [] };
   try {
-    ctx.rels = new Map();
-    for (const r of find(parseXml(text('word/_rels/document.xml.rels') ?? '<Relationships/>'), 'Relationship')) {
-      const external = attr(r, 'TargetMode') === 'External';
-      const target = attr(r, 'Target') ?? '';
-      ctx.rels.set(attr(r, 'Id'), { external, target, file: external ? undefined : target.startsWith('/') ? target.slice(1) : path.posix.normalize(`word/${target}`) });
-    }
+    ctx.rels = readRels(text(part));
     part = 'word/styles.xml';
     ctx.styles = readStyles(text(part));
     part = 'word/numbering.xml';
     ctx.nums = readNumbering(text(part));
     part = 'word/document.xml';
-    body(child(parseXml(text(part)), 'body')?.children ?? [], ctx);
+    const root = parseXml(text(part));
+    ctx.inHeadings = headingMarks(root, ctx.styles);
+    body(child(root, 'body')?.children ?? [], ctx);
+    // Footnotes first, then endnotes, each in reading order; a reference whose note is missing is left out.
+    for (const kind of ['footnote', 'endnote']) {
+      part = `word/${kind}s.xml`;
+      for (const note of refs[kind].size ? readNotes(kind, [...refs[kind].keys()], ctx, text) : []) {
+        if (note) notes.push(note);
+        else ctx.drop(`a ${kind} reference whose note is missing`);
+        numbers[kind[0]].push(note ? notes.length : null);
+      }
+    }
   } catch (error) {
     return { error: `${part}: ${error.message}` };
   }
+  const swap = (m, k, i) => (numbers[k][i] ? `[${numbers[k][i]}]` : '');
+  swapRefs(ctx.blocks, swap);
+  if (notes.length) ctx.blocks.push({ type: 'footnote', notes });
+  resolveBookmarks(ctx.blocks, ctx);
+  if (ctx.title !== undefined) ctx.title = ctx.title.replace(REF, swap).replace(/\s+/g, ' ').trim();
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
   const { title, ...meta } = readCore(text('docProps/core.xml'));
   const named = ctx.title ?? title;

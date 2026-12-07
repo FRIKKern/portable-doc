@@ -32,6 +32,7 @@ export const OWN = {
   'packages/cli/commands/types.js MAX_NEST': { why: "not the format's depth: how many levels of nested field types the types command prints" },
   'packages/mcp/limits.js ARGS_LEVEL': { why: "not the format's depth: the one level the arguments object wraps a doc in" },
   'packages/text/pandoc-import.js MAX_DIV_DEPTH': { why: "not the format's depth: how many Pandoc fenced divs deep the pass re-counts colons for; deeper divs keep their fence lines as text, so the colons it writes stay linear in the text" },
+  'packages/text/sitemap-import.js DEPTH': { why: "not the format's depth: the six heading levels a page path is grouped under; the 6th holds the rest of a deeper path joined, so headings never pass level 6" },
 };
 
 const WORDS = new Set(['depth', 'depths', 'nest', 'nests', 'nested', 'nesting', 'level', 'levels', 'deep', 'deeper', 'deepest']);

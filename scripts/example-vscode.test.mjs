@@ -12,8 +12,12 @@ import { main } from '../packages/cli/index.js';
 const dir = new URL('../examples/vscode/', import.meta.url);
 const json = (file) => JSON.parse(fs.readFileSync(new URL(file, dir), 'utf8'));
 
-test('the committed schema equals what portable-doc schema prints', () => {
+test('the committed schema equals what portable-doc schema prints', async () => {
   assert.deepEqual(json('portable-doc.schema.json'), docSchema(), 'run: npx portable-doc schema -o examples/vscode/portable-doc.schema.json');
+  let stdout = '';
+  const status = await main(['schema'], { stdout: (text) => { stdout += text; } });
+  assert.equal(status, 0);
+  assert.equal(fs.readFileSync(new URL('portable-doc.schema.json', dir), 'utf8'), stdout, 'run: npx portable-doc schema -o examples/vscode/portable-doc.schema.json');
 });
 
 test('the committed config schema equals what portable-doc schema --config prints, and settings.json maps portable-doc.json to it', () => {

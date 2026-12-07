@@ -1,0 +1,9 @@
+# m h dom mon dow command
+MAILTO=ops@example.com
+GITHUB_TOKEN=@@github-token@@
+DB_PASSWORD=@@password@@
+DATABASE_URL=postgres://app:@@dsn-password@@@db.example.com:5432/app
+
+# Push metrics, with the token inline.
+*/15 * * * * API_TOKEN=@@api-key@@ /usr/local/bin/push-metrics
+@reboot /usr/bin/start-agent
