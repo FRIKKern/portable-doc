@@ -19,6 +19,9 @@ import { cellContent, heldText, itemContent, listChildren, tableParts } from '..
 // a directive's (: :), a bracket that opens or ends [[ [= [@ [+ [-), with the marks that join a
 // run's last character, so no cluster is cut.
 const MARKUP = /(?:[{}<>|%~\\`]|''+|@@+|'[\^_+-]|[\^_+-]'|&(?=#?\w+;)|\(:|:\)|\[[[=@+-]|[\]=@+-]\])+[\p{M}\u200c\u200d\ufe0e\ufe0f]*/gu;
+// Bare addresses can become links or inline images even without bracket markup.
+const BARE_URL = /\b(?:https?|ftp):\/\/[^\s<>"'[\]{}|]+/;
+const PROSE_MARKUP = new RegExp(`${BARE_URL.source}|${MARKUP.source}`, 'giu');
 const LINE_MARK = /^([!*#:]+|-+[<>]|-{4,})/gm;
 const COMBINING = /^[\p{M}\u200c\u200d\ufe0e\ufe0f]$/u;
 const norm = (s) => str(s).replace(/\r\n?/g, '\n');
@@ -27,7 +30,7 @@ const keep = (r) => r.split(/(?<==)(?=\])/).map((x) => `[=${x}=]`).join('');
 const starts = (s) => s.replace(LINE_MARK, (m) => keep(m));
 /** Text as PmWiki shows it as written: the one escape every word of the doc goes through. */
 const esc = (s, whole = true) => {
-  const out = norm(s).replace(MARKUP, keep);
+  const out = norm(s).replace(PROSE_MARKUP, keep);
   return whole ? starts(out) : out;
 };
 // Protect a single leading or trailing character (with any combining marks) from merging with an
@@ -120,7 +123,7 @@ function renderText(text, mask) {
     if (s === '') return t === '' ? '' : ' ';
     const lead = /^\s/.test(t) ? ' ' : '';
     const trail = /\s$/.test(t) ? ' ' : '';
-    const inner = escEnd(escStart(esc(s, false), '@]'), '@[');
+    const inner = escEnd(escStart(s.replace(MARKUP, keep), '@]'), '@[');
     return `${lead}${wrapOne(wrapsOf(mask), `@@${inner}@@`, false)}${trail}`;
   }
   const escaped = esc(t, false);
@@ -331,13 +334,13 @@ const term = (s) => escEnd(oneLine(s).split(':').map((x) => esc(x, false)).join(
 const BLOCK_CHILD = /(?:^|\n)(?:\|\||\[@|->|----|>>|\(:div\d* )|^\s*$/m;
 
 // * or # items, nested by repeating the marks; inline children continue on a \\ line, block children keep their structure.
-function list(b, c, ordered, marks = '') {
+function list(b, c, ordered, depth = 1) {
   const items = asList(b.items);
   if (!items.length) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   if (!ordered && b.task !== true && items.every(isTerm)) {
     // PmWiki counts the colons as list depth and keeps the ancestor lists open.
-    const mark = ':'.repeat(marks.length + 1);
+    const mark = ':'.repeat(depth);
     return items.map((it) => {
       const def = asList(it.children)
         .map((k) => (c.depth + 1 >= MAX_DEPTH ? esc(TOO_DEEP) : flat(inline(body(k)))))
@@ -346,7 +349,7 @@ function list(b, c, ordered, marks = '') {
       return `${mark}${term(inlineText(itemContent(it)))}:${escStart(def, ')')}`.trimEnd();
     }).join('\n');
   }
-  const mark = marks + (ordered ? '#' : '*');
+  const mark = (ordered ? '#' : '*').repeat(depth);
   const built = items.map((it) => {
     const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
     const words = para(inline(itemContent(it))).replace(/(?<!\\\\)\n/g, ' ');
@@ -354,7 +357,7 @@ function list(b, c, ordered, marks = '') {
     for (const k of asList(listChildren(it))) {
       const kid = { ...c, depth: c.depth + 1 };
       if (isMap(k) && LIST_TYPES.includes(str(k.type))) {
-        const sub = list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', mark);
+        const sub = list(k, kid, k.ordered === true || k.type === 'ordered-list' || k.type === 'numbered_list', depth + 1);
         if (sub) {
           const lastLine = sub.split('\n').at(-1) ?? '';
           parts.push({ text: sub, block: false, endsBlock: BLOCK_CHILD.test(lastLine) || lastLine === '@]' });
@@ -506,7 +509,7 @@ export function toPmWiki(doc, { body: bare = false } = {}) {
   const out = join(all.map((b) => block(b, c)));
   const meta = isMap(doc) && !Array.isArray(doc) && isMap(doc.meta) ? doc.meta : {};
   const title = bare || !isMap(doc) || Array.isArray(doc) ? '' : oneLine(doc.title) || (typeof meta.title === 'string' ? oneLine(meta.title) : '');
-  const text = join([title && `(:title ${escEnd(esc(title, false), '(')}:)`, out]);
+  const text = join([title && `(:title ${escEnd(title.replace(MARKUP, keep), '(')}:)`, out]);
   return text === '' ? '' : `${text}\n`;
 }
 

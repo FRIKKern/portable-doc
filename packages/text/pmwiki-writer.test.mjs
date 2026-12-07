@@ -44,8 +44,8 @@ Attach:ridge.png\\\\
 !! Packing
 
 * Food
-*# bread
-*# cheese
+## bread
+## cheese
 * Tent
 
 :Cairn:A pile of stones
@@ -78,6 +78,56 @@ test('a doc with a title, headings, every mark, two links, an image, lists, a ta
   // The same twice: no state is carried from one call to the next.
   assert.equal(toPmWiki(GUIDE), EXPECTED);
   assert.equal(writer.format.write(GUIDE), EXPECTED);
+});
+
+test('Hourly audit P2 1: nested list markers repeat the child kind and leave opposite markers as text', () => {
+  for (const [ordered, parent, child] of [[false, '*', '#'], [true, '#', '*']]) {
+    const blocks = [{
+      type: 'list', ordered, items: [
+        { content: [t('Parent')], children: [{ type: 'list', ordered: !ordered, items: [[t('Child')]] }] },
+        [t('Sibling')],
+      ],
+    }];
+    const output = `${parent} Parent\n${child.repeat(2)} Child\n${parent} Sibling\n`;
+    assert.equal(toPmWiki(blocks), output);
+    assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+    const mixed = `${parent}${child} Child\n${parent} Sibling\n`;
+    assert.deepEqual(fromPmWiki(mixed).doc.blocks, [{
+      type: 'list', ordered, items: [[t(`${child} Child`)], [t('Sibling')]],
+    }]);
+  }
+});
+
+test('Hourly audit P2 3: an escaped closing bracket pair stays inside its link label', () => {
+  const href = 'https://example.com';
+  const blocks = [p({ type: 'link', href, children: [t('Use ]]')] }, t(' after'))];
+  const output = toPmWiki(blocks);
+  assert.equal(output, '[[https://example.com | Use [=]]=]]] after\n');
+  assert.deepEqual(fromPmWiki(output).doc.blocks, blocks);
+
+  const escaped = '[[Use [=-> ]] |=] [@]] -> |@] -> https://example.com]] after\n';
+  assert.deepEqual(fromPmWiki(escaped).doc.blocks, [
+    p({ type: 'link', href, children: [t('Use -> ]] | '), { type: 'code', value: ']] -> |' }] }, t(' after')),
+  ]);
+  assert.deepEqual(fromPmWiki('||[[https://example.com | Use [=]] ||=]]]|| Next ||').doc.blocks, [{
+    type: 'table', rows: [[[{ type: 'link', href, children: [t('Use ]] ||')] }], [t('Next')]]],
+  }]);
+});
+
+test('Hourly audit P2 4: bare URL text stays literal while links and images keep their markup', () => {
+  const src = 'https://example.com/a.png';
+  const href = 'http://example.com/guide';
+  const blocks = [
+    p(t('See '), t(src), t(' and '), t(href)),
+    p({ type: 'link', href: src, children: [t('Open image')] }),
+    { type: 'image', src },
+    p({ type: 'code', value: src }),
+  ];
+  const output = toPmWiki(blocks);
+  assert.equal(output, `See [=${src}=] and [=${href}=]\n\n[[${src} | Open image]]\n\n${src}\n\n@@${src}@@\n`);
+  const [, ...rest] = blocks;
+  assert.deepEqual(fromPmWiki(output).doc.blocks, [p(t(`See ${src} and ${href}`)), ...rest]);
 });
 
 // What PmWiki shows of [= =]: the text inside, up to the first =].

@@ -24,8 +24,8 @@ import { safeImageUrl, safeUrl } from './util.js';
 const text = (value) => ({ type: 'text', value });
 const BLANK = /^[ \t]*$/;
 const HEADING = /^(!{1,6})(?!!)/;
-const ITEM = /^([*#]+)[ \t]*/;
-const TERM = /^(:+)((?:\[=:=\]|[^:])*):/;
+const ITEM = /^(\*+|#+)[ \t]*/;
+const TERM_START = /^:+/;
 const ROW = /^\|\|/;
 const RULE = /^-{4,}[ \t]*$/;
 const QUOTE = /^-+>/;
@@ -34,6 +34,7 @@ const WEB = /https?:\/\/[^\s<>"'[\]{}|]+/y;
 const ATTACH = /Attach:([^\s"'<>[\]{}|]+)(?:"([^"\n]*)")?/y;
 const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 const WORD = /[\p{L}\p{N}]/u;
+const LITERALS = { '[@': '@]', '[=': '=]' };
 const MARKS = { '@@': ['@@', 'code'], '[@': ['@]', 'code'], '[=': ['=]', 'raw'], '{+': ['+}', 'underline'], '{-': ['-}', 'strikethrough'] };
 // A path that leaves the page's folder: a .. step, or led by / or \.
 const OUTSIDE = /^[/\\]|(?:^|[/\\])\.\.(?:[/\\]|$)/;
@@ -62,6 +63,42 @@ function urlEnd(url) {
   while (end > 0 && '.,;:!?'.includes(url[end - 1])) end--;
   if (url[end - 1] === ')' && !url.slice(0, end).includes('(')) end--;
   return url.slice(0, end);
+}
+
+// Cache the next occurrence of each delimiter as the search moves forward.
+function closerIn(s) {
+  const found = new Map();
+  return (m, from) => {
+    let at = found.get(m);
+    if (at === undefined || (at !== -1 && at < from)) {
+      at = s.indexOf(m, from);
+      if (m[0] === "'") while (at !== -1 && (s[at - 1] === "'" || s[at + m.length] === "'")) at = s.indexOf(m, at + m.length);
+      found.set(m, at);
+    }
+    return at;
+  };
+}
+
+// PmWiki preserves [= =] and [@ @] before reading the enclosing markup.
+function outsideLiterals(s, delimiter, from, closer) {
+  let end = closer(delimiter, from);
+  while (end !== -1) {
+    const open = closer('[', from);
+    if (open === -1 || open >= end) break;
+    const shut = LITERALS[s.slice(open, open + 2)];
+    const at = shut ? closer(shut, open + 2) : -1;
+    from = at === -1 ? open + 1 : at + 2;
+    if (from > end) end = closer(delimiter, from);
+  }
+  return end;
+}
+
+function definitionLine(s) {
+  const mark = TERM_START.exec(s);
+  if (!mark) return null;
+  const indent = mark[0].length;
+  const end = outsideLiterals(s, ':', indent, closerIn(s));
+  return end === -1 ? null : { indent, term: s.slice(indent, end), words: s.slice(end + 1) };
 }
 
 /** A PmWiki page's source as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
@@ -102,17 +139,9 @@ export function fromPmWiki(source, limits) {
   // Inline nodes of `s`; `linked` inside a link's words, where links and images are their words.
   function inline(s, linked = false, depth = 0) {
     if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
-    const found = new Map();
-    // The first place from `from` on where `m` closes; `quotes` a run of exactly that many '. `from` only grows.
-    const closer = (m, from) => {
-      let at = found.get(m);
-      if (at === undefined || (at !== -1 && at < from)) {
-        at = s.indexOf(m, from);
-        if (m[0] === "'") while (at !== -1 && (s[at - 1] === "'" || s[at + m.length] === "'")) at = s.indexOf(m, at + m.length);
-        found.set(m, at);
-      }
-      return at;
-    };
+    const closer = closerIn(s);
+    // A failed link search can look ahead past escapes the inline scan still has to read.
+    const linkCloser = closerIn(s);
     const out = [];
     let from = 0;
     const put = (i, end, nodes) => {
@@ -153,12 +182,12 @@ export function fromPmWiki(source, limits) {
         const nodes = n === 5 ? [{ type: 'strong', children: [{ type: 'em', children: kids }] }] : [{ type: n === 3 ? 'strong' : 'em', children: kids }];
         i = put(i, end + n, nodes);
       } else if (two === '[[') {
-        const end = closer(']]', i + 2);
+        const end = outsideLiterals(s, ']]', i + 2, linkCloser);
         if (end === -1) continue;
         const inner = s.slice(i + 2, end);
-        const arrow = inner.indexOf('->');
-        const bar = inner.indexOf('|');
-        let [target, words] = arrow >= 0 ? [inner.slice(arrow + 2), inner.slice(0, arrow)] : bar >= 0 ? [inner.slice(0, bar), inner.slice(bar + 1)] : [inner, ''];
+        const bar = outsideLiterals(inner, '|', 0, closerIn(inner));
+        const arrow = bar === -1 ? outsideLiterals(inner, '->', 0, closerIn(inner)) : -1;
+        let [target, words] = bar >= 0 ? [inner.slice(0, bar), inner.slice(bar + 1)] : arrow >= 0 ? [inner.slice(arrow + 2), inner.slice(0, arrow)] : [inner, ''];
         if (words.trim() === '+') words = '';
         const t = target.trim();
         const shown = /^[a-z][a-z0-9+.-]*:/i.test(t) && !/^attach:/i.test(t) ? t : t.replace(/^attach:/i, '').replace(/^.*\//, '');
@@ -216,23 +245,19 @@ export function fromPmWiki(source, limits) {
   };
   // A [@ line with no @] after it opens a code block.
   const fence = (l) => l.startsWith('[@') && !l.includes('@]', 2);
-  const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || ITEM.test(l) || TERM.test(l) || QUOTE.test(l) || PRE.test(l) || fence(l);
+  const opens = (l) => HEADING.test(l) || ROW.test(l) || RULE.test(l) || ITEM.test(l) || definitionLine(l) || QUOTE.test(l) || PRE.test(l) || fence(l);
   // A table row's cells, split at the || outside [[ ]], [@ @] and [= =]; null for a line of table attributes.
   function cells(row) {
     const s = row.trim().slice(2);
     const parts = [];
-    const ends = new Map();
-    const end = (m, from) => {
-      let at = ends.get(m);
-      if (at === undefined || (at !== -1 && at < from)) ends.set(m, (at = s.indexOf(m, from)));
-      return at;
-    };
+    const closer = closerIn(s);
+    const linkCloser = closerIn(s);
     let start = 0;
     for (let i = 0; i < s.length; i++) {
       const two = s.slice(i, i + 2);
-      const shut = two === '[[' ? ']]' : two === '[@' ? '@]' : two === '[=' ? '=]' : null;
-      if (shut) {
-        const at = end(shut, i + 2);
+      const shut = LITERALS[two];
+      if (two === '[[' || shut) {
+        const at = shut ? closer(shut, i + 2) : outsideLiterals(s, ']]', i + 2, linkCloser);
         if (at !== -1) i = at + 1;
       } else if (two === '||') {
         parts.push(s.slice(start, i));
@@ -295,12 +320,11 @@ export function fromPmWiki(source, limits) {
       const items = [];
       for (; k < all.length && pay(k); k++) {
         const marker = ITEM.exec(all[k]);
-        const term = marker ? null : TERM.exec(all[k]);
+        const term = marker ? null : definitionLine(all[k]);
         // At the first list's depth, a definition starts a separate block.
-        if (!marker && (!term || term[1].length <= stack[0].indent)) break;
-        const match = marker ?? term;
-        let indent = match[1].length;
-        const kind = match[1].at(-1);
+        if (!marker && (!term || term.indent <= stack[0].indent)) break;
+        let indent = marker ? marker[1].length : term.indent;
+        const kind = marker ? marker[1][0] : ':';
         while (stack.length && stack.at(-1).indent > indent) stack.pop();
         if (stack.length >= MOST_LISTS && stack.at(-1).indent < indent) indent = stack.at(-1).indent;
         let last = stack.at(-1);
@@ -318,7 +342,7 @@ export function fromPmWiki(source, limits) {
         const content = [];
         const definition = term && { type: 'paragraph', content: [] };
         last.list.items.push(definition ? { content, children: [definition] } : content);
-        items.push({ content, definition, term: term?.[2], words: all[k].slice(match[0].length) });
+        items.push({ content, definition, term: term?.term, words: marker ? all[k].slice(marker[0].length) : term.words });
       }
       for (const { content, definition, term, words } of items) {
         if (definition) {
@@ -330,12 +354,14 @@ export function fromPmWiki(source, limits) {
         }
       }
       for (const list of lists) own(list);
-    } else if (TERM.test(l)) {
+    } else if (definitionLine(l)) {
       // Each term strong, then its definition: the words after its second colon.
       const items = [];
-      for (; k < all.length && pay(k) && (m = TERM.exec(all[k])); k++) {
-        const head = flat(inline(m[2]));
-        const said = flat(unblock(inline(all[k].slice(m[0].length))));
+      for (; k < all.length && pay(k); k++) {
+        const definition = definitionLine(all[k]);
+        if (!definition) break;
+        const head = flat(inline(definition.term));
+        const said = flat(unblock(inline(definition.words)));
         const item = merge([...(head.length ? [{ type: 'strong', children: head }] : []), ...(head.length && said.length ? [text(': ')] : []), ...said]);
         if (item.length) items.push(item);
       }
