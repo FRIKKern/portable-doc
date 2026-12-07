@@ -1940,7 +1940,7 @@ is stale or an importer emits a code not in it.
 | `fence_id_used` | a portabledoc fence with an id an earlier fence uses is kept as code | markdown |
 | `fence_place` | a portabledoc fence where no blocks may sit is kept as code or text | markdown |
 | `html_table_kept_as_text` | an HTML table that cannot be read keeps its words (`why`) | markdown, html |
-| `html_table_spans_spread` | colspan and rowspan cells are spread over empty cells | markdown, html |
+| `html_table_spans_spread` | colspan or rowspan cells that could not be kept as body spans are spread over empty cells | markdown, html |
 | `iframe_not_embedded` | an `<iframe>` is kept as before, not embedded (`host`) | markdown |
 | `shortcode_kept_as_text` | a Hugo shortcode with no doc form is kept as written | markdown |
 | `shortcode_options_dropped` | a Hugo shortcode is read without some of its arguments (`options`) | markdown |

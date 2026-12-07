@@ -129,25 +129,35 @@ function rowsOf(html) {
 
 // The merged cells kept as the table's spans: [{ row, col, rowspan?, colspan? }], row and col from 0
 // over the body rows, as the writers read them; covered cells stay empty. One cut at the table's
-// last row or at MAX_SPAN is kept as cut; one in the head row, or one whose cells another cell or
-// span holds, is only spread. Either way `spread` says so, for the notice. Each cell walked is
-// taken, kept or not, so the walk stays linear.
-function spansOf(merged, grid, top) {
-  const taken = new Set();
+// last row or at MAX_SPAN is kept as cut unless cut to 1×1; one in the head row, or one whose cells
+// another cell or an emitted span holds, is only spread. Either way `spread` says so, for the
+// notice. Only emitted spans mark `taken`.
+function spansOf(merged, grid, width, top) {
+  const taken = new Uint8Array(grid.length * width);
   const spans = [];
   let spread = false;
   for (const m of merged) {
     const rs = Math.min(m.rs, grid.length - m.r);
+    if (m.r < top) {
+      spread = true;
+      continue;
+    }
+    if (m.cut || rs < m.rs) spread = true;
+    if (rs <= 1 && m.cs <= 1) continue;
     let clear = true;
     for (let r = m.r; r < m.r + rs && clear; r++) {
       for (let c = m.c; c < m.c + m.cs && clear; c++) {
-        const key = `${r},${c}`;
-        if (taken.has(key) || ((r !== m.r || c !== m.c) && grid[r][c])) clear = false;
-        else taken.add(key);
+        if (taken[r * width + c] || ((r !== m.r || c !== m.c) && grid[r][c])) clear = false;
       }
     }
-    if (m.cut || rs < m.rs || !clear || m.r < top) spread = true;
-    if (clear && m.r >= top) spans.push({ row: m.r - top, col: m.c, ...(rs > 1 ? { rowspan: rs } : {}), ...(m.cs > 1 ? { colspan: m.cs } : {}) });
+    if (!clear) {
+      spread = true;
+      continue;
+    }
+    for (let r = m.r; r < m.r + rs; r++) {
+      for (let c = m.c; c < m.c + m.cs; c++) taken[r * width + c] = 1;
+    }
+    spans.push({ row: m.r - top, col: m.c, ...(rs > 1 ? { rowspan: rs } : {}), ...(m.cs > 1 ? { colspan: m.cs } : {}) });
   }
   return { spans, spread };
 }
@@ -211,7 +221,7 @@ export function htmlTable(html, level, past = undefined) {
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
   const rows = (hasHead ? grid.slice(1) : grid).map((r) => row(r, level + 3));
-  const { spans, spread } = spansOf(merged, grid, hasHead ? 1 : 0);
+  const { spans, spread } = spansOf(merged, grid, width, hasHead ? 1 : 0);
   const table = hasHead ? { type: 'table', head: row(grid[0], level + 2), rows } : { type: 'table', rows };
   return { table: spans.length ? { ...table, spans } : table, spread };
 }
