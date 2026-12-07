@@ -218,3 +218,80 @@ test('round-trip: render --format docx then import keeps the exact code value an
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(doc.blocks[1], { type: 'code', value: sample });
 });
+
+test('a Code-styled or all-Consolas paragraph with a supported hyperlink preserves the link instead of dropping it', () => {
+  const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/docs" TargetMode="External"/></Relationships>';
+  const body =
+    styled('Code', r('line one')) +
+    styled('Code', r('See ') + '<w:hyperlink r:id="rId1">' + r('the docs') + '</w:hyperlink>') +
+    p('<w:hyperlink r:id="rId1">' + r('https://example.com/docs', font('Consolas')) + '</w:hyperlink>') +
+    styled('Code', r('line two'));
+  const got = readValid(word(body, styleDef('Code', 'Code'), [{ name: 'word/_rels/document.xml.rels', data: rels }]));
+  assert.deepEqual(got.notices, []);
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'code', value: 'line one' },
+    { type: 'paragraph', content: [text('See '), { type: 'link', href: 'https://example.com/docs', children: [text('the docs')] }] },
+    { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/docs', children: [{ type: 'code', value: 'https://example.com/docs' }] }] },
+    { type: 'code', value: 'line two' },
+  ]);
+});
+
+test('note reference substitution never deletes literal private-use code points in code or prose', () => {
+  const sentinel = '\uE001f0\uE002';
+  // Zero note references in the document: literal sentinel survives in Consolas and Code blocks.
+  const noRefs = readValid(word(p(r(sentinel, font('Consolas'))) + p(r('sep')) + styled('Code', r(sentinel)), styleDef('Code', 'Code')));
+  assert.deepEqual(noRefs.doc.blocks, [
+    { type: 'code', value: sentinel },
+    { type: 'paragraph', content: [text('sep')] },
+    { type: 'code', value: sentinel },
+  ]);
+
+  // Alongside a real footnote reference in the same code block and in prose: real ref becomes [1], literal sentinel survives.
+  const footnotes = `<?xml version="1.0"?><w:footnotes ${W}><w:footnote w:id="1"><w:p>${r('Real note.')}</w:p></w:footnote></w:footnotes>`;
+  const refRun = '<w:r><w:footnoteReference w:id="1"/></w:r>';
+  const withRefs = readValid(
+    word(
+      styled('Code', r(`keep ${sentinel}`) + refRun) + styled('Code', r(`next ${sentinel}`)) + p(r(`prose ${sentinel}`) + refRun),
+      styleDef('Code', 'Code'),
+      [{ name: 'word/footnotes.xml', data: footnotes }],
+    ),
+  );
+  assert.deepEqual(withRefs.doc.blocks, [
+    { type: 'code', value: `keep ${sentinel}[1]\nnext ${sentinel}` },
+    { type: 'paragraph', content: [text(`prose ${sentinel}[1]`)] },
+    { type: 'footnote', notes: [{ text: 'Real note.', content: [text('Real note.')] }] },
+  ]);
+});
+
+test('proportional fonts containing "mono" (such as Monotype Corsiva) stay plain paragraphs, not code blocks', () => {
+  const body =
+    p(r('Handwritten heading line', font('Monotype Corsiva'))) +
+    p(r('Classical serif prose', font('Monotype Garamond'))) +
+    p(r('Geometric sans prose', font('Harmonia Sans')));
+  const got = readValid(word(body));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'paragraph', content: [text('Handwritten heading line')] },
+    { type: 'paragraph', content: [text('Classical serif prose')] },
+    { type: 'paragraph', content: [text('Geometric sans prose')] },
+  ]);
+});
+
+test('a blank monospace line inside a monospace listing stays in one code block while an empty normal paragraph splits it', () => {
+  const body =
+    p(r('first', font('Consolas'))) +
+    p(r('  ', font('Consolas'))) +
+    p(r('second', font('Consolas'))) +
+    p('') +
+    p(r('third', font('Consolas'))) +
+    p('', `<w:rPr>${font('Consolas')}</w:rPr>`) +
+    p(r('fourth', font('Consolas')));
+  const got = readValid(word(body));
+  assert.deepEqual(got.doc.blocks, [
+    { type: 'code', value: 'first\n  \nsecond' },
+    { type: 'code', value: 'third\n\nfourth' },
+  ]);
+
+  const styles = styleDef('Listing', 'Listing', `<w:rPr>${font('Inconsolata')}</w:rPr>`);
+  const styledBlank = readValid(word(styled('Listing', r('alpha')) + styled('Listing', '') + styled('Listing', r('beta')), styles));
+  assert.deepEqual(styledBlank.doc.blocks, [{ type: 'code', value: 'alpha\n\nbeta' }]);
+});
