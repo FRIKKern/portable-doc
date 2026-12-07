@@ -942,7 +942,7 @@ test('P2-v4-7: parameter values support both backslash-escapes and ~-escapes cle
   assert.deepEqual(tildeEsc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi" {} ~' }]);
 
   const { doc: winPath } = fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n');
-  assert.deepEqual(winPath.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:\\path\\file.png' }]);
+  assert.deepEqual(winPath.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:pathfile.png' }]);
 });
 
 test('P2-v5-1: inline code ending in ~ round-trips via {{{...}}} while ~{{{ outside verbatim still escapes opening', () => {
@@ -983,9 +983,9 @@ test('P2-v5-2: image alt text with literal backslashes and quotes round-trips cl
     assert.deepEqual(doc.blocks, [{ type: 'image', src: 'pic.png', alt }], `round-trip failed for alt=${JSON.stringify(alt)} via ${xwiki}`);
   }
 
-  // Escaped quotes and Windows paths parsed directly still work as on origin/main.
+  // Escaped quotes and raw backslash escapes parsed directly match origin/main.
   assert.deepEqual(fromXWiki('[[image:pic.png||alt="say \\"hi\\""]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
-  assert.deepEqual(fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:\\path\\file.png' }]);
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:pathfile.png' }]);
   assert.deepEqual(fromXWiki('[[image:pic.png||alt="say ~"hi~""]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
 });
 
@@ -1096,4 +1096,112 @@ test('P2-v5-4: multi-line ##...## spans stay inside grouped lists and callouts, 
     const { doc } = underBudget(500, () => fromXWiki(input));
     assert.equal(validate(doc).ok, true, label);
   }
+});
+
+test('P2-v6-1: unclosed ## stops at trailing-text closers, mid-line active macro closers, and quoted closers in O(N)', () => {
+  const macroTail = '{{warning}}\n##unclosed\n{{/warning}} tail\nNext ##code##\n';
+  const { doc: macroTailDoc } = fromXWiki(macroTail);
+  assert.equal(validate(macroTailDoc).ok, true);
+  assert.deepEqual(macroTailDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('tail')),
+    p(t('Next '), { type: 'code', value: 'code' }),
+  ]);
+
+  const groupTail = '* (((\n##unclosed\n))) tail\nNext ##code##\n';
+  const { doc: groupTailDoc } = fromXWiki(groupTail);
+  assert.equal(validate(groupTailDoc).ok, true);
+  assert.equal(groupTailDoc.blocks.length, 2);
+  assert.equal(groupTailDoc.blocks[0].type, 'list');
+  assert.deepEqual(groupTailDoc.blocks[0].items, [{ content: [t('##unclosed')], children: [p(t('tail'))] }]);
+  assert.deepEqual(groupTailDoc.blocks[1], p(t('Next '), { type: 'code', value: 'code' }));
+
+  const midLineMacro = '{{warning}}\n##unclosed{{/warning}}\nNext ##code##\n';
+  const { doc: midLineDoc } = fromXWiki(midLineMacro);
+  assert.equal(validate(midLineDoc).ok, true);
+  assert.deepEqual(midLineDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p(t('Next '), { type: 'code', value: 'code' }),
+  ]);
+
+  const midLineSameLineTail = '{{warning}}\n##unclosed{{/warning}} ##tail##\n';
+  const { doc: sameLineTailDoc } = fromXWiki(midLineSameLineTail);
+  assert.equal(validate(sameLineTailDoc).ok, true);
+  assert.deepEqual(sameLineTailDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##unclosed')] },
+    p({ type: 'code', value: 'tail' }),
+  ]);
+
+  const multiLineMidClose = '{{warning}}\n##line1\nline2{{/warning}}\nNext ##code##\n';
+  const { doc: multiLineMidDoc } = fromXWiki(multiLineMidClose);
+  assert.equal(validate(multiLineMidDoc).ok, true);
+  assert.deepEqual(multiLineMidDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [t('##line1\nline2')] },
+    p(t('Next '), { type: 'code', value: 'code' }),
+  ]);
+
+  const quotedMacroTail = '{{warning}}\n> ##unclosed\n> {{/warning}} tail\nNext ##code##\n';
+  const { doc: quotedDoc } = fromXWiki(quotedMacroTail);
+  assert.equal(validate(quotedDoc).ok, true);
+  assert.deepEqual(quotedDoc.blocks, [
+    { type: 'callout', tone: 'warning', content: [], slots: { body: [{ type: 'blockquote', content: [t('##unclosed')] }] } },
+    p(t('tail')),
+    p(t('Next '), { type: 'code', value: 'code' }),
+  ]);
+
+  const big = `{{warning}}\n##unclosed\n${'plain line\n'.repeat(16_000)}{{/warning}} tail\nNext ##code##\n`;
+  const { doc: bigDoc } = underBudget(500, () => fromXWiki(big));
+  assert.equal(validate(bigDoc).ok, true);
+  assert.equal(bigDoc.blocks[0].type, 'callout');
+  assert.deepEqual(bigDoc.blocks.at(-1), p(t('Next '), { type: 'code', value: 'code' }));
+});
+
+test('P2-v6-2: raw parameter decoding matches origin/main while writer round-trips remain 100% lossless', () => {
+  // Raw parameter inputs matching origin/main.
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="a~b"]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'a~b' }]);
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="C:\\path\\file.png"]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'C:pathfile.png' }]);
+  assert.deepEqual(fromXWiki('{{warning title="C:\\path\\file.png"}}Body{{/warning}}\n').doc.blocks, [
+    { type: 'callout', tone: 'warning', title: 'C:pathfile.png', content: [t('Body')] },
+  ]);
+  assert.deepEqual(fromXWiki('[[image:pic.png||alt="say \\"hi\\""]]\n').doc.blocks, [{ type: 'image', src: 'pic.png', alt: 'say "hi"' }]);
+  assert.deepEqual(fromXWiki("{{warning title='a~b C:\\path\\file.png say \\'hi\\''}}Body{{/warning}}\n").doc.blocks, [
+    { type: 'callout', tone: 'warning', title: "a~b C:pathfile.png say 'hi'", content: [t('Body')] },
+  ]);
+
+  // Lossless writer -> importer round-trips for backslashes, tildes, quotes, and macro closers.
+  for (const alt of ['ends\\', '\\\\server\\share', 'C:\\path\\file.png', 'a~b', 'a~"b', 'say "hi"', 'say \\"hi\\"', '{{/warning}}']) {
+    const xwiki = toXWiki([{ type: 'image', src: 'pic.png', alt }]);
+    const { doc } = fromXWiki(xwiki);
+    assert.equal(validate(doc).ok, true, alt);
+    assert.deepEqual(doc.blocks, [{ type: 'image', src: 'pic.png', alt }], `round-trip failed for alt=${JSON.stringify(alt)} via ${xwiki}`);
+  }
+});
+
+test('P2-v6-3: heading anchor deduplication preserves mixed collision order and stays O(N) on 8,000 identical headings', () => {
+  const mixed = [
+    { type: 'heading', level: 2, content: [t('Overview')] },
+    { type: 'heading', level: 2, content: [t('Overview-1')] },
+    { type: 'heading', level: 2, content: [t('Overview')] },
+    { type: 'heading', level: 2, content: [t('Overview')] },
+    p(
+      t('a', link('#overview')),
+      t(' '),
+      t('b', link('#overview-1')),
+      t(' '),
+      t('c', link('#overview-2')),
+      t(' '),
+      t('d', link('#overview-3')),
+    ),
+  ];
+  const mixedOut = toXWiki(mixed);
+  assert.ok(mixedOut.includes('[[a>>||anchor="HOverview"]]'), mixedOut);
+  assert.ok(mixedOut.includes('[[b>>||anchor="HOverview-1"]]'), mixedOut);
+  assert.ok(mixedOut.includes('[[c>>||anchor="HOverview-2"]]'), mixedOut);
+  assert.ok(mixedOut.includes('[[d>>||anchor="HOverview-3"]]'), mixedOut);
+
+  const manyHeadings = Array.from({ length: 8_000 }, () => ({ type: 'heading', level: 2, content: [t('Overview')] }));
+  manyHeadings.push(p(t('first', link('#overview')), t(' '), t('last', link('#overview-8000'))));
+  const out = underBudget(200, () => toXWiki(manyHeadings));
+  assert.ok(out.includes('[[first>>||anchor="HOverview"]]'));
+  assert.ok(out.includes('[[last>>||anchor="HOverview-7999"]]'));
 });

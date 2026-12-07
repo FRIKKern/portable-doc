@@ -331,8 +331,13 @@ function xwikiHeadingId(seenXWiki, text) {
     else if (!JAVA_WS.test(ch)) base += text.charCodeAt(i).toString(16).toUpperCase();
   }
   let id = base;
-  for (let n = 1; seenXWiki.has(id); n++) id = `${base}-${n}`;
-  seenXWiki.add(id);
+  if (seenXWiki.used.has(id)) {
+    let n = seenXWiki.next.get(base) ?? 1;
+    while (seenXWiki.used.has(`${base}-${n}`)) n++;
+    id = `${base}-${n}`;
+    seenXWiki.next.set(base, n + 1);
+  }
+  seenXWiki.used.add(id);
   return id;
 }
 
@@ -517,7 +522,7 @@ function collectAnchors(all, titleText, notesBlock) {
   const anchors = new Map();
   const seenStrict = new Set();
   const seenSpaced = new Set();
-  const seenXWiki = new Set();
+  const seenXWiki = { used: new Set(), next: new Map() };
 
   if (titleText) {
     const xid = xwikiHeadingId(seenXWiki, titleText);
