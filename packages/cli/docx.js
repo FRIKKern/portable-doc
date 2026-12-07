@@ -199,10 +199,11 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         continue;
       }
       if (type === 'code') {
-        // inline:code alias precedence (currentWhitespaceWins: true): value, else children read as flat text (never text).
+        // inline:code precedence: value (currentWhitespaceWins: true), else children/content read flat, else legacy text.
         const v = str(ownProp(cur, 'value'));
         if (v) out += v;
         else if (kids !== null) stack.push([kids, depth + 1, false, true]);
+        else out += str(ownProp(cur, 'text'));
         continue;
       }
       if (type === 'wikilink') {
@@ -271,7 +272,12 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
     let out = '';
     const stack = [[nodes, initialMarks, 0, false]];
     while (stack.length) {
-      const [cur, m, depth, fromArray] = stack.pop();
+      const frame = stack.pop();
+      if (frame[0] === FALLBACK) {
+        if (out.length === frame[1]) out += run(frame[2], frame[3]);
+        continue;
+      }
+      const [cur, m, depth, fromArray] = frame;
       if (depth >= MAX_VALUE_DEPTH) continue;
       if (typeof cur === 'string' || typeof cur === 'number') {
         out += run(str(cur), m);
@@ -309,14 +315,22 @@ export function toDocx(doc, { base = '.', files = true } = {}) {
         case 'underline': pushKids(null); break;
         case 'code': {
           const v = str(ownProp(cur, 'value'));
-          const text = v || (kids !== null ? inlinePlain(kids, true, depth + 1) : '');
+          const text = v || (kids !== null ? inlinePlain(kids, true, depth + 1) : str(ownProp(cur, 'text')));
           out += run(text, { ...st, code: true });
           break;
         }
         case 'link': pushKids(m.href ? null : { href: safeHref(cur.href) || st.href }); break;
         case 'wikilink': {
-          const text = str(cur.alias) || (kids !== null ? inlinePlain(kids, true, depth + 1) : '') || str(cur.target);
-          out += run(text, st);
+          const alias = str(cur.alias);
+          if (alias) {
+            out += run(alias, st);
+          } else if (kids !== null) {
+            const target = str(cur.target);
+            if (target) stack.push([FALLBACK, out.length, target, st]);
+            stack.push([kids, st, depth + 1, false]);
+          } else {
+            out += run(str(cur.target), st);
+          }
           break;
         }
         case 'blockref': out += run(`^${str(cur.anchor)}`, st); break;

@@ -973,3 +973,61 @@ test('P2-5 (re-review): blank Consolas paragraph after styled Code Python preser
     { type: 'code', lang: 'bash', value: 'b' },
   ]);
 });
+
+test('P2-1 & P2-2 (origin/main regression guards): nested link inside wikilink keeps hyperlink and text-only legacy inline code renders', () => {
+  const input = {
+    blocks: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'wikilink',
+            target: 'Target',
+            children: [{ type: 'link', href: 'https://example.com/nested', children: [{ type: 'text', value: 'wiki label' }] }],
+          },
+        ],
+      },
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', value: 'Before ' },
+          { type: 'code', text: 'echo legacy' },
+          { type: 'text', value: ' after' },
+        ],
+      },
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'code', text: 'echo bold', marks: ['bold'] },
+          { type: 'text', value: ' ' },
+          { type: 'code', text: 'wrong', children: 'expected' },
+        ],
+      },
+      { type: 'code', value: [{ type: 'code', text: 'echo legacy' }] },
+      { type: 'code', value: [{ type: 'code', text: 'wrong', children: 'expected' }] },
+    ],
+  };
+  assert.deepEqual(validate(input), { ok: true });
+  const docx = toDocx(input).data;
+  const got = readValid(docx);
+  assert.deepEqual(got.doc.blocks, [
+    {
+      type: 'paragraph',
+      content: [{ type: 'link', href: 'https://example.com/nested', children: [text('wiki label')] }],
+    },
+    {
+      type: 'paragraph',
+      content: [text('Before '), { type: 'code', value: 'echo legacy' }, text(' after')],
+    },
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'strong', children: [{ type: 'code', value: 'echo bold' }] },
+        text(' '),
+        { type: 'code', value: 'expected' },
+      ],
+    },
+    { type: 'code', value: 'echo legacy' },
+    { type: 'code', value: 'expected' },
+  ]);
+});
