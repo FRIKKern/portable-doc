@@ -228,6 +228,7 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
     '[%23draft.png]',
     '[%3fdraft.png]',
     '[./local.png]',
+    '[.assets/logo.png]',
     '[./.assets/logo.png]',
     '[././map.png]',
     '[%2Eassets/logo.png]',
@@ -249,6 +250,7 @@ test('legitimate percent-encoded filenames and safe addresses stay images and li
     '%23draft.png',
     '%3fdraft.png',
     './local.png',
+    './.assets/logo.png',
     './.assets/logo.png',
     '././map.png',
     '%2Eassets/logo.png',
@@ -315,6 +317,12 @@ test('hostile inputs end with the budget notice in under 1 s, every word kept', 
     const { doc } = underBudget(1000, () => fromTxt2tags(`\n${unit.repeat(Math.ceil(300_000 / unit.length))}`));
     assert.equal(validate(doc).ok, true, unit);
   }
+  // Repeated scheme markers ending in .. stay linear time (no quadratic rescanning on rejected bare URLs).
+  const repeated = `\n${'https://a/'.repeat(20_000)}../x\n`;
+  const { doc: bareDoc, notices: bareNotices } = underBudget(1000, () => fromTxt2tags(repeated));
+  assert.equal(validate(bareDoc).ok, true);
+  assert.deepEqual(bareNotices, []);
+  assert.equal(JSON.stringify(bareDoc).includes('"href"'), false);
 });
 
 test('anything at all reads without throwing, as a valid doc', () => {

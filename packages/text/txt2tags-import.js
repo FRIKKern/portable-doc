@@ -155,7 +155,7 @@ export function fromTxt2tags(source, limits) {
   const image = (t) => {
     const src = /^https?:\/\//i.test(t)
       ? hasDotDot(t) ? null : safeImageUrl(t)
-      : inFolder(t) ? safeImageUrl(t) : null;
+      : inFolder(t) ? safeImageUrl(t.startsWith('.') && !t.startsWith('./') ? `./${t}` : t) : null;
     return src === null ? null : { type: 'file', block: { type: 'image', src } };
   };
 
@@ -221,12 +221,17 @@ export function fromTxt2tags(source, limits) {
       } else if (!linked && /[a-z]/i.test(c) && !WORD.test(s[i - 1] ?? '')) {
         WEB.lastIndex = i;
         const m = WEB.exec(s);
-        let url = m ? m[0] : '';
+        if (!m) continue;
+        let url = m[0];
         while (url && '.,;:!?)'.includes(url.at(-1))) url = url.slice(0, -1);
-        if (!url || url.length <= Math.max(url.indexOf('://') + 3, 4)) continue;
+        if (!url || url.length <= Math.max(url.indexOf('://') + 3, 4)) {
+          i += m[0].length - 1;
+          continue;
+        }
         const raw = /^www\./i.test(url) ? `https://${url}` : url;
         const href = hasDotDot(raw) ? null : safeUrl(raw);
         if (href !== null) i = put(i, i + url.length, [{ type: 'link', href, children: [text(url)] }]);
+        else i = put(i, i + m[0].length, [text(m[0])]);
       }
     }
     out.push(text(s.slice(from)));
