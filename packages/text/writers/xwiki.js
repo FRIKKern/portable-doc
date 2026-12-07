@@ -184,8 +184,8 @@ function mono(v, { inLink = false, inHeading = false } = {}) {
   const s = oneLine(v);
   if (s === '') return str(v) === '' ? '' : ' ';
   const escaped = esc(s, inHeading);
-  if (escaped === s && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[>\]|[]/.test(s))) return `##${s}##`;
-  const verbatimOk = !s.includes('{{') && !s.includes('}}') && !s.startsWith('{') && !s.endsWith('}') && !(inLink && /[>\]|[]/.test(s)) && !(inHeading && s.includes('='));
+  if (escaped === s && !s.startsWith('#') && !s.endsWith('#') && !(inLink && /[~>\]|[]/.test(s))) return `##${s}##`;
+  const verbatimOk = !s.includes('{{') && !s.includes('}}') && !s.startsWith('{') && !s.endsWith('}') && !(inLink && /[~>\]|[]/.test(s)) && !(inHeading && s.includes('='));
   if (verbatimOk) return `{{{${s}}}}`;
   return renderOneLine(markSegs(['##'], [{ raw: true, text: s }]), inHeading);
 }
@@ -536,9 +536,9 @@ function collectAnchors(all, titleText, notesBlock) {
       if (!isMap(b) || b === notesBlock) continue;
       const explicit = typeof b.id === 'string' ? b.id.trim() : '';
       if (isHeading(b)) {
-        const strictText = headingPlain(body(b), '');
-        const spacedText = headingPlain(body(b), ' ');
-        if (strictText.trim() === '' && spacedText.trim() === '') continue;
+        const strictText = oneLine(headingPlain(body(b), ''));
+        const spacedText = oneLine(headingPlain(body(b), ' '));
+        if (strictText === '' && spacedText === '') continue;
         const xid = xwikiHeadingId(seenXWiki, strictText);
         const strictAnchor = anchor(seenStrict, explicit, strictText);
         const spacedAnchor = anchor(seenSpaced, explicit, spacedText);

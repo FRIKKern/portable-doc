@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromXWiki } from './xwiki-import.js';
 import { toXWiki, writer } from './writers/xwiki.js';
 
@@ -504,4 +505,238 @@ test('P2-v2-7: fallback rendering respects MAX_DEPTH without restarting at depth
   const cardOut = toXWiki([cardAtLimit]);
   assert.ok(cardOut.includes('Nested too deep to show'), cardOut);
   assert.ok(!cardOut.includes('Hidden card child'), cardOut);
+});
+
+test('P2-v3-1: literal macro tags inside code, verbatim, inline {{{...}}}, and ~-escapes do not break enclosing callouts', () => {
+  const withCode = [
+    '{{warning}}',
+    'Lead',
+    '',
+    '{{code}}',
+    '{{warning}}',
+    '{{/code}}',
+    '',
+    'Tail',
+    '{{/warning}}',
+    '',
+  ].join('\n');
+  const codeDoc = fromXWiki(withCode).doc;
+  assert.equal(validate(codeDoc).ok, true);
+  assert.equal(codeDoc.blocks.length, 1, `callout must not break on {{warning}} inside {{code}}: ${JSON.stringify(codeDoc.blocks)}`);
+  assert.equal(codeDoc.blocks[0].type, 'callout');
+  assert.equal(codeDoc.blocks[0].tone, 'warning');
+  assert.deepEqual(codeDoc.blocks[0].content, [t('Lead')]);
+  assert.deepEqual(codeDoc.blocks[0].slots?.body, [
+    { type: 'code', value: '{{warning}}' },
+    p(t('Tail')),
+  ]);
+
+  const withVerbatimMacro = [
+    '{{warning}}',
+    'Before',
+    '',
+    '{{verbatim}}',
+    '{{warning}}',
+    '{{/verbatim}}',
+    '',
+    'After',
+    '{{/warning}}',
+    '',
+  ].join('\n');
+  const verbMacroDoc = fromXWiki(withVerbatimMacro).doc;
+  assert.equal(validate(verbMacroDoc).ok, true);
+  assert.equal(verbMacroDoc.blocks.length, 1, `callout must not break on {{warning}} inside {{verbatim}}: ${JSON.stringify(verbMacroDoc.blocks)}`);
+  assert.equal(verbMacroDoc.blocks[0].type, 'callout');
+
+  const withInlineVerbatim = [
+    '{{warning}}',
+    'See {{{{{warning}}}}} here',
+    '',
+    'Still inside',
+    '{{/warning}}',
+    '',
+  ].join('\n');
+  const inlineVerbDoc = fromXWiki(withInlineVerbatim).doc;
+  assert.equal(validate(inlineVerbDoc).ok, true);
+  assert.equal(inlineVerbDoc.blocks.length, 1, `callout must not break on {{{...}}}: ${JSON.stringify(inlineVerbDoc.blocks)}`);
+  assert.equal(inlineVerbDoc.blocks[0].type, 'callout');
+
+  const withEscaped = [
+    '{{warning}}',
+    'Escaped ~{{warning}} text',
+    '',
+    'Still inside',
+    '{{/warning}}',
+    '',
+  ].join('\n');
+  const escDoc = fromXWiki(withEscaped).doc;
+  assert.equal(validate(escDoc).ok, true);
+  assert.equal(escDoc.blocks.length, 1, `callout must not break on ~{{warning}}: ${JSON.stringify(escDoc.blocks)}`);
+  assert.equal(escDoc.blocks[0].type, 'callout');
+});
+
+test('P2-v3-2: scanning 8,000 unfinished macro tags stays linear time (< 500ms)', () => {
+  const inputs = [
+    ['8000 unfinished {{warning after {{warning}}', `{{warning}}\n${'{{warning '.repeat(8000)}`],
+    ['8000 unfinished {{warning on one line with {{warning}}', `{{warning}} ${'{{warning '.repeat(8000)}`],
+    ['8000 unclosed {{warning}} lines', '{{warning}}\n'.repeat(8000)],
+    ['20000-char unfinished macro name', `{{${'a'.repeat(20000)}`],
+  ];
+  for (const [label, input] of inputs) {
+    const { doc } = underBudget(500, () => fromXWiki(input));
+    assert.equal(validate(doc).ok, true, label);
+  }
+});
+
+test('P2-v3-3: literal ))) in verbatim, image alt, ~)-escapes, and same-line ((( {{code}} do not split grouped list items', () => {
+  const withVerbatim = [
+    '* (((',
+    'Run {{{)))}}} now',
+    ')))',
+    '* Next',
+    '',
+  ].join('\n');
+  const verbDoc = fromXWiki(withVerbatim).doc;
+  assert.equal(validate(verbDoc).ok, true);
+  assert.equal(verbDoc.blocks.length, 1, `inline verbatim ))) must not split list: ${JSON.stringify(verbDoc.blocks)}`);
+  assert.equal(verbDoc.blocks[0].items.length, 2);
+  assert.deepEqual(verbDoc.blocks[0].items[0], [t('Run '), { type: 'code', value: ')))' }, t(' now')]);
+  assert.deepEqual(verbDoc.blocks[0].items[1], [t('Next')]);
+
+  const withAlt = [
+    '* (((',
+    'Intro',
+    '',
+    '[[image:https://example.com/a.png||alt="say ))) hi"]]',
+    ')))',
+    '* Next',
+    '',
+  ].join('\n');
+  const altDoc = fromXWiki(withAlt).doc;
+  assert.equal(validate(altDoc).ok, true);
+  assert.equal(altDoc.blocks.length, 1, `image alt ))) must not split list: ${JSON.stringify(altDoc.blocks)}`);
+  assert.equal(altDoc.blocks[0].items.length, 2);
+  assert.deepEqual(altDoc.blocks[0].items[0], {
+    content: [t('Intro')],
+    children: [{ type: 'image', src: 'https://example.com/a.png', alt: 'say ))) hi' }],
+  });
+  assert.deepEqual(altDoc.blocks[0].items[1], [t('Next')]);
+
+  const sameLineCode = [
+    '* ((( {{code language="js"}}',
+    "const x = ')))';",
+    '{{/code}}',
+    ')))',
+    '* Next',
+    '',
+  ].join('\n');
+  const codeDoc = fromXWiki(sameLineCode).doc;
+  assert.equal(validate(codeDoc).ok, true);
+  assert.equal(codeDoc.blocks.length, 1, `same-line ((( {{code}} must not split list: ${JSON.stringify(codeDoc.blocks)}`);
+  assert.equal(codeDoc.blocks[0].items.length, 2);
+  assert.deepEqual(codeDoc.blocks[0].items[0], {
+    content: [],
+    children: [{ type: 'code', value: "const x = ')))';", lang: 'js' }],
+  });
+  assert.deepEqual(codeDoc.blocks[0].items[1], [t('Next')]);
+
+  const withEscapedClose = [
+    '* (((',
+    'Keep ~))) literal',
+    ')))',
+    '* Next',
+    '',
+  ].join('\n');
+  const escDoc = fromXWiki(withEscapedClose).doc;
+  assert.equal(validate(escDoc).ok, true);
+  assert.equal(escDoc.blocks.length, 1, `escaped ~))) must not split list: ${JSON.stringify(escDoc.blocks)}`);
+  assert.equal(escDoc.blocks[0].items.length, 2);
+  assert.deepEqual(escDoc.blocks[0].items[0], [t('Keep ))) literal')]);
+  assert.deepEqual(escDoc.blocks[0].items[1], [t('Next')]);
+
+  const withEscapedBeforeClose = [
+    '* (((',
+    'Keep ~))))',
+    '* Next',
+    '',
+  ].join('\n');
+  const escBeforeDoc = fromXWiki(withEscapedBeforeClose).doc;
+  assert.equal(validate(escBeforeDoc).ok, true);
+  assert.equal(escBeforeDoc.blocks.length, 1, `~)))) must keep one ) and close group on the remaining ))): ${JSON.stringify(escBeforeDoc.blocks)}`);
+  assert.equal(escBeforeDoc.blocks[0].items.length, 2);
+  assert.deepEqual(escBeforeDoc.blocks[0].items[0], [t('Keep )')]);
+  assert.deepEqual(escBeforeDoc.blocks[0].items[1], [t('Next')]);
+
+  const sameLineVerbatim = [
+    '* ((( {{verbatim}}',
+    ')))',
+    '{{/verbatim}}',
+    ')))',
+    '* Next',
+    '',
+  ].join('\n');
+  const verbBlockDoc = fromXWiki(sameLineVerbatim).doc;
+  assert.equal(validate(verbBlockDoc).ok, true);
+  assert.equal(verbBlockDoc.blocks.length, 1, `same-line ((( {{verbatim}} must not split list: ${JSON.stringify(verbBlockDoc.blocks)}`);
+  assert.equal(verbBlockDoc.blocks[0].items.length, 2);
+  assert.deepEqual(verbBlockDoc.blocks[0].items[1], [t('Next')]);
+
+  const oneLineCodeGroup = '* ((( {{code}} ))) {{/code}} )))\n* Next\n';
+  const oneLineCodeDoc = fromXWiki(oneLineCodeGroup).doc;
+  assert.equal(validate(oneLineCodeDoc).ok, true);
+  assert.equal(oneLineCodeDoc.blocks.length, 1, `one-line ((( {{code}} ))) {{/code}} ))) must not split list: ${JSON.stringify(oneLineCodeDoc.blocks)}`);
+  assert.equal(oneLineCodeDoc.blocks[0].items.length, 2);
+  assert.deepEqual(oneLineCodeDoc.blocks[0].items[0], {
+    content: [],
+    children: [{ type: 'code', value: ' ))) ' }],
+  });
+  assert.deepEqual(oneLineCodeDoc.blocks[0].items[1], [t('Next')]);
+});
+
+test('P2-v3-4: link labels with **plain**, inline code, and delimiters round-trip cleanly with zero stray tildes', () => {
+  const cases = [
+    ['literal **plain**', [p(t('**plain**', link('https://example.com')))], [p({ type: 'link', href: 'https://example.com', children: [t('**plain**')] })]],
+    ['inline code left || right', [p(t('left || right', ['code', ...link('https://example.com')]))], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'left || right' }] })]],
+    ['delimiters >> || [[ ]] ~', [p(t('a >> b || c [[ d ]] e ~ f', link('https://example.com/~alice')))], [p({ type: 'link', href: 'https://example.com/~alice', children: [t('a >> b || c [[ d ]] e ~ f')] })]],
+    ['inline code with ~', [p(t('a~b', ['code', ...link('https://example.com')]))], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'a~b' }] })]],
+    ['code node with ~ in link', [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'a~b' }] })], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'a~b' }] })]],
+    ['inline code with **', [p(t('a**b', ['code', ...link('https://example.com')]))], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: 'a**b' }] })]],
+    ['inline code ending with # and ||', [p(t('|| foo#', ['code', ...link('https://example.com')]))], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'code', value: '|| foo#' }] })]],
+    ['formatted + plain in link', [p({ type: 'link', href: 'https://example.com', children: [{ type: 'strong', children: [t('bold')] }, t(' and **plain**')] })], [p({ type: 'link', href: 'https://example.com', children: [{ type: 'strong', children: [t('bold')] }, t(' and **plain**')] })]],
+    ['image with ~ in URL and quotes/]] in alt', [{ type: 'image', src: 'https://example.com/~dan/pic.png', alt: 'say "hi" ]] now' }], [{ type: 'image', src: 'https://example.com/~dan/pic.png', alt: 'say "hi" ]] now' }]],
+  ];
+  for (const [label, input, expected] of cases) {
+    const xwiki = toXWiki(input);
+    const { doc } = fromXWiki(xwiki);
+    assert.equal(validate(doc).ok, true, label);
+    assert.deepEqual(doc.blocks, expected, `${label} failed round-trip via ${JSON.stringify(xwiki)}`);
+  }
+  // Ensure inline code with ~ inside a link does not place ~ inside {{{...}}} verbatim (where XWiki 2.1 does not unescape ~).
+  const codeTildeXWiki = toXWiki([p(t('a~b', ['code', ...link('https://example.com')]))]);
+  assert.ok(!codeTildeXWiki.includes('{{{'), `code with ~ in link must use ##...## not {{{...}}}: ${codeTildeXWiki}`);
+});
+
+test('P2-v3-5: nonbreaking spaces in headings normalize identically between heading render and XWiki anchor target', () => {
+  const doc = [
+    { type: 'heading', level: 2, content: [t('Café\u00A0Notes')] },
+    { type: 'heading', level: 2, content: [t('Café Notes')] },
+    { type: 'heading', level: 2, content: [t('Narrow\u202FSpace')] },
+    { type: 'heading', level: 2, content: [t('Code\u00A0Head', ['code'])] },
+    p(
+      t('first', link('#café-notes')),
+      t(' '),
+      t('second', link('#café-notes-2')),
+      t(' '),
+      t('narrow', link('#narrow-space')),
+      t(' '),
+      t('code', link('#code-head')),
+    ),
+  ];
+  const out = toXWiki(doc);
+  assert.ok(out.includes('== Café Notes =='), out);
+  assert.ok(out.includes('[[first>>||anchor="HCafE9Notes"]]'), `NBSP heading must link to HCafE9Notes, not HCafE9A0Notes: ${out}`);
+  assert.ok(!out.includes('HCafE9A0Notes'), out);
+  assert.ok(out.includes('[[second>>||anchor="HCafE9Notes-1"]]'), `duplicate heading after NBSP heading must deduplicate to HCafE9Notes-1: ${out}`);
+  assert.ok(out.includes('[[narrow>>||anchor="HNarrowSpace"]]'), out);
+  assert.ok(out.includes('[[code>>||anchor="HCodeHead"]]'), out);
 });
