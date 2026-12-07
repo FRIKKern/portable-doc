@@ -1907,6 +1907,7 @@ of this package as a module: `format.read(text, { name, limits })` reads a file'
 | `tsconfig` | TypeScript tsconfig.json | `.tsconfig`, `.json` | `formats/tsconfig.js` | yes |
 | `turbo` | Turborepo turbo.json | `.turbo`, `.json` | `formats/turbo.js` | yes |
 | `prettierrc` | Prettier config | `.prettierrc`, `.json` | `formats/prettierrc.js` | yes |
+| `eslintrc` | ESLint config | `.eslintrc`, `.json` | `formats/eslintrc.js` | yes |
 | `firebase` | Firebase firebase.json | `.firebase`, `.json` | `formats/firebase.js` | yes |
 <!-- import-formats:end -->
 
