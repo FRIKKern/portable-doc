@@ -4,12 +4,12 @@
 
 Milestone snapshot · [Live status on the project board](https://github.com/FRIKKern/barkpark/issues/24888)
 
-Write for the web in [Agility Editor](https://github.com/FRIKKern/agility-editor) using **Universal Block**, one document format for every Barkpark surface. A reversible **Safe Checkpoint** preserves structure and reading order before **Creative Endeavour** adapts the design to each medium. [Surface strategy](docs/decisions/0016-surface-focus-and-graceful-translation.md)
+One document format for Barkpark. Write as web in [Agility Editor](https://github.com/FRIKKern/agility-editor), start from a safe automatic layout that keeps reading order and fields intact, then adapt each output with taste. [Format plan](docs/decisions/0016-surface-focus-and-graceful-translation.md)
 
-| Focus | Surfaces |
+| Focus | Outputs |
 |---|---|
-| Tier 1 · Now | Web, email, and terminal UI (TUI) |
-| Tier 2 · Next | Markdown with selective SVGs, PDF and print, Word, and EPUB |
+| Now | Web, email, and terminal |
+| Next | Markdown with selective SVGs, PDF and print, Word, and EPUB |
 
 1. [Render a document in five lines](#quick-start) with the React package.
 2. [Compare renderer results](conformance/CONFORMANCE.md) against the same examples.
