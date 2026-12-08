@@ -89,3 +89,21 @@ test('a copy inside another repo\'s checkout fails, as it cannot read this repo\
   assert.equal(r.code, 1);
   assert.match(r.out, /not the top of its git checkout/);
 });
+
+test('a source copy without Git fails because there is no index or HEAD to check', () => {
+  const root = path.join(tmp, `plain-${n++}`);
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.join(scripts, 'check-links.mjs'), path.join(root, 'scripts', 'check-links.mjs'));
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /cannot read the Git index and HEAD/);
+});
+
+test('a branch with a missing HEAD object fails even when the index has no symlinks', () => {
+  const root = repo();
+  const ref = git(root, ['symbolic-ref', 'HEAD']);
+  fs.writeFileSync(path.join(root, '.git', ref), `${'a'.repeat(40)}\n`);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /cannot read HEAD/);
+});

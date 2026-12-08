@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { resolve } from 'node:path'
 import { validatePackedManifest } from './pack-code-release.mjs'
+import { releaseFixture } from './lib/synthetic-release.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const manifest = JSON.parse(readFileSync(resolve(root, 'packages/code/package.json'), 'utf8'))
@@ -19,6 +20,16 @@ const files = [
 
 test('code release pack verifier accepts the intended public alpha candidate', () => {
   assert.deepEqual(validatePackedManifest(manifest, files), [])
+})
+
+test('code release fails if the archive lacks a file listed by npm pack', (t) => {
+  const missing = 'src/reader-tabs.js'
+  const { tmp, run } = releaseFixture(t, 'code', manifest, files, missing)
+  const out = resolve(tmp, 'out')
+  const result = run(out)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /tarball files differ from npm pack.*src\/reader-tabs\.js/s)
+  assert.deepEqual(readdirSync(out), [])
 })
 
 test('code release pack verifier rejects missing exports, leaked tests and unsafe metadata', () => {

@@ -24,6 +24,7 @@ import { writeRecipes } from './lib/docs-recipes.mjs';
 import { writeManual } from './lib/docs-manual.mjs';
 import { writeWritingStyle } from './lib/docs-writing-style.mjs';
 import { exampleEnv } from './lib/docs-clock.mjs';
+import { rejectSymlinkPath } from './lib/output-path.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -42,6 +43,15 @@ const escapeHtml = (value) => String(value)
   .replaceAll('"', '&quot;');
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
+const safeId = /^[a-z\d][a-z\d_-]*$/i;
+
+function headingText(tokens) {
+  return tokens.map((token) => {
+    if (token.type === 'image') return headingText(token.children ?? []);
+    if (token.type === 'softbreak' || token.type === 'hardbreak') return ' ';
+    return token.type === 'text' || token.type === 'code_inline' ? token.content : '';
+  }).join('');
+}
 
 // SPEC.md (or a package README) as HTML, raw HTML off; a relative link points at that file on GitHub, since the
 // site holds no copy of it, resolved against `folder`, the Markdown file's own folder in the repo ('' for the root).
@@ -62,7 +72,7 @@ export function renderSpec(markdown, folder = '') {
   const contents = [];
   tokens.forEach((token, idx) => {
     if (token.type !== 'heading_open') return;
-    const text = (tokens[idx + 1].children ?? []).filter((child) => child.type === 'text' || child.type === 'code_inline').map((child) => child.content).join('');
+    const text = headingText(tokens[idx + 1].children ?? []);
     const id = headingSlug(text, seen);
     token.attrSet('id', id);
     tokens.slice(idx).find((t) => t.type === 'heading_close').meta = { id };
@@ -179,16 +189,6 @@ function isWithin(parent, child) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-function rejectSymlinkPath(target) {
-  const parsed = path.parse(target);
-  let current = parsed.root;
-  for (const part of target.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
-    current = path.join(current, part);
-    if (!fs.existsSync(current)) break;
-    if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
-  }
-}
-
 function safeOutput(output) {
   const resolved = path.resolve(output);
   if (resolved === path.parse(resolved).root || isWithin(resolved, root)) throw new Error(`refusing output that contains the repository: ${resolved}`);
@@ -237,6 +237,7 @@ function verifyOwnedOutput(out) {
 }
 
 function installGeneratedOutput(staging, out) {
+  rejectSymlinkPath(out);
   verifyOwnedOutput(out);
   if (!fs.existsSync(out)) {
     fs.renameSync(staging, out);
@@ -417,6 +418,7 @@ function writeBlockPages(staging, stamp) {
   const { blocks, aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
   const types = Object.keys(blocks).sort();
   if (types.length === 0) throw new Error('spec/blocks.schema.json: no block types');
+  for (const type of types) if (!safeId.test(type)) throw new Error(`spec/blocks.schema.json: invalid block type ${JSON.stringify(type)}`);
   const reports = reportsInOrder();
   // The index lists the types by tier, then name; the pages' Previous and Next walk that same order.
   const tierOf = (type) => blocks[type]['x-tier'] ?? 'none';
@@ -454,7 +456,9 @@ export function generateDocsSite(output = defaultOutput, { bundle = true } = {})
   const source = JSON.parse(fs.readFileSync(path.join(root, 'SOURCE.json'), 'utf8'));
   const hostManifestFile = path.join(root, 'docs', 'images', 'hosts', 'manifest.json');
   const hosts = JSON.parse(fs.readFileSync(hostManifestFile, 'utf8')).hosts;
+  if (!Array.isArray(hosts) || hosts.length === 0) throw new Error('docs/images/hosts/manifest.json: no hosts');
   for (const host of hosts) {
+    if (typeof host?.id !== 'string' || !safeId.test(host.id)) throw new Error(`docs/images/hosts/manifest.json: invalid host ID ${JSON.stringify(host?.id)}`);
     for (const variant of ['desktop-light', 'desktop-dark']) {
       const sourceFile = path.join(root, 'docs', 'images', 'hosts', `${host.id}--${variant}.png`);
       if (!fs.existsSync(sourceFile)) throw new Error(`${host.id}: missing ${path.basename(sourceFile)}`);

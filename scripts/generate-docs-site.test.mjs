@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { describeType, generateDocsSite } from './generate-docs-site.mjs';
+import { describeType, generateDocsSite, renderSpec } from './generate-docs-site.mjs';
 import { playgroundExamples } from './playground/examples.mjs';
 import { fallbackHtml } from './playground/page.mjs';
 
@@ -157,6 +157,29 @@ test('the generator rejects repository and filesystem roots as output', () => {
   assert.throws(() => generateDocsSite(path.parse(root).root), /contains the repository/);
   assert.throws(() => generateDocsSite(path.join(root, 'scripts', 'site')), /repository output must be/);
   assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root, 'package.json'))).digest('hex'), packageHash);
+});
+
+test('headings with image labels and line breaks use the whole label for the contents and anchor', () => {
+  const html = renderSpec('![A &amp; B](test.png)  \n`C` < D\n-------\n');
+  assert.match(html, /<a href="#a-b-c-d">A &amp; B C &lt; D<\/a>/);
+  assert.match(html, /<h3 id="a-b-c-d">/);
+  assert.match(html, /class="anchor" href="#a-b-c-d"/);
+});
+
+test('a dangling output symlink fails before the generator reads its inputs', (t) => {
+  const out = path.join(tmp, 'dangling-output');
+  fs.symlinkSync(path.join(tmp, 'absent'), out, 'junction');
+  t.mock.method(fs, 'readFileSync', () => { throw new Error('unexpected input read'); });
+  assert.throws(() => generateDocsSite(out), /symlinked output path/);
+  assert.ok(fs.lstatSync(out).isSymbolicLink());
+});
+
+test('host IDs must be safe filenames before the generator looks up images', (t) => {
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...args) => path.basename(file) === 'manifest.json'
+    ? JSON.stringify({ hosts: [{ id: '../other' }] })
+    : read(file, ...args));
+  assert.throws(() => generateDocsSite(path.join(tmp, 'bad-host')), /invalid host ID/);
 });
 
 test('existing and symlinked destinations fail closed without touching their files', () => {

@@ -7,11 +7,12 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { BARKPARK_PACK, BARKPARK_REPO, VSCODE_SCHEMA, hashes, sha256 } from './lib/pack.mjs';
 import { BARKPARK_EDITOR, EDITOR_DIR, editorHashes } from './lib/editor.mjs';
-import { editor, pack, syncScripts, write } from './lib/synthetic.mjs';
+import { RENDERERS, editor, pack, report, stamp, syncScripts, write } from './lib/synthetic.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 let n = 0;
 
 const blocked = path.join(tmp, 'blocked');
@@ -190,6 +191,47 @@ test('--against fails when the Barkpark path holds no pack', () => {
   const r = check(repo(), '--against', path.join(tmp, 'nowhere'));
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /stale, removed in Barkpark/);
+});
+
+test('--against with an empty path fails instead of omitting the comparison', () => {
+  const r = check(repo(), '--against=');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /--against needs a Barkpark directory/);
+});
+
+test('the stamp may name only files under goldens', () => {
+  const root = repo();
+  const file = path.join(root, 'goldens/stamp.json');
+  const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
+  entry.files['../spec/blocks.schema.json'] = sha256(path.join(root, 'spec/blocks.schema.json'));
+  write(file, JSON.stringify(entry));
+  for (const renderer of ['ref', 'text-b']) editReport(root, renderer, (value) => { value.pack_stamp = sha256(file); });
+  source(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /stamp.*invalid path.*\.\.\/spec\/blocks\.schema\.json/);
+});
+
+test('other files under blocks cannot stand in for block goldens', () => {
+  const root = repo({ blocks: 1 });
+  for (let i = 0; i < 79; i++) write(path.join(root, `goldens/blocks/note-${i}.txt`), 'synthetic\n');
+  stamp(root);
+  for (const renderer of RENDERERS) report(root, renderer, ['b0'], () => ({ status: 'pass' }));
+  source(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+});
+
+test('a synced directory replaced with a symlink fails even when the bytes match', () => {
+  const root = repo();
+  const goldens = path.join(root, 'goldens');
+  const elsewhere = path.join(tmp, `goldens-${n++}`);
+  fs.renameSync(goldens, elsewhere);
+  fs.symlinkSync(elsewhere, goldens, 'junction');
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens: a symlink/);
 });
 
 test('sync copies Barkpark, records the commit, and names old and new stamp', () => {

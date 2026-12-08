@@ -22,6 +22,10 @@ export function listFiles(dir) {
     .sort();
 }
 
+export function blockGoldenFiles(packRoot) {
+  return listFiles(path.join(packRoot, 'goldens', 'blocks')).filter((file) => !file.includes('/') && file.endsWith('.golden.json'));
+}
+
 export function hashes(packRoot) {
   const out = {};
   for (const dir of PACK_DIRS) {
@@ -49,19 +53,21 @@ export function readObject(root, file, errors) {
 export function checkPack(packRoot) {
   const errors = [];
   const goldens = path.join(packRoot, 'goldens');
-  if (!fs.existsSync(path.join(packRoot, 'spec', 'blocks.schema.json'))) errors.push('spec/blocks.schema.json: missing');
-  const blocks = listFiles(path.join(goldens, 'blocks')).length;
+  if (!fs.lstatSync(path.join(packRoot, 'spec', 'blocks.schema.json'), { throwIfNoEntry: false })?.isFile()) errors.push('spec/blocks.schema.json: missing');
+  const blocks = blockGoldenFiles(packRoot).length;
   if (blocks < MIN_BLOCK_GOLDENS) errors.push(`goldens/blocks: ${blocks} block goldens, need at least ${MIN_BLOCK_GOLDENS}`);
   const stamp = readObject(packRoot, 'goldens/stamp.json', errors);
   if (!stamp) return errors;
   const listed = stamp.files;
+  const disk = new Set(listFiles(goldens));
   for (const [file, hash] of Object.entries(listed)) {
-    const full = path.join(goldens, file);
-    if (!fs.existsSync(full)) errors.push(`goldens/${file}: in the stamp, missing on disk`);
-    else if (sha256(full) !== hash) errors.push(`goldens/${file}: sha256 differs from the stamp`);
+    if (file === 'stamp.json' || file.includes('\\') || file.split('/').some((part) => !part || part === '.' || part === '..')) {
+      errors.push(`goldens/stamp.json: invalid path ${JSON.stringify(file)}`);
+    } else if (!disk.has(file)) errors.push(`goldens/${file}: in the stamp, missing on disk`);
+    else if (sha256(path.join(goldens, file)) !== hash) errors.push(`goldens/${file}: sha256 differs from the stamp`);
   }
-  for (const file of listFiles(goldens)) {
-    if (file !== 'stamp.json' && !(file in listed)) errors.push(`goldens/${file}: not in the stamp`);
+  for (const file of disk) {
+    if (file !== 'stamp.json' && !Object.hasOwn(listed, file)) errors.push(`goldens/${file}: not in the stamp`);
   }
   return errors;
 }
