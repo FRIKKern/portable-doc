@@ -339,6 +339,74 @@ test('an ordered list after a reference definition reopens its fence across a cu
   }
 });
 
+const smallLineLimit = { lineBytes: 24 };
+const emphasized = (value) => ({ type: 'paragraph', content: [{ type: 'em', children: [t(value)] }] });
+const cutListFence = (head, marker) => {
+  const indent = X(marker.length + 1, ' ');
+  const long = indent + X(25);
+  return { markdown: [...head, `${marker} ~~~`, long, indent + '*tail*', indent + '~~~', '*after*'].join('\n'), long };
+};
+const orderedFence = { type: 'list', ordered: true, start: 2, items: [[{ type: 'code', value: '*tail*' }]] };
+
+test('a reference definition can put its destination and title on later lines before a list fence', () => {
+  for (const head of [
+    ['[r]:', '/a'],
+    ['[r]: /a', '"title"'],
+    ['[r]:', '/a', '"title"'],
+    ['[r]: /a', '"title', 'continues"'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+
+  for (const [head, paragraph] of [
+    [['[r]:', '[not a destination]'], '[r]: [not a destination]'],
+    [['[r]: /a', '"unclosed title'], '"unclosed title'],
+    [['intro', '[r]:', '/a'], 'intro [r]: /a'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(0, 3), [p(`${paragraph} 2. ~~~`), p(long), emphasized('tail')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+  }
+});
+
+test('lazy blockquote lines before ordered and unordered list fences stay in their quote', () => {
+  const unorderedFence = { type: 'list', ordered: false, items: orderedFence.items };
+  for (const head of [['> a', 'b'], ['> > a', '> b', 'c']]) {
+    const quote = { type: 'blockquote', content: [t(head.length === 2 ? 'a b' : 'a b c')] };
+    for (const [marker, list] of [['2.', orderedFence], ['-', unorderedFence]]) {
+      const { markdown, long } = cutListFence(head, marker);
+      const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+      assert.deepEqual(blocks, [quote, p(long), list, emphasized('after')], markdown);
+      assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+    }
+  }
+});
+
+test('reference and lazy quote fence replays scale with the number of cases', (context) => {
+  const sample = [
+    cutListFence(['[r]:', '/a'], '2.').markdown,
+    cutListFence(['[r]:', '/a', '"title"'], '2.').markdown,
+    cutListFence(['> a', 'b'], '2.').markdown,
+    cutListFence(['> a', 'b'], '-').markdown,
+  ].join('\n\n') + '\n\n';
+  const limits = { ...IMPORT_WORK, ...smallLineLimit };
+  const firstWork = planText(sample, limits).work;
+  const workPerSample = planText(sample.repeat(2), limits).work - firstWork;
+  for (const count of [1000, 2000, 4000, 8000]) {
+    const samples = count / 4;
+    const markdown = sample.repeat(samples);
+    const { work, blocks, notices } = readMarkdown(markdown, limits);
+    assert.equal(work, firstWork + workPerSample * (samples - 1));
+    assert.equal(blocks.filter((block) => block.type === 'list' && block.items[0][0]?.value === '*tail*').length, count);
+    assert.deepEqual(notices.filter((notice) => notice.rule !== 'line'), []);
+    context.diagnostic(`${count} cases (${markdown.length} bytes): ${work} work`);
+  }
+});
+
 test('reopening an indented quote fence keeps its list content column', () => {
   const long = '  > ' + X(25);
   const lines = ['- item', '   > ~~~', long, '  > tail', '  > ~~~', '  > *after*'];

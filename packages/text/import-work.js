@@ -234,8 +234,8 @@ function afterQuote(line, at, col, tabOffset) {
   return { ...indentFrom(line, at, 0, base + tabOffset), tabOffset: base };
 }
 
-/** The line's position after the containers it continues. Columns restart inside each quote. */
-function continued(line, containers) {
+/** The line's position after the containers it continues. Lookahead leaves empty items alone. */
+function continued(line, containers, consume = true) {
   let { at, col } = indentFrom(line, 0);
   let tabOffset = 0;
   let base = 0;
@@ -248,7 +248,7 @@ function continued(line, containers) {
     } else {
       if (col < c.col && at < line.length) break;
       if (c.empty && at === line.length) break;
-      c.empty = false;
+      if (consume) c.empty = false;
       base = c.col;
     }
     matched++;
@@ -366,18 +366,50 @@ function closes(line, at, fence) {
   return len >= fence.len && isBlank(line.slice(at + len));
 }
 
-/** Whether the content is a complete link reference definition on this line. */
-function referenceDefinition(content) {
+/** Ask markdown-it's silent block rules whether this line interrupts the current block. */
+function interrupts(line, pos, context) {
+  if (pos.col - pos.base >= 4) return false;
+  const { block } = parser;
+  const state = new block.State(line.slice(pos.at), parser, {}, []);
+  state.parentType = context;
+  return block.ruler.getRules(context).some((rule) => rule(state, 0, state.lineMax, true));
+}
+
+function lazyQuoteLine(line, containers, pos) {
+  return pos.at < line.length && pos.matched < containers.length
+    && containers.some((c, i) => i >= pos.matched && c.quote)
+    && !interrupts(line, pos, 'blockquote');
+}
+
+/** The last line of a complete reference definition, or -1. */
+function referenceEnd(content, n, nextContent) {
   const label = /^\[((?:\\[\s\S]|[^[\]\\]){1,999})\]:[ \t]*/u.exec(content);
-  if (!label || !label[1].trim() || (label[1].length > 999 && [...label[1]].length > 999)) return false;
+  if (!label || !label[1].trim() || (label[1].length > 999 && [...label[1]].length > 999)) return -1;
   const { parseLinkDestination, parseLinkTitle } = parser.helpers;
-  const dest = parseLinkDestination(content, label[0].length, content.length);
-  if (!dest.ok) return false;
+  let start = label[0].length;
+  if (start === content.length) {
+    content = nextContent(++n);
+    start = 0;
+  }
+  const dest = parseLinkDestination(content, start, content.length);
+  if (!dest.ok) return -1;
   const { at } = indentFrom(content, dest.pos);
-  if (at === content.length) return true;
-  if (at === dest.pos) return false;
-  const title = parseLinkTitle(content, at, content.length);
-  return title.ok && isBlank(content.slice(title.pos));
+  const sameLine = at < content.length;
+  if (sameLine && at === dest.pos) return -1;
+
+  let end = sameLine ? n : n + 1;
+  if (!sameLine) content = nextContent(end);
+  let title = parseLinkTitle(content, sameLine ? at : 0, content.length);
+  while (title.can_continue) {
+    content = nextContent(++end);
+    if (!content) break;
+    // A new unescaped opener of the same kind ends this scan. Keep only the
+    // delimiter state so the scanner does no repeated copying of the title.
+    title.str = '';
+    title = parseLinkTitle(content, 0, content.length, title);
+  }
+  if (title.ok && isBlank(content.slice(title.pos))) return end;
+  return sameLine ? -1 : n;
 }
 
 /**
@@ -432,6 +464,15 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   const containers = [];
   let fence = null; // { char, len, line, at, indent, matched, replay }
   let paragraphDepth = -1;
+  let referenceThrough = -1;
+  const nextReferenceContent = (n) => {
+    const line = lines[n];
+    if (n >= stop || line === undefined || line.length > limits.lineBytes || bytes(line) > limits.lineBytes) return '';
+    const pos = continued(line, containers, false);
+    if (pos.at === line.length) return '';
+    if (pos.matched < containers.length) return lazyQuoteLine(line, containers, pos) ? line.slice(pos.at) : '';
+    return interrupts(line, pos, 'reference') ? '' : line.slice(pos.at);
+  };
   let anchor;
   let resumeAt = -1;
   const colons = []; // the colons of each ::: admonition open, innermost last
@@ -479,15 +520,20 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
       if (open) colons.push(open[1].length);
       else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
-      if (pos && !inside) {
+      // Lazy text keeps its existing paragraph depth. At the next list marker,
+      // markdown-it can end the quote even if the ordered list starts past one.
+      if (pos && !inside && n > referenceThrough
+        && !(paragraphDepth === containers.length && lazyQuoteLine(line, containers, pos))) {
         const { at, indent, thematic } = enterContainers(line, containers, pos, paragraphDepth);
         const f = indent < 4 && opener(line, at);
         if (f) fence = { ...f, line, at, indent, matched: pos.matched, replay: null };
         const content = line.slice(at);
-        // Reference definitions can start a block, but cannot interrupt a paragraph.
         const inParagraph = pos.matched === containers.length && paragraphDepth >= containers.length;
+        if (!inParagraph && indent < 4 && content[0] === '[') {
+          referenceThrough = referenceEnd(content, n, nextReferenceContent);
+        }
         paragraphDepth = !f && indent < 4 && content && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content)
-          && (inParagraph || !referenceDefinition(content))
+          && n > referenceThrough
           ? containers.length : -1;
       }
     }
