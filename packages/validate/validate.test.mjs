@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
@@ -98,6 +99,60 @@ test('two whitespace-only ids are a duplicate, two empty ids are not', () => {
   assert.deepEqual(validate({ blocks: [paragraph(''), paragraph('')] }), { ok: true });
 });
 
+const errorsAt = (result) => result.ok ? [] : result.errors.map(({ code, path }) => [code, path]);
+
+test('validation requires an own blocks field and reads only JSON object fields', () => {
+  assert.deepEqual(errorsAt(validate(Object.create({ blocks: [] }))), [['not_a_doc', '']]);
+  assert.deepEqual(errorsAt(validate(Object.defineProperty({}, 'blocks', { value: [] }))), [['not_a_doc', '/blocks']]);
+  const hidden = Object.defineProperty({}, 'type', { value: 'paragraph' });
+  assert.deepEqual(errorsAt(validate([hidden])), [['missing_required_field', '/0/type']]);
+  assert.deepEqual(errorsAt(validate([Object.assign(new Date(0), { type: 'paragraph' })])), [['block_not_object', '/0']]);
+  const record = Object.assign(Object.create(null), { type: 'paragraph' });
+  assert.deepEqual(validate([record]), { ok: true });
+  const otherRealm = runInNewContext('({ blocks: [{ type: "paragraph" }] })');
+  assert.deepEqual(validate(otherRealm), { ok: true });
+});
+
+test('validation refuses proxies without reading their properties', () => {
+  let reads = 0;
+  const proxy = new Proxy({}, { get() { reads++; }, getPrototypeOf() { reads++; }, ownKeys() { reads++; return []; } });
+  assert.deepEqual(errorsAt(validate(proxy)), [['not_a_doc', '']]);
+  assert.deepEqual(errorsAt(validate({ blocks: new Proxy([], {}) })), [['not_a_doc', '/blocks']]);
+  assert.deepEqual(errorsAt(validate([proxy])), [['block_not_object', '/0']]);
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
+  assert.deepEqual(errorsAt(validate([{ type: 'paragraph', content: [revoked.proxy], extra: proxy }])), [
+    ['wrong_field_type', '/0/content/0'],
+    ['wrong_field_type', '/0/extra'],
+  ]);
+  assert.equal(walkDepth({ extra: proxy }), 2);
+  assert.equal(reads, 0);
+});
+
+test('getters in the envelope, in array slots and in open fields are refused without a read', () => {
+  let reads = 0;
+  const get = () => { reads++; return []; };
+  const define = (object, key) => Object.defineProperty(object, key, { enumerable: true, get });
+  assert.deepEqual(errorsAt(validate(define({}, 'blocks'))), [['not_a_doc', '/blocks']]);
+  assert.deepEqual(errorsAt(validate(define([], '0'))), [['block_not_object', '/0']]);
+  const block = define({ type: 'paragraph', content: define([], '0'), extra: define({}, 'a/b~c') }, '_type');
+  assert.deepEqual(errorsAt(validate([block])), [
+    ['wrong_field_type', '/0/content/0'],
+    ['wrong_field_type', '/0/extra/a~1b~0c'],
+    ['wrong_field_type', '/0/_type'],
+  ]);
+  assert.equal(walkDepth([block]), 3);
+  assert.equal(reads, 0);
+});
+
+test('JSON data keys and ids can use names from Object.prototype', () => {
+  const names = ['__proto__', 'constructor', 'toString'];
+  const annotations = Object.fromEntries(names.map((name) => [name, { label: name }]));
+  const blocks = names.map((id) => ({ type: 'chart', id, annotations }));
+  assert.deepEqual(validate(blocks), { ok: true });
+  assert.deepEqual(errorsAt(validate([...blocks, ...blocks])), names.map((_, i) => ['duplicate_block_id', `/${i + blocks.length}/id`]));
+});
+
 test('a Portable Text block is refused in inline content too', () => {
   const pt = { _type: 'block', children: [{ _type: 'span', text: 'Pasted.' }] };
   assert.deepEqual(validate({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Fine.' }, pt] }] }).errors.map((e) => `${e.code} ${e.path}`), ['portable_text_block /blocks/0/content/1']);
@@ -134,12 +189,12 @@ test('past MAX_DEPTH a block gets only too_deep: not block_not_object, and its i
   assert.deepEqual(codes({ blocks: [under({ _type: 'block', children: [] })] }), ['portable_text_block']);
 });
 
-test('a thrown or odd call leaves nothing behind for the next', () => {
+test('an unreadable field or odd call leaves nothing behind for the next', () => {
   const throwing = nest(30, wraps.section);
   let inner = throwing.blocks[0];
   while (inner.type === 'section') inner = inner.blocks[0];
   Object.defineProperty(inner, 'text', { enumerable: true, get() { throw new Error('getter'); } });
-  assert.throws(() => validate(throwing), /getter/);
+  assert.deepEqual(errorsAt(validate(throwing)), [['wrong_field_type', `/blocks/0${'/blocks/0'.repeat(29)}/text`]]);
   assert.deepEqual(validate({ blocks: [{ type: 'heading', level: 1n }] }).errors.map((e) => `${e.code} ${e.message}`), ['wrong_field_type no allowed shape takes 1n; expected integer or string']);
   assert.deepEqual(validate(nest(MAX_DEPTH, wraps.section)), { ok: true });
 });
@@ -150,6 +205,15 @@ for (const [value, name] of [[NaN, 'NaN'], [Infinity, 'Infinity'], [-Infinity, '
     assert.deepEqual(validate({ blocks: [{ type: 'heading', level: value }] }), { ok: false, errors: [error] });
     assert.equal(validate({ blocks: [{ type: 'heading', level: null }] }).errors[0].message, 'no allowed shape takes null; expected integer or string');
     assert.equal(validate({ blocks: [{ type: 'heading', level: true }] }).errors[0].message, 'no allowed shape takes true; expected integer or string');
+  });
+
+  test(`number fields reject ${name}, and finite numbers including negative zero pass`, () => {
+    assert.deepEqual(errorsAt(validate([{ type: 'image', width: value }, { type: 'stat', max: value, spark: [value] }])), [
+      ['wrong_field_type', '/0/width'],
+      ['wrong_field_type', '/1/max'],
+      ['wrong_field_type', '/1/spark/0'],
+    ]);
+    assert.deepEqual(validate([{ type: 'stat', value: -0, spark: [0, -0, 0.5] }]), { ok: true });
   });
 }
 
@@ -355,19 +419,19 @@ test('compile dispatches only exact root type branches and preserves custom allO
   ]);
 });
 
-test('dispatch ignores inherited type accessors and keeps own accessor behavior', () => {
+test('dispatch never reads an inherited or own type accessor', () => {
   const inherited = Object.create(Object.defineProperty({}, 'type', {
     get() { throw new Error('inherited type getter'); },
   }));
   assert.deepEqual(validate([inherited]).errors.map((e) => `${e.code} ${e.path}`), [
-    'missing_required_field /0/type',
+    'block_not_object /0',
   ]);
 
   const own = Object.defineProperty({}, 'type', {
     enumerable: true,
     get() { throw new Error('own type getter'); },
   });
-  assert.throws(() => validate([own]), /own type getter/);
+  assert.deepEqual(errorsAt(validate([own])), [['wrong_field_type', '/0/type']]);
 
   const check = compile({
     type: 'object',
@@ -382,11 +446,8 @@ test('dispatch ignores inherited type accessors and keeps own accessor behavior'
     enumerable: true,
     get() { return reads.shift(); },
   });
-  assert.deepEqual(check([changing]).errors.map((e) => `${e.code} ${e.path}`), [
-    'missing_required_field /0/fromA',
-    'missing_required_field /0/fromB',
-  ]);
-  assert.deepEqual(reads, []);
+  assert.deepEqual(errorsAt(check([changing])), [['wrong_field_type', '/0/type']]);
+  assert.deepEqual(reads, ['b', 'a', 'b']);
 });
 
 test('dispatch falls back when an apparent type condition has inherited schema semantics', () => {
@@ -439,6 +500,8 @@ test('compile refuses a schema it cannot follow', () => {
   assert.throws(() => compile(block({ anyOf: [{ type: 'string' }, { format: 'uri' }] })), /unsupported schema keyword format at #\/definitions\/blocks\/note\/anyOf\/1/);
   assert.throws(() => compile(block({ properties: { text: true } })), /schema at #\/definitions\/blocks\/note\/properties\/text is not an object/);
   assert.throws(() => compile({ ...tiny, allOf: [{ $ref: '#/definitions/blocks/missing' }] }), /\$ref #\/definitions\/blocks\/missing does not resolve/);
+  const inherited = Object.create({ note: { type: 'object' } });
+  assert.throws(() => compile({ allOf: [{ $ref: '#/definitions/note' }], definitions: inherited }), /\$ref #\/definitions\/note does not resolve/);
   assert.doesNotThrow(() => compile(schema));
 });
 
@@ -552,6 +615,29 @@ test('a hole in a sparse blocks or children array is refused like the null JSON 
   assert.deepEqual(codesAt(validate([, ])), [['block_not_object', '/0']]);
   const list = { type: 'bulletList', items: [{ text: 'i', children: new Array(1) }] };
   assert.deepEqual(codesAt(validate({ blocks: [list] })), [['block_not_object', '/blocks/0/items/0/children/0']]);
+});
+
+test('holes never read inherited array indices and large gaps still count every error', () => {
+  let reads = 0;
+  const prototype = Object.create(Array.prototype, {
+    0: { get() { reads++; return { type: 'paragraph' }; } },
+  });
+  const children = Object.setPrototypeOf(new Array(2), prototype);
+  Object.defineProperty(children, '1', { value: { type: 'paragraph' } });
+  assert.deepEqual(errorsAt(validate([{ type: 'section', blocks: children }])), [['block_not_object', '/0/blocks/0']]);
+  assert.equal(reads, 0);
+
+  const empty = new Array(0xffffffff);
+  const result = validate([{ type: 'list', items: [{ children: empty }] }]);
+  assert.equal(result.errors.length, MAX_ERRORS);
+  assert.equal(result.errors.at(-1).path, `/0/items/0/children/${MAX_ERRORS - 1}`);
+  assert.equal(result.more, empty.length - MAX_ERRORS);
+  assert.equal(walkDepth({ rows: empty }), 2);
+});
+
+test('messages about functions never run toJSON', () => {
+  const value = Object.assign(() => {}, { toJSON() { throw new Error('toJSON'); } });
+  assert.deepEqual(errorsAt(validate([{ type: 'paragraph', text: value }])), [['wrong_field_type', '/0/text']]);
 });
 
 test('a not_a_doc message ends with what it got: the value shown, or none', () => {
