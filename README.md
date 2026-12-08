@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 5 changes · R4.3: Reject unreadable document fields and count missing array items ([#3069](https://github.com/FRIKKern/portable-doc/pull/3069))
+- **Today** · 7 changes · Fix CLI check cache and diff input handling ([#3071](https://github.com/FRIKKern/portable-doc/pull/3071))
 - **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
