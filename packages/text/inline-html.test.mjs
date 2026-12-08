@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { parser } from './from-markdown-inline.js';
 import { fromMarkdown, readMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -142,6 +144,61 @@ test('an unclosed script or style in a link label leaves the link and trailing c
   assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [
     link, t(' '), { type: 'code', value: 'b</script>' }, t(' ]'),
   ]);
+});
+
+test('a raw close in a link destination, title or later code span is outside the label', () => {
+  for (const tag of ['script', 'style']) {
+    const close = `</${tag}>`;
+    const link = { type: 'link', href: '/x', children: [t('a')] };
+    const label = `[a<${tag}>hidden]`;
+    assert.deepEqual(content(`${label}(/x "${close}") tail`), [{ ...link, title: close }, t(' tail')]);
+    assert.deepEqual(content(`${label}(/x${close}) tail`), [{ ...link, href: `/x${close}` }, t(' tail')]);
+    assert.deepEqual(content(`${label}(/x) prefix \`${close}\` tail`), [
+      link, t(' prefix '), { type: 'code', value: close }, t(' tail'),
+    ]);
+    assert.deepEqual(content(`see !${label}(/x "${close}") tail`), [t('see '), link, t(' tail')]);
+  }
+});
+
+test('brackets inside a code span in an unclosed raw label stay inside the label', () => {
+  const link = { type: 'link', href: '/x', children: [t('a')] };
+  for (const words of [']', '[', '](/inner)']) {
+    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail`), [link, t(' tail')], words);
+  }
+  assert.deepEqual(content('[a<script>`]`](/x) prefix `</script>` tail'), [
+    link, t(' prefix '), { type: 'code', value: '</script>' }, t(' tail'),
+  ]);
+});
+
+test('a raw closing tag with NBSP leaves trailing Markdown intact when there is no ASCII close', () => {
+  for (const tag of ['script', 'style']) {
+    const malformed = `</${tag.toUpperCase()}\u00a0>`;
+    assert.deepEqual(content(`a <${tag}>hidden${malformed} **keep**`), [
+      t('a  '), { type: 'strong', children: [t('keep')] },
+    ]);
+    assert.deepEqual(content(`a <${tag}>hidden${malformed} **hidden**</${tag}\t> **keep**`), [
+      t('a  '), { type: 'strong', children: [t('keep')] },
+    ]);
+  }
+});
+
+test('unclosed raw label lookahead scales across repeated opening brackets', () => {
+  for (const repetitions of [800, 1600, 3200, 6400]) {
+    const source = 'prefix ' + '[a<script>'.repeat(repetitions);
+    const [line] = underBudget(repetitions / 32, () => parser.parseInline(source, {}));
+    assert.equal(line.children[0].content, 'prefix [a');
+    assert.equal(line.children.filter((token) => token.type === 'html_inline').length, repetitions);
+    assert.equal(line.children.some((token) => token.type === 'link_open'), false);
+  }
+});
+
+test('repeated raw labels reuse the scan for a close in trailing code', () => {
+  const repetitions = 3200;
+  const source = 'prefix ' + '[a<script>hidden](/x) '.repeat(repetitions) + 'prefix `</script>`';
+  const [line] = underBudget(250, () => parser.parseInline(source, {}));
+  assert.equal(line.children.filter((token) => token.type === 'link_open').length, repetitions);
+  assert.equal(line.children.at(-1).type, 'code_inline');
+  assert.equal(line.children.at(-1).content, '</script>');
 });
 
 test('an inner raw-text tag leaves code after the outer closing tag intact', () => {

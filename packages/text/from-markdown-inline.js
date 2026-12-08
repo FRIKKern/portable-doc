@@ -247,85 +247,176 @@ const inlineRules = parser.inline.ruler.__rules__;
 const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
 const backticks = inlineRules.find((rule) => rule.name === 'backticks').fn;
 const markdownLink = inlineRules.find((rule) => rule.name === 'link').fn;
-const rawCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\r ]*>/gi };
+const looseCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
+// Recover at markdown-it's Unicode-whitespace closing token if the raw tag has no
+// ASCII close in its scope. This preserves the importer's handling of trailing Markdown.
+const inlineRawTag = (tag) => RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
 const rawScans = new WeakMap();
-const labelRetries = new WeakSet();
+const labelRetries = new WeakMap();
 const rawBackticks = new WeakMap();
 
-// Try links and images with closed raw elements skipped first. An apparent close can also
-// be literal Markdown code after a link whose label contains an unclosed raw tag.
+// Prefer closed raw bodies, then try a label boundary if the close belongs to the link's
+// suffix. A final pass lets a label end before a backtick in its raw body can pair outside it.
 for (const name of ['link', 'image']) {
   const rule = inlineRules.find((item) => item.name === name).fn;
   const marker = name === 'link' ? '[' : '!';
   parser.inline.ruler.at(name, (state, silent) => {
     const { pos, cache, skipHtmlSpecial } = state;
     if (state.src[pos] !== marker) return false;
-    if (rule(state, silent)) return true;
-    const recoverAt = rawScans.get(state)?.recoverAt;
-    if (!(recoverAt > pos && recoverAt < state.posMax) || labelRetries.has(state)) return false;
-
-    state.pos = pos;
-    state.cache = {};
-    state.skipHtmlSpecial = skipHtmlSpecial;
-    labelRetries.add(state);
-    try {
-      return rule(state, silent);
-    } finally {
-      labelRetries.delete(state);
-      state.cache = cache;
-      state.skipHtmlSpecial = skipHtmlSpecial;
+    const labelStart = name === 'image' ? pos + 1 : pos;
+    const retry = labelRetries.get(state);
+    if (retry) {
+      const previous = retry.labelStart;
+      retry.labelStart = labelStart;
+      try {
+        return rule(state, silent);
+      } finally {
+        retry.labelStart = previous;
+      }
     }
+    if (rule(state, silent)) return true;
+    const scan = rawScans.get(state);
+    if (!scan) return false;
+
+    for (const [mode, at] of [['suffix', scan.closedAt], ['raw', scan.codeAt]]) {
+      if (!(at > pos && at < state.posMax)) continue;
+      state.pos = pos;
+      state.cache = {};
+      state.skipHtmlSpecial = skipHtmlSpecial;
+      labelRetries.set(state, { mode, labelStart });
+      try {
+        if (rule(state, silent)) return true;
+      } finally {
+        labelRetries.delete(state);
+        state.cache = cache;
+        state.skipHtmlSpecial = skipHtmlSpecial;
+      }
+    }
+    return false;
   });
 }
 
 // Reuse each closing-tag search across lookahead and tokenization, including when the
 // remainder of the source has no matching close.
-function rawCloseAfter(state, scan, name) {
+function rawCloseAfter(state, scan, close) {
   const from = state.pos;
-  const cached = scan[name];
+  const cached = scan.closes.get(close);
   if (cached && from >= cached.from && from <= cached.at) return cached;
-  const close = rawCloses[name];
   close.lastIndex = from;
   const match = close.exec(state.src);
-  return (scan[name] = { from, at: match?.index ?? Infinity, end: match ? close.lastIndex : Infinity });
+  const found = { from, at: match?.index ?? Infinity, end: match ? close.lastIndex : Infinity };
+  scan.closes.set(close, found);
+  return found;
 }
 
-// An unclosed raw tag can run up to the label's boundary. Brackets in escaped text,
-// nested brackets, HTML comments and tag attributes do not end the label.
-function unclosedRawLabelEnd(state, end) {
-  const { src, pos, skipHtmlSpecial } = state;
-  const parts = /\\[\\[\]]|\[|\]|</g;
+// Find the first unmatched bracket. Record the answer at every visited boundary so
+// later labels starting inside the same raw text can reuse the scan, even at EOF.
+function unclosedRawLabelEnd(state, scan, end, withCode) {
+  const { src, pos, posMax, skipHtmlSpecial } = state;
+  const byLimit = withCode ? scan.markdownLabels : scan.rawLabels;
+  if (!byLimit.has(end)) byLimit.set(end, new Map());
+  const ends = byLimit.get(end);
+  if (ends.has(pos)) return ends.get(pos);
+
+  const parts = /\\[\\[\]`<]|\[|\]|<|`/g;
   parts.lastIndex = pos;
+  const visited = [];
+  let boundary = end;
   let depth = 0;
-  let part;
+  state.posMax = end;
+  state.skipHtmlSpecial = false;
   try {
-    while ((part = parts.exec(src)) && part.index < end) {
+    while (parts.lastIndex < end) {
+      const from = parts.lastIndex;
+      if (depth === 0 && ends.has(from)) {
+        boundary = ends.get(from);
+        break;
+      }
+      const part = parts.exec(src);
+      if (!part || part.index >= end) break;
       if (part[0] === '[') depth++;
       else if (part[0] === ']') {
-        if (depth === 0) return part.index;
+        if (depth === 0) {
+          boundary = part.index;
+          break;
+        }
         depth--;
       } else if (part[0] === '<') {
         state.pos = part.index;
-        if (htmlInline(state, true)) parts.lastIndex = state.pos;
+        if (htmlInline(state, true) && state.pos <= end) parts.lastIndex = state.pos;
+      } else if (withCode && part[0] === '`') {
+        state.pos = part.index;
+        backticks(state, true);
+        parts.lastIndex = state.pos;
       }
+      visited.push({ from, at: part.index, kind: part[0] });
     }
-    return end;
   } finally {
     state.pos = pos;
+    state.posMax = posMax;
     state.skipHtmlSpecial = skipHtmlSpecial;
   }
+
+  // Walking back over a '[' consumes the nearest ']' seen on its right.
+  const closers = [];
+  for (let i = visited.length - 1; i >= 0; i--) {
+    const { from, at, kind } = visited[i];
+    if (kind === ']') closers.push(at);
+    if (kind === '[') closers.pop();
+    ends.set(from, closers.at(-1) ?? boundary);
+  }
+  ends.set(pos, boundary);
+  return boundary;
 }
 
-function closeIsTrailingCode(state, bracket, close) {
+// The probe supplies a candidate label end to the native link rule so it can read
+// the destination or reference on the original source.
+const suffixParser = Object.create(parser);
+suffixParser.helpers = {
+  ...parser.helpers,
+  parseLinkLabel(state, start, disableNested) {
+    if (state.labelEnd === undefined) return parser.helpers.parseLinkLabel(state, start, disableNested);
+    const end = state.labelEnd;
+    state.labelEnd = undefined;
+    return end;
+  },
+};
+
+function closeIsInLinkSuffix(state, scan, labelStart, bracket, close) {
   const { src, posMax } = state;
-  if (src[bracket + 1] !== '(' && src[bracket + 1] !== '[') return false;
-  // The native link rule can read the destination or reference after a dummy label.
-  const tail = new parser.inline.State(`[x${src.slice(bracket, posMax)}`, parser, state.env, []);
-  tail.level = state.level;
+  if (src[bracket + 1] !== '(' && !state.env.references) return false;
+  if (!scan.suffixes.has(posMax)) {
+    const tail = new parser.inline.State(src, suffixParser, state.env, []);
+    tail.posMax = posMax;
+    labelRetries.set(tail, { mode: 'probe' });
+    scan.suffixes.set(posMax, { tail, code: new Map() });
+  }
+  const { tail, code } = scan.suffixes.get(posMax);
+  tail.pos = labelStart;
+  tail.labelEnd = bracket;
   if (!markdownLink(tail, true)) return false;
-  while (/[ \t\n]/.test(tail.src[tail.pos] ?? '')) tail.pos++;
-  const offset = bracket - 2;
-  return tail.pos + offset < close.at && backticks(tail, true) && tail.pos + offset >= close.end;
+  if (tail.pos >= close.end) return true;
+  if (scan.lastTick < close.end) return false;
+
+  // Cache token boundaries on the way to this close, so several earlier labels
+  // followed by the same code span don't each walk all the intervening text.
+  if (!code.has(close.at)) code.set(close.at, new Map());
+  const ends = code.get(close.at);
+  const visited = [];
+  let inCode = false;
+  while (tail.pos < close.at) {
+    if (ends.has(tail.pos)) {
+      inCode = ends.get(tail.pos);
+      break;
+    }
+    visited.push(tail.pos);
+    if (backticks(tail, true)) inCode = tail.pos >= close.end;
+    else parser.inline.skipToken(tail);
+  }
+  for (const pos of visited) ends.set(pos, inCode);
+  return inCode;
 }
 
 // Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
@@ -333,12 +424,20 @@ function closeIsTrailingCode(state, bracket, close) {
 parser.inline.ruler.at('html_inline', (state, silent) => {
   const { src, pos, posMax } = state;
   if (!htmlInline(state, silent)) return false;
+  const retry = labelRetries.get(state);
+  if (retry?.mode === 'probe') return true;
   const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
   if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
 
-  if (!rawScans.has(state)) rawScans.set(state, { lastTick: src.lastIndexOf('`') });
+  if (!rawScans.has(state)) rawScans.set(state, {
+    lastTick: src.lastIndexOf('`'), closes: new Map(), markdownLabels: new Map(), rawLabels: new Map(), suffixes: new Map(),
+  });
   const scan = rawScans.get(state);
-  const close = rawCloseAfter(state, scan, raw[2].toLowerCase());
+  const parent = rawBackticks.get(state)?.get(posMax);
+  const limit = parent && pos >= parent.start && pos < parent.end ? parent.end : posMax;
+  const name = raw[2].toLowerCase();
+  const asciiClose = rawCloseAfter(state, scan, rawCloses[name]);
+  const close = asciiClose.end <= limit ? asciiClose : rawCloseAfter(state, scan, looseCloses[name]);
   if (!silent) {
     if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
     const scopes = rawBackticks.get(state);
@@ -348,24 +447,24 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
     }
     return true;
   }
-  const parent = rawBackticks.get(state)?.get(posMax);
-  const limit = parent && pos >= parent.start && pos < parent.end ? parent.end : posMax;
+  const start = state.pos;
+  const withCode = retry?.mode !== 'raw' && scan.lastTick >= start;
+  if (withCode) scan.codeAt = Math.max(scan.codeAt ?? 0, pos);
   if (close.end > limit) {
-    state.pos = unclosedRawLabelEnd(state, limit);
+    state.pos = unclosedRawLabelEnd(state, scan, limit, withCode);
     return true;
   }
-  const start = state.pos;
   // A raw tag can be the entire label, or the only token in a Markdown mark.
   const emptyLabel = src[pos - 1] === '[' && src[start] === ']';
   const atMark = src[pos - 1] === src[start] && /[*_~]/.test(src[start]);
-  if (labelRetries.has(state)) {
-    const bracket = unclosedRawLabelEnd(state, close.at);
-    if (bracket < close.at && (emptyLabel || atMark || closeIsTrailingCode(state, bracket, close))) {
+  if (retry) {
+    const bracket = unclosedRawLabelEnd(state, scan, close.at, withCode);
+    if (bracket < close.at && (emptyLabel || atMark || closeIsInLinkSuffix(state, scan, retry.labelStart, bracket, close))) {
       state.pos = bracket;
       return true;
     }
-  } else if (emptyLabel || atMark || scan.lastTick >= close.end) {
-    scan.recoverAt = Math.max(scan.recoverAt ?? 0, pos);
+  } else {
+    scan.closedAt = Math.max(scan.closedAt ?? 0, pos);
   }
   state.pos = close.end;
   return true;
@@ -388,6 +487,7 @@ parser.inline.ruler.at('backticks', (state, silent) => {
 // within a link or mark can end with that container. A closing tag inside a wholly
 // hidden container yields to a later close outside it.
 const balancePairs = parser.inline.ruler2.__rules__.find((rule) => rule.name === 'balance_pairs').fn;
+
 function delimiterScopes(state) {
   const copy = (delimiters) => delimiters.map((d) => ({ ...d }));
   const delimiters = copy(state.delimiters);
@@ -409,15 +509,21 @@ function delimiterScopes(state) {
 parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
   if (!rawBackticks.has(state)) return;
   const { tokens } = state;
-  const tags = tokens.map((tok) => tok.type === 'html_inline' ? RAW_TAG.exec(tok.content) : null);
+  const tags = tokens.map((tok) => tok.type === 'html_inline' ? inlineRawTag(tok.content) : null);
   const closes = { script: tokens.length, style: tokens.length };
+  const asciiCloses = { ...closes };
   const nextClose = new Map();
+  const nextAsciiClose = new Map();
   for (let i = tokens.length - 1; i >= 0; i--) {
     const tag = tags[i];
     if (!tag) continue;
     const name = tag[2].toLowerCase();
     nextClose.set(i, closes[name]);
-    if (tag[1]) closes[name] = i;
+    nextAsciiClose.set(i, asciiCloses[name]);
+    if (tag[1]) {
+      closes[name] = i;
+      if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
+    }
   }
 
   const { markEnds, linkEnds } = delimiterScopes(state);
@@ -437,7 +543,8 @@ parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
     if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
     const { mark, link } = scopes[i];
     const limit = link?.end ?? tokens.length;
-    const first = nextClose.get(i);
+    const matching = nextAsciiClose.get(i) < limit ? nextAsciiClose : nextClose;
+    const first = matching.get(i);
     let end = Math.min(first, limit);
     // A mark can bound an unclosed tag. A mark whose sole token is the opening
     // tag also bounds it, even if a close tag appears outside that mark.
@@ -446,14 +553,14 @@ parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
     while (end < limit && end >= first) {
       const owner = scopes[end];
       if (!(owner.mark?.start > i || owner.link?.start > i)) break;
-      const next = nextClose.get(end);
+      const next = matching.get(end);
       if (next >= limit) {
         end = first;
         break;
       }
       end = next;
     }
-    for (let close = first; close < end; close = nextClose.get(close)) tokens[close].content = '';
+    for (let close = nextClose.get(i); close < end; close = nextClose.get(close)) tokens[close].content = '';
     hidden.fill(1, i + 1, end);
     i = end - 1;
   }
@@ -584,7 +691,7 @@ export const langOf = (node) => (node.type === 'fence' ? str(node.tok.info).trim
 function rawTag(node, skipping) {
   if (node.type !== 'html_inline') return skipping;
   const tag = str(node.tok.content).trim();
-  const m = RAW_TAG.exec(tag);
+  const m = inlineRawTag(tag);
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;
