@@ -35,6 +35,22 @@ it('keeps local links, contact links, and valid web addresses', () => {
   ])
 })
 
+it('trims leading and trailing ASCII controls and spaces from URLs', () => {
+  const href = ' \x00\x1f/gu\tid\ne\r\x1f\x00 '
+  const html = renderPortableDocument([{ type: 'action', href, label: 'Open' }])
+  expect(html).toBe('<a href="/guide" class="bp-button">Open</a>')
+})
+
+it('quickly preserves a long run of spaces inside a URL', () => {
+  const href = '/a' + ' '.repeat(100_000) + 'b'
+  const start = process.cpuUsage()
+  const html = renderPortableDocument([{ type: 'action', href, label: 'Open' }])
+  const { user, system } = process.cpuUsage(start)
+
+  expect((user + system) / 1000).toBeLessThan(500)
+  expect(html).toBe(`<a href="${href}" class="bp-button">Open</a>`)
+})
+
 it('resolves each media address once and writes that same result', () => {
   const seen: string[] = []
   const html = renderPortableDocument([

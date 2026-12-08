@@ -54,7 +54,12 @@ const LOCAL_URL = /^(?:\/(?!\/)|\?|\.\.\/|\.\/)/
 function checkedUrl(raw: unknown, media: boolean): string | null {
   if (typeof raw !== 'string') return null
   // URL parsing removes these characters before checking for a scheme or host.
-  const href = raw.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '')
+  const stripped = raw.replace(/[\t\n\r]/g, '')
+  let start = 0
+  let end = stripped.length
+  while (start < end && stripped.charCodeAt(start) <= 0x20) start++
+  while (end > start && stripped.charCodeAt(end - 1) <= 0x20) end--
+  const href = stripped.slice(start, end)
   if (/[\x00-\x1f\x7f]/.test(href) || /^[^?#]*\\/.test(href)) return null
   if (WEB_URL.test(href)) {
     try {
