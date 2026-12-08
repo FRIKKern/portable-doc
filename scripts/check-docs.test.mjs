@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check docs test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 fs.writeFileSync(path.join(tmp, 'gitconfig'), '[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n');
 const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CEILING_DIRECTORIES: path.dirname(tmp), GIT_TERMINAL_PROMPT: '0' };
 let n = 0;
@@ -38,6 +39,42 @@ function repo() {
 }
 
 const RULE = /README\.md: the timeline block differs from origin\/main at [0-9a-f]{12}; the README timeline block is written on main only, by the housekeeping job/;
+
+test('Markdown links understand escaped destinations, titles, queries and fragments', () => {
+  const root = repo();
+  fs.writeFileSync(path.join(root, 'a (b)#c.md'), '# Target\n');
+  setReadme(root, readme('1 change', '[guide](<a (b)%23c.md?raw=1#target> "Title")\n\n[again](a%20\\(b\\)%23c.md#target)'));
+  const r = checkDocs(root);
+  assert.equal(r.code, 0, r.out);
+});
+
+test('a quoted Git filename is checked for reference links and images, ignoring code and comments', () => {
+  const root = repo();
+  const file = 'guide æ.md';
+  fs.writeFileSync(path.join(root, file), [
+    'See [guide][where] and ![preview][image].', '',
+    '[where]: missing.md#part', '[image]: missing.png', '',
+    '`[code](ignored.md)`', '', '~~~md', '[example](ignored.md)', '~~~', '',
+    '<!-- [comment](ignored.md) -->', '',
+  ].join('\n'));
+  git(root, 'add', file);
+  const r = checkDocs(root);
+  assert.equal(r.code, 1, r.out);
+  assert.ok(r.out.includes(`${file}: broken link missing.md#part`), r.out);
+  assert.ok(r.out.includes(`${file}: broken link missing.png`), r.out);
+  assert.doesNotMatch(r.out, /ignored\.md/);
+});
+
+test('relative links cannot resolve through a parent path or a symlink outside the checkout', () => {
+  const root = repo();
+  fs.writeFileSync(path.join(tmp, 'sibling.txt'), 'synthetic\n');
+  fs.symlinkSync(tmp, path.join(root, 'alias'), 'junction');
+  setReadme(root, readme('1 change', '[parent](../sibling.txt)\n\n[alias](alias/sibling.txt)'));
+  const r = checkDocs(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /README\.md: broken link \.\.\/sibling\.txt/);
+  assert.match(r.out, /README\.md: broken link alias\/sibling\.txt/);
+});
 
 test('check-docs refuses a branch whose README timeline block differs from main\'s, and names the rule; the rest of the README is checked as before', () => {
   const root = repo();
