@@ -25,6 +25,43 @@ const native = (block) => isDeepStrictEqual(fromMarkdown(toMarkdown([block])), [
 /** Can import bring `block` back: its readable Markdown reads back as it, or import splices a fence of it? */
 const keepable = (block) => native(block) || !checkFence([block], new Set()).reason;
 
+test('inline code keeps its edge spaces, backticks, backslashes and table pipes in Markdown', () => {
+  const code = (value) => ({ type: 'code', value });
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [
+    { type: 'paragraph', content: [t('Run '), code(' --flag'), t(' or '), code('--help  '), t(' first.')] },
+    { type: 'table', head: [[t('Code')]], rows: [[[code(' `x`\\|y ')]]] },
+  ];
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+  const { markdown, lost } = toMarkdown(blocks, ROUND_TRIP);
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
+
+test('inline links keep escaped brackets, backslashes and literal or encoded parentheses in their destinations', () => {
+  const source = String.raw`[a\[b\]\\](/docs/a\\\(b\)%28c%29)`;
+  const blocks = [{ type: 'paragraph', content: [
+    { type: 'link', href: String.raw`/docs/a\(b)%28c%29`, children: [{ type: 'text', value: 'a[b]\\' }] },
+  ] }];
+  assert.deepEqual(fromMarkdown(source), blocks);
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+  const { markdown, lost } = toMarkdown(blocks, ROUND_TRIP);
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
+
+test('underscore styles keep emphasis and strong beside supplementary Unicode letters and digits', () => {
+  const t = (value) => ({ type: 'text', value });
+  const blocks = [{ type: 'paragraph', content: [
+    t('𐐀'), { type: 'em', children: [t('word')] }, t(' then '), { type: 'strong', children: [t('number')] }, t('𝟘'),
+  ] }];
+  const style = { emphasis: '_', strong: '__' };
+  assert.equal(toMarkdown(blocks, { style }), '𐐀*word* then **number**𝟘\n');
+  const { markdown, lost } = toMarkdown(blocks, { ...ROUND_TRIP, style });
+  assert.doesNotMatch(markdown, /```portabledoc/);
+  assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+});
+
 test('the forms cover every schema type, vary values past the golden, write no alias, and sit bare, in a list item and in a callout (a Markdown quote)', () => {
   const types = new Set(FORMS.map(([, block]) => block.type));
   for (const type of SCHEMA_TYPES) assert.ok(types.has(type), `${type}: no form`);

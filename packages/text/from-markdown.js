@@ -152,7 +152,8 @@ function listItem(item, depth, base, level, ids) {
 }
 
 // `[ ] rest` / `[x] rest` at the head of an item: { content, checked }, else null.
-function taskItem(content) {
+function taskItem(content, head) {
+  if (!/^\[[ xX]\](?:\s|$)/.test(paragraphSource(head))) return null;
   const first = content[0];
   const m = first?.type === 'text' ? /^\[( |x|X)\]\s+(.*)$/s.exec(first.value) : null;
   if (!m) return null;
@@ -172,9 +173,12 @@ function list(node, depth, notes, base, level, ids) {
   const ordered = node.type === 'ordered_list';
   const items = node.children
     .filter((c) => c.type === 'list_item')
-    .flatMap((li) => listItem(li, depth, base, level, ids))
-    // `[ ]` opens a task only at the head of an item in the source, never of a split-off one
-    .map((it) => ({ ...it, task: ordered || it.moved ? null : taskItem(it.content) }))
+    .flatMap((li) => {
+      const parts = listItem(li, depth, base, level, ids);
+      // Only the first part can start with a task marker in the source.
+      if (!ordered) parts[0].task = taskItem(parts[0].content, li.children[0]);
+      return parts;
+    })
     // An item a notice names (a fence kept in it as code or text) is kept, empty or not, so the notice's path is there.
     .filter((it) => it.children.length || !blank(it.task?.content ?? it.content) || it.notes.some((n) => n.path === ''));
   if (!items.length) return [];
@@ -206,15 +210,18 @@ function list(node, depth, notes, base, level, ids) {
 
 const joined = (parts) => merge(parts.flatMap((p, i) => [...(i ? [text(' ')] : []), ...p]));
 
-// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, fold, rest }, else null.
+// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote.
 // `fold` is the callout's fields for Obsidian's fold sign: `-` folded, `+` foldable and open.
-function calloutMarker(content) {
+function calloutMarker(content, head) {
+  const source = paragraphSource(head);
+  const m = /^\[!(\w+)\]([+-]?)/.exec(source);
   const first = content[0];
-  const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
-  if (!m) return null;
+  if (!m || first?.type !== 'text' || !first.value.startsWith(m[0])) return null;
   const tone = toneOf(m[1]);
   const fold = m[2] === '-' ? { collapsible: true, collapsed: true } : m[2] === '+' ? { collapsible: true } : {};
-  return { tone, fold, rest: merge([text(m[3]), ...content.slice(1)]) };
+  const onOwnLine = /^[ \t]*\n/.test(source.slice(m[0].length));
+  const rest = first.value.slice(m[0].length).replace(/^[ \t]*/, '');
+  return { tone, fold, onOwnLine, rest: merge([text(rest), ...content.slice(1)]) };
 }
 
 // A quote's last paragraph "— Name", as toMarkdown writes a cite: its words decide that it is one
@@ -274,10 +281,10 @@ function quote(node, state, head = undefined) {
   if (notion) state.count.visits++;
   const lead = head && children[0]?.type !== 'paragraph' ? 0 : 1; // the children read as `first`
   const first = notion ? notion.content : lead && children.length ? read(children[0], 'place') : [];
-  const marker = head ?? (notion && { tone: notion.tone, fold: {} }) ?? calloutMarker(first);
+  const marker = head ?? (notion && { tone: notion.tone, fold: {} }) ?? calloutMarker(first, children[0]);
   if (marker && state.depth + 1 < MAX_DEPTH) {
     // A GitHub alert's bold title (alertTitle): the paragraph after it is the content.
-    const title = head ? head.title : notion ? notion.title : alertTitle(children[0]);
+    const title = head ? head.title : notion ? notion.title : marker.onOwnLine ? alertTitle(children[0]) : null;
     const next = !head && !notion && title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
     const content = head || notion ? first : title === null ? marker.rest : next ? read(children[1], 'place') : [];
     const { at, blocks } = state;
@@ -299,7 +306,7 @@ function quote(node, state, head = undefined) {
   }
   if (marker) {
     if (children.length > 1) state.past.past = true;
-    return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content).rest }];
+    return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content, children[0]).rest }];
   }
   // A last paragraph "— Name" is the quote's cite (citeOf).
   const last = children.at(-1);

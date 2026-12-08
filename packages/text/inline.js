@@ -167,8 +167,9 @@ const wikiSource = (target, words) => {
 };
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
-// A letter or digit: a _ run beside one on both sides opens and closes no emphasis.
-const wordChar = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+// A _ run between letters or digits opens and closes no emphasis.
+const WORD_START = /^[\p{L}\p{N}]/u;
+const WORD_END = /[\p{L}\p{N}]$/u;
 
 // Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
 // isTagName), a %% that would open a comment, and a trailing ^name that would end its block as
@@ -195,6 +196,12 @@ const escObsidian = (s) => s.replace(/\$/g, '\\$').replace(/=/g, (c, i, t) => (i
 
 // flavor: 'obsidian': a footnote marker [n] that names one of the doc's `count` notes is [^n].
 const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(n) >= 1 && Number(n) <= count ? `[^${Number(n)}]` : m));
+
+// CommonMark strips one space from each end when both ends of a code span have one.
+const inlineCode = (s) => codeSpan(s.startsWith(' ') && s.endsWith(' ') ? ` ${s} ` : s);
+
+// Escape literal parentheses without changing any percent escapes already in the URL.
+const linkDestination = (url) => url.split(/([()])/).map((part, i) => (i % 2 ? `\\${part}` : mdUrl(part))).join('');
 
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL,
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
@@ -224,7 +231,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     const role = md && myst && !ref ? mystLink(out.slice(m.start), m.url, myst.ids) : null;
     if (role) return void (out = out.slice(0, m.start - 1) + role);
     const url = fullUrl(m.url, base);
-    if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
+    if (md) return void (out += ref ? `][${ref(url)}]` : `](${linkDestination(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
     if (bare) return;
     const label = out.slice(m.start).trim();
@@ -233,12 +240,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
   for (const leaf of leaves) {
     const marks = md ? leaf.marks : leaf.marks.filter((m) => m.url !== undefined);
     const core = leaf.text.trim();
-    const lead = leaf.text.slice(0, leaf.text.length - leaf.text.trimStart().length);
-    const trail = leaf.text.slice(leaf.text.trimEnd().length);
     if (core === '') {
       pending += leaf.text;
       continue;
     }
+    const preserveSpace = md && leaf.code;
+    const lead = preserveSpace ? '' : leaf.text.slice(0, leaf.text.length - leaf.text.trimStart().length);
+    const trail = preserveSpace ? '' : leaf.text.slice(leaf.text.trimEnd().length);
     let keep = 0;
     while (keep < stack.length && marks.some((m) => m.key === stack[keep].key)) keep++;
     while (stack.length > keep) close(stack.pop());
@@ -251,12 +259,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
         stack.push({ ...m, start: out.length });
       } else {
         const want = style?.[m.key] ?? OPEN[m.key];
-        const mark = want[0] === '_' && wordChar(out.at(-1)) ? OPEN[m.key] : want;
+        const mark = want[0] === '_' && WORD_END.test(out.slice(-2)) ? OPEN[m.key] : want;
         stack.push({ ...m, mark, at: out.length });
         out += mark;
       }
     }
-    if (shut.length && !leaf.code && wordChar(core[0]) && out.length === shut.at(-1)[1] + shut.at(-1)[2]) {
+    if (shut.length && !leaf.code && WORD_START.test(core) && out.length === shut.at(-1)[1] + shut.at(-1)[2]) {
       for (const [a, b, n] of shut) out = `${out.slice(0, a)}${'*'.repeat(n)}${out.slice(a + n, b)}${'*'.repeat(n)}${out.slice(b + n)}`;
     }
     shut = [];
@@ -264,7 +272,8 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
+    else if (preserveSpace) out += inlineCode(leaf.text);
+    else out += !md ? core : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : jekyll ? escKramdown(escText(core)) : gitlab ? escGitlabText(escText(core)) : notion ? escNotionText(escText(core)) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
