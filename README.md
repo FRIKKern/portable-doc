@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 7 changes · Fix CLI check cache and diff input handling ([#3071](https://github.com/FRIKKern/portable-doc/pull/3071))
+- **Today** · 8 changes · Harden MCP framing and argument checks ([#3074](https://github.com/FRIKKern/portable-doc/pull/3074))
 - **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
