@@ -11,6 +11,9 @@ import { fromMarkdown, readMarkdown } from './index.js';
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
 const linked = (href, value) => ({ type: 'link', href, children: [t(value)] });
+const openTag = (name, attributes = '') => `<${name}${attributes}>`;
+const closeTag = (name, whitespace = '') => openTag(`/${name}`, whitespace);
+const htmlComment = (value) => openTag(`!-- ${value} --`);
 const htmlTags = ['script', 'style', 'textarea', 'title', 'pre'];
 const read = (md) => {
   const blocks = fromMarkdown(md);
@@ -208,6 +211,102 @@ test('balanced Markdown code can quote a raw closer', () => {
         assert.equal((image ?? tokens[0]).attrGet(image ? 'src' : 'href'), '/x');
         assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
       }
+    }
+  }
+});
+
+test('a quoted raw closer remains in code before an unmatched backtick run', () => {
+  for (const name of ['script', 'style']) {
+    for (const run of ['`', '``']) {
+      const quoted = `quoted ${closeTag(name)}`;
+      const tail = ` plus ${run}literal`;
+      const source = `[a${openTag(name)}${run}${quoted}${run}${tail}](/outer)`;
+      const [line] = parser.parseInline(source, {});
+      assert.deepEqual(line.children.map((token) => [token.type, token.content]), [
+        ['link_open', ''], ['text', 'a'], ['html_inline', openTag(name)],
+        ['code_inline', quoted], ['text', tail], ['link_close', ''],
+      ], source);
+      assert.equal(line.children[0].attrGet('href'), '/outer');
+    }
+  }
+});
+
+test('script comments can contain a backtick, brackets, and an apparent link ending', () => {
+  for (const body of [
+    '// ](/inner) ` []',
+    '// ](/inner) ` []\nlet a = 1;',
+    '/* ](/inner) ` [] */',
+    '/* ](/inner) ` []',
+  ]) {
+    const source = `[a${openTag('ScRiPt')}${body}${closeTag('script')}` + '`keep` z](/outer)';
+    assert.deepEqual(content(source), [
+      { type: 'link', href: '/outer', children: [t('a'), code('keep'), t(' z')] },
+    ], source);
+  }
+});
+
+test('balanced CSS blocks isolate backticks from brackets and code following the closer', () => {
+  for (const [body, outside, tail] of [
+    ['p{--x:`;}', '', ' z `end'],
+    ['p{--x:` "[]";}', '', ' z'],
+    ['p{--x:`;}', ' [] ', ' z'],
+    ['@media all { p { --x:` /* } */ "[] }"; } }', '', ' z'],
+    ['p{ `quoted ' + closeTag('style') + '` --x:`;}', '', ' z'],
+  ]) {
+    const source = `a${openTag('style')}${body}${closeTag('style')}${outside}` + '`keep`' + tail;
+    const expected = [t('a' + outside), code('keep'), t(tail)];
+    assert.deepEqual(content(source), expected, source);
+    assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+  }
+});
+
+test('markup tokens after raw text can contain backticks without consuming visible code', () => {
+  const auto = 'https://example.org/`';
+  for (const [markup, nodes] of [
+    [htmlComment('`'), []],
+    [openTag('span', ' title="raw>text `"'), []],
+    [openTag(auto), [linked(auto, auto)]],
+  ]) {
+    for (const body of ['p{--x:`;}', openTag('span', ' title="raw>text"') + '`']) {
+      const source = `a${openTag('style')}${body}${closeTag('style')}${markup}` + '`keep` z';
+      assert.deepEqual(content(source), [t('a'), ...nodes, code('keep'), t(' z')], source);
+    }
+  }
+});
+
+test('a raw opener inside code, a comment, or a quoted attribute leaves the visible suffix intact', () => {
+  const script = openTag('script');
+  for (const [suffix, value] of [
+    ['`' + script + '` z', script],
+    [htmlComment(script) + '`keep` z', 'keep'],
+    [openTag('span', ` title="${script}"`) + '`keep` z', 'keep'],
+  ]) {
+    for (const body of ['p{--x:`;}', openTag('span', ' title="raw>text"') + '`']) {
+      const source = `a${openTag('style')}${body}${closeTag('style')}${suffix}`;
+      const expected = [t('a'), code(value), t(' z')];
+      assert.deepEqual(content(source), expected, source);
+      assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+    }
+  }
+});
+
+test('NBSP recovery stops before the next visible non-self-closing opener of the same name', () => {
+  for (const name of ['script', 'style']) {
+    const raw = `a${openTag(name)}x${closeTag(name, '\u00a0')}`;
+    const source = raw + '`keep` between ' + openTag(name.toUpperCase()) + 'y' + closeTag(name) + '`more` z';
+    const expected = [t('a'), code('keep'), t(' between '), code('more'), t(' z')];
+    assert.deepEqual(content(source), expected, source);
+    assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+
+    for (const hidden of [
+      '`' + openTag(name) + '`',
+      htmlComment(openTag(name)),
+      openTag('span', ` title="${openTag(name)}"`),
+      openTag(name, ' /'),
+      openTag(name === 'style' ? 'script' : 'style'),
+    ]) {
+      const recover = raw + hidden + ' `hidden` ' + closeTag(name) + '`keep` z';
+      assert.deepEqual(content(recover), [t('a'), code('keep'), t(' z')], recover);
     }
   }
 });
