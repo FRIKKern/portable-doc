@@ -1,10 +1,10 @@
 // render's options: links, heading_offset, omit_types, callouts, body (latex) and name and man_section (man), checked for the
 // format and mode they apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
 // rendered. A wrong one is InvalidParams naming it.
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { blockSchema } from '@portable-doc/validate';
 import { nearestType } from './explain-words.js';
 import { clip, missed, section } from '../cli/doc-section.js';
+import { argumentText, bad } from './tool-kit.js';
 
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;
@@ -13,8 +13,6 @@ export const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
 export const MAN_SECTION = /^[1-9][a-z]*$/;
 // The formats omit_types applies to: each writes the doc's blocks as text, or docx as a Word file.
 export const OMIT_FORMATS = ['markdown', 'text', 'latex', 'confluence', 'docx'];
-
-const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 
 /** The toMarkdown, toPlainText or toLatex options that args ask for: { links?, headingOffset?, omitTypes?, callouts?, body? }. */
 export function textOptions(args, format, mode) {
@@ -65,7 +63,7 @@ export function manOptions(args, format) {
     options.name = args.name;
   }
   if (Object.hasOwn(args, 'man_section')) {
-    const section = String(args.man_section);
+    const section = argumentText(args.man_section);
     if ((typeof args.man_section !== 'string' && !Number.isInteger(args.man_section)) || !MAN_SECTION.test(section)) throw bad(`man_section must be 1 to 9, as 1 or '3p', not ${JSON.stringify(clip(section))}`);
     options.manSection = section;
   }

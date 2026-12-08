@@ -62,7 +62,7 @@ export function loadCatalog(root = REPO_ROOT) {
   let examples;
   try {
     examples = new Map(fs.readdirSync(where(GOLDENS)).filter((f) => f.endsWith('.golden.json'))
-      .map((f) => [f.slice(0, -'.golden.json'.length), JSON.parse(fs.readFileSync(where(GOLDENS + f), 'utf8')).input]));
+      .map((f) => [f.slice(0, -'.golden.json'.length), JSON.parse(fs.readFileSync(where(GOLDENS + encodeURIComponent(f)), 'utf8')).input]));
   } catch (e) {
     return { error: `blocks needs ${GOLDENS} from a portable-doc checkout, and it could not be read: ${e.code ?? e.message}` };
   }

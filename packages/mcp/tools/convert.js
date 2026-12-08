@@ -5,7 +5,7 @@
 // Nothing is fetched: render runs with no Barkpark reader, so html is rendered locally too.
 
 import { measure } from '../limits.js';
-import { LOCAL, bad, result } from '../tool-kit.js';
+import { LOCAL, argumentText, bad, result } from '../tool-kit.js';
 import { FORMATS as FROM, handler as importDoc, schema as importSchema } from './import.js';
 import { handler as renderDoc, schema as renderSchema } from './render.js';
 
@@ -41,8 +41,8 @@ export const schema = {
 };
 
 export async function handler(args) {
-  if (typeof args.from !== 'string' || !FROM_NAMES.includes(args.from)) throw bad(`from must be one of ${FROM_NAMES.join(', ')}; got ${JSON.stringify(String(args.from).slice(0, 40))}`);
-  if (typeof args.to !== 'string' || !TO_NAMES.includes(args.to)) throw bad(`to must be one of ${TO_NAMES.join(', ')}; got ${JSON.stringify(String(args.to).slice(0, 40))}`);
+  if (typeof args.from !== 'string' || !FROM_NAMES.includes(args.from)) throw bad(`from must be one of ${FROM_NAMES.join(', ')}; got ${JSON.stringify(argumentText(args.from).slice(0, 40))}`);
+  if (typeof args.to !== 'string' || !TO_NAMES.includes(args.to)) throw bad(`to must be one of ${TO_NAMES.join(', ')}; got ${JSON.stringify(argumentText(args.to).slice(0, 40))}`);
   const imported = importDoc({ text: args.text, format: args.from, ...(Object.hasOwn(args, 'ids') ? { ids: args.ids } : {}) });
   if (imported.isError) return imported;
   const { doc, notices, images } = JSON.parse(imported.content[0].text);

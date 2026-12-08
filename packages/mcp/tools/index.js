@@ -7,7 +7,7 @@ import { canonical } from '../../cli/canonical.js';
 import { EXT, feedRoot } from '../../cli/commands/feed.js';
 import { laidWith } from '../../cli/format-indent.js';
 import { MAX_DOCS, indexBuilder, tooBig } from '../../cli/index-file.js';
-import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
+import { DOC, LOCAL, argumentText, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const order = 225;
 export const help = 'write the search index portable-doc index writes for the docs sent, the JSON a static site loads';
@@ -40,7 +40,7 @@ export const schema = {
   },
 };
 
-const quoted = (v) => JSON.stringify(String(v).slice(0, 200));
+const quoted = (v) => JSON.stringify(argumentText(v).slice(0, 200));
 
 /** Why `name` is not a path the folder walk of portable-doc index would give, or null. */
 function nameProblem(name) {
