@@ -82,6 +82,21 @@ test('a long extra key in a block is clipped in the line and kept whole in --jso
   assert.ok(JSON.stringify(json).includes(key), 'the whole key in --json');
 });
 
+test('diff reports own properties named like prototype properties as added or removed', async () => {
+  const a = write({ blocks: [{ ...p('__proto__', 'Same.'), extra: { ['__proto__']: { flag: true }, constructor: 3 } }] });
+  const b = write({ blocks: [{ ...p('__proto__', 'Same.'), extra: { toString: 'new' } }] });
+  const plain = await call(['diff', a, b]);
+  assert.equal(plain.status, 1, plain.stderr);
+  assert.match(plain.stdout, /extra\.__proto__: \{"flag":true\} → \(none\); extra\.constructor: 3 → \(none\); extra\.toString: \(none\) → new/);
+  const json = await call(['diff', '--json', a, b]);
+  assert.equal(json.status, 1, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).changes[0].fields, [
+    { path: 'extra.__proto__', from: { flag: true } },
+    { path: 'extra.constructor', from: 3 },
+    { path: 'extra.toString', to: 'new' },
+  ]);
+});
+
 test('--json parses, is the same for docs whose keys are only reordered, and never carries color', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   const r = await call(['diff', '--json', '--color', 'always', a, b]);
@@ -172,6 +187,17 @@ test('a field 1e999 against null is a change, shown as Infinity', async () => {
   const r = await call(['diff', write('[{"type":"paragraph","id":"p","n":1e999}]'), write('[{"type":"paragraph","id":"p","n":null}]')]);
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.ok(r.stdout.includes('n: Infinity → null'), r.stdout);
+});
+
+test('diff --json keeps numbers outside the finite range distinct from null', async () => {
+  const a = write('{"blocks":[],"value":1e999,"list":[-1e999]}');
+  const b = write({ blocks: [], value: null });
+  const r = await call(['diff', '--json', a, b]);
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).changes[0].fields, [
+    { path: 'value', from: Infinity, to: null },
+    { path: 'list', from: [-Infinity] },
+  ]);
 });
 
 test('an empty side says the input is empty, with no line or column', async () => {

@@ -75,3 +75,42 @@ test('a bad doc is named, the other docs are still compared, and the exit is 2',
   assert.match(r.stderr, /bad-new.a\.json: /);
   assert.match(r.stdout, /^~ z\.json {2}1 added\n/);
 });
+
+test('a bad doc on just one side is reported and makes folder diff exit 2', async () => {
+  const removed = write('unpaired-old/bad.json', '{');
+  const added = write('unpaired-new/null.json', 'null');
+  write('unpaired-new/good.json', { blocks: [p('new', 'Added.')] });
+  const r = await call(['diff', '--json', path.dirname(removed), path.dirname(added)]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.added, ['good.json', 'null.json']);
+  assert.deepEqual(out.removed, ['bad.json']);
+  assert.deepEqual(out.errors.map((e) => e.file), [removed, added]);
+  assert.match(out.errors[0].message, /bad JSON/);
+  assert.match(out.errors[1].message, /not a doc.*null/);
+});
+
+test('folder diff reports a directory it cannot read', async (t) => {
+  const dir = path.join(tmp, 'unreadable');
+  fs.mkdirSync(dir);
+  const readdir = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (at, opts) => {
+    if (at === dir) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    return readdir(at, opts);
+  });
+  const r = await call(['diff', oldDir, dir]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /cannot read the folder .*unreadable.*permission denied/);
+});
+
+test('folder diff --html refuses output that aliases an input doc', async () => {
+  const a = write('html-old/a.json', []);
+  const b = write('html-new/a.json', [p('new', 'Added.')]);
+  const before = fs.readFileSync(b, 'utf8');
+  const alias = path.join(tmp, 'html-alias.html');
+  fs.linkSync(b, alias);
+  const r = await call(['diff', '--html', path.dirname(a), path.dirname(b), '-o', alias]);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /-o would overwrite an input/);
+  assert.equal(fs.readFileSync(b, 'utf8'), before);
+});

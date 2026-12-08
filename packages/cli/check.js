@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { insideFolder } from './inside-folder.js';
+import { isFileInside } from './inside-folder.js';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine, number, readWords } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
@@ -25,10 +25,10 @@ export const isFolder = (file) => {
 
 /**
  * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinked folders are skipped, and so is a symlinked file whose real path leaves `folder`, and a file `skip(path)` holds. None found is a usage error naming `what`,
- * and so is a folder on the way that cannot be read, in plain words rather than the engine's.
+ * and symlinks to anything but a file inside `folder` are skipped, as is a file `skip(path)` holds.
+ * None found is a usage error naming `what` unless `allowEmpty` is set. A folder that cannot be read is always an error.
  */
-export function filesUnder(folder, endings, what, skip = () => false, names = []) {
+export function filesUnder(folder, endings, what, skip = () => false, names = [], { allowEmpty = false } = {}) {
   const found = [];
   const walk = (dir) => {
     let entries;
@@ -41,13 +41,16 @@ export function filesUnder(folder, endings, what, skip = () => false, names = []
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
-      } else if ((names.includes(e.name.toLowerCase()) || endings.some((end) => e.name.endsWith(end))) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at) && insideFolder(folder, at) !== null)) && !skip(at)) found.push(at);
+        continue;
+      }
+      if (!names.includes(e.name.toLowerCase()) && !endings.some((end) => e.name.endsWith(end))) continue;
+      if ((e.isFile() || (e.isSymbolicLink() && isFileInside(folder, path.resolve(at)))) && !skip(at)) found.push(at);
     }
   };
   walk(folder);
-  if (!found.length) throw new UsageError(`no ${what} file in ${shown(folder)}`);
+  if (!found.length && !allowEmpty) throw new UsageError(`no ${what} file in ${shown(folder)}`);
   const left = picked(folder, found);
-  if (!left.length) throw new UsageError(`no ${what} file in ${shown(folder)} is left by --include and --exclude`);
+  if (!left.length && !allowEmpty) throw new UsageError(`no ${what} file in ${shown(folder)} is left by --include and --exclude`);
   return left.sort();
 }
 
@@ -61,9 +64,9 @@ export function jsonFiles(folder, config = readConfig()) {
 }
 
 /** As jsonFiles, with each .md and .markdown note (or each file ending in one of `notes`) beside the docs, for the commands that read a note through import. */
-export function docsAndNotes(folder, config = readConfig(), notes = ['.md', '.markdown']) {
+export function docsAndNotes(folder, config = readConfig(), notes = ['.md', '.markdown'], opts) {
   const excluded = excluder(config);
-  return filesUnder(folder, ['.json', ...notes], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
+  return filesUnder(folder, ['.json', ...notes], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file), [], opts);
 }
 
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
