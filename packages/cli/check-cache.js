@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { anchorsOf } from './doc-anchors.js';
 import { MAX_ASSET_BYTES, readInside, realPath, writeInside } from './inside-folder.js';
 import { eachBlock, isHeading } from './block-walk.js';
@@ -135,7 +136,10 @@ export function openCache(file, settings, docs, withLinks, io) {
     problems(d, check, run, part) {
       const entry = entryOf(d);
       const stale = (check === 'links' && (old.links !== key || !inside(d))) || (check === 'lint' && weighs(d));
-      if (stale || !Array.isArray(entry.problems[check])) entry.problems[check] = part ? run(sectionProblems(d, entry, part)) : run();
+      if (stale || !Array.isArray(entry.problems[check])) {
+        // Section hashes stringify the doc's fields. Lint over the whole doc if they nest past the validator's limit.
+        entry.problems[check] = part && walkDepth(d.doc) <= MAX_VALUE_DEPTH ? run(sectionProblems(d, entry, part)) : run();
+      }
       return entry.problems[check];
     },
     write() {

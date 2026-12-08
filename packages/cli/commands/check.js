@@ -471,7 +471,10 @@ export async function run(args, given) {
   }
   // Nor is the cache.
   const cacheFile = opts.cache ? cachePath(opts, config) : undefined;
-  if (cacheFile !== undefined) inputs = inputs.filter((f) => !sameFile(f, cacheFile));
+  if (cacheFile !== undefined) {
+    if (files.some((f) => sameFile(f, cacheFile))) throw new UsageError(`${opts.cacheFile === undefined ? '--cache' : '--cache-file'} would overwrite an input`);
+    inputs = inputs.filter((f) => !sameFile(f, cacheFile));
+  }
   const docs = [];
   const sources = new Map(); // under --sarif, --junit, --gitlab or --format compact, each shown name's file
   const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
