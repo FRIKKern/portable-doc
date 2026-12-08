@@ -63,6 +63,22 @@ test('nested links in inline HTML drop the inner link href and title, keeping on
   ]);
 });
 
+test('inline HTML distinguishes raw-text tags and breaks from similarly named tags', () => {
+  assert.deepEqual(content('before <script title="a>b">hidden</script> after'), [t('before  after')]);
+  assert.deepEqual(content('before <script-data>visible</script-data> after'), [t('before visible after')]);
+  assert.deepEqual(content('before<br title="a>b">after'), [t('before\nafter')]);
+});
+
+test('HTML blocks keep Unicode before raw-text tags and skip through the matching close tag', () => {
+  assert.deepEqual(content('<div>İ<script>hidden</script>end</div>'), [t('İend')]);
+  assert.deepEqual(content('<div>left<script>hidden</script-data>still hidden</script>right</div>'), [t('leftright')]);
+  assert.deepEqual(content('<div>a<STYLE>hidden</STYLE>b<BR title="a>b">c</div>'), [t('ab c')]);
+});
+
+test('HTML flattening decodes entities within each text run', () => {
+  assert.deepEqual(content('<div>&am<em>p;</em> &nb<!-- between -->sp; &amp;</div>'), [t('&amp; &nbsp; &')]);
+});
+
 test('a deeply nested empty inner link past the depth limit does not leak its href into the outer link label', () => {
   const deep = `<a href="/outer" title="Outer">before ${'<b>'.repeat(500)}<a href="/inner" title="Inner"></a>${'</b>'.repeat(500)} after</a>`;
   const { blocks } = readMarkdown(deep);

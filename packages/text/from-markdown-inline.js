@@ -229,6 +229,7 @@ export const attr = (node, name) => str(node.tok.attrGet?.(name));
 
 // A character reference, as markdown-it matches one (lib/common/utils.mjs).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+const decodeEntities = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 /** CommonMark's HTML-block tag names (spec 4.6, kind 6), as regex parts: h[1-6] is one. */
 export const BLOCK_TAGS = [
   'address', 'article', 'aside', 'base', 'basefont', 'blockquote', 'body', 'caption', 'center', 'col', 'colgroup',
@@ -239,7 +240,8 @@ export const BLOCK_TAGS = [
 ];
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
-const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`);
+const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
+const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 
 /**
  * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
@@ -274,10 +276,10 @@ function tagEnd(s, lt, lastQuote) {
  */
 export function visibleText(html) {
   const s = str(html);
-  const lower = s.toLowerCase();
   let out = '';
   let gap = false; // a <br> or block tag since the last text
-  const put = (chunk) => {
+  const put = (raw) => {
+    const chunk = decodeEntities(raw);
     if (chunk === '') return;
     if (gap && out !== '' && !/\s/.test(out.at(-1)) && !/\s/.test(chunk[0])) out += ' ';
     gap = false;
@@ -292,12 +294,12 @@ export function visibleText(html) {
       break;
     }
     put(s.slice(i, lt));
-    if (!/[a-z/!?]/.test(lower[lt + 1] ?? '')) {
+    if (!/[a-z/!?]/i.test(s[lt + 1] ?? '')) {
       put('<'); // '1 < 2': a '<' not followed by a letter, '/', '!' or '?' is text, as in a browser
       i = lt + 1;
       continue;
     }
-    if (lower.startsWith('<!--', lt)) {
+    if (s.startsWith('<!--', lt)) {
       const end = s.indexOf('-->', lt + 4);
       if (end === -1) break;
       i = end + 3;
@@ -308,18 +310,21 @@ export function visibleText(html) {
       put(s.slice(lt));
       break;
     }
-    const hidden = /^<(script|style)[\s/>]/.exec(lower.slice(lt, lt + 8));
-    if (hidden) {
-      const close = lower.indexOf(`</${hidden[1]}`, gt + 1);
-      const end = close === -1 ? -1 : s.indexOf('>', close);
+    const start = s.slice(lt, lt + 14);
+    const hidden = RAW_TAG.exec(start);
+    if (hidden && !hidden[1]) {
+      const close = new RegExp(`</${hidden[2]}(?=[\\t\\n\\f\\r />])`, 'gi');
+      close.lastIndex = gt + 1;
+      const match = close.exec(s);
+      const end = match ? tagEnd(s, match.index, lastQuote) : -1;
       if (end === -1) break;
       i = end + 1;
       continue;
     }
-    if (GAP.test(lower.slice(lt, lt + 14))) gap = true;
+    if (GAP.test(start)) gap = true;
     i = gt + 1;
   }
-  return out.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
+  return out;
 }
 
 export const text = (value) => ({ type: 'text', value });
@@ -356,22 +361,23 @@ export const langOf = (node) => (node.type === 'fence' ? str(node.tok.info).trim
  */
 function rawTag(node, skipping) {
   if (node.type !== 'html_inline') return skipping;
-  const m = /^<(\/?)(script|style)\b[^>]*?(\/?)>$/i.exec(str(node.tok.content).trim());
+  const tag = str(node.tok.content).trim();
+  const m = RAW_TAG.exec(tag);
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;
-  return skipping ?? (m[3] ? null : name);
+  return skipping ?? (tag.endsWith('/>') ? null : name);
 }
 
 // A <br> tag, with or without attributes or a closing slash, is a hard break: "\n", as a
 // hardbreak is. So is </br>, which browsers read as <br>.
 const isBr = (node) =>
-  node.type === 'html_inline' && /^(?:<br(?:\s[^>]*|\/)?>|<\/br\s*>)$/i.test(str(node.tok.content).trim());
+  node.type === 'html_inline' && /^<\/?br(?=[\t\n\f\r />])/i.test(str(node.tok.content).trimStart());
 
 // Any other inline tag on the GAP list (a <ul>, <li>, <div> in a paragraph or table cell) keeps the
 // words on each side of it apart, as it does in an HTML block (visibleText): a space between them.
 const isGap = (node) =>
-  node.type === 'html_inline' && !isBr(node) && GAP.test(str(node.tok.content).trim().slice(0, 14).toLowerCase());
+  node.type === 'html_inline' && GAP.test(str(node.tok.content).trimStart());
 // Whether a space is needed between text ending `before` and text starting `after`.
 const apart = (before, after) => /\S$/.test(before) && /^\S/.test(after);
 
@@ -590,7 +596,7 @@ export function inline(nodes, level, past = undefined, inLink = false) {
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
-  for (const n of pairTags(asList(nodes), rawTag, (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref)))) {
+  for (const n of pairTags(asList(nodes), rawTag, decodeEntities)) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;
