@@ -417,7 +417,7 @@ function probeFor(state, scan, posMax = state.posMax) {
     const tail = new parser.inline.State(src, suffixParser, state.env, []);
     tail.posMax = posMax;
     const probe = {
-      parent: state, tail, covering: new Map(), rawOpens: new Map(),
+      parent: state, scan, tail, covering: new Map(), rawOpens: new Map(),
       steps: new Map(), tagBefore: new Map(), closeEnds: new Map(), rawPrefixes: new Map(),
     };
     probes.set(tail, probe);
@@ -434,33 +434,155 @@ function suffixEnd(state, scan, label, bracket) {
   return label.rule(tail, true) ? tail.pos : -1;
 }
 
-// Record the tag boundary as we walk, including when the next token step is
-// cached. A '<' inside an attribute can never be mistaken for the tag start.
+// Of tags ending at the same boundary, the latest start is reachable from the
+// most raw openers. A cached step may already have recorded that later start.
+function recordTag(tagBefore, end, start) {
+  if (start > (tagBefore.get(end) ?? -1)) tagBefore.set(end, start);
+}
+
+const commentEnd = /-->/g;
+const instructionEnd = /\?>/g;
+const cdataEnd = /\]\]>/g;
+const declarationEnd = />/g;
+const shortTagTail = /[^<>"'\u0080-\uffff]{0,64}>/y;
+const tagNameChar = /[a-zA-Z0-9-]/;
+const attributeStart = /[a-zA-Z_:]/;
+const attributeChar = /[a-zA-Z0-9:._-]/;
+const unquotedAttributeChar = /[^"'=<>`\x00-\x20]/;
+
+function asciiLetter(code) {
+  const lower = code | 32;
+  return lower >= 97 && lower <= 122;
+}
+
+// Index markdown-it's open_tag and close_tag grammar for candidates that can
+// inspect a long suffix. Each state holds the matching end from the next
+// position. Both value and whitespace can consume Unicode whitespace, so
+// keep both paths when they overlap. A valid tag ends at its first unquoted >.
+function indexOrdinaryTagEnds(src) {
+  const ends = new Int32Array(src.length);
+  let tail = 0;
+  let spacedTail = 0;
+  let closeTail = 0;
+  let assignment = 0;
+  let value = 0;
+  let unquoted = 0;
+  let single = 0;
+  let double = 0;
+  let attributeTail = 0;
+  let openName = 0;
+  let closeName = 0;
+  let openTag = 0;
+  let slashAndCloseName = 0;
+  let closeTagName = 0;
+  for (let i = src.length - 1; i >= 0; i--) {
+    const ch = src[i];
+    const space = /\s/.test(ch);
+    const gt = ch === '>' ? i + 1 : 0;
+    const end = gt || (ch === '/' && src[i + 1] === '>' ? i + 2 : 0);
+    const nextTail = space ? spacedTail : end;
+    const nextCloseTail = space ? closeTail : gt;
+    const nextAssignment = space ? assignment : ch === '=' ? value : 0;
+    const nextUnquoted = unquotedAttributeChar.test(ch) ? unquoted || tail : 0;
+    if (ch === '<') ends[i] = openTag || slashAndCloseName;
+    slashAndCloseName = ch === '/' ? closeTagName : 0;
+    const letter = asciiLetter(src.charCodeAt(i));
+    openTag = letter ? openName : 0;
+    closeTagName = letter ? closeName : 0;
+    if (!tagNameChar.test(ch)) {
+      openName = nextTail;
+      closeName = nextCloseTail;
+    }
+    spacedTail = nextTail || (attributeStart.test(ch) ? attributeTail : 0);
+    if (!attributeChar.test(ch)) attributeTail = nextAssignment || nextTail;
+    value = (space && value) || (ch === "'" ? single : ch === '"' ? double : nextUnquoted);
+    if (ch === "'") single = tail;
+    if (ch === '"') double = tail;
+    tail = nextTail;
+    closeTail = nextCloseTail;
+    assignment = nextAssignment;
+    unquoted = nextUnquoted;
+  }
+  return ends;
+}
+
+function escapedTagEnd(scan, tail, start) {
+  const { src, posMax } = tail;
+  const p = start + 1;
+  if (p + 2 >= posMax) return -1;
+  const ch = src.charCodeAt(p + 1);
+  if (asciiLetter(ch) || ch === 0x2f) {
+    // The first '>' bounds the regex when no quote can carry it past that
+    // boundary. Use the index for longer, quoted, or Unicode tag candidates.
+    shortTagTail.lastIndex = p + 1;
+    if (shortTagTail.test(src)) {
+      tail.pos = p;
+      const ok = htmlInline(tail, true);
+      const end = ok ? tail.pos : -1;
+      tail.pos = start;
+      return end;
+    }
+    scan.ordinaryTagEnds ??= indexOrdinaryTagEnds(src);
+    return scan.ordinaryTagEnds[p] || -1;
+  }
+
+  let from;
+  let pattern;
+  if (ch === 0x3f) {
+    from = p + 2;
+    pattern = instructionEnd;
+  } else if (ch !== 0x21) {
+    return -1;
+  } else if (src.startsWith('<!--', p)) {
+    if (src[p + 4] === '>') return p + 5;
+    if (src.startsWith('->', p + 4)) return p + 6;
+    from = p + 4;
+    pattern = commentEnd;
+  } else if (src.startsWith('<![CDATA[', p)) {
+    from = p + 9;
+    pattern = cdataEnd;
+  } else if (asciiLetter(src.charCodeAt(p + 2))) {
+    from = p + 3;
+    pattern = declarationEnd;
+  } else {
+    return -1;
+  }
+  const { positions, closes } = indexRawCloses(src, scan, pattern);
+  const end = closes[positions[from]]?.end;
+  return Number.isFinite(end) ? end : -1;
+}
+
 const probeText = /[^<`[!%\\]+/y;
 
 function coveringStep(probe, start) {
-  const { tail, steps, tagBefore } = probe;
+  const { scan, tail, steps, tagBefore } = probe;
   const cached = steps.get(start);
   if (cached) {
-    if (cached.isTag) tagBefore.set(cached.end, start);
+    if (cached.isTag) recordTag(tagBefore, cached.end, start);
+    if (cached.escapedEnd > 0) recordTag(tagBefore, cached.escapedEnd, start + 1);
     return cached;
   }
   // Only these inline rules can cover a raw close or a backtick. The other
   // rules in silent mode have no pending text and cannot reach across them.
   probeText.lastIndex = start;
   let isTag = false;
+  let escapedEnd = -1;
   let end;
   if (probeText.test(tail.src)) {
     end = Math.min(probeText.lastIndex, tail.posMax);
   } else {
     tail.pos = start;
+    if (tail.src[start] === '\\' && tail.src[start + 1] === '<') {
+      escapedEnd = escapedTagEnd(scan, tail, start);
+      if (escapedEnd > 0) recordTag(tagBefore, escapedEnd, start + 1);
+    }
     const rawOpener = tail.src.startsWith('<script>', start) || tail.src.startsWith('<style>', start);
-    if (rawOpener && htmlInline(tail, true)) tagBefore.set(tail.pos, start);
+    if (rawOpener && htmlInline(tail, true)) recordTag(tagBefore, tail.pos, start);
     else parser.inline.skipToken(tail);
     end = tail.pos;
     isTag = tail.src[start] === '<' && tail.src[end - 1] === '>' && tagBefore.get(end) === start;
   }
-  const token = { start, end, isTag };
+  const token = { start, end, isTag, escapedEnd };
   steps.set(start, token);
   return token;
 }
@@ -709,18 +831,19 @@ function rememberClose(answers, key, answer) {
 }
 
 function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
+  const startFrom = from;
   const { src } = state;
   const { positions, closes } = indexRawCloses(src, scan, pattern);
   let close = closes[positions[from]];
   if (close.end > limit) return close;
   const probe = probeFor(state, scan);
-  const answers = closeAnswers(probe, limit, pattern);
-  const shared = scan.probes.get(src.length)?.closeEnds.get(src.length)?.get(pattern);
+  const byEscapedEnd = closeAnswers(probe, limit, pattern);
+  const sharedByEscapedEnd = scan.probes.get(src.length)?.closeEnds.get(src.length)?.get(pattern);
 
   const visited = [];
   let mode = PLAIN;
   let depth = 0;
-  let tag = -1;
+  let escapedEnd = -1;
   let minDepth = 0;
   let maxDepth = Infinity;
   let through = 0;
@@ -729,8 +852,15 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
     // A closer beginning at a token boundary is visible. Otherwise walk with
     // the lexical mode so raw openers that reach this boundary share the suffix.
     if (from === close.at) break;
-    const afterTag = tag >= 0 && src[from] === '`';
+    if (from >= escapedEnd) escapedEnd = -1;
+    const tag = src[from] === '`' && src[from - 1] === '>' ? (probe.tagBefore.get(from) ?? -1) : -1;
+    const afterTag = tag >= startFrom;
     const key = (from * (COMMENT_PAIR + 1) + mode) * 2 + Number(afterTag);
+    // An opener inside an escaped attribute has a different suffix from a
+    // walk that already knows where that escaped tag ends.
+    let answers = byEscapedEnd.get(escapedEnd);
+    if (!answers) byEscapedEnd.set(escapedEnd, answers = new Map());
+    const shared = sharedByEscapedEnd?.get(escapedEnd);
     const local = matchCloseAnswer(answers.get(key), depth, Infinity);
     const answer = local ?? (shared !== answers && matchCloseAnswer(shared?.get(key), depth, limit));
     if (answer) {
@@ -739,6 +869,7 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
       break;
     }
     const token = coveringStep(probe, from);
+    if (token.escapedEnd > escapedEnd) escapedEnd = token.escapedEnd;
     through = Math.max(through, token.end);
     let braceDependent = false;
     if (token.end > close.at) {
@@ -773,10 +904,9 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
     if (inRawBody) {
       ({ pops, pushes, mode: nextMode } = rawStep(src, token, name, mode));
     }
-    visited.push(key, pops, pushes, braceDependent);
+    visited.push(answers, key, pops, pushes, braceDependent);
     depth = Math.max(0, depth - pops) + pushes;
     mode = nextMode;
-    tag = token.isTag ? from : -1;
     from = token.end;
     close = closes[positions[from]];
   }
@@ -785,7 +915,8 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
   // Unmatched '}'s pop earlier '{'s, and unmatched '{'s add to the stack.
   // A brace-dependent skip is valid only when that incoming stack is empty.
   let answer = { close, minDepth, maxDepth, through };
-  for (let i = visited.length; i > 0; i -= 4) {
+  for (let i = visited.length; i > 0; i -= 5) {
+    const answers = visited[i - 5];
     const key = visited[i - 4];
     const pops = visited[i - 3];
     const pushes = visited[i - 2];
@@ -817,7 +948,7 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!htmlInline(state, silent)) return false;
   const probe = probes.get(state);
   if (probe) {
-    probe.tagBefore.set(state.pos, pos);
+    recordTag(probe.tagBefore, state.pos, pos);
     return true;
   }
   const raw = RAW_TAG.exec(src.slice(pos, pos + 9));

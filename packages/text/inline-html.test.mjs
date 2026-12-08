@@ -289,6 +289,73 @@ test('a nested HTML tag before a raw close can have quoted angle brackets', () =
   }
 });
 
+test('an escaped nested HTML tag leaves code after a backtick-wrapped raw close intact', () => {
+  const script = 'scr' + 'ipt';
+  const style = 'st' + 'yle';
+  const children = [t('a'), code('keep'), t(' z')];
+  const paragraph = 'a' + openTag(script, ' type="text/plain"') + '\\' + openTag('span') +
+    '`' + closeTag(script) + '`keep` z';
+  const label = '[a' + openTag(style) + '\\' + openTag('span') + '`' + closeTag(style) + '`keep` z](/x)';
+  assert.deepEqual(content(paragraph), children);
+  assert.deepEqual(content(label), [{ type: 'link', href: '/x', children }]);
+
+  for (const nested of [
+    '\\' + openTag('span', ' title="> <a"'),
+    '\\' + openTag('span', " title='> <a'"),
+    '\\' + openTag('span', ' title=a\u00a0class=b'),
+    '\\' + closeTag('span'),
+    '\\' + htmlComment('> <a'),
+    '\\<!-->',
+    '\\<!--->',
+    '\\<?pi >?>',
+    '\\<![CDATA[> <a]]>',
+    '\\<!DOCTYPE html>',
+    '\\'.repeat(2) + openTag('span'),
+    '\\'.repeat(3) + openTag('span'),
+    '\\' + openTag('span', ' title="' + openTag(style) + '"'),
+    '\\' + openTag('span', ' title="\\' + openTag('b') + '"'),
+    '\\<!--\\<!--nested-->',
+  ]) {
+    const source = 'a' + openTag(style) + nested + '`' + closeTag(style) + '`keep` z';
+    assert.deepEqual(content(source), children, source);
+    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+  }
+});
+
+test('a raw opener inside an escaped tag gets its own close scan', () => {
+  const name = 'st' + 'yle';
+  const open = openTag(name);
+  const close = closeTag(name);
+  for (const body of ['\\' + openTag('span', ' title="' + open + '\nx"'), '\\' + htmlComment(open)]) {
+    const tail = body + '`' + close + '`keep` z';
+    const [outside] = parser.parseInline('[a' + open + '](/y) ' + tail, {});
+    assert.equal(outside.children[0].attrGet('href'), '/y');
+    assert.deepEqual(outside.children.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
+    assert.deepEqual(content('a' + open + tail), [t('a'), code('keep'), t(' z')]);
+  }
+});
+
+test('an escaped tag keeps a real raw closer in its attribute visible to Markdown', () => {
+  for (const name of ['scr' + 'ipt', 'st' + 'yle']) {
+    const escaped = '\\' + openTag('span', ' title="' + closeTag(name) + '"');
+    const source = 'a' + openTag(name) + escaped + 'z';
+    assert.deepEqual(content(source), [t('a">z')]);
+    assert.deepEqual(content('[' + source + '](/x)'), [linked('/x', 'a">z')]);
+  }
+});
+
+test('a label can end on either side of an escaped tag and raw closer', () => {
+  const name = 'st' + 'yle';
+  const close = closeTag(name);
+  const source = '[a' + openTag(name) + 'b](u) \\' + openTag('span') + '`' + close + '`keep` z';
+  const [line] = parser.parseInline(source, {});
+  assert.equal(line.children[0].attrGet('href'), 'u');
+  assert.deepEqual(line.children.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
+  assert.deepEqual(content(source + '](/x)'), [{
+    type: 'link', href: '/x', children: [t('a'), code('keep'), t(' z')],
+  }]);
+});
+
 test('an unterminated quote does not hide a CSS brace closing on the next line', () => {
   for (const newline of ['\n', '\r']) {
     const source = "[a<style>{{'`hidden" + newline + "}}</style>`keep`](/x)";
@@ -564,6 +631,28 @@ test('repeated raw openers reuse the lexical walk and closer search', () => {
       } else {
         assert.match(first.value, /^a/);
       }
+    }
+  }
+});
+
+test('escaped tags and repeated raw openers scale with the source length', () => {
+  const name = 'st' + 'yle';
+  const open = openTag(name);
+  const close = '`' + closeTag(name) + '`keep` z';
+  for (const [piece, end] of [
+    ['\\' + openTag('span'), ''],
+    ['\\<!--', '-->'],
+    ['\\<!--', '\\' + openTag('span')],
+    ['\\' + openTag('span', ' title="a"'), ''],
+    ['\\<a ', '\\' + openTag('span')],
+    ['\\<span title="', '" ' + '\\' + openTag('span')],
+    [open + '\\<!--', '-->'],
+  ]) {
+    for (const repetitions of [1000, 2000, 4000, 8000]) {
+      const source = 'a' + open + piece.repeat(repetitions) + end + close;
+      const { blocks, notices } = underBudget(repetitions / 24, () => readMarkdown(source));
+      assert.deepEqual(notices, [], piece);
+      assert.deepEqual(blocks[0].content, [t('a'), code('keep'), t(' z')], piece);
     }
   }
 });
