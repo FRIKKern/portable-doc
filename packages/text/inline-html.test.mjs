@@ -274,6 +274,28 @@ test('markup tokens after raw text can contain backticks without consuming visib
   }
 });
 
+test('a nested HTML tag before a raw close can have quoted angle brackets', () => {
+  for (const nested of [
+    openTag('span', ' title="<"'),
+    openTag('span', ' title="> <a"'),
+    openTag('span', " title='> <a'"),
+    htmlComment('<'),
+    openTag('span', ` title="${'<a '.repeat(8000)}"`),
+  ]) {
+    const source = '[a<style>' + nested + '`</style>`k`](/x)';
+    assert.deepEqual(underBudget(100, () => content(source)), [
+      { type: 'link', href: '/x', children: [t('a'), code('k')] },
+    ], nested.slice(0, 64));
+  }
+});
+
+test('an unterminated quote does not hide a CSS brace closing on the next line', () => {
+  for (const newline of ['\n', '\r']) {
+    const source = "[a<style>{{'`hidden" + newline + "}}</style>`keep`](/x)";
+    assert.deepEqual(content(source), [{ type: 'link', href: '/x', children: [t('a'), code('keep')] }]);
+  }
+});
+
 test('a raw opener inside code, a comment, or a quoted attribute leaves the visible suffix intact', () => {
   const script = openTag('script');
   for (const [suffix, value] of [
@@ -308,6 +330,26 @@ test('NBSP recovery stops before the next visible non-self-closing opener of the
       const recover = raw + hidden + ' `hidden` ' + closeTag(name) + '`keep` z';
       assert.deepEqual(content(recover), [t('a'), code('keep'), t(' z')], recover);
     }
+  }
+});
+
+test('NBSP recovery skips owned ASCII closes without passing another raw opener', () => {
+  for (const tag of ['script', 'style']) {
+    const open = openTag(tag);
+    const close = closeTag(tag);
+    const before = `a${open}${closeTag(tag, '\u00a0')}`;
+    const after = `${open}${close}z`;
+    for (const [inner, node] of [
+      [`[b${close}](/b)`, linked('/b', 'b')],
+      [`*b${close}*`, { type: 'em', children: [t('b')] }],
+    ]) {
+      assert.deepEqual(content(before + inner + after), [t('a'), node, t('z')]);
+      assert.deepEqual(content(before + inner + ' hidden ' + close + after), [t('az')]);
+    }
+    assert.deepEqual(content(before + 'hidden' + close + after), [t('az')]);
+    assert.deepEqual(content(`a*${open}*hidden${close}z`), [t('a*z')]);
+    assert.deepEqual(content(`a*b${open}hidden${close}c*z`), [t('a'), { type: 'em', children: [t('bc')] }, t('z')]);
+    assert.deepEqual(content(`a[b${open}hidden${close}c](/b)z`), [t('a'), linked('/b', 'bc'), t('z')]);
   }
 });
 
@@ -498,6 +540,31 @@ test('unclosed raw label lookahead scales across repeated opening brackets', () 
     assert.equal(line.children[0].content, 'prefix [a');
     assert.equal(line.children.filter((token) => token.type === 'html_inline').length, repetitions);
     assert.equal(line.children.some((token) => token.type === 'link_open'), false);
+  }
+});
+
+test('repeated raw openers reuse the lexical walk and closer search', () => {
+  for (const [tag, syntax, suffix = '', many = false] of [
+    ['script', '\\!'], ['style', '\\!'], ['script', '"'], ['style', '"'],
+    ['script', '/*'], ['style', '/*'], ['script', '//'], ['style', '//'],
+    ['style', '{'], ['style', '{', '}'], ['style', '{}'],
+    ['script', '', '', true], ['style', '', '', true], ['style', '{', '}', true],
+  ]) {
+    const n = 8000;
+    const closer = '`' + closeTag(tag) + '`';
+    const source = 'a' + (openTag(tag) + syntax).repeat(n) + suffix + (' ' + closer).repeat(many ? n : 1);
+    for (const labeled of [false, true]) {
+      const markdown = labeled ? `[${source}](/x)` : source;
+      const { blocks, notices } = underBudget(300, () => readMarkdown(markdown));
+      assert.deepEqual(notices, [], `${tag} ${syntax} ${labeled}`);
+      const [first] = blocks[0].content;
+      if (labeled) {
+        assert.equal(first.href, '/x');
+        assert.match(first.children[0].value, /^a/);
+      } else {
+        assert.match(first.value, /^a/);
+      }
+    }
   }
 });
 
