@@ -327,11 +327,16 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
       anchorAt = outer
     }
   }
+  // The host can make a wikilink label an anchor too.
+  const outerAnchorAt = anchorAt === -1 && !insideLink && wikilinkRenderer
+    ? marks.findIndex((m) => markName(m) === 'wikilink')
+    : anchorAt
   let acc = escaped
   let bare = true // acc is still un-wrapped text (code is leaf-only, per apply_mark)
   for (let i = marks.length - 1; i >= 0; i--) {
     const m = marks[i]
     const name = markName(m)
+    const inOuterAnchor = insideLink || (outerAnchorAt >= 0 && outerAnchorAt < i)
     switch (name) {
       case 'bold':
       case 'strong':
@@ -376,7 +381,7 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         const alias = markAttr(m, 'alias')
         const label = alias !== '' ? escapeHtml(alias) : acc
         const html = `<span data-wikilink="${target}" class="bp-wikilink bp-wikilink--unresolved">${label}</span>`
-        acc = insideLink || (anchorAt >= 0 && anchorAt < i)
+        acc = inOuterAnchor
           ? html
           : renderWikilink(isMap(m) ? m : { type: 'wikilink' }, html)
         bare = false
@@ -390,8 +395,7 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         break
       }
       case 'tag': {
-        // An outer link mark's <a> (anchorAt < i) wraps the tag, so it is a span.
-        acc = tagHtml(markAttr(m, 'name'), insideLink || (anchorAt >= 0 && anchorAt < i))
+        acc = tagHtml(markAttr(m, 'name'), inOuterAnchor)
         bare = false
         break
       }
@@ -615,7 +619,7 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
     case 'wikilink': {
       const target = escapeHtml(str(node.target))
       const alias = str(node.alias)
-      const kids = renderInlineChildren(node.children, depth + 1, insideLink)
+      const kids = renderInlineChildren(node.children, depth + 1, insideLink || wikilinkRenderer !== undefined)
       const label =
         alias !== '' ? escapeHtml(alias) : kids !== '' ? kids : escapeHtml(str(node.target))
       const html = `<span data-wikilink="${target}" class="bp-wikilink bp-wikilink--unresolved">${label}</span>`

@@ -20,6 +20,31 @@ it('uses the width of the span origin row in a ragged table', () => {
   expect(html).not.toContain('<span>d</span>')
 })
 
+it.each([['ragged', ['a']], ['rectangular', ['a', 'x', 'y', 'z']]])(
+  'keeps cells outside the first span when %s table spans share an origin',
+  (_, firstRow) => {
+    const html = renderPortableDocument([{
+      type: 'table',
+      rows: [firstRow, ['b', 'c', 'd', 'e']],
+      spans: [{ row: 1, col: 1, colspan: 2 }, { row: 1, col: 1, colspan: 3 }],
+    }])
+    expect(html).toContain('<td class="bp-table__td" colspan="2"><span>c</span></td><td class="bp-table__td"><span>e</span></td>')
+    expect(html).not.toContain('<span>d</span>')
+  },
+)
+
+it.each([[1, 2], [2, 1]])('keeps the first of two overlapping table spans (%i, %i)', (first, second) => {
+  const html = renderPortableDocument([{
+    type: 'table',
+    rows: [['a'], ['b', 'c', 'd', 'e']],
+    spans: [{ row: 1, col: first, colspan: 2 }, { row: 1, col: second, colspan: 2 }],
+  }])
+  const [merged, visible] = first === 1 ? ['c', 'e'] : ['d', 'c']
+  expect(html).toContain(`<td class="bp-table__td" colspan="2"><span>${merged}</span></td>`)
+  expect(html).toContain(`<td class="bp-table__td"><span>${visible}</span></td>`)
+  expect(html.match(/colspan=/g)).toHaveLength(1)
+})
+
 it('clips a sheet merge to the available rows and columns', () => {
   const html = renderPortableDocument([{
     type: 'sheet',

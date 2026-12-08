@@ -92,4 +92,23 @@ describe('a link never nests inside a link', () => {
     expect(anchors(html)).toBe(4)
     expect(html.match(/class="bp-wikilink bp-wikilink--unresolved">Read<\/span>/g)).toHaveLength(3)
   })
+
+  const tag = { type: 'tag', name: 'tea & cake' }
+  const wiki = { type: 'wikilink', target: 'Page' }
+  it.each([
+    ['children', { ...wiki, children: [tag, { type: 'link', href: '/inner', children: ['Read'] }] }],
+    ['marks', { type: 'text', value: 'Page', marks: [wiki, tag] }],
+  ] as const)('gives a host wikilink anchor a label without inner anchors (%s)', (_, node) => {
+    const html = renderPortableDocument(para([node]), {
+      wikilink: (_node, label) => `<a href="/wiki">${label}</a>`,
+    })
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('<a href="/wiki">')
+    expect(html).toContain('<span data-tag="tea &amp; cake" class="bp-tag">#tea &amp; cake</span>')
+  })
+
+  it('keeps tags clickable in the default wikilink label', () => {
+    const html = renderPortableDocument(para([{ ...wiki, children: [tag] }]))
+    expect(html).toContain('<a href="/tags/tea%20%26%20cake" data-tag="tea &amp; cake" class="bp-tag">#tea &amp; cake</a>')
+  })
 })
