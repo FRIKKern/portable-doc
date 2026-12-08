@@ -69,6 +69,22 @@ test('inline HTML distinguishes raw-text tags and breaks from similarly named ta
   assert.deepEqual(content('before<br title="a>b">after'), [t('before\nafter')]);
 });
 
+test('backticks in inline scripts and styles leave the following code span intact', () => {
+  for (const raw of ['<script title="a>b">/* ` */</script>', '<script>/* ` */</script>', '<style>/* ` */</style>', '<STYLE>/* ` */</STYLE >']) {
+    const source = `before ${raw} after \`code\` tail`;
+    const expected = [t('before  after '), { type: 'code', value: 'code' }, t(' tail')];
+    assert.deepEqual(content(source), expected, source);
+    assert.deepEqual(content(`[${source}](/docs)`), [{ type: 'link', href: '/docs', children: expected }], source);
+    assert.deepEqual(content(`[before ${raw} after](/docs) \`code\` tail`), [
+      { type: 'link', href: '/docs', children: [t('before  after')] }, t(' '), { type: 'code', value: 'code' }, t(' tail'),
+    ], source);
+  }
+  assert.deepEqual(content('before `<script>literal</script>` tail'), [t('before '), { type: 'code', value: '<script>literal</script>' }, t(' tail')]);
+  assert.deepEqual(content('[before <script>hidden](/docs) `literal </script>` tail'), [
+    { type: 'link', href: '/docs', children: [t('before ')] }, t(' '), { type: 'code', value: 'literal </script>' }, t(' tail'),
+  ]);
+});
+
 test('HTML blocks keep Unicode before raw-text tags and skip through the matching close tag', () => {
   assert.deepEqual(content('<div>İ<script>hidden</script>end</div>'), [t('İend')]);
   assert.deepEqual(content('<div>left<script>hidden</script-data>still hidden</script>right</div>'), [t('leftright')]);

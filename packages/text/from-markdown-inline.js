@@ -243,6 +243,59 @@ export const BLOCK_TAGS = [
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
 const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 
+// Keep Markdown's link and mark boundaries. When a raw-text tag opens, find the close so a
+// code span starting in its body cannot consume that close along with visible text.
+const rawBackticks = new WeakMap();
+const lookaheadBackticks = new WeakMap();
+const inlineRules = parser.inline.ruler.__rules__;
+const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
+const backticks = inlineRules.find((rule) => rule.name === 'backticks').fn;
+parser.inline.ruler.at('html_inline', (state, silent) => {
+  const { src, pos, posMax } = state;
+  if (!htmlInline(state, silent)) return false;
+  const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
+  if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
+
+  const name = raw[2].toLowerCase();
+  // Link-label lookahead can reach past the end of the label before its bounds are known.
+  const cache = silent ? lookaheadBackticks : rawBackticks;
+  if (!cache.has(state)) cache.set(state, { scanned: new Map(), ends: new Map() });
+  const { scanned, ends } = cache.get(state);
+  const start = state.pos;
+  const previous = scanned.get(name);
+  // Nested openings of the same tag and repeated link-label scans share a closing boundary.
+  if (previous?.limit === posMax && start >= previous.start && start <= previous.end) return true;
+
+  const scope = src.slice(0, posMax);
+  const parts = new RegExp('`+|</' + name + '\\s*>', 'gi');
+  parts.lastIndex = start;
+  const runs = [];
+  let part;
+  while ((part = parts.exec(scope)) && part[0][0] === '`') runs.push([part.index, parts.lastIndex]);
+  scanned.set(name, { start, end: part?.index ?? posMax, limit: posMax });
+  if (part) {
+    for (const [from, to] of runs) {
+      for (let i = from; i < to; i++) ends.set(i, Math.min(ends.get(i) ?? Infinity, part.index));
+    }
+  }
+  return true;
+});
+
+parser.inline.ruler.at('backticks', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x60) return false;
+  const readClose = rawBackticks.get(state)?.ends.get(state.pos) ?? Infinity;
+  const aheadClose = silent ? lookaheadBackticks.get(state)?.ends.get(state.pos) ?? Infinity : Infinity;
+  const close = Math.min(readClose, aheadClose);
+  const max = state.posMax;
+  if (close >= max) return backticks(state, silent);
+  state.posMax = close;
+  try {
+    return backticks(state, silent);
+  } finally {
+    state.posMax = max;
+  }
+});
+
 /**
  * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
  * browser does. A quote left open falls back to the first '>' after it. -1 if there is none. Linear:
