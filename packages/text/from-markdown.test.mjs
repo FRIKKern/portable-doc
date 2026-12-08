@@ -53,6 +53,39 @@ test('fromMarkdown reads headings, inline marks, links, task lists, tables and m
   valid(blocks);
 });
 
+test('only a task marker written at the start of a list item opens a task', () => {
+  for (const [markdown, words] of [
+    [String.raw`- \[x\] literal`, '[x] literal'],
+    ['- &#91; &#93; literal', '[ ] literal'],
+    ['- > [X] quoted', '[X] quoted'],
+  ]) {
+    const blocks = [{ type: 'list', ordered: false, items: [[t(words)]] }];
+    assert.deepEqual(fromMarkdown(markdown), blocks, markdown);
+    assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks, markdown);
+  }
+  assert.deepEqual(fromMarkdown('- [x] **done**'), [
+    { type: 'list', ordered: false, task: true, items: [{ content: [{ type: 'strong', children: [t('done')] }], checked: true }] },
+  ]);
+});
+
+test('only an unescaped callout marker at the start of the quote opens a callout', () => {
+  const blocks = [{ type: 'blockquote', content: [t('[!note] literal')] }];
+  for (const markdown of [String.raw`> \[!note\] literal`, '> &#91;!note] literal', '> > [!note] literal']) {
+    assert.deepEqual(fromMarkdown(markdown), blocks, markdown);
+  }
+  assert.deepEqual(fromMarkdown(toMarkdown(blocks)), blocks);
+  assert.deepEqual(fromMarkdown(String.raw`> [!note]\+ text`), [
+    { type: 'callout', tone: 'info', content: [t('+ text')] },
+  ]);
+});
+
+test('an escaped fold sign stays in the callout body before a bold line', () => {
+  const markdown = String.raw`> [!note]\+` + '\n> **Bold**';
+  assert.deepEqual(fromMarkdown(markdown), [
+    { type: 'callout', tone: 'info', content: [t('+ '), { type: 'strong', children: [t('Bold')] }] },
+  ]);
+});
+
 test('a heading keeps its marks and links as inline content, the way a paragraph does, and no block import builds itself uses an old name', () => {
   const md = '# Hello **world** and [a link](https://example.com)';
   const content = [t('Hello '), { type: 'strong', children: [t('world')] }, t(' and '), { type: 'link', href: 'https://example.com', children: [t('a link')] }];
