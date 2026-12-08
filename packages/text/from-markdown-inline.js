@@ -243,73 +243,226 @@ export const BLOCK_TAGS = [
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
 const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 
-// Keep Markdown's link and mark boundaries. A code span starting in a raw-text tag's body
-// cannot consume the tag's close or the end of a link label along with visible text.
-const rawBackticks = new WeakMap();
-const lookaheadBackticks = new WeakMap();
 const inlineRules = parser.inline.ruler.__rules__;
 const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
 const backticks = inlineRules.find((rule) => rule.name === 'backticks').fn;
+const markdownLink = inlineRules.find((rule) => rule.name === 'link').fn;
+const rawCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+const rawScans = new WeakMap();
+const labelRetries = new WeakSet();
+const rawBackticks = new WeakMap();
+
+// Try links and images with closed raw elements skipped first. An apparent close can also
+// be literal Markdown code after a link whose label contains an unclosed raw tag.
+for (const name of ['link', 'image']) {
+  const rule = inlineRules.find((item) => item.name === name).fn;
+  const marker = name === 'link' ? '[' : '!';
+  parser.inline.ruler.at(name, (state, silent) => {
+    const { pos, cache, skipHtmlSpecial } = state;
+    if (state.src[pos] !== marker) return false;
+    if (rule(state, silent)) return true;
+    const recoverAt = rawScans.get(state)?.recoverAt;
+    if (!(recoverAt > pos && recoverAt < state.posMax) || labelRetries.has(state)) return false;
+
+    state.pos = pos;
+    state.cache = {};
+    state.skipHtmlSpecial = skipHtmlSpecial;
+    labelRetries.add(state);
+    try {
+      return rule(state, silent);
+    } finally {
+      labelRetries.delete(state);
+      state.cache = cache;
+      state.skipHtmlSpecial = skipHtmlSpecial;
+    }
+  });
+}
+
+// Reuse each closing-tag search across lookahead and tokenization, including when the
+// remainder of the source has no matching close.
+function rawCloseAfter(state, scan, name) {
+  const from = state.pos;
+  const cached = scan[name];
+  if (cached && from >= cached.from && from <= cached.at) return cached;
+  const close = rawCloses[name];
+  close.lastIndex = from;
+  const match = close.exec(state.src);
+  return (scan[name] = { from, at: match?.index ?? Infinity, end: match ? close.lastIndex : Infinity });
+}
+
+// An unclosed raw tag can run up to the label's boundary. Brackets in escaped text,
+// nested brackets, HTML comments and tag attributes do not end the label.
+function unclosedRawLabelEnd(state, end) {
+  const { src, pos, skipHtmlSpecial } = state;
+  const parts = /\\[\\[\]]|\[|\]|</g;
+  parts.lastIndex = pos;
+  let depth = 0;
+  let part;
+  try {
+    while ((part = parts.exec(src)) && part.index < end) {
+      if (part[0] === '[') depth++;
+      else if (part[0] === ']') {
+        if (depth === 0) return part.index;
+        depth--;
+      } else if (part[0] === '<') {
+        state.pos = part.index;
+        if (htmlInline(state, true)) parts.lastIndex = state.pos;
+      }
+    }
+    return end;
+  } finally {
+    state.pos = pos;
+    state.skipHtmlSpecial = skipHtmlSpecial;
+  }
+}
+
+function closeIsTrailingCode(state, bracket, close) {
+  const { src, posMax } = state;
+  if (src[bracket + 1] !== '(' && src[bracket + 1] !== '[') return false;
+  // The native link rule can read the destination or reference after a dummy label.
+  const tail = new parser.inline.State(`[x${src.slice(bracket, posMax)}`, parser, state.env, []);
+  tail.level = state.level;
+  if (!markdownLink(tail, true)) return false;
+  while (/[ \t\n]/.test(tail.src[tail.pos] ?? '')) tail.pos++;
+  const offset = bracket - 2;
+  return tail.pos + offset < close.at && backticks(tail, true) && tail.pos + offset >= close.end;
+}
+
+// Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
+// their HTML boundaries so the delimiter pass can respect enclosing links and marks.
 parser.inline.ruler.at('html_inline', (state, silent) => {
   const { src, pos, posMax } = state;
   if (!htmlInline(state, silent)) return false;
   const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
   if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
 
-  const name = raw[2].toLowerCase();
-  // Link-label lookahead can reach past the end of the label before its bounds are known.
-  const cache = silent ? lookaheadBackticks : rawBackticks;
-  if (!cache.has(state)) cache.set(state, { spans: new Map(), ends: new Map() });
-  const { spans, ends } = cache.get(state);
-  const start = state.pos;
-  // A raw-text tag inside either kind of raw text shares the outer tag's boundary.
-  // Tokenizing a bounded link label must also preserve the scan for the surrounding text.
-  const contains = (span) => span && pos >= span.start && pos < span.end;
-  if (contains(spans.get(posMax)) || (silent && contains(rawBackticks.get(state)?.spans.get(posMax)))) return true;
-
-  const scope = src.slice(0, posMax);
-  // Only lookahead has to find a label end. Escaped and nested brackets stay within the label.
-  const brackets = silent ? String.raw`|\\[\\[\]]|\[|\]` : '';
-  const parts = new RegExp('`+|</' + name + '\\s*>' + brackets, 'gi');
-  parts.lastIndex = start;
-  const runs = [];
-  let nested = 0;
-  let part;
-  while ((part = parts.exec(scope))) {
-    const first = part[0][0];
-    if (first === '<') break;
-    if (first === '`') runs.push([part.index, parts.lastIndex]);
-    if (first === '[') nested++;
-    if (first === ']') {
-      const next = scope[parts.lastIndex];
-      // A close tag beyond a possible link destination belongs to the outer inline run.
-      if (nested === 0 && (next === '(' || next === '[')) break;
-      nested = Math.max(0, nested - 1);
+  if (!rawScans.has(state)) rawScans.set(state, { lastTick: src.lastIndexOf('`') });
+  const scan = rawScans.get(state);
+  const close = rawCloseAfter(state, scan, raw[2].toLowerCase());
+  if (!silent) {
+    if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
+    const scopes = rawBackticks.get(state);
+    const previous = scopes.get(posMax);
+    if (!previous || pos < previous.start || pos >= previous.end) {
+      scopes.set(posMax, { start: state.pos, end: Math.min(close.at, posMax) });
     }
+    return true;
   }
-  const end = part?.index ?? posMax;
-  spans.set(posMax, { start, end });
-  for (const [from, to] of runs) {
-    // Without a close, lookahead must leave these ticks literal so it can find the label end.
-    const close = silent && !part ? to : end;
-    for (let i = from; i < to; i++) ends.set(i, Math.min(ends.get(i) ?? Infinity, close));
+  const parent = rawBackticks.get(state)?.get(posMax);
+  const limit = parent && pos >= parent.start && pos < parent.end ? parent.end : posMax;
+  if (close.end > limit) {
+    state.pos = unclosedRawLabelEnd(state, limit);
+    return true;
   }
+  const start = state.pos;
+  // A raw tag can be the entire label, or the only token in a Markdown mark.
+  const emptyLabel = src[pos - 1] === '[' && src[start] === ']';
+  const atMark = src[pos - 1] === src[start] && /[*_~]/.test(src[start]);
+  if (labelRetries.has(state)) {
+    const bracket = unclosedRawLabelEnd(state, close.at);
+    if (bracket < close.at && (emptyLabel || atMark || closeIsTrailingCode(state, bracket, close))) {
+      state.pos = bracket;
+      return true;
+    }
+  } else if (emptyLabel || atMark || scan.lastTick >= close.end) {
+    scan.recoverAt = Math.max(scan.recoverAt ?? 0, pos);
+  }
+  state.pos = close.end;
   return true;
 });
 
 parser.inline.ruler.at('backticks', (state, silent) => {
   if (state.src.charCodeAt(state.pos) !== 0x60) return false;
-  const readClose = rawBackticks.get(state)?.ends.get(state.pos) ?? Infinity;
-  const aheadClose = silent ? lookaheadBackticks.get(state)?.ends.get(state.pos) ?? Infinity : Infinity;
-  const close = Math.min(readClose, aheadClose);
   const max = state.posMax;
-  if (close >= max) return backticks(state, silent);
-  state.posMax = close;
+  const span = rawBackticks.get(state)?.get(max);
+  if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return backticks(state, silent);
+  state.posMax = span.end;
   try {
     return backticks(state, silent);
   } finally {
     state.posMax = max;
   }
+});
+
+// Find the Markdown containers as they stood before hiding raw text. A tag opened
+// within a link or mark can end with that container. A closing tag inside a wholly
+// hidden container yields to a later close outside it.
+const balancePairs = parser.inline.ruler2.__rules__.find((rule) => rule.name === 'balance_pairs').fn;
+function delimiterScopes(state) {
+  const copy = (delimiters) => delimiters.map((d) => ({ ...d }));
+  const delimiters = copy(state.delimiters);
+  const tokens_meta = state.tokens_meta.map((meta) => meta?.delimiters ? { delimiters: copy(meta.delimiters) } : null);
+  balancePairs({ delimiters, tokens_meta });
+  const markEnds = new Map();
+  for (const list of [delimiters, ...tokens_meta.filter(Boolean).map((meta) => meta.delimiters)]) {
+    for (const d of list) if (d.end >= 0) markEnds.set(d.token, list[d.end].token);
+  }
+  const linkEnds = new Map();
+  const links = [];
+  state.tokens.forEach((token, i) => {
+    if (token.type === 'link_open') links.push(i);
+    if (token.type === 'link_close') linkEnds.set(links.pop(), i);
+  });
+  return { markEnds, linkEnds };
+}
+
+parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
+  if (!rawBackticks.has(state)) return;
+  const { tokens } = state;
+  const tags = tokens.map((tok) => tok.type === 'html_inline' ? RAW_TAG.exec(tok.content) : null);
+  const closes = { script: tokens.length, style: tokens.length };
+  const nextClose = new Map();
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const tag = tags[i];
+    if (!tag) continue;
+    const name = tag[2].toLowerCase();
+    nextClose.set(i, closes[name]);
+    if (tag[1]) closes[name] = i;
+  }
+
+  const { markEnds, linkEnds } = delimiterScopes(state);
+  const marks = [];
+  const links = [];
+  const scopes = [];
+  for (let i = 0; i < tokens.length; i++) {
+    while (marks.at(-1)?.end <= i) marks.pop();
+    while (links.at(-1)?.end <= i) links.pop();
+    scopes.push({ mark: marks.at(-1), link: links.at(-1) });
+    if (markEnds.has(i)) marks.push({ start: i, end: markEnds.get(i) });
+    if (linkEnds.has(i)) links.push({ start: i, end: linkEnds.get(i) });
+  }
+
+  const hidden = new Uint8Array(tokens.length);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
+    const { mark, link } = scopes[i];
+    const limit = link?.end ?? tokens.length;
+    const first = nextClose.get(i);
+    let end = Math.min(first, limit);
+    // A mark can bound an unclosed tag. A mark whose sole token is the opening
+    // tag also bounds it, even if a close tag appears outside that mark.
+    const tagOnlyMark = mark?.start === i - 1 && mark.end === i + 1;
+    if (mark && (end === limit || tagOnlyMark)) end = Math.min(end, mark.end);
+    while (end < limit && end >= first) {
+      const owner = scopes[end];
+      if (!(owner.mark?.start > i || owner.link?.start > i)) break;
+      const next = nextClose.get(end);
+      if (next >= limit) {
+        end = first;
+        break;
+      }
+      end = next;
+    }
+    for (let close = first; close < end; close = nextClose.get(close)) tokens[close].content = '';
+    hidden.fill(1, i + 1, end);
+    i = end - 1;
+  }
+
+  const mask = (delimiters) => {
+    for (const d of delimiters) if (hidden[d.token]) d.open = d.close = false;
+  };
+  mask(state.delimiters);
+  for (const meta of state.tokens_meta) if (meta?.delimiters) mask(meta.delimiters);
 });
 
 /**

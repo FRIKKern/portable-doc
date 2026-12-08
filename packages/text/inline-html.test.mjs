@@ -85,6 +85,41 @@ test('backticks in inline scripts and styles leave the following code span intac
   ]);
 });
 
+test('raw text, HTML comments and tag attributes cannot close link or image labels', () => {
+  for (const hidden of [
+    '<script>const s = `x](/inner)y`;</script>',
+    '<script>const s = `x](/inner) `;</script>',
+    '<style>p::after { content: `x](/inner)y`; }</style>',
+    '<script>x](/inner)y</script>',
+    '<!-- x](/inner)y -->',
+    '<span title="x>y](/inner)z"></span>',
+  ]) {
+    const label = `a${hidden} b`;
+    const link = { type: 'link', href: '/outer', children: [t('a b')] };
+    assert.deepEqual(content(`[${label}](/outer)`), [link], label);
+    assert.deepEqual(content(`see ![${label}](/outer)`), [t('see '), link], label);
+    assert.deepEqual(content(`[${label}](/outer) \`code\``), [link, t(' '), { type: 'code', value: 'code' }], label);
+  }
+  assert.deepEqual(content('[<script>](/inner)</script>b](/outer)'), [
+    { type: 'link', href: '/outer', children: [t('b')] },
+  ]);
+});
+
+test('formatting delimiters in raw text cannot pair with visible delimiters', () => {
+  for (const tag of ['script', 'style']) {
+    for (const mark of ['*', '**', '_', '~~']) {
+      const after = `a <${tag}>${mark}x</${tag}> y${mark}`;
+      const before = `a ${mark}y <${tag}>x${mark}</${tag}> z`;
+      assert.deepEqual(content(after), [t(`a  y${mark}`)], after);
+      assert.deepEqual(content(before), [t(`a ${mark}y  z`)], before);
+    }
+    const around = `a **x<${tag}>**hidden**</${tag}>y** z`;
+    assert.deepEqual(content(around), [t('a '), { type: 'strong', children: [t('xy')] }, t(' z')], around);
+    const adjacent = `a **x<${tag}>**</${tag}>y** z`;
+    assert.deepEqual(content(adjacent), [t('a '), { type: 'strong', children: [t('xy')] }, t(' z')], adjacent);
+  }
+});
+
 test('an unclosed script or style in a link label leaves the link and trailing code intact', () => {
   const link = { type: 'link', href: '/x', children: [t('a')] };
   for (const tag of ['script', 'style']) {
@@ -104,6 +139,9 @@ test('an unclosed script or style in a link label leaves the link and trailing c
   ]);
   assert.deepEqual(content('[a<script>`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
   assert.deepEqual(content('[a<script>`]`</script>](/x)\n\n[ref]: /x'), [link]);
+  assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [
+    link, t(' '), { type: 'code', value: 'b</script>' }, t(' ]'),
+  ]);
 });
 
 test('an inner raw-text tag leaves code after the outer closing tag intact', () => {
