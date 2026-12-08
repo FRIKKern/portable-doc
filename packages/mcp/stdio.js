@@ -10,6 +10,9 @@ const TAIL_ID = new RegExp(String.raw`[,{]\s*"id"\s*:\s*${ID}\s*\}\s*$`, 'd');
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const empty = Buffer.alloc(0);
 const requestId = (value) => (typeof value?.id === 'string' || Number.isSafeInteger(value?.id) ? value.id : null);
+const replyTooLarge = (id) => JSON.stringify({
+  jsonrpc: '2.0', id, error: { code: ErrorCode.InternalError, message: `reply exceeds ${MAX_REPLY_BYTES} bytes` },
+}) + '\n';
 
 function edgeId(bytes, pattern) {
   const match = pattern.exec(bytes.toString('latin1'));
@@ -59,9 +62,8 @@ export class BoundedStdioTransport {
   async send(message) {
     let line = JSON.stringify(message) + '\n';
     if (Buffer.byteLength(line) > MAX_REPLY_BYTES) {
-      const error = { code: ErrorCode.InternalError, message: `reply exceeds ${MAX_REPLY_BYTES} bytes` };
-      line = JSON.stringify({ jsonrpc: '2.0', id: requestId(message), error }) + '\n';
-      if (Buffer.byteLength(line) > MAX_REPLY_BYTES) line = JSON.stringify({ jsonrpc: '2.0', id: null, error }) + '\n';
+      line = replyTooLarge(requestId(message));
+      if (Buffer.byteLength(line) > MAX_REPLY_BYTES) line = replyTooLarge(null);
     }
     this.#stdout.write(line);
   }
@@ -138,8 +140,13 @@ export class BoundedStdioTransport {
     } catch {
       return this.#refuse(null, ErrorCode.ParseError, 'message is not JSON');
     }
+    const id = requestId(value);
+    // Only accept an id if even the reply-cap error can echo it in full.
+    if (typeof id === 'string' && Buffer.byteLength(replyTooLarge(id)) > MAX_REPLY_BYTES) {
+      return this.#refuse(null, ErrorCode.InvalidRequest, 'id is too large to echo in an error reply');
+    }
     const parsed = JSONRPCMessageSchema.safeParse(value);
-    if (!parsed.success) return this.#refuse(requestId(value), ErrorCode.InvalidRequest, 'message is not JSON-RPC 2.0');
+    if (!parsed.success) return this.#refuse(id, ErrorCode.InvalidRequest, 'message is not JSON-RPC 2.0');
     this.onmessage?.(parsed.data);
   }
 

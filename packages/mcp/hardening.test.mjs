@@ -60,6 +60,19 @@ test('invalid option values report the argument and a stable code', async () => 
   await invalid('feed', { docs, base_url: 'https://example.com', limit: Number.MAX_SAFE_INTEGER + 1 }, /limit must be a whole number/);
 });
 
+const feedArgs = { docs, base_url: 'https://example.com' };
+for (const [name, args, option, message] of [
+  ['feed', feedArgs, 'format', /format is atom or json/],
+  ['feed', feedArgs, 'ext', /ext is an extension/],
+  ['index', { docs }, 'ext', /ext is an extension/],
+  ['new', {}, 'template', /template must be a string/],
+  ['suggest', { docs }, 'what', /what must be tags, summary or both/],
+]) {
+  test(`${name} rejects explicit null for ${option}`, async () => {
+    await invalid(name, { ...args, [option]: null }, message);
+  });
+}
+
 test('the argument depth guard covers notebook objects and preserves validator diagnostics', async () => {
   let deep = {};
   for (let i = 0; i <= MAX_VALUE_DEPTH; i++) deep = { sample: deep };

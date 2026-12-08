@@ -62,12 +62,12 @@ export async function handler(args, size) {
   if (!Array.isArray(args.docs) || args.docs.length < 1 || args.docs.length > MAX_FEED_DOCS) throw bad(`docs must hold 1 to ${MAX_FEED_DOCS} { name, doc } entries`);
   const root = typeof args.base_url === 'string' ? feedRoot(args.base_url) : null;
   if (!root) throw bad(`base_url must be an http or https address, not ${quoted(args.base_url)}`);
-  const format = args.format ?? 'atom';
+  const { format = 'atom' } = args;
   if (!['atom', 'json'].includes(format)) throw bad(`format is atom or json, not ${quoted(format)}`);
   if (args.title !== undefined && typeof args.title !== 'string') throw bad('title must be a string');
   if (args.author !== undefined && typeof args.author !== 'string') throw bad('author must be a string');
   if (args.limit !== undefined && !(Number.isSafeInteger(args.limit) && args.limit >= 1)) throw bad(`limit must be a whole number, 1 or more, not ${quoted(args.limit)}`);
-  const ext = args.ext ?? '.html';
+  const { ext = '.html' } = args;
   if (typeof ext !== 'string' || !EXT.test(ext)) throw bad(`ext is an extension such as .html, or /, not ${quoted(ext)}`);
   if (args.content !== undefined && typeof args.content !== 'boolean') throw bad('content must be true or false');
   if (args.per_tag !== undefined && typeof args.per_tag !== 'boolean') throw bad('per_tag must be true or false');

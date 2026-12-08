@@ -65,7 +65,7 @@ export function handler(args, size) {
   if (!Array.isArray(args.docs) || args.docs.length < 1 || args.docs.length > MAX_DOCS) throw bad(`docs must hold 1 to ${MAX_DOCS} { name, doc } entries`);
   const root = args.base_url === undefined ? null : typeof args.base_url === 'string' ? feedRoot(args.base_url) : null;
   if (args.base_url !== undefined && root === null) throw bad(`base_url must be an http or https address, not ${quoted(args.base_url)}`);
-  const ext = args.ext ?? '.html';
+  const { ext = '.html' } = args;
   if (typeof ext !== 'string' || !EXT.test(ext)) throw bad(`ext is an extension such as .html, or /, not ${quoted(ext)}`);
 
   const seen = new Set();

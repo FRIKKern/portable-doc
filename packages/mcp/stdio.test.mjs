@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import { BoundedStdioTransport, MAX_REPLY_BYTES } from './stdio.js';
+import { BoundedStdioTransport, MAX_MESSAGE_BYTES, MAX_REPLY_BYTES } from './stdio.js';
 
 const ping = (id) => ({ jsonrpc: '2.0', id, method: 'ping' });
 const frame = (message) => `${JSON.stringify(message)}\n`;
@@ -98,4 +98,26 @@ test('outgoing replies obey the byte cap including the JSON-RPC envelope', async
   reply.result.text += 'x';
   await transport.send(reply);
   assert.deepEqual(errors, [{ jsonrpc: '2.0', id: 0, error: { code: ErrorCode.InternalError, message: `reply exceeds ${MAX_REPLY_BYTES} bytes` } }]);
+});
+
+test('request ids must fit in a reply-cap error, measured in JSON bytes', async (t) => {
+  const { stdin, transport, received, errors } = await open(t);
+  const error = { code: ErrorCode.InternalError, message: `reply exceeds ${MAX_REPLY_BYTES} bytes` };
+  const available = MAX_REPLY_BYTES - Buffer.byteLength(frame({ jsonrpc: '2.0', id: '', error }));
+  const id = 'é'.repeat(Math.floor(available / 2)) + 'x'.repeat(available % 2);
+  const tooLarge = frame(ping(`${id}x`));
+  assert.ok(Buffer.byteLength(tooLarge) <= MAX_MESSAGE_BYTES);
+  stdin.write(frame(ping(id)));
+  stdin.write(tooLarge);
+  stdin.write(frame(ping('next')));
+  assert.equal(received.length, 2);
+  assert.ok(received[0].id === id);
+  assert.deepEqual(received[1], ping('next'));
+  assert.deepEqual(errors, [{ jsonrpc: '2.0', id: null, error: { code: ErrorCode.InvalidRequest, message: 'id is too large to echo in an error reply' } }]);
+
+  await transport.send({ jsonrpc: '2.0', id, result: { text: 'x'.repeat(128) } });
+  assert.equal(errors.length, 2);
+  assert.ok(errors[1].id === id);
+  assert.deepEqual(errors[1].error, error);
+  assert.equal(Buffer.byteLength(frame(errors[1])), MAX_REPLY_BYTES);
 });
