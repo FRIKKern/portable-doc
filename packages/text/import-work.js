@@ -379,9 +379,49 @@ function missingQuote(containers, { matched }) {
   return matched < containers.length && containers.some((c, i) => i >= matched && c.quote);
 }
 
-function lazyQuoteLine(line, containers, pos) {
-  return pos.at < line.length && missingQuote(containers, pos)
+function lazyLine(line, containers, pos) {
+  // An outdented list marker can end a paragraph in either kind of container.
+  return pos.matched < containers.length && pos.at < line.length
     && !interrupts(line, pos, 'blockquote');
+}
+
+// In markdown-it the table rule comes first in the paragraph terminator chain.
+const [tableRule] = parser.block.ruler.getRules('paragraph');
+
+function startsTable(line, at, indent, next, containers, lineBytes) {
+  if (indent >= 4 || !next || next.length > lineBytes || !line.includes('|', at)) return false;
+  const pos = continued(next, containers, false);
+  if (pos.matched !== containers.length || pos.col - pos.base >= 4) return false;
+  // A matching delimiter and its container prefixes are ASCII, so its length counts its bytes.
+  const delimiter = next[pos.at];
+  if (delimiter !== '|' && delimiter !== '-' && delimiter !== ':') return false;
+  const state = new parser.block.State(`${line.slice(at)}\n${next.slice(pos.at)}`, parser, {}, []);
+  return tableRule(state, 0, state.lineMax, true);
+}
+
+const HTML_BLANK = /^$/;
+const HTML_ENDS = [
+  [/^<(script|pre|style|textarea)(?=\s|>|$)/i, /<\/(script|pre|style|textarea)>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<![A-Za-z]/, />/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+];
+
+function htmlBlockEnd(line, at, inParagraph) {
+  if (line[at] !== '<') return null;
+  // Only HTML block types 1–6 interrupt a paragraph. Outside a paragraph,
+  // the block rules also recognize standalone tags (type 7).
+  if (inParagraph) {
+    if (!interrupts(line, { at, col: 0, base: 0 }, 'paragraph')) return null;
+  } else {
+    const { block } = parser;
+    const state = new block.State(line.slice(at), parser, {}, []);
+    block.ruler.getRules('').some((rule) => rule(state, 0, state.lineMax, false));
+    if (state.tokens[0]?.type !== 'html_block') return null;
+  }
+  const content = line.slice(at);
+  return HTML_ENDS.find(([start]) => start.test(content))?.[1] ?? HTML_BLANK;
 }
 
 /** The last line of a complete reference definition, or -1. */
@@ -489,7 +529,10 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   const containers = [];
   let fence = null; // { char, len, line, at, indent, matched, replay }
   let paragraphDepth = -1;
-  let referenceThrough = -1;
+  let skipThrough = -1; // lines already recognized as a reference or table delimiter
+  let inTable = false;
+  let htmlEnd = null;
+  const nextLine = (n) => (n + 1 < stop ? lines[n + 1] : undefined);
   const nextReferenceContent = (n) => {
     const line = lines[n];
     if (n >= stop || line === undefined || line.length > limits.lineBytes || bytes(line) > limits.lineBytes) return '';
@@ -498,7 +541,9 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
     // A reference can take an outdented line in a list. A missing quote marker
     // requires the line to pass the blockquote's own continuation rules.
     const context = missingQuote(containers, pos) ? 'blockquote' : 'reference';
-    return interrupts(line, pos, context) ? '' : line.slice(pos.at);
+    const table = context === 'reference'
+      && startsTable(line, pos.at, pos.col - pos.base, nextLine(n), containers, limits.lineBytes);
+    return table || interrupts(line, pos, context) ? '' : line.slice(pos.at);
   };
   let anchor;
   let resumeAt = -1;
@@ -529,6 +574,8 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       colons.length = 0; // the text after it is read afresh
       if (!fence) containers.length = 0;
       paragraphDepth = -1;
+      inTable = false;
+      htmlEnd = null;
     } else {
       const p = prefix(line);
       if (resumeAt !== -1) {
@@ -547,23 +594,32 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
       if (open) colons.push(open[1].length);
       else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
-      // Lazy text keeps its existing paragraph depth. At the next list marker,
-      // markdown-it can end the quote even if the ordered list starts past one.
-      if (pos && !inside && n > referenceThrough
-        && !(paragraphDepth === containers.length && lazyQuoteLine(line, containers, pos))) {
-        const { at, indent, thematic } = enterContainers(line, containers, pos, paragraphDepth);
-        const f = indent < 4 && opener(line, at);
-        if (f) fence = { ...f, line, at, indent, matched: pos.matched, replay: null };
-        const content = line.slice(at);
-        const inParagraph = pos.matched === containers.length && paragraphDepth >= containers.length;
-        if (!inParagraph && indent < 4 && content[0] === '[') {
-          referenceThrough = referenceEnd(content, n, nextReferenceContent);
+      if (pos && !inside && n > skipThrough) {
+        const htmlLine = htmlEnd && pos.matched === containers.length
+          && (htmlEnd !== HTML_BLANK || pos.at < line.length);
+        if (!htmlLine || htmlEnd.test(line.slice(pos.at))) htmlEnd = null;
+        // The table rule uses blockquote terminators, including any list marker.
+        inTable &&= pos.matched === containers.length && pos.at < line.length && pos.col - pos.base < 4
+          && !interrupts(line, pos, 'blockquote');
+        // Lazy text keeps the list or quote's paragraph open for explicitly continued lines.
+        if (!htmlLine && !inTable && !(paragraphDepth === containers.length && lazyLine(line, containers, pos))) {
+          const { at, indent, thematic } = enterContainers(line, containers, pos, paragraphDepth);
+          const content = line.slice(at);
+          const inParagraph = pos.matched === containers.length && paragraphDepth === containers.length;
+          inTable = startsTable(line, at, indent, nextLine(n), containers, limits.lineBytes);
+          const f = !inTable && indent < 4 && opener(line, at);
+          if (f) fence = { ...f, line, at, indent, matched: pos.matched, replay: null };
+          if (inTable) skipThrough = n + 1;
+          else if (!inParagraph && indent < 4 && content[0] === '[') {
+            skipThrough = referenceEnd(content, n, nextReferenceContent);
+          }
+          const html = indent < 4 && n > skipThrough ? htmlBlockEnd(line, at, inParagraph) : null;
+          if (html && !html.test(content)) htmlEnd = html;
+          // Four columns of indentation start code only when there is no paragraph to continue.
+          const paragraph = indent >= 4 ? inParagraph : !f && !thematic && !html && n > skipThrough
+            && !/^(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/.test(content);
+          paragraphDepth = content && paragraph ? containers.length : -1;
         }
-        // Four columns of indentation start code only when there is no paragraph to continue.
-        const paragraph = indent >= 4
-          ? inParagraph && paragraphDepth === containers.length
-          : !f && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content) && n > referenceThrough;
-        paragraphDepth = content && paragraph ? containers.length : -1;
       }
     }
     if (!spent && (work + cost > limits.budget || n >= stop)) {

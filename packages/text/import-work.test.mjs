@@ -347,6 +347,49 @@ const cutListFence = (head, marker) => {
   return { markdown: [...head, `${marker} ~~~`, long, indent + '*tail*', indent + '~~~', '*after*'].join('\n'), long };
 };
 const orderedFence = { type: 'list', ordered: true, start: 2, items: [[{ type: 'code', value: '*tail*' }]] };
+const emojiLine = '   ' + X(6, '😀');
+const cutOrderedFence = (prefix) => `${prefix}\n2. ~~~\n${emojiLine}\n   *tail*\n   ~~~\n*after*`;
+
+test('a lazy list paragraph can resume at its item indent before a new list fence', () => {
+  const { blocks, notices } = readMarkdown(cutOrderedFence('- a\nb\n    c'), smallLineLimit);
+  assert.deepEqual(blocks, [
+    { type: 'list', ordered: false, items: [[t('a b c')]] }, p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 5)]);
+});
+
+test('a table ends before indented code and interrupts multiline reference lookahead', () => {
+  const quoted = readMarkdown(cutOrderedFence('> |a|\n> |-|\n>     b\nc'), smallLineLimit);
+  assert.deepEqual(quoted.blocks, [
+    { type: 'blockquote', content: [t('a b')] }, p('c 2. ~~~'), p(emojiLine), emphasized('tail'),
+    { type: 'code', value: '*after*' },
+  ]);
+  assert.deepEqual(quoted.notices, [lineNotice('/blocks/2', 6)]);
+
+  const reference = readMarkdown(cutOrderedFence('[a\n| b |\n| - |\nwords]: /a\nc'), smallLineLimit);
+  assert.deepEqual(reference.blocks, [
+    p('[a'), { type: 'table', head: [[t('b')]], rows: [[[t('words]: /a')]], [[t('c')]]] },
+    p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(reference.notices, [lineNotice('/blocks/2', 7)]);
+});
+
+test('inline HTML keeps a quote paragraph open for a lazy line before a list fence', () => {
+  const { blocks, notices } = readMarkdown(cutOrderedFence('> a\n> <b>\nc'), smallLineLimit);
+  assert.deepEqual(blocks, [
+    { type: 'blockquote', content: [t('a  c')] }, p(emojiLine), orderedFence, emphasized('after'),
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 5)]);
+
+  // Types 1–6 can interrupt an existing paragraph. Type 7 can only start a block.
+  const openers = ['<pre>', '<!-- hi -->', '<?hi?>', '<!DOCTYPE html>', '<![CDATA[hi]]>', '<div>'];
+  for (const prefix of [
+    ...openers.map((html) => `> a\n> ${html}\nc`), '> <b>\nc', '> a\n> <div>\n> b\nc', '<b>\n- a\nb',
+  ]) {
+    const { blocks } = readMarkdown(cutOrderedFence(prefix), smallLineLimit);
+    assert.deepEqual(blocks.slice(-3, -1), [p(emojiLine), emphasized('tail')], prefix);
+  }
+});
 
 test('a reference definition can put its destination and title on later lines before a list fence', () => {
   for (const head of [
@@ -464,24 +507,29 @@ test('an indented quote paragraph continuation can be followed by a lazy line be
   }
 });
 
-test('reference and lazy quote fence replays scale with the number of cases', (context) => {
+test('reference, table and lazy paragraph fence replays scale with the number of cases', (context) => {
   const sample = [
     cutListFence(['[two', 'words]: /a'], '2.').markdown,
     cutListFence(['> - [two', '>   words]:', '>   /a', '>   "title', '>   continues"'], '2.').markdown,
     cutListFence(['> a', '>     b', 'c'], '2.').markdown,
     cutListFence(['>> a', '>>     b', 'c'], '2.').markdown,
+    cutOrderedFence('- a\nb\n    c'),
+    // The false replay leaves the standalone ~~~ after *tail* as an opener.
+    `${cutOrderedFence('> |a|\n> |-|\n>     b\nc')}\n~~~`,
+    cutOrderedFence('[a\n| b |\n| - |\nwords]: /a\nc'),
+    cutOrderedFence('> a\n> <b>\nc'),
   ].join('\n\n') + '\n\n';
   const limits = { ...IMPORT_WORK, ...smallLineLimit };
   const firstWork = planText(sample, limits).work;
   const workPerSample = planText(sample.repeat(2), limits).work - firstWork;
   for (const count of [1000, 2000, 4000, 8000]) {
-    const samples = count / 4;
+    const samples = count / 8;
     const markdown = sample.repeat(samples);
     const { work, blocks, notices } = readMarkdown(markdown, limits);
     assert.equal(work, firstWork + workPerSample * (samples - 1));
-    assert.equal(blocks.filter((block) => block.type === 'list' && block.items[0][0]?.value === '*tail*').length, count);
+    assert.equal(blocks.filter((block) => block.type === 'list' && block.items[0][0]?.value === '*tail*').length, samples * 7);
     assert.deepEqual(notices.filter((notice) => notice.rule !== 'line'), []);
-    context.diagnostic(`${count} cases (${markdown.length} bytes): ${work} work`);
+    context.diagnostic(`${count} cases (${Buffer.byteLength(markdown)} bytes): ${work} work`);
   }
 });
 
