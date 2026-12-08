@@ -3,7 +3,7 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { EXT, LEFT_OUT, feedEntry, feedRoot, feedText, tagFiles, tagsOf } from '../../cli/commands/feed.js';
-import { DOC, LOCAL, MAX_REPLY_BYTES, bad, checkDoc, isMap, result } from '../tool-kit.js';
+import { DOC, LOCAL, MAX_REPLY_BYTES, argumentText, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_FEED_DOCS = 200;
 
@@ -46,7 +46,7 @@ export const schema = {
   },
 };
 
-const quoted = (v) => JSON.stringify(String(v).slice(0, 200));
+const quoted = (v) => JSON.stringify(argumentText(v).slice(0, 200));
 
 /** Why `name` is not a path portable-doc feed would read under a folder, or null. */
 function nameProblem(name) {
@@ -62,12 +62,12 @@ export async function handler(args, size) {
   if (!Array.isArray(args.docs) || args.docs.length < 1 || args.docs.length > MAX_FEED_DOCS) throw bad(`docs must hold 1 to ${MAX_FEED_DOCS} { name, doc } entries`);
   const root = typeof args.base_url === 'string' ? feedRoot(args.base_url) : null;
   if (!root) throw bad(`base_url must be an http or https address, not ${quoted(args.base_url)}`);
-  const format = args.format ?? 'atom';
+  const { format = 'atom' } = args;
   if (!['atom', 'json'].includes(format)) throw bad(`format is atom or json, not ${quoted(format)}`);
   if (args.title !== undefined && typeof args.title !== 'string') throw bad('title must be a string');
   if (args.author !== undefined && typeof args.author !== 'string') throw bad('author must be a string');
-  if (args.limit !== undefined && !(Number.isInteger(args.limit) && args.limit >= 1)) throw bad(`limit must be a whole number, 1 or more, not ${quoted(args.limit)}`);
-  const ext = args.ext ?? '.html';
+  if (args.limit !== undefined && !(Number.isSafeInteger(args.limit) && args.limit >= 1)) throw bad(`limit must be a whole number, 1 or more, not ${quoted(args.limit)}`);
+  const { ext = '.html' } = args;
   if (typeof ext !== 'string' || !EXT.test(ext)) throw bad(`ext is an extension such as .html, or /, not ${quoted(ext)}`);
   if (args.content !== undefined && typeof args.content !== 'boolean') throw bad('content must be true or false');
   if (args.per_tag !== undefined && typeof args.per_tag !== 'boolean') throw bad('per_tag must be true or false');

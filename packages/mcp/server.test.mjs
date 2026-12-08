@@ -506,6 +506,19 @@ describe('raw stdio: lines that are not MCP still get an answer', () => {
     assert.equal((await reply('{"jsonrpc":"2.0","id":6,"method":"tools/call","params":null}\n')).error.code, ErrorCode.InvalidRequest);
   });
 
+  test('tools/call rejects unexpected argument keys and non-finite numbers over stdio', async () => {
+    const callLine = (id, name, args) => `{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"${name}","arguments":${args}}}\n`;
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      const { id, error } = await reply(callLine(14, 'validate', `{"doc":[],"${key}":null}`));
+      assert.deepEqual([id, error.code, error.data], [14, ErrorCode.InvalidParams, { code: 'bad_argument' }]);
+      assert.ok(error.message.includes(`takes no argument "${key}"`));
+    }
+    const { error } = await reply(callLine(15, 'render', '{"doc":[],"format":"text","width":1e999}'));
+    assert.deepEqual([error.code, error.data], [ErrorCode.InvalidParams, { code: 'bad_argument' }]);
+    assert.match(error.message, /width must be a whole number/);
+    assert.deepEqual((await reply(callLine(16, 'validate', '{"doc":[]}'))).result.structuredContent, { ok: true });
+  });
+
   test('a depth-5000 doc (10000 JSON levels, past what JSON.stringify can write): validate answers too_deep, explain names it, apply_ops and render refuse it', async () => {
     const deep = `{"blocks":[${'{"type":"section","blocks":['.repeat(5000)}{"type":"divider"}${']}'.repeat(5000)}]}`;
     const callLine = (id, name, args) => `{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"${name}","arguments":${args}}}\n`;

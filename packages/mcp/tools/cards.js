@@ -53,10 +53,9 @@ const unread = (parts) => parts.some((p) => p.startsWith('.')) || parts.slice(0,
 export function handler(args, size) {
   const { docs } = args;
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_DOCS) throw bad(`docs must be an array of 1 to ${MAX_DOCS} { name, doc } entries`);
-  const depth = args.depth ?? 1;
+  const { depth = 1, sort = 'order' } = args;
   if (!Number.isSafeInteger(depth) || depth < 1 || depth > 10) throw bad(`depth must be a whole number from 1 to 10, not ${String(JSON.stringify(depth)).slice(0, 80)}`);
-  const sort = args.sort ?? 'order';
-  if (!Object.hasOwn(SORTS, sort)) throw bad(`sort takes title or order, not ${String(JSON.stringify(sort)).slice(0, 80)}`);
+  if (typeof sort !== 'string' || !Object.hasOwn(SORTS, sort)) throw bad(`sort takes title or order, not ${String(JSON.stringify(sort)).slice(0, 80)}`);
   const byName = new Map();
   docs.forEach((entry, i) => {
     if (!isMap(entry)) throw bad(`docs[${i}] must be an object { name, doc }`);

@@ -8,7 +8,7 @@ import { RUN } from '../../cli/commands/check.js';
 import { COLUMNS as ALL_COLUMNS, inventoryRows } from '../../cli/commands/inventory.js';
 import { shown } from '../../cli/words.js';
 import { isName } from '../graph.js';
-import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
+import { DOC, LOCAL, argumentText, bad, checkDoc, isMap, result } from '../tool-kit.js';
 import { deadLinks } from './report.js';
 
 export const MAX_INVENTORY_DOCS = 200;
@@ -60,7 +60,7 @@ export function handler(args, size) {
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_INVENTORY_DOCS) throw bad(`docs must be an array of 1 to ${MAX_INVENTORY_DOCS} { name, doc } entries`);
   if (!Array.isArray(columns) || columns.length < 1) throw bad(`columns must be a list of column names: ${listed}`);
   const unknown = columns.find((c) => !COLUMNS.includes(c));
-  if (unknown !== undefined) throw bad(`columns: no column ${shown(String(unknown))}; the columns: ${listed}`);
+  if (unknown !== undefined) throw bad(`columns: no column ${shown(argumentText(unknown))}; the columns: ${listed}`);
   const byName = new Map();
   docs.forEach((entry, i) => {
     if (!isMap(entry)) throw bad(`docs[${i}] must be an object { name, doc }`);
