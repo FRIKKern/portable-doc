@@ -28,5 +28,7 @@ it('keeps comparison budget for changed hunks after an identical hunk', () => {
   }])
 
   expect(changeCounts(html)).toEqual(['+1', '−1'])
-  expect(html.includes('>&nbsp;&nbsp;context</div>')).toBe(true)
+  const rows = Array.from(html.matchAll(/>(- old|\+ new|&nbsp;&nbsp;(?:unchanged|context))<\/div>/g), (match) => match[1])
+  expect(rows).toHaveLength(2003)
+  expect(rows.slice(2000)).toEqual(['- old', '+ new', '&nbsp;&nbsp;context'])
 })

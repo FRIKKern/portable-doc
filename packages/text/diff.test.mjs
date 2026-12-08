@@ -9,7 +9,7 @@ test('an oversized unchanged edit shows context instead of removing and adding t
   assert.ok(rows.every(({ op, text }) => op === '=' && text === 'same'));
 });
 
-test('an unchanged hunk leaves the comparison budget for later edits', () => {
+test('an unchanged hunk leaves budget to show later removals before additions and keep context', () => {
   const same = 'same\n'.repeat(2000);
   const rows = diffLines({
     file_path: 'sample.txt',
@@ -18,6 +18,7 @@ test('an unchanged hunk leaves the comparison budget for later edits', () => {
       { old_string: 'old\ncontext', new_string: 'new\ncontext' },
     ],
   });
+  assert.ok(rows.slice(0, 2000).every(({ op, text }) => op === '=' && text === 'same'));
   assert.deepEqual(rows.slice(2000), [
     { op: 'gap', text: '' },
     { op: '-', text: 'old' },

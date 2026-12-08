@@ -226,6 +226,33 @@ test('a four-column marker after a cut stays inside a fence opened with two spac
   }
 });
 
+test('a four-column marker after a cut stays inside a list item fence', () => {
+  const listCode = (value) => ({ type: 'list', ordered: false, items: [[{ type: 'code', value }]] });
+  for (const [padding, indent] of [[1, '    '], [1, '\t  '], [3, '    ']]) {
+    const content = X(padding + 1, ' ');
+    const long = content + X(41);
+    const start = ['-' + X(padding, ' ') + '```js', `${content}first`, long];
+    const marker = indent + '```';
+    const closer = content + '   ```';
+    assert.deepEqual(readMarkdown([...start, content + marker, `${content}last`, closer, 'after'].join('\n'), LINE).blocks, [
+      listCode('first'), p(long), listCode(`${marker}\nlast`), p('after'),
+    ]);
+    assert.deepEqual(readMarkdown([...start, closer, 'after'].join('\n'), LINE).blocks, [listCode('first'), p(long), p('after')]);
+  }
+});
+
+test('a four-column marker after a cut stays inside a blockquote fence', () => {
+  const long = `> ${X(41)}`;
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  const start = ['> ```js', '> first', long];
+  const closer = '>    ```';
+  for (const marker of ['>     ```', '> \t  ```', '>\t  ```']) {
+    const markdown = [...start, marker, '> last', closer, 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [quote('first'), p(long), quote('```\nlast'), p('after')]);
+  }
+  assert.deepEqual(readMarkdown([...start, closer, 'after'].join('\n'), LINE).blocks, [quote('first'), p(long), p('after')]);
+});
+
 test('a marker at the start of indented code does not reopen after a cut', () => {
   const long = X(41);
   assert.deepEqual(readMarkdown(['', '    ```js', long, 'after'].join('\n'), LINE).blocks, [

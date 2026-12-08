@@ -214,26 +214,76 @@ export function prefix(line) {
   }
 }
 
-/** Where `line` goes on inside `containers` (the index after their prefix), or -1 when one of them ends. */
-function within(line, containers) {
-  let i = 0;
+/** Where a line meets the minimum container columns used by the work rules. */
+function workFenceAt(line, containers) {
+  let at = 0;
   let col = 0;
   const space = () => {
-    const tab = line.charCodeAt(i++) === 9;
-    col = tab ? col + 4 - (col % 4) : col + 1;
+    col += line.charCodeAt(at++) === 9 ? 4 - (col % 4) : 1;
   };
   for (const c of containers) {
     if (c.quote) {
-      while (i < line.length && SP(line.charCodeAt(i))) space();
-      if (line.charCodeAt(i) !== 62) return -1;
-      i++;
+      while (at < line.length && SP(line.charCodeAt(at))) space();
+      if (line.charCodeAt(at) !== 62) return -1;
+      at++;
       col++;
     } else {
-      while (i < line.length && col < c.col && SP(line.charCodeAt(i))) space();
-      if (col < c.col && i < line.length) return -1;
+      while (at < line.length && col < c.col && SP(line.charCodeAt(at))) space();
+      if (col < c.col && at < line.length) return -1;
     }
   }
-  return i;
+  return at;
+}
+
+function indentFrom(line, at, col = 0, tabOffset = 0) {
+  while (at < line.length && SP(line.charCodeAt(at))) {
+    col += line.charCodeAt(at++) === 9 ? 4 - ((col + tabOffset) % 4) : 1;
+  }
+  return { at, col };
+}
+
+/** A quote starts a new content column after its marker and one optional space. */
+function afterQuote(line, at, col, tabOffset) {
+  const next = line.charCodeAt(at);
+  const base = col + 1 + Number(SP(next));
+  // A tab immediately after `>` can supply the optional space and leave columns of indentation.
+  if (next === 32 || (next === 9 && (base + tabOffset) % 4 === 0)) at++;
+  return { ...indentFrom(line, at, 0, base + tabOffset), tabOffset: base };
+}
+
+/** The content columns of the list items in a fence opener, measured inside their quotes. */
+function fenceContainers(line, containers) {
+  let { at, col } = indentFrom(line, 0);
+  let tabOffset = 0;
+  return containers.map((container) => {
+    if (container.quote) {
+      ({ at, col, tabOffset } = afterQuote(line, at + 1, col, tabOffset));
+      return container;
+    }
+    const end = listMarker(line, at);
+    const markerCol = col + end - at;
+    ({ at, col } = indentFrom(line, end, markerCol, tabOffset));
+    const padding = col - markerCol;
+    return { col: markerCol + (padding > 4 ? 1 : padding) };
+  });
+}
+
+/** The first nonblank character and its indentation inside the fence's containers. */
+function within(line, containers) {
+  let { at, col } = indentFrom(line, 0);
+  let tabOffset = 0;
+  let base = 0;
+  for (const c of containers) {
+    if (c.quote) {
+      if (line.charCodeAt(at) !== 62) return null;
+      ({ at, col, tabOffset } = afterQuote(line, at + 1, col, tabOffset));
+      base = 0;
+    } else {
+      if (col < c.col && at < line.length) return null;
+      base = c.col;
+    }
+  }
+  return { at, indent: col - base };
 }
 
 /** A fence opener at `at`: { char, len }, or null. */
@@ -246,13 +296,12 @@ function opener(line, at) {
   return { char: ch, len };
 }
 
-/** Whether `line` from `at` closes `fence`: its marker, at least as long, then only spaces and tabs. */
+/** Whether `line` from `at` has the fence's closing marker, followed only by whitespace. */
 function closes(line, at, fence) {
-  let i = at;
-  while (i < line.length && SP(line.charCodeAt(i))) i++;
+  while (at < line.length && SP(line.charCodeAt(at))) at++;
   let len = 0;
-  while (line[i + len] === fence.char) len++;
-  return len >= fence.len && isBlank(line.slice(i + len));
+  while (line[at + len] === fence.char) len++;
+  return len >= fence.len && isBlank(line.slice(at + len));
 }
 
 /**
@@ -304,8 +353,9 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   let spent = false;
   let before = 0;
   let afterBlank = true;
-  let fence = null; // { containers, char, len, line, cost }
-  // The work rules charge a reopening after each cut. Read parts need one only if the code continues.
+  let fence = null; // { containers, char, len, cost }
+  // The work rules use minimum container columns and charge a reopening after each cut.
+  // The parser needs a reopening only if the code continues inside its actual container.
   let readFence = null;
   let resumeAt = -1;
   const colons = []; // the colons of each ::: admonition open, innermost last
@@ -314,15 +364,14 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
     const blank = isBlank(line);
     const size = bytes(line);
     const long = limits.lineBytes !== null && !blank && size > limits.lineBytes;
-    const at = fence ? within(line, fence.containers) : -1;
-    const readAt = readFence === fence ? at : readFence ? within(line, readFence.containers) : -1;
+    const at = fence ? workFenceAt(line, fence.containers) : -1;
+    const readPos = readFence && within(line, readFence.containers);
     const closing = at !== -1 && closes(line, at, fence);
-    // At the top level a closer can be indented by up to three columns, regardless of the opener.
-    const readClosing = readAt !== -1 && (readFence === fence ? closing : closes(line, readAt, readFence))
-      && !(readAt === 0 && isIndented(line));
+    // A closer may be indented by up to three columns inside its container.
+    const readClosing = readPos && readPos.indent < 4 && closes(line, readPos.at, readFence);
     const skipClose = readClosing && resumeAt !== -1;
-    if (fence && at === -1) fence = null; // its container ended, and the fence with it
-    if (readAt === -1 || readClosing) {
+    if (at === -1) fence = null; // its container ended, and the fence with it
+    if (!readPos || readClosing) {
       readFence = null;
       resumeAt = -1;
     }
@@ -343,15 +392,14 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
       if (open) colons.push(open[1].length);
       else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
-      if (!fence || readAt === -1) {
+      if (!fence || !readPos) {
         const f = opener(line, p.at);
         if (f) {
           const openerCost = (p.m + Math.floor(p.w / 2) + 1) * (2 + size);
-          const opened = { ...f, containers: p.containers, line, cost: openerCost };
-          if (!fence) fence = opened;
+          if (!fence) fence = { ...f, containers: p.containers, cost: openerCost };
           // Replaying this line at the start of a part must open a fence. Four leading columns
           // there start indented code, even if earlier lines had put the opener inside a list.
-          if (readAt === -1 && !isIndented(line)) readFence = opened;
+          if (!readPos && !isIndented(line)) readFence = { ...f, containers: fenceContainers(line, p.containers), line };
         }
       }
       if (closing) fence = null;
@@ -373,7 +421,7 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       resumeAt = readFence ? n : -1;
     } else if (!skipClose) {
       if (resumeAt !== -1) {
-        if (isBlank(line.slice(readAt))) continue;
+        if (readPos.at === line.length) continue;
         // Put the opening fence at the cut line so the lines after it keep their numbers.
         start = resumeAt;
         read.push(readFence.line);
