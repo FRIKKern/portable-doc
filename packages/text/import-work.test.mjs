@@ -54,7 +54,14 @@ test('the text\'s count is never below what markdown-it does, for each case and 
     // markdown-it's own count behind the text's, at budgets that cut the text and at the bound.
     for (const budget of [Math.floor(work / 3), Math.floor(work / 2), work]) {
       for (const lineBytes of [null, 40]) {
-        if (netNotices(readMarkdown(md, { ...IMPORT_WORK, budget, lineBytes })).length) nets.push(`${name}, budget ${budget}, lineBytes ${lineBytes}`);
+        const limits = { ...IMPORT_WORK, budget, lineBytes };
+        const label = `${name}, budget ${budget}, lineBytes ${lineBytes}`;
+        if (lineBytes !== null) {
+          const plan = planText(md, limits);
+          const real = plan.parts.reduce((sum, part) => sum + (part.read === undefined ? 0 : parsedWork(part.read)), 0);
+          if (Math.min(plan.work, budget) < real) below.push(label);
+        }
+        if (netNotices(readMarkdown(md, limits)).length) nets.push(label);
       }
     }
   };
@@ -267,6 +274,78 @@ test('an indented code marker after a paragraph and a blank line is kept once', 
     assert.deepEqual(readMarkdown(markdown, LINE).blocks, [
       p('before'), { type: 'code', value: code.map((line) => line.slice(4)).join('\n') }, p(long), p('after'),
     ]);
+  }
+});
+
+test('indented code in quotes and list continuations keeps its literal fence marker once across a cut', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 24 };
+  for (const [head, indent] of [
+    [[], '>     '], [[], '>\t  '],
+    [['- item', ''], '      '], [['- item', ''], '\t  '],
+    [['> - item', '>'], '>       '], [['> - item', '>'], '> \t    '],
+    [['> 1.   item', '>'], '>          '],
+    [['-', ''], '    '], [['- - -'], '    '], [['text', '2. item', ''], '    '],
+  ]) {
+    const before = [...head, indent + '~~~'].join('\n');
+    const long = indent + X(25);
+    const tail = indent + 'tail';
+    const md = [before, long, tail].join('\n');
+    const read = readMarkdown(md, limits);
+    const headBlocks = readMarkdown(before).blocks;
+    assert.deepEqual(read.blocks, [...headBlocks, p(long), ...readMarkdown(tail).blocks], JSON.stringify(md));
+    assert.deepEqual(read.notices, [lineNotice(`/blocks/${headBlocks.length}`, head.length + 2)]);
+  }
+});
+
+test('a closer three columns inside a continued list item ends its fence across a cut', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 24 };
+  const em = { type: 'em', children: [t('outside')] };
+  const quote = (...content) => ({ type: 'blockquote', content });
+  const long = '>   ' + X(25);
+  const start = ['> - item', '>   ~~~', long];
+  const end = ['>      ~~~', '>   *outside*'];
+  assert.deepEqual(readMarkdown([...start, ...end].join('\n'), limits).blocks, [quote(t('item')), p(long), quote(em)]);
+  assert.deepEqual(readMarkdown([...start, '>   inside', ...end].join('\n'), limits).blocks, [
+    quote(t('item')), p(long), quote(t('inside\noutside')),
+  ]);
+
+  // Tabs and list-marker padding determine the content column. The opener's own indent
+  // is two more columns, so reopening must preserve both when reading the code.
+  const listLong = '\t ' + X(25);
+  const md = ['10.\t item', '\t   ~~~js', listLong, '\t    inside', '\t    ~~~', '\t *outside* [0]'].join('\n');
+  const { blocks, notices } = readMarkdown(md, limits);
+  assert.deepEqual(blocks.slice(1), [
+    p(listLong), { type: 'list', ordered: true, start: 10, items: [[{ type: 'code', value: ' inside' }, t(' '), em, t(' [0]')]] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 3)]);
+});
+
+test('fence replays fit the planned work on a fresh or shared meter', () => {
+  const limits = { ...NO_LIMIT, lineBytes: 15 };
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  const long = '> ' + X(14);
+  const md = ['> ~~~jjjjjjjjjj', '>     ~~~', long, '> a', long, '> a', '> ~~~'].join('\n');
+  const plan = planText(md, limits);
+  const parsed = readPlan(plan, limits);
+  assert.equal(parsed.parsed, 146);
+  assert.ok(plan.work >= parsed.parsed);
+  assert.deepEqual(parsed.blocks, [quote('~~~'), p(long), quote('a'), p(long), quote('a')]);
+
+  for (const prior of [0, 11]) {
+    for (const budget of [144, plan.work - 1, plan.work]) {
+      const meter = workMeter({ ...limits, budget: budget + prior });
+      meter.spend(prior);
+      const cutPlan = planText(md, { ...limits, budget });
+      const expected = readPlan(cutPlan, limits);
+      const read = readMarkdown(md, meter);
+      assert.ok(expected.parsed <= Math.min(budget, cutPlan.work));
+      assert.deepEqual(netNotices(read), []);
+      assert.deepEqual(read.blocks, expected.blocks);
+      assert.deepEqual(read.notices, expected.notices);
+      assert.equal(read.work, prior + cutPlan.work);
+      assert.equal(meter.spent, read.work);
+      assert.equal(meter.over, budget < plan.work);
+    }
   }
 });
 

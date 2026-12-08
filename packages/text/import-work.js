@@ -16,12 +16,15 @@
 //             to the next tab stop of 4, as markdown-it counts them;
 //   depth D = m + floor(w / 2). A blank line takes the depth before it, and a line right
 //             after a non-blank line takes at least that line's depth (it may be lazy);
+//             a reopened fence carries its synthetic prefix's depth through to its first
+//             line of code, including any blank lines before it;
 //   colons  = the `:::` admonitions open around it (admonition-import.js), each one more
 //             read of its lines: a line whose text after its prefix opens one (`:::type`)
 //             opens it for the lines after, and a line of only as many colons or more, with
 //             no markers before it, closes the last one open;
 //   cost    = (D + colons + 1) × (2 + its UTF-8 bytes): one scan of the line and its line
-//             end for each container it may sit in, and one at the top.
+//             end for each container it may sit in, and one at the top. Synthetic lines
+//             are charged before a part that uses them is emitted.
 // The work is the sum. It is never below what markdown-it does to parse the same lines
 // (the import-work test shows it), so an import within IMPORT_WORK.budget is bounded.
 //
@@ -30,7 +33,7 @@
 //   before it is read as a document, so the containers open there close; the line is one
 //   top-level paragraph, as typed; the text after it is read afresh. It is charged its bytes
 //   once, and the depth starts again at 0. Inside an open code fence that the line belongs
-//   to, the text after it starts with the fence's opening line again, so the code stays code.
+//   to, the text after it reopens the fence and its containers if the code continues.
 // - Where the running sum passes IMPORT_WORK.budget, that line and every line after it are
 //   one top-level paragraph, whitespace collapsed. The sum starts from what the passes before
 //   the parse (Liquid, Pandoc, MDX) spent on the import's meter (WorkMeter below), and a pass that
@@ -41,6 +44,7 @@
 // up to MAX_LINE_NOTICES runs. One more notice stands for every run after those.
 
 import { COLON_CLOSE, COLON_OPEN } from './admonition-import.js';
+import { numberText } from './number-text.js';
 
 /**
  * The import's limits and the notice it gives past them. lineBytes is the pack's value; null
@@ -151,7 +155,6 @@ const isBlank = (line) => {
   for (let i = 0; i < line.length; i++) if (!SP(line.charCodeAt(i))) return false;
   return true;
 };
-const isIndented = (line) => /^(?: {4}| {0,3}\t)/.test(line);
 /** UTF-8 bytes of `line`, as TextEncoder makes them (a lone surrogate is U+FFFD, 3 bytes); no Node global, so it runs in a browser. */
 function bytes(line) {
   let n = 0;
@@ -214,27 +217,6 @@ export function prefix(line) {
   }
 }
 
-/** Where a line meets the minimum container columns used by the work rules. */
-function workFenceAt(line, containers) {
-  let at = 0;
-  let col = 0;
-  const space = () => {
-    col += line.charCodeAt(at++) === 9 ? 4 - (col % 4) : 1;
-  };
-  for (const c of containers) {
-    if (c.quote) {
-      while (at < line.length && SP(line.charCodeAt(at))) space();
-      if (line.charCodeAt(at) !== 62) return -1;
-      at++;
-      col++;
-    } else {
-      while (at < line.length && col < c.col && SP(line.charCodeAt(at))) space();
-      if (col < c.col && at < line.length) return -1;
-    }
-  }
-  return at;
-}
-
 function indentFrom(line, at, col = 0, tabOffset = 0) {
   while (at < line.length && SP(line.charCodeAt(at))) {
     col += line.charCodeAt(at++) === 9 ? 4 - ((col + tabOffset) % 4) : 1;
@@ -251,39 +233,116 @@ function afterQuote(line, at, col, tabOffset) {
   return { ...indentFrom(line, at, 0, base + tabOffset), tabOffset: base };
 }
 
-/** The content columns of the list items in a fence opener, measured inside their quotes. */
-function fenceContainers(line, containers) {
-  let { at, col } = indentFrom(line, 0);
-  let tabOffset = 0;
-  return containers.map((container) => {
-    if (container.quote) {
-      ({ at, col, tabOffset } = afterQuote(line, at + 1, col, tabOffset));
-      return container;
-    }
-    const end = listMarker(line, at);
-    const markerCol = col + end - at;
-    ({ at, col } = indentFrom(line, end, markerCol, tabOffset));
-    const padding = col - markerCol;
-    return { col: markerCol + (padding > 4 ? 1 : padding) };
-  });
-}
-
-/** The first nonblank character and its indentation inside the fence's containers. */
-function within(line, containers) {
+/** The line's position after the containers it continues. Columns restart inside each quote. */
+function continued(line, containers) {
   let { at, col } = indentFrom(line, 0);
   let tabOffset = 0;
   let base = 0;
+  let matched = 0;
   for (const c of containers) {
     if (c.quote) {
-      if (line.charCodeAt(at) !== 62) return null;
+      if (line.charCodeAt(at) !== 62) break;
       ({ at, col, tabOffset } = afterQuote(line, at + 1, col, tabOffset));
       base = 0;
     } else {
-      if (col < c.col && at < line.length) return null;
+      if (col < c.col && at < line.length) break;
+      if (c.empty && at === line.length) break;
+      c.empty = false;
       base = c.col;
     }
+    matched++;
   }
-  return { at, indent: col - base };
+  return { at, col, tabOffset, base, matched };
+}
+
+/** The range of possible starts of a thematic break written with list marker characters. */
+function thematicStarts(line) {
+  let at = line.length - 1;
+  while (SP(line.charCodeAt(at))) at--;
+  const marker = line[at];
+  if (marker !== '-' && marker !== '*') return null;
+  let count = 0;
+  let through = -1;
+  while (at >= 0) {
+    if (line[at] === marker) {
+      count++;
+      if (count === 3) through = at;
+    } else if (!SP(line.charCodeAt(at))) break;
+    at--;
+  }
+  return through === -1 ? null : { from: at + 1, through };
+}
+
+/** Follow explicit quote and list markers until reaching text or indented code. */
+function enterContainers(line, containers, pos, paragraphDepth) {
+  let { at, col, tabOffset, base, matched } = pos;
+  containers.length = matched;
+  const thematic = thematicStarts(line);
+  while (at < line.length && col - base < 4) {
+    const from = col;
+    if (line.charCodeAt(at) === 62) {
+      containers.push({ quote: true, from, marker: '> ' });
+      ({ at, col, tabOffset } = afterQuote(line, at + 1, col, tabOffset));
+      base = 0;
+      continue;
+    }
+    const end = listMarker(line, at);
+    if (end === -1) break;
+    if (thematic && at >= thematic.from && at <= thematic.through) break;
+    const marker = line.slice(at, end);
+    const markerCol = col + end - at;
+    const content = indentFrom(line, end, markerCol, tabOffset);
+    const empty = content.at === line.length;
+    // Only an ordered item starting at one or a nonempty bullet can interrupt a paragraph.
+    if (containers.length === paragraphDepth && (empty || (marker.length > 1 && Number(marker.slice(0, -1)) !== 1))) break;
+    ({ at, col } = content);
+    const padding = col - markerCol;
+    base = markerCol + (empty || padding > 4 ? 1 : padding);
+    containers.push({ col: base, from, marker, empty });
+  }
+  return { at, indent: col - base, thematic: thematic && at >= thematic.from && at <= thematic.through };
+}
+
+/** Recreate list items whose markers were on earlier lines. The fence stays at its own indent. */
+function replayOpener(fence, containers, anchor) {
+  const { line, at, indent, matched } = fence;
+  if (!containers.some((c, i) => i < matched && !c.quote)) return [line];
+  const head = [];
+  let col = 0;
+  for (const c of containers) {
+    head.push(' '.repeat(c.from - col), c.marker);
+    if (c.quote) {
+      col = 0;
+    } else {
+      head.push(' '.repeat(c.col - c.from - c.marker.length));
+      col = c.col;
+    }
+  }
+  // A list marker on the fence line would absorb extra indentation into the item's content
+  // column. A reference definition sets the item's column without adding a block or text.
+  if (!containers.at(-1).quote && indent > 0) return [head.join('') + anchor(), line];
+  return [head.join('') + ' '.repeat(indent) + line.slice(at)];
+}
+
+/** Pick a reference label that cannot match any source link, including across line breaks. */
+function replayAnchor(markdown) {
+  const numbers = new Set(markdown.match(/[0-9]+/g));
+  let n = 0;
+  let label = numberText(n);
+  while (numbers.has(label)) label = numberText(++n);
+  return `[${label}]: <>`;
+}
+
+/** Charge every synthetic line and carry its depth into the rest of the new part. */
+function measureReplay(lines) {
+  let depth = 0;
+  let cost = 0;
+  for (const line of lines) {
+    const { m, w } = prefix(line);
+    depth = Math.max(depth, m + Math.floor(w / 2));
+    cost += (depth + 1) * (2 + bytes(line));
+  }
+  return { lines, depth, cost };
 }
 
 /** A fence opener at `at`: { char, len }, or null. */
@@ -296,9 +355,8 @@ function opener(line, at) {
   return { char: ch, len };
 }
 
-/** Whether `line` from `at` has the fence's closing marker, followed only by whitespace. */
+/** Whether `line` from its first nonblank has the closing marker, followed only by whitespace. */
 function closes(line, at, fence) {
-  while (at < line.length && SP(line.charCodeAt(at))) at++;
   let len = 0;
   while (line[at + len] === fence.char) len++;
   return len >= fence.len && isBlank(line.slice(at + len));
@@ -353,10 +411,10 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   let spent = false;
   let before = 0;
   let afterBlank = true;
-  let fence = null; // { containers, char, len, cost }
-  // The work rules use minimum container columns and charge a reopening after each cut.
-  // The parser needs a reopening only if the code continues inside its actual container.
-  let readFence = null;
+  const containers = [];
+  let fence = null; // { char, len, line, at, indent, matched, replay }
+  let paragraphDepth = -1;
+  let anchor;
   let resumeAt = -1;
   const colons = []; // the colons of each ::: admonition open, innermost last
   for (let n = 0; n < lines.length; n++) {
@@ -364,27 +422,38 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
     const blank = isBlank(line);
     const size = bytes(line);
     const long = limits.lineBytes !== null && !blank && size > limits.lineBytes;
-    const at = fence ? workFenceAt(line, fence.containers) : -1;
-    const readPos = readFence && within(line, readFence.containers);
-    const closing = at !== -1 && closes(line, at, fence);
-    // A closer may be indented by up to three columns inside its container.
-    const readClosing = readPos && readPos.indent < 4 && closes(line, readPos.at, readFence);
-    const skipClose = readClosing && resumeAt !== -1;
-    if (at === -1) fence = null; // its container ended, and the fence with it
-    if (!readPos || readClosing) {
-      readFence = null;
+    let pos = !spent && limits.lineBytes !== null ? continued(line, containers) : null;
+    const inside = fence && pos && pos.matched === containers.length;
+    const closing = inside && pos.col - pos.base < 4 && closes(line, pos.at, fence);
+    const skipClose = closing && resumeAt !== -1;
+    if (!inside || closing) {
+      fence = null;
+      if (resumeAt !== -1) {
+        containers.length = 0;
+        if (!skipClose) pos = continued(line, containers);
+      }
       resumeAt = -1;
     }
+    let replay = null;
     let cost;
     if (long) {
       cost = size;
       before = 0;
       afterBlank = true;
       colons.length = 0; // the text after it is read afresh
+      if (!fence) containers.length = 0;
+      paragraphDepth = -1;
     } else {
       const p = prefix(line);
+      if (resumeAt !== -1) {
+        // The next part starts at the replayed opener. Its depth carries through the
+        // buffered blank lines and the first line of code just like an ordinary opener.
+        before = Math.max(before, fence.replay.depth);
+        afterBlank = false;
+        if (pos.at < line.length) replay = fence.replay;
+      }
       const D = blank ? before : afterBlank ? p.m + Math.floor(p.w / 2) : Math.max(p.m + Math.floor(p.w / 2), before);
-      cost = (D + colons.length + 1) * (2 + size);
+      cost = (D + colons.length + 1) * (2 + size) + (replay?.cost ?? 0);
       before = D;
       afterBlank = blank;
       const rest = line.slice(p.at);
@@ -392,17 +461,14 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
       if (open) colons.push(open[1].length);
       else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
-      if (!fence || !readPos) {
-        const f = opener(line, p.at);
-        if (f) {
-          const openerCost = (p.m + Math.floor(p.w / 2) + 1) * (2 + size);
-          if (!fence) fence = { ...f, containers: p.containers, cost: openerCost };
-          // Replaying this line at the start of a part must open a fence. Four leading columns
-          // there start indented code, even if earlier lines had put the opener inside a list.
-          if (!readPos && !isIndented(line)) readFence = { ...f, containers: fenceContainers(line, p.containers), line };
-        }
+      if (pos && !inside) {
+        const { at, indent, thematic } = enterContainers(line, containers, pos, paragraphDepth);
+        const f = indent < 4 && opener(line, at);
+        if (f) fence = { ...f, line, at, indent, matched: pos.matched, replay: null };
+        const content = line.slice(at);
+        paragraphDepth = !f && indent < 4 && content && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content)
+          ? containers.length : -1;
       }
-      if (closing) fence = null;
     }
     if (!spent && (work + cost > limits.budget || n >= stop)) {
       spent = true;
@@ -417,14 +483,14 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       flush();
       parts.push({ plain: line, rule: 'line', line: n });
       cut(n);
-      if (fence) work += fence.cost;
-      resumeAt = readFence ? n : -1;
+      if (fence) fence.replay ??= measureReplay(replayOpener(fence, containers, () => (anchor ??= replayAnchor(markdown))));
+      resumeAt = fence ? n : -1;
     } else if (!skipClose) {
       if (resumeAt !== -1) {
-        if (readPos.at === line.length) continue;
+        if (!replay) continue;
         // Put the opening fence at the cut line so the lines after it keep their numbers.
-        start = resumeAt;
-        read.push(readFence.line);
+        start = resumeAt + 1 - replay.lines.length;
+        for (const synthetic of replay.lines) read.push(synthetic);
         for (let i = resumeAt + 1; i < n; i++) read.push(lines[i]);
         resumeAt = -1;
       }
