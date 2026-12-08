@@ -320,6 +320,37 @@ test('a closer three columns inside a continued list item ends its fence across 
   assert.deepEqual(notices, [lineNotice('/blocks/1', 3)]);
 });
 
+test('an ordered list after a reference definition reopens its fence across a cut', () => {
+  const long = '   ' + X(25);
+  const lines = ['[r]: /a', '2. ~~~', long, '   tail', '   ~~~', '*after*'];
+  const { blocks, notices } = readMarkdown(lines.join('\n'), { lineBytes: 24 });
+  assert.deepEqual(blocks, [
+    p(long),
+    { type: 'list', ordered: true, start: 2, items: [[{ type: 'code', value: 'tail' }]] },
+    { type: 'paragraph', content: [{ type: 'em', children: [t('after')] }] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/0', 3)]);
+
+  for (const head of [['intro', lines[0]], ['[r]: /a invalid title']]) {
+    const markdown = [...head, ...lines.slice(1, 4)].join('\n');
+    assert.deepEqual(readMarkdown(markdown, { lineBytes: 24 }).blocks, [
+      p([...head, '2. ~~~'].join(' ')), p(long), p('tail'),
+    ]);
+  }
+});
+
+test('reopening an indented quote fence keeps its list content column', () => {
+  const long = '  > ' + X(25);
+  const lines = ['- item', '   > ~~~', long, '  > tail', '  > ~~~', '  > *after*'];
+  const { blocks, notices } = readMarkdown(lines.join('\n'), { lineBytes: 24 });
+  assert.deepEqual(blocks, [
+    { type: 'list', ordered: false, items: [[t('item ')]] },
+    p(long),
+    { type: 'list', ordered: false, items: [[t('tail\nafter')]] },
+  ]);
+  assert.deepEqual(notices, [lineNotice('/blocks/1', 3)]);
+});
+
 test('fence replays fit the planned work on a fresh or shared meter', () => {
   const limits = { ...NO_LIMIT, lineBytes: 15 };
   const quote = (value) => ({ type: 'blockquote', content: [t(value)] });

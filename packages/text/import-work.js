@@ -44,6 +44,7 @@
 // up to MAX_LINE_NOTICES runs. One more notice stands for every run after those.
 
 import { COLON_CLOSE, COLON_OPEN } from './admonition-import.js';
+import { parser } from './from-markdown-inline.js';
 import { numberText } from './number-text.js';
 
 /**
@@ -310,7 +311,10 @@ function replayOpener(fence, containers, anchor) {
   const head = [];
   let col = 0;
   for (const c of containers) {
-    head.push(' '.repeat(c.from - col), c.marker);
+    // A quote resets the column. Put it at the list's content column so its indent
+    // does not become padding after the synthetic list marker.
+    const from = c.quote && col > 0 ? col : c.from;
+    head.push(' '.repeat(from - col), c.marker);
     if (c.quote) {
       col = 0;
     } else {
@@ -360,6 +364,20 @@ function closes(line, at, fence) {
   let len = 0;
   while (line[at + len] === fence.char) len++;
   return len >= fence.len && isBlank(line.slice(at + len));
+}
+
+/** Whether the content is a complete link reference definition on this line. */
+function referenceDefinition(content) {
+  const label = /^\[((?:\\[\s\S]|[^[\]\\]){1,999})\]:[ \t]*/u.exec(content);
+  if (!label || !label[1].trim() || (label[1].length > 999 && [...label[1]].length > 999)) return false;
+  const { parseLinkDestination, parseLinkTitle } = parser.helpers;
+  const dest = parseLinkDestination(content, label[0].length, content.length);
+  if (!dest.ok) return false;
+  const { at } = indentFrom(content, dest.pos);
+  if (at === content.length) return true;
+  if (at === dest.pos) return false;
+  const title = parseLinkTitle(content, at, content.length);
+  return title.ok && isBlank(content.slice(title.pos));
 }
 
 /**
@@ -466,7 +484,10 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
         const f = indent < 4 && opener(line, at);
         if (f) fence = { ...f, line, at, indent, matched: pos.matched, replay: null };
         const content = line.slice(at);
+        // Reference definitions can start a block, but cannot interrupt a paragraph.
+        const inParagraph = pos.matched === containers.length && paragraphDepth >= containers.length;
         paragraphDepth = !f && indent < 4 && content && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content)
+          && (inParagraph || !referenceDefinition(content))
           ? containers.length : -1;
       }
     }
