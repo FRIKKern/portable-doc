@@ -9,6 +9,9 @@ import { parser } from './from-markdown-inline.js';
 import { fromMarkdown, readMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
+const code = (value) => ({ type: 'code', value });
+const linked = (href, value) => ({ type: 'link', href, children: [t(value)] });
+const htmlTags = ['script', 'style', 'textarea', 'title', 'pre'];
 const read = (md) => {
   const blocks = fromMarkdown(md);
   assert.deepEqual(validate({ blocks }), { ok: true }, md);
@@ -157,6 +160,71 @@ test('a raw close in a link destination, title or later code span is outside the
       link, t(' prefix '), { type: 'code', value: close }, t(' tail'),
     ]);
     assert.deepEqual(content(`see !${label}(/x "${close}") tail`), [t('see '), link, t(' tail')]);
+  }
+});
+
+test('later destinations and code spans keep their closing tags without extending an earlier label', () => {
+  for (const tag of htmlTags) {
+    const close = `</${tag}>`;
+    for (const marker of ['', '!']) {
+      for (const [suffix, definitions] of [['(/x)', ''], ['[ref]', '\n\n[ref]: /x']]) {
+        const label = `see ${marker}[a<${tag}>]${suffix}`;
+        const first = [t('see '), linked('/x', 'a'), t(' ')];
+        assert.deepEqual(content(`${label} [b](/y${close})${definitions}`), [
+          ...first, linked(`/y${close}`, 'b'),
+        ], label);
+        assert.deepEqual(content(`${label} ![b](/y${close})${definitions}`), [
+          ...first, linked(`/y${close}`, 'b'),
+        ], label);
+        assert.deepEqual(content(`${label} [b](/y "${close}")${definitions}`), [
+          ...first, { ...linked('/y', 'b'), title: close },
+        ], label);
+        assert.deepEqual(content(`${label} \`${close}\` ](/y)${definitions}`), [
+          ...first, code(close), t(' ](/y)'),
+        ], label);
+        assert.deepEqual(read(`${label}\n\n\`${close}\`${definitions}`), [
+          { type: 'paragraph', content: first.slice(0, 2) }, { type: 'paragraph', content: [code(close)] },
+        ], label);
+      }
+    }
+  }
+});
+
+test('a code span inside an apparent raw label cannot supply a link or image suffix', () => {
+  for (const tag of htmlTags) {
+    for (const marker of ['', '!']) {
+      for (const [suffix, definitions] of [['(/y)', ''], ['[ref]', '\n\n[ref]: /y']]) {
+        for (const run of ['`', '``']) {
+          const words = `]${suffix}`;
+          const source = `see ${marker}[a<${tag}>${run}${words}${run}${definitions}`;
+          const tokens = parser.parse(source, {}).find((token) => token.type === 'inline').children;
+          assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [words], source);
+          assert.equal(tokens.some((token) => token.type === 'link_open' || token.type === 'image'), false, source);
+        }
+      }
+    }
+  }
+  const source = '[a<style>`](/y)` and `z`';
+  const [line] = parser.parseInline(source, {});
+  assert.deepEqual(line.children.filter((token) => token.type === 'code_inline').map((token) => token.content), ['](/y)', 'z']);
+  assert.equal(line.children.some((token) => token.type === 'link_open'), false);
+});
+
+test('a closing tag inside Markdown leaves NBSP recovery and later code intact', () => {
+  for (const tag of htmlTags) {
+    const close = `</${tag}>`;
+    const raw = `a <${tag}>x</${tag}\u00a0>`;
+    const hidesText = tag === 'script' || tag === 'style';
+    const text = hidesText ? 'a  ' : 'a x ';
+    assert.deepEqual(content(`${raw} \`${close}\``), [t(text), code(close)], raw);
+    assert.deepEqual(content(`${raw} [b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
+    assert.deepEqual(content(`${raw} ![b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
+    assert.deepEqual(content(`[${raw} \`${close}\`](/x)`), [
+      { type: 'link', href: '/x', children: [t(text), code(close)] },
+    ], raw);
+    assert.deepEqual(read(`${raw}\n\n\`${close}\``), [
+      { type: 'paragraph', content: [t(hidesText ? 'a ' : 'a x')] }, { type: 'paragraph', content: [code(close)] },
+    ], raw);
   }
 });
 
