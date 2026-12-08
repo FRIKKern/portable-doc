@@ -76,6 +76,23 @@ test('alias-types.js is what scripts/generate-alias-types.mjs makes from the sch
   assert.equal(fs.readFileSync(OUT, 'utf8'), aliasTypesSource(), 'alias-types.js differs from the schema: run npm run alias-types');
 });
 
+test('alias reads leave inherited getters alone and accept own fields with prototype names', () => {
+  const proto = {};
+  for (const name of ['value', '__proto__', 'constructor', 'toString']) {
+    Object.defineProperty(proto, name, { get() { assert.fail(`read inherited ${name}`); } });
+  }
+  const block = Object.assign(Object.create(proto), { type: 'code', code: 'source' });
+  assert.deepEqual(readField(block, 'value'), { name: 'code', value: 'source' });
+  const stored = JSON.parse('{"__proto__":"p","constructor":"c","toString":"s"}');
+  for (const name of Object.keys(stored)) {
+    assert.deepEqual(readItem(block, 'code', name), { name, value: undefined });
+    assert.deepEqual(readItem(stored, 'code', name), { name, value: stored[name] });
+  }
+  assert.deepEqual(readField(Object.assign(Object.create({ type: 'code' }), { code: 'source' }), 'value'), { name: 'value', value: undefined });
+  assert.deepEqual(namesOf(' Code ', 'value'), ['value']);
+  assert.deepEqual(readField({ type: 'code', ' Code ': 'x', code: '\u00a0', text: '  y  ' }, 'value'), { name: 'text', value: '  y  ' });
+});
+
 test('each name\'s types are read from spec/blocks.schema.json: every name of every aliased field has some, and a name the schema leaves out takes those of its field\'s other names', () => {
   for (const { to } of Object.values(TABLE.aliases)) {
     const [owner, field] = [to.slice(0, to.lastIndexOf('.')), to.slice(to.lastIndexOf('.') + 1)];
