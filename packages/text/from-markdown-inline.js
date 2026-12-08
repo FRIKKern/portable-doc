@@ -257,11 +257,15 @@ const inlineRawTag = (tag) => RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.
 const rawScans = new WeakMap();
 const rawBackticks = new WeakMap();
 const labels = new WeakMap();
+const lastBracket = new WeakMap();
 const probes = new WeakSet();
 
 const parseLinkLabel = parser.helpers.parseLinkLabel;
 parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
+  // A long run of opening brackets with no closer has no labels to scan.
+  if (!lastBracket.has(state)) lastBracket.set(state, state.src.lastIndexOf(']'));
+  if (lastBracket.get(state) <= start) return -1;
   const previous = labels.get(state);
   const label = disableNested === false ? { start: start - 1, rule: markdownImage } : { start, rule: markdownLink };
   label.nested = Boolean(previous);
@@ -300,7 +304,7 @@ function rawCloseAfter(src, cache, close, from) {
 
 // Find the first unmatched bracket. Record the answer at every visited boundary so
 // later labels starting inside the same raw text can reuse the scan, even at EOF.
-function unclosedRawLabelEnd(state, scan, end, codeLimit) {
+function bracketBeforeClose(state, scan, end, codeLimit) {
   const { src, pos, posMax, skipHtmlSpecial } = state;
   if (!scan.labelEnds.has(codeLimit)) scan.labelEnds.set(codeLimit, new Map());
   const byLimit = scan.labelEnds.get(codeLimit);
@@ -334,7 +338,7 @@ function unclosedRawLabelEnd(state, scan, end, codeLimit) {
       } else if (part[0] === '<') {
         state.pos = part.index;
         if (htmlInline(state, true) && state.pos <= end) parts.lastIndex = state.pos;
-      } else if (codeLimit && part[0] === '`') {
+      } else if (part[0] === '`') {
         state.pos = part.index;
         state.posMax = codeLimit;
         backticks(state, true);
@@ -419,77 +423,81 @@ function coveringToken(state, scan, from, at, end) {
 
 function labelBoundary(state, scan, label, start, close, limit) {
   if (label.retry && start === label.recover.start) return label.recover.bracket;
-  const end = Math.min(close.at, limit);
-  const bracket = unclosedRawLabelEnd(state, scan, end, limit);
-  const unclosed = close.end > limit;
+  const bracket = bracketBeforeClose(state, scan, close.at, limit);
   const { src, pos } = state;
-  if (bracket < end) {
+  if (bracket < close.at) {
     const suffix = suffixEnd(state, scan, label, bracket);
-    if (suffix >= 0 && (unclosed || suffix >= close.end || coveringToken(state, scan, suffix, close.at, close.end))) return bracket;
+    if (suffix < 0) return pos;
+    // Whitespace after a complete suffix establishes a Markdown boundary.
+    if (/[ \t\n]/.test(src[suffix])) return bracket;
+    if (suffix >= close.end || coveringToken(state, scan, suffix, close.at, close.end)) return bracket;
     // A raw tag can be the entire label, or the only token in a Markdown mark.
     const emptyLabel = src[start - 1] === '[' && src[pos] === ']';
     const atMark = src[start - 1] === src[pos] && /[*_~]/.test(src[pos]);
-    if (suffix >= 0 && (emptyLabel || atMark)) {
-      // Keep a label nested in an image from consuming the image's suffix.
-      if (label.nested) return bracket;
-      label.recover ??= { start, bracket };
-    }
+    // Keep a label nested in an image from consuming the image's suffix.
+    if (label.nested && (emptyLabel || atMark)) return bracket;
+    label.recover ??= { start, bracket };
   }
+  return close.end;
+}
 
-  // An opener inside raw text can borrow the opening run of a later code span.
-  // Recover a label boundary only if that later run can actually open a span
-  // after the candidate suffix.
-  const fallback = unclosed ? bracket : -1;
-  if (scan.lastTick < pos) return fallback;
-  const candidate = unclosedRawLabelEnd(state, scan, end, 0);
-  if (candidate >= end || candidate === bracket) return fallback;
-  const suffix = suffixEnd(state, scan, label, candidate);
-  if (suffix < 0) return fallback;
-  const code = coveringToken(state, scan, pos, candidate, candidate + 1);
-  if (!code || src[code.start] !== '`') return fallback;
-  let opener = code.end - 1;
-  while (src[opener - 1] === '`') opener--;
-  if (opener <= suffix || scan.lastTick < code.end || !/^[ \t\n]*(?:!?\[)?$/.test(src.slice(suffix, opener))) return fallback;
+// Raw script and style comments and nested tags can leave an unmatched backtick
+// before their closer. Keep the existing raw-body boundary when that backtick
+// would borrow the opening run of a complete code span after the closer.
+function rawStartBeforeCode(state, scan, token, close) {
+  const { src } = state;
+  if (src[token.start] !== '`' || !ASCII_RAW_CLOSE.test(src.slice(close.at, close.end))) return -1;
+  let content = token.start;
+  while (src[content] === '`') content++;
+  const before = src.slice(content, close.at);
+  if (/[\[\]]/.test(before)) return -1;
   const { tail } = probeFor(state, scan);
+  let rawStart = token.start;
+  if (!before.trimEnd().endsWith('*/')) {
+    if (before.trim() !== '' || src[token.start - 1] !== '>') return -1;
+    rawStart = src.lastIndexOf('<', token.start - 1);
+    tail.pos = rawStart;
+    if (rawStart < 0 || !htmlInline(tail, true) || tail.pos !== token.start) return -1;
+  }
+  let opener = token.end - 1;
+  while (src[opener - 1] === '`') opener--;
+  if (opener <= close.end) return -1;
   tail.pos = opener;
   backticks(tail, true);
-  if (tail.pos === code.end) return fallback;
-  if (unclosed || suffix >= close.end || coveringToken(state, scan, suffix, close.at, close.end)) {
-    label.recover ??= { start, bracket: candidate };
+  const runLength = token.end - opener;
+  return tail.pos > token.end && src.slice(token.end, tail.pos - runLength).trim() !== '' ? rawStart : -1;
+}
+
+function visibleRawClose(state, scan, pattern, from, limit, inRawBody) {
+  const { src } = state;
+  let close = rawCloseAfter(src, scan.closes, pattern, from);
+  if (close.end > limit) return close;
+  if (!scan.closeEnds.has(limit)) scan.closeEnds.set(limit, new Map());
+  const byPattern = scan.closeEnds.get(limit);
+  if (!byPattern.has(pattern)) byPattern.set(pattern, new Map());
+  const answers = byPattern.get(pattern);
+  const visited = [];
+  while (!answers.has(from)) {
+    visited.push(from);
+    if (close.end > limit) break;
+    const token = coveringToken(state, scan, from, close.at, close.end);
+    if (!token) break;
+    // Several earlier labels can reach the same long code span.
+    if (inRawBody && from <= (token.rawStart ??= rawStartBeforeCode(state, scan, token, close))) break;
+    from = token.end;
+    close = rawCloseAfter(src, scan.skippedCloses, pattern, from);
   }
-  return fallback;
+  close = answers.get(from) ?? close;
+  for (const start of visited) answers.set(start, close);
+  return close;
 }
 
 function rawClose(state, scan, name, limit) {
-  const { src, pos } = state;
-  const loose = rawCloseAfter(src, scan.closes, looseCloses[name], pos);
-  if (loose.end > limit || ASCII_RAW_CLOSE.test(src.slice(loose.at, loose.end))) return loose;
-  const pattern = rawCloses[name];
-  let ascii = rawCloseAfter(src, scan.closes, pattern, loose.end);
-  if (ascii.end > limit) return loose;
-
-  // An ASCII close can supersede an earlier Unicode-whitespace close only
-  // if the ASCII spelling is visible in Markdown after the earlier close.
-  if (!scan.asciiEnds.has(limit)) scan.asciiEnds.set(limit, { script: new Map(), style: new Map() });
-  const answers = scan.asciiEnds.get(limit)[name];
-  const visited = [];
-  let from = loose.end;
-  let visible;
-  while (!answers.has(from)) {
-    visited.push(from);
-    if (ascii.end > limit) break;
-    const token = coveringToken(state, scan, from, ascii.at, ascii.end);
-    if (!token) {
-      visible = ascii;
-      break;
-    }
-    from = token.end;
-    // Keep the first ASCII match available for other labels before this token.
-    ascii = rawCloseAfter(src, scan.skippedCloses, pattern, from);
-  }
-  visible ??= answers.get(from);
-  for (const start of visited) answers.set(start, visible);
-  return visible ?? loose;
+  const loose = visibleRawClose(state, scan, looseCloses[name], state.pos, limit, true);
+  if (loose.end > limit || ASCII_RAW_CLOSE.test(state.src.slice(loose.at, loose.end))) return loose;
+  // A later ASCII closing token can supersede a Unicode-whitespace close.
+  const ascii = visibleRawClose(state, scan, rawCloses[name], loose.end, limit, false);
+  return ascii.end <= limit ? ascii : loose;
 }
 
 // Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
@@ -502,8 +510,8 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
 
   if (!rawScans.has(state)) rawScans.set(state, {
-    lastTick: src.lastIndexOf('`'), closes: new Map(), skippedCloses: new Map(),
-    labelEnds: new Map(), probes: new Map(), asciiEnds: new Map(),
+    closes: new Map(), skippedCloses: new Map(),
+    labelEnds: new Map(), probes: new Map(), closeEnds: new Map(),
   });
   const scan = rawScans.get(state);
   const parent = rawBackticks.get(state)?.get(posMax);
@@ -512,9 +520,8 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   const close = rawClose(state, scan, raw[2].toLowerCase(), limit);
   if (silent) {
     const label = labels.get(state);
-    if (label) {
-      const bracket = labelBoundary(state, scan, label, pos, close, limit);
-      state.pos = bracket >= 0 ? bracket : Math.min(close.end, limit);
+    if (label && close.end <= limit && ASCII_RAW_CLOSE.test(src.slice(close.at, close.end))) {
+      state.pos = labelBoundary(state, scan, label, pos, close, limit);
     }
   } else if (!parent || pos < parent.start || pos >= parent.end) {
     if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());

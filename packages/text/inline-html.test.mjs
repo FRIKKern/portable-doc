@@ -130,19 +130,19 @@ test('an unclosed script or style in a link label leaves the link and trailing c
   for (const tag of ['script', 'style']) {
     for (const [hidden, code, value] of [
       ['hidden', '`b`', 'b'],
-      ['`', '`b`', 'b'],
-      ['``', '``b`c``', 'b`c'],
-      ['\\][hidden]`', '`b`', 'b'],
-      ['`', '`b</' + tag + '>`', `b</${tag}>`],
+      ['`hidden`', '`b`', 'b'],
+      ['``hidden ``', '``b`c``', 'b`c'],
+      ['\\][hidden]', '`b`', 'b'],
+      ['hidden', '`b</' + tag + '>`', `b</${tag}>`],
     ]) {
       const source = `[a<${tag}>${hidden}](/x) ${code}`;
       assert.deepEqual(content(source), [link, t(' '), { type: 'code', value }], source);
     }
   }
-  assert.deepEqual(content('[a<script>`](/x) [`b]`](/y)'), [
+  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)'), [
     link, t(' '), { type: 'link', href: '/y', children: [{ type: 'code', value: 'b]' }] },
   ]);
-  assert.deepEqual(content('[a<script>`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
+  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
   assert.deepEqual(content('[a<script>`]`</script>](/x)\n\n[ref]: /x'), [link]);
   assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [
     link, t(' '), { type: 'code', value: 'b</script>' }, t(' ]'),
@@ -210,6 +210,45 @@ test('a code span inside an apparent raw label cannot supply a link or image suf
   assert.equal(line.children.some((token) => token.type === 'link_open'), false);
 });
 
+test('a completed label ends before a later NBSP closing tag', () => {
+  for (const tag of htmlTags) {
+    const close = `</${tag}>`;
+    const loose = `</${tag}\u00a0>`;
+    assert.deepEqual(content(`[a<${tag}>](/x) ${loose} \`${close}\``), [linked('/x', 'a'), t('  '), code(close)]);
+    for (const marker of ['', '!']) {
+      const label = `see ${marker}[a<${tag}>](/x)`;
+      const first = [t('see '), linked('/x', 'a')];
+      assert.deepEqual(content(`${label} ${loose} \`${close}\` ](/y)`), [...first, t('  '), code(close), t(' ](/y)')], label);
+      assert.deepEqual(content(`${label} ${loose} [b](/y${close})`), [...first, t('  '), linked(`/y${close}`, 'b')], label);
+      assert.deepEqual(read(`${label} ${loose}\n\n\`${close}\``), [
+        { type: 'paragraph', content: [...first, t(' ')] }, { type: 'paragraph', content: [code(close)] },
+      ], label);
+    }
+  }
+});
+
+test('a later backtick run can close code that contains an apparent link or image suffix', () => {
+  for (const tag of htmlTags) {
+    const close = `</${tag}>`;
+    const loose = `</${tag}\u00a0>`;
+    for (const marker of ['', '!']) {
+      const opening = `${marker}[a<${tag}>\``;
+      for (const [inside, tail, definitions] of [
+        ['](/x) ', '`z`', ''],
+        ['][ref] ', '`z`', '\n\n[ref]: /x'],
+        [`](/x${close}) `, '`z`', ''],
+        [`sample ${close}](/x) `, '`z`', ''],
+        [`](/x) ${loose} `, `\`${close}\``, ''],
+      ]) {
+        const source = `${opening}${inside}${tail}${definitions}`;
+        const tokens = parser.parse(source, {}).find((token) => token.type === 'inline').children;
+        assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [inside], source);
+        assert.equal(tokens.some((token) => token.type === 'link_open' || token.type === 'image'), false, source);
+      }
+    }
+  }
+});
+
 test('a closing tag inside Markdown leaves NBSP recovery and later code intact', () => {
   for (const tag of htmlTags) {
     const close = `</${tag}>`;
@@ -217,6 +256,7 @@ test('a closing tag inside Markdown leaves NBSP recovery and later code intact',
     const hidesText = tag === 'script' || tag === 'style';
     const text = hidesText ? 'a  ' : 'a x ';
     assert.deepEqual(content(`${raw} \`${close}\``), [t(text), code(close)], raw);
+    assert.deepEqual(content(`${raw} \`sample ${close}\` \`keep\``), [t(text), code(`sample ${close}`), t(' '), code('keep')], raw);
     assert.deepEqual(content(`${raw} [b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
     assert.deepEqual(content(`${raw} ![b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
     assert.deepEqual(content(`[${raw} \`${close}\`](/x)`), [
