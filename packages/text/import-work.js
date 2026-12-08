@@ -256,12 +256,12 @@ function continued(line, containers, consume = true) {
   return { at, col, tabOffset, base, matched };
 }
 
-/** The range of possible starts of a thematic break written with list marker characters. */
+/** The range of possible starts of a thematic break. */
 function thematicStarts(line) {
   let at = line.length - 1;
   while (SP(line.charCodeAt(at))) at--;
   const marker = line[at];
-  if (marker !== '-' && marker !== '*') return null;
+  if (marker !== '-' && marker !== '*' && marker !== '_') return null;
   let count = 0;
   let through = -1;
   while (at >= 0) {
@@ -615,9 +615,11 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
           }
           const html = indent < 4 && n > skipThrough ? htmlBlockEnd(line, at, inParagraph) : null;
           if (html && !html.test(content)) htmlEnd = html;
+          // Only a paragraph in these same containers can become a Setext heading.
+          const setext = inParagraph && /^(?:=+|-+)[ \t]*$/.test(content);
           // Four columns of indentation start code only when there is no paragraph to continue.
-          const paragraph = indent >= 4 ? inParagraph : !f && !thematic && !html && n > skipThrough
-            && !/^(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/.test(content);
+          const paragraph = indent >= 4 ? inParagraph : !f && !thematic && !html && !setext && n > skipThrough
+            && !/^#{1,6}(?:[ \t]|$)/.test(content);
           paragraphDepth = content && paragraph ? containers.length : -1;
         }
       }

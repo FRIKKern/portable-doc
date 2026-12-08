@@ -391,6 +391,34 @@ test('inline HTML keeps a quote paragraph open for a lazy line before a list fen
   }
 });
 
+test('standalone equals and double dashes keep a fence after inline HTML across a cut', () => {
+  const long = X(25);
+  for (const head of [
+    [], ['text', ''], ['# heading'], ['heading', '='], ['heading', '-'],
+    ['<!-- closed -->'], ['<div>', ''], ['***'], ['___'], ['---'], ['```', '```'],
+    ['[r]: /a'], ['    code'],
+  ]) {
+    for (const marker of ['=', '== \t', '--', ' -- \t']) {
+      const markdown = [...head, marker, '<b>', '~~~', long, '*t*'].join('\n');
+      const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+      assert.deepEqual(blocks.slice(-2), [p(long), { type: 'code', value: '*t*' }], markdown);
+      assert.deepEqual(notices, [lineNotice(`/blocks/${blocks.length - 2}`, head.length + 4)], markdown);
+    }
+  }
+});
+
+test('standalone HTML consumes fence markers after Setext headings, empty items and thematic breaks', () => {
+  const long = X(25);
+  for (const head of [
+    ['title', '='], ['title', '-'], ['title', '--'], ['title', '---'],
+    ['-'], ['---'], ['___'], ['# heading', '-'], ['text', '', '-'],
+  ]) {
+    const markdown = [...head, '<b>', '~~~', long, '*t*'].join('\n');
+    const { blocks } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(-2), [p(long), emphasized('t')], markdown);
+  }
+});
+
 test('a reference definition can put its destination and title on later lines before a list fence', () => {
   for (const head of [
     ['[r]:', '/a'],
