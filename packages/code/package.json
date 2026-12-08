@@ -37,7 +37,7 @@
   },
   "scripts": {
     "build": "esbuild src/reader-code.js --bundle --format=iife --outfile=dist/bp-paper-code.js --minify",
-    "test": "node src/__code_highlight.test.mjs && node src/__reader_tabs.test.mjs && node reader-code.test.mjs",
+    "test": "node src/__code_highlight.test.mjs && node src/__reader_tabs.test.mjs && node reader-code.test.mjs && node --test provenance.test.mjs",
     "prepack": "npm run build"
   },
   "dependencies": {
