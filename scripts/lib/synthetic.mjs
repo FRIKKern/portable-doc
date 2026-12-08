@@ -44,7 +44,16 @@ export function editor(dir, { tag = 'a' } = {}) {
 
 export function pack(packRoot, { blocks = 80, types = Array.from({ length: blocks }, (_, i) => `b${i}`), tag = 'a', specTag = tag, locale = true, spec, renderers = RENDERERS, status = () => ({ status: 'pass' }) } = {}) {
   write(path.join(packRoot, 'spec', 'blocks.schema.json'), spec ? `${JSON.stringify(spec)}\n` : `{"title":"synthetic ${specTag}"}\n`);
-  for (const type of types) write(path.join(packRoot, 'goldens', 'blocks', `${type}.golden.json`), `{"type":"${type}","tag":"${tag}"}\n`);
+  for (const type of types) {
+    const golden = {
+      type,
+      tag,
+      input: { type },
+      expectedHtml: '<p>synthetic</p>',
+      shape: [{ tag: 'p', classes: [], data: {}, children: [{ text: 'synthetic' }] }],
+    };
+    write(path.join(packRoot, 'goldens', 'blocks', `${type}.golden.json`), `${JSON.stringify(golden)}\n`);
+  }
   if (locale) write(path.join(packRoot, 'goldens', 'locales', 'nb.golden.json'), `{"tag":"${tag}"}\n`);
   stamp(packRoot);
   for (const r of renderers) report(packRoot, r, types, status);

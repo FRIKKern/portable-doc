@@ -3,12 +3,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  constants,
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -16,6 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { prepareReleaseOutput, verifyExtractedPack, verifyPackIntegrity } from './lib/release-pack.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const packageRoot = join(root, 'packages/react')
@@ -82,10 +82,7 @@ function sha256(path) {
 
 export function packReactRelease(outputArgument) {
   assert(outputArgument, 'usage: npm run react:pack -- <empty-output-directory>')
-  const outputDir = resolve(outputArgument)
-  assert.notEqual(outputDir, root, 'output directory must not be the repository root')
-  if (existsSync(outputDir)) assert.deepEqual(readdirSync(outputDir), [], 'output directory must be empty')
-  else mkdirSync(outputDir, { recursive: true })
+  const outputDir = prepareReleaseOutput(outputArgument, root)
 
   run('npm', ['run', 'build', '--workspace', '@portable-doc/react'])
   const scratch = mkdtempSync(join(tmpdir(), 'portable-doc-react-pack-'))
@@ -98,25 +95,31 @@ export function packReactRelease(outputArgument) {
         { capture: true },
       ),
     )[0]
+    assert.equal(packed.filename, `portable-doc-react-${packageManifest.version}.tgz`, 'npm produced an unexpected tarball filename')
     const tarball = join(scratch, basename(packed.filename))
+    verifyPackIntegrity(tarball, packed)
     const unpack = join(scratch, 'unpacked')
     mkdirSync(unpack)
     run('tar', ['-xzf', tarball, '-C', unpack])
+    const files = verifyExtractedPack(unpack, packed)
     const unpackedRoot = join(unpack, 'package')
     const packedManifest = JSON.parse(readFileSync(join(unpackedRoot, 'package.json'), 'utf8'))
-    const files = packed.files.map(({ path }) => path).sort()
     const failures = validatePackedManifest(packedManifest, files)
-    const sourceCss = readFileSync(join(packageRoot, 'paper-surface.css'))
-    const packedCss = readFileSync(join(unpackedRoot, 'dist/paper-surface.css'))
-    if (!sourceCss.equals(packedCss)) failures.push('packed stylesheet differs from packages/react/paper-surface.css')
+    if (files.includes('dist/paper-surface.css')) {
+      const sourceCss = readFileSync(join(packageRoot, 'paper-surface.css'))
+      const packedCss = readFileSync(join(unpackedRoot, 'dist/paper-surface.css'))
+      if (!sourceCss.equals(packedCss)) failures.push('packed stylesheet differs from packages/react/paper-surface.css')
+    }
     if (failures.length) throw new Error(failures.join('\n'))
+    assert.deepEqual(packedManifest, packageManifest, 'packed manifest differs from source package.json')
 
     const commit = run('git', ['rev-parse', 'HEAD'], root, { capture: true })
     if (process.env.GITHUB_SHA) assert.equal(commit, process.env.GITHUB_SHA, 'GITHUB_SHA differs from checkout HEAD')
+    prepareReleaseOutput(outputDir, root)
     const destination = join(outputDir, basename(packed.filename))
-    copyFileSync(tarball, destination)
+    copyFileSync(tarball, destination, constants.COPYFILE_EXCL)
     const digest = sha256(destination)
-    writeFileSync(join(outputDir, 'SHA256SUMS'), `${digest}  ${basename(destination)}\n`)
+    writeFileSync(join(outputDir, 'SHA256SUMS'), `${digest}  ${basename(destination)}\n`, { flag: 'wx' })
     const provenance = {
       schemaVersion: 1,
       source: {
@@ -138,7 +141,7 @@ export function packReactRelease(outputArgument) {
         unpackedSize: packed.unpackedSize,
       },
     }
-    writeFileSync(join(outputDir, 'provenance.json'), `${JSON.stringify(provenance, null, 2)}\n`)
+    writeFileSync(join(outputDir, 'provenance.json'), `${JSON.stringify(provenance, null, 2)}\n`, { flag: 'wx' })
     assert.equal(sha256(destination), digest)
     console.log(`${packedManifest.name}@${packedManifest.version} ${basename(destination)}`)
     console.log(`sha256 ${digest}`)

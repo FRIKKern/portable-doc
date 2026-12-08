@@ -12,18 +12,28 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import MarkdownIt from 'markdown-it';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
-const checkout = Boolean(top) && top === fs.realpathSync(root);
-const files = checkout
-  ? execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.md', ':(exclude)packages/editor/'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
-  : markdownOnDisk();
+const root = fs.realpathSync(fileURLToPath(new URL('..', import.meta.url)));
+const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' });
+const checkout = top.status === 0 && fs.realpathSync(top.stdout.replace(/\n$/, '')) === root;
+if (!checkout && (top.error || fs.lstatSync(path.join(root, '.git'), { throwIfNoEntry: false }))) {
+  console.error('docs: cannot read the Git checkout');
+  process.exit(1);
+}
+const files = new Set(checkout
+  ? git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md', ':(exclude)packages/editor/').split('\0').filter(Boolean)
+  : markdownOnDisk());
+files.add('README.md');
 const errors = [];
 // One line per kind of error met, printed after the errors: what to do about it.
 const fixes = new Set();
 
-const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const readme = readMarkdown('README.md');
+if (readme === null) {
+  console.error(errors[0]);
+  process.exit(1);
+}
 const readmeLines = readme.trimEnd().split('\n').length;
 if (readmeLines > 80) {
   errors.push(`README.md: ${readmeLines} lines, cap is 80`);
@@ -45,12 +55,14 @@ else if (!fromJob && oneBlock) {
   if (why) errors.push(why);
 }
 
+const md = new MarkdownIt({ html: true });
 for (const file of files) {
-  const text = fs.readFileSync(path.join(root, file), 'utf8').replace(/```[\s\S]*?```/g, '');
-  for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-    if (/^(https?:|mailto:|#)/.test(target)) continue;
-    const resolved = path.join(root, path.dirname(file), target.split('#')[0]);
-    if (!fs.existsSync(resolved)) {
+  const text = file === 'README.md' ? readme : readMarkdown(file);
+  if (text === null) continue;
+  for (const block of md.parse(text, {})) for (const token of block.children ?? []) {
+    const target = token.type === 'link_open' ? token.attrGet('href') : token.type === 'image' ? token.attrGet('src') : null;
+    if (!target || /^(?:[a-z][a-z\d+.-]*:|#|\/\/)/i.test(target)) continue;
+    if (!localLinkExists(file, target)) {
       errors.push(`${file}: broken link ${target}`);
       fixes.add("Fix: point each link at a file that exists, written relative to the Markdown file's own folder, or use a full https:// address");
     }
@@ -61,7 +73,47 @@ if (errors.length) {
   console.error([...errors, ...fixes].join('\n'));
   process.exit(1);
 }
-console.log(`docs ok: ${files.length} files, README ${readmeLines} lines`);
+console.log(`docs ok: ${files.size} files, README ${readmeLines} lines`);
+
+function inside(file) {
+  const rel = path.relative(root, file);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function realPathInside(file) {
+  if (!inside(file)) return null;
+  const real = fs.realpathSync(file);
+  return inside(real) ? real : null;
+}
+
+function readMarkdown(file) {
+  try {
+    const real = realPathInside(path.join(root, file));
+    if (real && fs.statSync(real).isFile()) return fs.readFileSync(real, 'utf8');
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) throw error;
+  }
+  errors.push(`${file}: needs a regular Markdown file inside the repository`);
+  return null;
+}
+
+function localLinkExists(file, target) {
+  try {
+    // Split the URL first: an encoded # or ? can be part of the filename.
+    const urlPath = target.split(/[?#]/, 1)[0];
+    if (!urlPath) return true;
+    const name = decodeURIComponent(urlPath);
+    if (name.includes('\\') || name.includes('\0')) return false;
+    const at = name.startsWith('/') ? path.resolve(root, `.${name}`) : path.resolve(root, path.dirname(file), name);
+    const real = realPathInside(at);
+    if (!real) return false;
+    const stat = fs.statSync(real);
+    return stat.isFile() || stat.isDirectory();
+  } catch (error) {
+    if (error instanceof URIError || ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return false;
+    throw error;
+  }
+}
 
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });

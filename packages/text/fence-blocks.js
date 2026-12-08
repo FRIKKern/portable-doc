@@ -28,7 +28,7 @@ function pathsIn(definition, inline = false) {
     const [node, steps, refs] = stack.pop();
     if (!isMap(node)) continue;
     if (node.$ref === (inline ? INLINE_REF : '#')) {
-      paths.set(steps.map((s) => (typeof s === 'string' ? JSON.stringify(s) : s.description)).join('/'), steps);
+      paths.set(steps.map((s) => (typeof s === 'string' ? JSON.stringify(s) : s.description)).join('/'), Object.freeze(steps));
       continue;
     }
     if (node.$ref === '#' || node.$ref === INLINE_REF) continue;
@@ -44,7 +44,7 @@ function pathsIn(definition, inline = false) {
     const items = Array.isArray(node.items) ? node.items : isMap(node.items) ? [node.items] : [];
     for (const sub of items) stack.push([sub, [...steps, EACH], refs]);
   }
-  return [...paths.values()];
+  return Object.freeze([...paths.values()]);
 }
 
 let byType = null;

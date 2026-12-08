@@ -1,14 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { listFiles, sha256 } from './pack.mjs';
+import { blockGoldenFiles, listFiles, sha256 } from './pack.mjs';
 
 export const STATUSES = ['pass', 'fail', 'missing', 'unchecked'];
 export const COMPARES = ['dom', 'text'];
 
 export function packTypes(packRoot) {
-  return listFiles(path.join(packRoot, 'goldens', 'blocks'))
-    .filter((f) => f.endsWith('.golden.json'))
-    .map((f) => f.slice(0, -'.golden.json'.length));
+  return blockGoldenFiles(packRoot).map((f) => f.slice(0, -'.golden.json'.length));
 }
 
 export function reportFiles(packRoot) {

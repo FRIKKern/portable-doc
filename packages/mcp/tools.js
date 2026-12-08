@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import { MAX_NODES, measure } from './limits.js';
 import { clip } from '../cli/doc-section.js';
-import { bad } from './tool-kit.js';
+import { argumentText, bad, checkDepth, isMap } from './tool-kit.js';
 
 export { MAX_REPLY_BYTES } from './tool-kit.js';
 export { MAX_OPS } from './tools/apply_ops.js';
@@ -65,11 +65,13 @@ export function helpLines(tools = LOADED) {
 }
 
 function checkArgs(tool, args) {
+  if (!isMap(args)) throw bad(`${tool.name} arguments must be an object`);
   const { properties, required } = tool.inputSchema;
   for (const key of required) if (!Object.hasOwn(args, key)) throw bad(`${tool.name} needs ${key}`);
   for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) throw bad(`${tool.name} takes no argument ${JSON.stringify(clip(key))}; it takes ${Object.keys(properties).join(', ')}`);
   const size = measure(args);
   if (size.over === 'nodes') throw bad(`arguments hold more than ${MAX_NODES} JSON values`, 'too_large');
+  if (tool.name !== 'validate' && tool.name !== 'explain') checkDepth(size);
   return size;
 }
 
@@ -80,8 +82,8 @@ export function handlers(config) {
 
 export async function callTool(config, name, args) {
   const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) throw bad(`no tool ${JSON.stringify(clip(String(name)))}; tools: ${TOOLS.map((t) => t.name).join(', ')}`, 'unknown_name');
-  const given = args ?? {};
+  if (!tool) throw bad(`no tool ${JSON.stringify(clip(argumentText(name)))}; tools: ${TOOLS.map((t) => t.name).join(', ')}`, 'unknown_name');
+  const given = args === undefined ? {} : args;
   const size = checkArgs(tool, given);
   return LOADED.find((t) => t.name === name).handler(given, size, config);
 }

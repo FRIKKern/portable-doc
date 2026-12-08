@@ -8,6 +8,7 @@ import { TEMPLATES } from '../cli/templates.js';
 import { closest } from '../cli/shared.js';
 import { RULES } from '../cli/lint-core.js';
 import { RULES_URI, RULE_PREFIX, RULE_TEMPLATE, listRuleResources, readRule, readRuleList } from './rule-resources.js';
+import { argumentText } from './tool-kit.js';
 
 // Resources a client can attach to a chat without a tool call: the reason codes table
 // (CODES.md, through readCodes), the whole-doc JSON Schema `portable-doc schema` prints,
@@ -51,7 +52,7 @@ export function listResourceTemplates() {
 
 /** What resources/read gives. An unknown uri is InvalidParams naming it; a block alias reads too. */
 export function readResource(uri) {
-  const shown = JSON.stringify(String(uri).slice(0, 100));
+  const shown = JSON.stringify(argumentText(uri).slice(0, 100));
   if (uri === CODES_URI) return json(uri, { codes: [...REFUSED_WHEN].map(([code, refusedWhen]) => ({ code, refusedWhen })) });
   if (uri === SCHEMA_URI) return json(uri, docSchema());
   if (uri === RULES_URI) return readRuleList();

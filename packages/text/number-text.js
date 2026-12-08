@@ -20,7 +20,11 @@ export function numberText(n, digits) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '';
   if (digits === undefined) return String(n);
   if (digits === 'whole') return Math.abs(n) < 1e21 ? String(n) : BigInt(n).toString();
-  if (typeof digits === 'object') return String(Number(n.toPrecision(digits.significant)));
+  if (typeof digits === 'object') {
+    const rounded = n.toPrecision(digits.significant);
+    const value = Number(rounded);
+    return Number.isFinite(value) ? String(value) : rounded;
+  }
   return n.toFixed(digits);
 }
 
