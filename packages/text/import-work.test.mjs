@@ -373,6 +373,61 @@ test('a reference definition can put its destination and title on later lines be
   }
 });
 
+test('multiline reference labels before an ordered list fence keep the code after a cut', () => {
+  for (const head of [
+    ['[two', 'words]: /a'],
+    ['[two', 'words]:', '/a'],
+    ['[two', 'words]: /a "title', 'continues"'],
+    ['[two', 'words]:', '/a', '"title', 'continues"'],
+    ['[two\\[', 'words\\]]: /a'],
+    ['[two\\', 'words]: /a'],
+    ['> [two', 'words]: /a'],
+    ['> [two', '>     words]: /a'],
+    ['>> [two', '>> words]:', '>> /a', '>> "title', '>> continues"'],
+    ['- [two', 'words]: /a'],
+    ['> - [two', '>   words]:', '>   /a', '>   "title', '>   continues"'],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+});
+
+test('multiline reference labels leave room for a fence in the same quote or list item', () => {
+  const quote = { type: 'blockquote', content: [t('*tail*')] };
+  const list = { type: 'list', ordered: false, items: [{ content: [], children: [orderedFence] }] };
+  for (const [marker, prefix, block] of [['> ', '> ', quote], ['- ', '  ', list]]) {
+    const head = [marker + '[two', ...['words]:', '/a', '"title', 'continues"'].map((line) => prefix + line)];
+    const long = prefix + '   ' + X(25);
+    const markdown = [...head, prefix + '2. ~~~', long, prefix + '   *tail*', prefix + '   ~~~', '*after*'].join('\n');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [p(long), block, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/0', head.length + 2)], markdown);
+  }
+});
+
+test('multiline reference labels reject blank lines, unescaped inner brackets, and labels past 999 characters', () => {
+  // Each emoji is one label character and four bytes. The newline also counts.
+  const headAtLimit = ['[' + X(499, '😀'), X(499, '😀') + ']: /a'];
+  const limits = { lineBytes: 2004 };
+  const long = '   ' + X(2005);
+  const fence = ['2. ~~~', long, '   *tail*', '   ~~~', '*after*'];
+  const atLimit = readMarkdown([...headAtLimit, ...fence].join('\n'), limits);
+  assert.deepEqual(atLimit.blocks, [p(long), orderedFence, emphasized('after')]);
+  for (const head of [
+    ['[two', '', 'words]: /a'],
+    ['[two', '   ', 'words]: /a'],
+    ['[two', 'words[inside]]: /a'],
+    ['[two', 'words\\]: /a'],
+    ['[', ' ]: /a'],
+    [headAtLimit[0] + 'a', headAtLimit[1]],
+  ]) {
+    const { blocks } = readMarkdown([...head, ...fence].join('\n'), limits);
+    assert.deepEqual(blocks.slice(-3, -1), [p(long), emphasized('tail')], head.join('\n'));
+  }
+});
+
 test('lazy blockquote lines before ordered and unordered list fences stay in their quote', () => {
   const unorderedFence = { type: 'list', ordered: false, items: orderedFence.items };
   for (const head of [['> a', 'b'], ['> > a', '> b', 'c']]) {
@@ -386,12 +441,35 @@ test('lazy blockquote lines before ordered and unordered list fences stay in the
   }
 });
 
+test('an indented quote paragraph continuation can be followed by a lazy line before a list fence', () => {
+  const quote = (value) => ({ type: 'blockquote', content: [t(value)] });
+  for (const [head, block] of [
+    [['> a', '>     b', 'c'], quote('a b c')],
+    [['>> a', '>>     b', 'c'], quote('a b c')],
+    [['> > a', '> >     b', '> c', 'd'], quote('a b c d')],
+    [['> a', '>\t   b', 'c'], quote('a b c')],
+    [['> - a', '>       b', 'c'], quote('a b c')],
+    [['- > a', '  >     b', 'c'], { type: 'list', ordered: false, items: [[t('a b c')]] }],
+    [['> a', '>     # b', 'c'], quote('a # b c')],
+  ]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks, notices } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks, [block, p(long), orderedFence, emphasized('after')], markdown);
+    assert.deepEqual(notices, [lineNotice('/blocks/1', head.length + 2)], markdown);
+  }
+  for (const head of [['>>     b', 'c'], ['> a', '>', '>     b', 'c']]) {
+    const { markdown, long } = cutListFence(head, '2.');
+    const { blocks } = readMarkdown(markdown, smallLineLimit);
+    assert.deepEqual(blocks.slice(1, 4), [p('c 2. ~~~'), p(long), emphasized('tail')], markdown);
+  }
+});
+
 test('reference and lazy quote fence replays scale with the number of cases', (context) => {
   const sample = [
-    cutListFence(['[r]:', '/a'], '2.').markdown,
-    cutListFence(['[r]:', '/a', '"title"'], '2.').markdown,
-    cutListFence(['> a', 'b'], '2.').markdown,
-    cutListFence(['> a', 'b'], '-').markdown,
+    cutListFence(['[two', 'words]: /a'], '2.').markdown,
+    cutListFence(['> - [two', '>   words]:', '>   /a', '>   "title', '>   continues"'], '2.').markdown,
+    cutListFence(['> a', '>     b', 'c'], '2.').markdown,
+    cutListFence(['>> a', '>>     b', 'c'], '2.').markdown,
   ].join('\n\n') + '\n\n';
   const limits = { ...IMPORT_WORK, ...smallLineLimit };
   const firstWork = planText(sample, limits).work;

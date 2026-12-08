@@ -375,18 +375,43 @@ function interrupts(line, pos, context) {
   return block.ruler.getRules(context).some((rule) => rule(state, 0, state.lineMax, true));
 }
 
+function missingQuote(containers, { matched }) {
+  return matched < containers.length && containers.some((c, i) => i >= matched && c.quote);
+}
+
 function lazyQuoteLine(line, containers, pos) {
-  return pos.at < line.length && pos.matched < containers.length
-    && containers.some((c, i) => i >= pos.matched && c.quote)
+  return pos.at < line.length && missingQuote(containers, pos)
     && !interrupts(line, pos, 'blockquote');
 }
 
 /** The last line of a complete reference definition, or -1. */
 function referenceEnd(content, n, nextContent) {
-  const label = /^\[((?:\\[\s\S]|[^[\]\\]){1,999})\]:[ \t]*/u.exec(content);
-  if (!label || !label[1].trim() || (label[1].length > 999 && [...label[1]].length > 999)) return -1;
+  let i = 1;
+  let length = 0;
+  let nonblank = false;
+  // A label can continue across nonblank lines. Count its source code points,
+  // including escapes and line breaks, without assembling the label.
+  for (;;) {
+    let escaped = false;
+    for (; i < content.length;) {
+      const ch = content[i];
+      if (!escaped && ch === '[') return -1;
+      if (!escaped && ch === ']') break;
+      if (++length > 999) return -1;
+      nonblank ||= !/\s/.test(ch);
+      escaped = !escaped && ch === '\\';
+      i += content.codePointAt(i) > 0xffff ? 2 : 1;
+    }
+    if (i < content.length) break;
+    if (++length > 999) return -1;
+    content = nextContent(++n);
+    if (!content) return -1;
+    i = 0;
+  }
+  if (!nonblank || content[i + 1] !== ':') return -1;
+
   const { parseLinkDestination, parseLinkTitle } = parser.helpers;
-  let start = label[0].length;
+  let { at: start } = indentFrom(content, i + 2);
   if (start === content.length) {
     content = nextContent(++n);
     start = 0;
@@ -470,8 +495,10 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
     if (n >= stop || line === undefined || line.length > limits.lineBytes || bytes(line) > limits.lineBytes) return '';
     const pos = continued(line, containers, false);
     if (pos.at === line.length) return '';
-    if (pos.matched < containers.length) return lazyQuoteLine(line, containers, pos) ? line.slice(pos.at) : '';
-    return interrupts(line, pos, 'reference') ? '' : line.slice(pos.at);
+    // A reference can take an outdented line in a list. A missing quote marker
+    // requires the line to pass the blockquote's own continuation rules.
+    const context = missingQuote(containers, pos) ? 'blockquote' : 'reference';
+    return interrupts(line, pos, context) ? '' : line.slice(pos.at);
   };
   let anchor;
   let resumeAt = -1;
@@ -532,9 +559,11 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
         if (!inParagraph && indent < 4 && content[0] === '[') {
           referenceThrough = referenceEnd(content, n, nextReferenceContent);
         }
-        paragraphDepth = !f && indent < 4 && content && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content)
-          && n > referenceThrough
-          ? containers.length : -1;
+        // Four columns of indentation start code only when there is no paragraph to continue.
+        const paragraph = indent >= 4
+          ? inParagraph && paragraphDepth === containers.length
+          : !f && !thematic && !/^(?:#{1,6}(?:[ \t]|$)|<|(?:=+|-+)[ \t]*$)/.test(content) && n > referenceThrough;
+        paragraphDepth = content && paragraph ? containers.length : -1;
       }
     }
     if (!spent && (work + cost > limits.budget || n >= stop)) {
