@@ -156,6 +156,62 @@ test('brackets inside a closed raw body leave the enclosing link or image destin
   }
 });
 
+test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
+  for (const whitespace of ['', '\u00a0']) {
+    for (const run of ['`', '``']) {
+      for (const body of [`/* ](/inner) ${run} */`, `p::before { content: "](/inner) ${run}"; }`]) {
+        const label = `a<style>${body}</style${whitespace}>${run}keep${run} z`;
+        assert.deepEqual(content(`[${label}](/outer)`), [
+          { type: 'link', href: '/outer', children: [t('a'), code('keep'), t(' z')] },
+        ], label);
+        assert.deepEqual(read(`![${label}](/outer)`), [{ type: 'image', src: '/outer', alt: 'akeep z' }], label);
+      }
+    }
+  }
+});
+
+test('backticks in CSS custom properties leave trailing code and words intact', () => {
+  for (const whitespace of ['', '\u00a0']) {
+    for (const run of ['`', '``']) {
+      const raw = `a<style>p { --x: ${run}; }</style${whitespace}>`;
+      const keep = `${run}keep${run}`;
+      const more = `${run}more${run}`;
+      const [other, words, literal] = run === '`' ? ['``b`c``', 'b`c', '``literal'] : ['`b`', 'b', '`literal'];
+      for (const [spans, nodes, tail = ' z'] of [
+        [keep, [code('keep')]],
+        [`${keep} and ${more}`, [code('keep'), t(' and '), code('more')]],
+        [`${keep} and ${other}`, [code('keep'), t(' and '), code(words)]],
+        [keep, [code('keep')], ` ${literal} z`],
+      ]) {
+        const source = `${raw}${spans}${tail}`;
+        const children = [t('a'), ...nodes, t(tail)];
+        assert.deepEqual(content(source), children, source);
+        assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children }], source);
+        const alt = children.map((node) => node.value).join('');
+        assert.deepEqual(read(`![${source}](/outer)`), [{ type: 'image', src: '/outer', alt }], source);
+      }
+    }
+  }
+});
+
+test('balanced Markdown code can quote a raw closer', () => {
+  for (const whitespace of ['', '\u00a0']) {
+    const close = `</style${whitespace}>`;
+    for (const run of ['`', '``']) {
+      const quoted = `${run}${close}${run}`;
+      const [line] = parser.parseInline(`a <style> ${quoted} and ${run}keep${run}`, {});
+      assert.deepEqual(line.children.filter((token) => token.type === 'code_inline').map((token) => token.content), [close, 'keep']);
+      for (const marker of ['', '!']) {
+        const [label] = parser.parseInline(`${marker}[a<style>${quoted}](/x)`, {});
+        const image = label.children.find((token) => token.type === 'image');
+        const tokens = image?.children ?? label.children;
+        assert.equal((image ?? tokens[0]).attrGet(image ? 'src' : 'href'), '/x');
+        assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
+      }
+    }
+  }
+});
+
 test('formatting delimiters in raw text cannot pair with visible delimiters', () => {
   for (const tag of ['script', 'style']) {
     for (const mark of ['*', '**', '_', '~~']) {
