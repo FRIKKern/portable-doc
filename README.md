@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 9 changes · R7.1: Harden docs and release pack checks ([#3075](https://github.com/FRIKKern/portable-doc/pull/3075))
+- **Today** · 10 changes · docs(news): the day 2026-12-07 ([#3078](https://github.com/FRIKKern/portable-doc/pull/3078))
 - **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
