@@ -7,7 +7,7 @@ import { write } from './synthetic.mjs';
 
 // The build and npm's report are fixed in the fixture. The release script reads a real archive.
 export function releaseFixture(t, name, manifest, files, missing) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'release test-'));
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'release test-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const script = `pack-${name}-release.mjs`;
   fs.mkdirSync(path.join(tmp, 'scripts'));
@@ -26,8 +26,16 @@ export function releaseFixture(t, name, manifest, files, missing) {
   const filename = `portable-doc-${name}-${manifest.version}.tgz`;
   const archive = path.join(tmp, filename);
   execFileSync('tar', ['-czf', archive, '-C', tmp, 'package']);
+  const bytes = fs.readFileSync(archive);
   const entries = files.map((path) => ({ path, size: Buffer.byteLength(content(path)) }));
-  const packed = { filename, files: entries, entryCount: entries.length, unpackedSize: entries.reduce((n, file) => n + file.size, 0) };
+  const packed = {
+    filename,
+    files: entries,
+    size: bytes.length,
+    integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+    entryCount: entries.length,
+    unpackedSize: entries.reduce((n, file) => n + file.size, 0),
+  };
   const npm = path.join(tmp, 'bin', 'npm');
   write(npm, `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -43,8 +51,13 @@ if (process.argv[2] === 'pack') {
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'synthetic'], { cwd: tmp });
   return {
     tmp,
-    run: (out) => spawnSync(process.execPath, [path.join(tmp, 'scripts', script), out], {
-      cwd: tmp, encoding: 'utf8', env: { ...process.env, GITHUB_SHA: '', PATH: `${path.dirname(npm)}${path.delimiter}${process.env.PATH}` },
+    tamper: () => {
+      // Change the gzip timestamp byte. The size and extracted files stay identical.
+      bytes[4] ^= 1;
+      fs.writeFileSync(archive, bytes);
+    },
+    run: (out, env = {}) => spawnSync(process.execPath, [path.join(tmp, 'scripts', script), out], {
+      cwd: tmp, encoding: 'utf8', env: { ...process.env, GITHUB_SHA: '', PATH: `${path.dirname(npm)}${path.delimiter}${process.env.PATH}`, ...env },
     }),
   };
 }

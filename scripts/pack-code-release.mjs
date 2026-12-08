@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { prepareReleaseOutput, verifyExtractedPack } from './lib/release-pack.mjs'
+import { prepareReleaseOutput, verifyExtractedPack, verifyPackIntegrity } from './lib/release-pack.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const packageRoot = join(root, 'packages/code')
@@ -87,8 +87,7 @@ function sha256(path) {
 
 export function packCodeRelease(outputArgument) {
   assert(outputArgument, 'usage: npm run code:pack -- <empty-output-directory>')
-  const outputDir = resolve(outputArgument)
-  prepareReleaseOutput(outputDir, root)
+  const outputDir = prepareReleaseOutput(outputArgument, root)
 
   run('npm', ['run', 'test', '--workspace', '@portable-doc/code'])
   run('npm', ['run', 'build', '--workspace', '@portable-doc/code'])
@@ -106,6 +105,7 @@ export function packCodeRelease(outputArgument) {
     )[0]
     assert.equal(packed.filename, releaseFilename, 'npm produced an unexpected tarball filename')
     const tarball = join(scratch, basename(packed.filename))
+    verifyPackIntegrity(tarball, packed)
     const unpack = join(scratch, 'unpacked')
     mkdirSync(unpack)
     run('tar', ['-xzf', tarball, '-C', unpack])

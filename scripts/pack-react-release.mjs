@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { prepareReleaseOutput, verifyExtractedPack } from './lib/release-pack.mjs'
+import { prepareReleaseOutput, verifyExtractedPack, verifyPackIntegrity } from './lib/release-pack.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const packageRoot = join(root, 'packages/react')
@@ -82,8 +82,7 @@ function sha256(path) {
 
 export function packReactRelease(outputArgument) {
   assert(outputArgument, 'usage: npm run react:pack -- <empty-output-directory>')
-  const outputDir = resolve(outputArgument)
-  prepareReleaseOutput(outputDir, root)
+  const outputDir = prepareReleaseOutput(outputArgument, root)
 
   run('npm', ['run', 'build', '--workspace', '@portable-doc/react'])
   const scratch = mkdtempSync(join(tmpdir(), 'portable-doc-react-pack-'))
@@ -98,6 +97,7 @@ export function packReactRelease(outputArgument) {
     )[0]
     assert.equal(packed.filename, `portable-doc-react-${packageManifest.version}.tgz`, 'npm produced an unexpected tarball filename')
     const tarball = join(scratch, basename(packed.filename))
+    verifyPackIntegrity(tarball, packed)
     const unpack = join(scratch, 'unpacked')
     mkdirSync(unpack)
     run('tar', ['-xzf', tarball, '-C', unpack])

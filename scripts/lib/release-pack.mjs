@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { rejectSymlinkPath } from './output-path.mjs';
+import { resolveOutputPath } from './output-path.mjs';
 
-export function prepareReleaseOutput(outputDir, root) {
+export function prepareReleaseOutput(output, root) {
+  const outputDir = resolveOutputPath(output);
   assert.notEqual(outputDir, root, 'output directory must not be the repository root');
-  rejectSymlinkPath(outputDir);
   if (fs.existsSync(outputDir)) assert.deepEqual(fs.readdirSync(outputDir), [], 'output directory must be empty');
   else fs.mkdirSync(outputDir, { recursive: true });
+  return outputDir;
+}
+
+export function verifyPackIntegrity(tarball, packed) {
+  const digest = createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
+  assert.equal(`sha512-${digest}`, packed.integrity, 'tarball SHA-512 differs from npm pack integrity');
 }
 
 /** Compare what npm reported with the regular files it actually packed. */

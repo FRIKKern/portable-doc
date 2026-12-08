@@ -11,7 +11,7 @@ import { playgroundExamples } from './playground/examples.mjs';
 import { fallbackHtml } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-'));
+const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-doc-site-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function tree(dir) {
@@ -170,16 +170,27 @@ test('a dangling output symlink fails before the generator reads its inputs', (t
   const out = path.join(tmp, 'dangling-output');
   fs.symlinkSync(path.join(tmp, 'absent'), out, 'junction');
   t.mock.method(fs, 'readFileSync', () => { throw new Error('unexpected input read'); });
-  assert.throws(() => generateDocsSite(out), /symlinked output path/);
+  assert.throws(() => generateDocsSite(out), { message: `refusing symlinked output path ${out}` });
   assert.ok(fs.lstatSync(out).isSymbolicLink());
 });
 
 test('host IDs must be safe filenames before the generator looks up images', (t) => {
+  const alias = path.join(tmp, 'temp-alias');
+  const temp = path.join(tmp, 'temp');
+  fs.mkdirSync(temp);
+  fs.symlinkSync(temp, alias, 'junction');
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = alias;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+  });
   const read = fs.readFileSync;
   t.mock.method(fs, 'readFileSync', (file, ...args) => path.basename(file) === 'manifest.json'
     ? JSON.stringify({ hosts: [{ id: '../other' }] })
     : read(file, ...args));
-  assert.throws(() => generateDocsSite(path.join(tmp, 'bad-host')), /invalid host ID/);
+  assert.throws(() => generateDocsSite(path.join(alias, 'bad-host')), /invalid host ID/);
+  assert.deepEqual(fs.readdirSync(temp), []);
 });
 
 test('existing and symlinked destinations fail closed without touching their files', () => {

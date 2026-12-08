@@ -178,6 +178,20 @@ test('check fails on fewer than 80 block goldens, even when the stamp agrees', (
   assert.match(r.out, /goldens\/blocks: 79 block goldens, need at least 80/);
 });
 
+test('empty and malformed JSON do not count toward the block golden minimum', () => {
+  const root = repo();
+  for (let i = 1; i < 79; i++) write(path.join(root, `goldens/blocks/b${i}.golden.json`), '');
+  write(path.join(root, 'goldens/blocks/b79.golden.json'), '{');
+  stamp(root);
+  for (const { renderer } of RENDERERS) editReport(root, renderer, (value) => { value.pack_stamp = sha256(path.join(root, 'goldens/stamp.json')); });
+  source(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
+  assert.match(r.out, /goldens\/blocks\/b1\.golden\.json: invalid JSON/);
+  assert.match(r.out, /goldens\/blocks\/b79\.golden\.json: invalid JSON/);
+});
+
 test('--against passes when the pack matches Barkpark and fails when Barkpark moved', () => {
   const root = repo();
   assert.match(check(root, '--against', barkpark()).out, /^pack ok: stamp [0-9a-f]{12}, 85 files, 2 conformance reports, editor 3 files, same as Barkpark\n$/);

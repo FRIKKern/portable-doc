@@ -24,7 +24,7 @@ import { writeRecipes } from './lib/docs-recipes.mjs';
 import { writeManual } from './lib/docs-manual.mjs';
 import { writeWritingStyle } from './lib/docs-writing-style.mjs';
 import { exampleEnv } from './lib/docs-clock.mjs';
-import { rejectSymlinkPath } from './lib/output-path.mjs';
+import { rejectSymlinkPath, resolveOutputPath } from './lib/output-path.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -190,10 +190,9 @@ function isWithin(parent, child) {
 }
 
 function safeOutput(output) {
-  const resolved = path.resolve(output);
+  const resolved = resolveOutputPath(output);
   if (resolved === path.parse(resolved).root || isWithin(resolved, root)) throw new Error(`refusing output that contains the repository: ${resolved}`);
   if (isWithin(root, resolved) && resolved !== defaultOutput) throw new Error(`repository output must be ${defaultOutput}`);
-  rejectSymlinkPath(resolved);
   return resolved;
 }
 

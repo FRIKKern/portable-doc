@@ -54,7 +54,16 @@ export function checkPack(packRoot) {
   const errors = [];
   const goldens = path.join(packRoot, 'goldens');
   if (!fs.lstatSync(path.join(packRoot, 'spec', 'blocks.schema.json'), { throwIfNoEntry: false })?.isFile()) errors.push('spec/blocks.schema.json: missing');
-  const blocks = blockGoldenFiles(packRoot).length;
+  let blocks = 0;
+  for (const file of blockGoldenFiles(packRoot)) {
+    const name = `goldens/blocks/${file}`;
+    try {
+      JSON.parse(fs.readFileSync(path.join(packRoot, name), 'utf8'));
+      blocks++;
+    } catch (error) {
+      errors.push(`${name}: invalid JSON (${error.message})`);
+    }
+  }
   if (blocks < MIN_BLOCK_GOLDENS) errors.push(`goldens/blocks: ${blocks} block goldens, need at least ${MIN_BLOCK_GOLDENS}`);
   const stamp = readObject(packRoot, 'goldens/stamp.json', errors);
   if (!stamp) return errors;

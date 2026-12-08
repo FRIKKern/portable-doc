@@ -43,15 +43,42 @@ test('React release fails if the archive lacks a file listed by npm pack', (t) =
   assert.deepEqual(readdirSync(out), [])
 })
 
+test('React release refuses changed archive bytes with the same size and files', (t) => {
+  const { tmp, run, tamper } = releaseFixture(t, 'react', manifest, files)
+  tamper()
+  const out = resolve(tmp, 'out')
+  const result = run(out)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /tarball SHA-512 differs from npm pack integrity/)
+  assert.deepEqual(readdirSync(out), [])
+})
+
+test('React release accepts an output under the configured temporary directory alias', (t) => {
+  const { tmp, run } = releaseFixture(t, 'react', manifest, files)
+  const temp = resolve(tmp, 'temp')
+  const alias = resolve(tmp, 'temp-alias')
+  mkdirSync(temp)
+  symlinkSync(temp, alias, 'junction')
+  const result = run(resolve(alias, 'out'), { TMPDIR: alias })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.deepEqual(readdirSync(resolve(temp, 'out')).sort(), [
+    'SHA256SUMS', `portable-doc-react-${manifest.version}.tgz`, 'provenance.json',
+  ])
+})
+
 test('React release refuses a symlinked output parent before writing files', (t) => {
   const { tmp, run } = releaseFixture(t, 'react', manifest, files)
   const outside = resolve(tmp, 'outside')
-  const alias = resolve(tmp, 'alias')
+  const temp = resolve(tmp, 'temp')
+  const tempAlias = resolve(tmp, 'temp-alias')
+  const alias = resolve(temp, 'alias')
   mkdirSync(outside)
+  mkdirSync(temp)
+  symlinkSync(temp, tempAlias, 'junction')
   symlinkSync(outside, alias, 'junction')
-  const result = run(resolve(alias, 'out'))
+  const result = run(resolve(tempAlias, 'alias', 'out'), { TMPDIR: tempAlias })
   assert.equal(result.status, 1, result.stdout + result.stderr)
-  assert.match(result.stderr, /symlinked output path/)
+  assert.ok(result.stderr.includes(`refusing symlinked output path ${alias}\n`), result.stderr)
   assert.deepEqual(readdirSync(outside), [])
 })
 

@@ -32,6 +32,16 @@ test('code release fails if the archive lacks a file listed by npm pack', (t) =>
   assert.deepEqual(readdirSync(out), [])
 })
 
+test('code release refuses changed archive bytes with the same size and files', (t) => {
+  const { tmp, run, tamper } = releaseFixture(t, 'code', manifest, files)
+  tamper()
+  const out = resolve(tmp, 'out')
+  const result = run(out)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /tarball SHA-512 differs from npm pack integrity/)
+  assert.deepEqual(readdirSync(out), [])
+})
+
 test('code release pack verifier rejects missing exports, leaked tests and unsafe metadata', () => {
   const failures = validatePackedManifest(
     {
