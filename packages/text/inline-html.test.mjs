@@ -90,6 +90,29 @@ test('backticks in inline scripts and styles leave the following code span intac
   ]);
 });
 
+test('raw comments and strings leave code starting at the closing tag boundary intact', () => {
+  const bodies = [
+    '/* ` */', '/* [`] */ a {}', 'a = "`";', "a { content: 'one ` two'; }", 'a { content: "say \\"yes\\" ` now"; }',
+    '<span title="raw>text">`',
+  ];
+  for (const tag of ['script', 'style']) {
+    for (const whitespace of ['', '\u00a0']) {
+      for (const body of bodies) {
+        const raw = `<${tag}>${body}</${tag}${whitespace}>`;
+        for (const gap of ['', ' ']) {
+          const source = `before ${raw}${gap}\`code\` tail`;
+          const expected = [t(`before ${gap}`), code('code'), t(' tail')];
+          assert.deepEqual(content(source), expected, source);
+          assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+        }
+      }
+    }
+  }
+  const source = 'before <style>x "quoted" `"</style>"` normal `z`';
+  const [line] = parser.parseInline(source, {});
+  assert.deepEqual(line.children.filter((token) => token.type === 'code_inline').map((token) => token.content), ['"</style>"', 'z']);
+});
+
 test('raw text, HTML comments and tag attributes cannot close link or image labels', () => {
   for (const hidden of [
     '<script>const s = `x](/inner)y`;</script>',
@@ -108,6 +131,29 @@ test('raw text, HTML comments and tag attributes cannot close link or image labe
   assert.deepEqual(content('[<script>](/inner)</script>b](/outer)'), [
     { type: 'link', href: '/outer', children: [t('b')] },
   ]);
+});
+
+test('brackets inside a closed raw body leave the enclosing link or image destination intact', () => {
+  const definitions = '\n\n[inner]: /inner\n[outer]: /outer';
+  for (const tag of ['script', 'style']) {
+    for (const whitespace of ['', '\u00a0']) {
+      const close = `</${tag}${whitespace}>`;
+      for (const inner of ['](/inner) y', '](/inner)', '][inner] y', '] raw words']) {
+        const label = `a<${tag}>x${inner}${close} z`;
+        assert.deepEqual(content(`[${label}](/outer)${definitions}`), [linked('/outer', 'a z')], label);
+        assert.deepEqual(content(`[${label}][outer]${definitions}`), [linked('/outer', 'a z')], label);
+        assert.deepEqual(read(`![${label}][outer]${definitions}`), [{ type: 'image', src: '/outer', alt: 'a z' }], label);
+      }
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} **z**](/outer) then </${tag}>`), [
+        { type: 'link', href: '/outer', children: [t('a '), { type: 'strong', children: [t('z')] }] }, t(' then '),
+      ]);
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail`), [linked('/inner', 'a'), t(' y tail')]);
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail](/invalid`), [linked('/inner', 'a'), t(' y tail](/invalid')]);
+      assert.deepEqual(content(`see ![a<${tag}>x][inner] y${close} tail${definitions}`), [t('see '), linked('/inner', 'a'), t(' y tail')]);
+      assert.deepEqual(read(`![[<${tag}>](/inner) y${close} z](/outer) w](/image)`), [{ type: 'image', src: '/image', alt: ' z w' }]);
+      assert.deepEqual(read(`![[<${tag}>](/inner) y${close} w](/image)`), [{ type: 'image', src: '/image', alt: ' y w' }]);
+    }
+  }
 });
 
 test('formatting delimiters in raw text cannot pair with visible delimiters', () => {
@@ -218,7 +264,7 @@ test('a completed label ends before a later NBSP closing tag', () => {
     for (const marker of ['', '!']) {
       const label = `see ${marker}[a<${tag}>](/x)`;
       const first = [t('see '), linked('/x', 'a')];
-      assert.deepEqual(content(`${label} ${loose} \`${close}\` ](/y)`), [...first, t('  '), code(close), t(' ](/y)')], label);
+      assert.deepEqual(content(`${label} ${loose} \`${close}\` tail`), [...first, t('  '), code(close), t(' tail')], label);
       assert.deepEqual(content(`${label} ${loose} [b](/y${close})`), [...first, t('  '), linked(`/y${close}`, 'b')], label);
       assert.deepEqual(read(`${label} ${loose}\n\n\`${close}\``), [
         { type: 'paragraph', content: [...first, t(' ')] }, { type: 'paragraph', content: [code(close)] },
@@ -307,6 +353,14 @@ test('repeated raw labels reuse the scan for a close in trailing code', () => {
   assert.equal(line.children.filter((token) => token.type === 'link_open').length, repetitions);
   assert.equal(line.children.at(-1).type, 'code_inline');
   assert.equal(line.children.at(-1).content, '</script>');
+});
+
+test('repeated closed raw labels reuse the backtick index', () => {
+  const repetitions = 6400;
+  const source = '[a <style>a = "`";</style>`keep` z](/outer) '.repeat(repetitions);
+  const [line] = underBudget(350, () => parser.parseInline(source, {}));
+  assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/outer').length, repetitions);
+  assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
 });
 
 test('an inner raw-text tag leaves code after the outer closing tag intact', () => {
