@@ -60,6 +60,13 @@ function editReport(root, renderer, edit) {
 
 const resynced = (edit) => (root) => { edit(root); source(root); };
 
+function restampGoldens(root) {
+  stamp(root);
+  const packStamp = sha256(path.join(root, 'goldens/stamp.json'));
+  for (const { renderer } of RENDERERS) editReport(root, renderer, (value) => { value.pack_stamp = packStamp; });
+  source(root);
+}
+
 function repo(opts) {
   const root = pack(syncScripts(path.join(tmp, `repo-${n++}`)), opts);
   editor(path.join(root, EDITOR_DIR));
@@ -182,14 +189,42 @@ test('empty and malformed JSON do not count toward the block golden minimum', ()
   const root = repo();
   for (let i = 1; i < 79; i++) write(path.join(root, `goldens/blocks/b${i}.golden.json`), '');
   write(path.join(root, 'goldens/blocks/b79.golden.json'), '{');
-  stamp(root);
-  for (const { renderer } of RENDERERS) editReport(root, renderer, (value) => { value.pack_stamp = sha256(path.join(root, 'goldens/stamp.json')); });
-  source(root);
+  restampGoldens(root);
   const r = check(root);
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /goldens\/blocks: 1 block goldens, need at least 80/);
   assert.match(r.out, /goldens\/blocks\/b1\.golden\.json: invalid JSON/);
   assert.match(r.out, /goldens\/blocks\/b79\.golden\.json: invalid JSON/);
+});
+
+for (const json of ['null', '{}', '[]', '""']) {
+  test(`80 block goldens containing ${json} fail even when the pack records agree`, () => {
+    const root = repo();
+    for (let i = 0; i < 80; i++) write(path.join(root, `goldens/blocks/b${i}.golden.json`), `${json}\n`);
+    restampGoldens(root);
+    const r = check(root);
+    assert.equal(r.code, 1, r.out);
+    const lines = r.out.trim().split('\n');
+    assert.equal(lines.pop(), 'goldens/blocks: 0 block goldens, need at least 80');
+    assert.equal(lines.length, 80, r.out);
+    assert.ok(lines.every((line) => /^goldens\/blocks\/b\d+\.golden\.json: invalid block golden/.test(line)), r.out);
+  });
+}
+
+test('each required block golden field must be present', () => {
+  const root = repo();
+  const fields = ['type', 'input', 'expectedHtml', 'shape'];
+  for (const [i, field] of fields.entries()) {
+    const file = path.join(root, `goldens/blocks/b${i}.golden.json`);
+    const golden = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete golden[field];
+    write(file, `${JSON.stringify(golden)}\n`);
+  }
+  restampGoldens(root);
+  const r = check(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /goldens\/blocks: 76 block goldens, need at least 80/);
+  for (const i of fields.keys()) assert.match(r.out, new RegExp(`goldens/blocks/b${i}\\.golden\\.json: invalid block golden`));
 });
 
 test('--against passes when the pack matches Barkpark and fails when Barkpark moved', () => {

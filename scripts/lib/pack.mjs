@@ -58,7 +58,14 @@ export function checkPack(packRoot) {
   for (const file of blockGoldenFiles(packRoot)) {
     const name = `goldens/blocks/${file}`;
     try {
-      JSON.parse(fs.readFileSync(path.join(packRoot, name), 'utf8'));
+      const golden = JSON.parse(fs.readFileSync(path.join(packRoot, name), 'utf8'));
+      if (!isObject(golden)
+          || typeof golden.type !== 'string' || !golden.type.trim()
+          || !isObject(golden.input) || golden.input.type !== golden.type
+          || typeof golden.expectedHtml !== 'string' || !Array.isArray(golden.shape)) {
+        errors.push(`${name}: invalid block golden (expected a type, an input object of that type, an expectedHtml string, and a shape array)`);
+        continue;
+      }
       blocks++;
     } catch (error) {
       errors.push(`${name}: invalid JSON (${error.message})`);
