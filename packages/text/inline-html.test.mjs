@@ -85,6 +85,45 @@ test('backticks in inline scripts and styles leave the following code span intac
   ]);
 });
 
+test('an unclosed script or style in a link label leaves the link and trailing code intact', () => {
+  const link = { type: 'link', href: '/x', children: [t('a')] };
+  for (const tag of ['script', 'style']) {
+    for (const [hidden, code, value] of [
+      ['hidden', '`b`', 'b'],
+      ['`', '`b`', 'b'],
+      ['``', '``b`c``', 'b`c'],
+      ['\\][hidden]`', '`b`', 'b'],
+      ['`', '`b</' + tag + '>`', `b</${tag}>`],
+    ]) {
+      const source = `[a<${tag}>${hidden}](/x) ${code}`;
+      assert.deepEqual(content(source), [link, t(' '), { type: 'code', value }], source);
+    }
+  }
+  assert.deepEqual(content('[a<script>`](/x) [`b]`](/y)'), [
+    link, t(' '), { type: 'link', href: '/y', children: [{ type: 'code', value: 'b]' }] },
+  ]);
+  assert.deepEqual(content('[a<script>`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
+  assert.deepEqual(content('[a<script>`]`</script>](/x)\n\n[ref]: /x'), [link]);
+});
+
+test('an inner raw-text tag leaves code after the outer closing tag intact', () => {
+  for (const [outer, inner] of [['script', 'style'], ['style', 'script']]) {
+    const literal = `a</${inner}>b`;
+    assert.deepEqual(content(`x <${outer}><${inner}></${outer}> \`${literal}\``), [t('x  '), { type: 'code', value: literal }]);
+    const source = `x <${outer} title="a>b"><${inner} title='c>d'>\`\`</${outer}> \`\`${literal}\`c\`\``;
+    const expected = [t('x  '), { type: 'code', value: `${literal}\`c` }];
+    assert.deepEqual(content(source), expected, source);
+    assert.deepEqual(content(`[${source}](/x)`), [{ type: 'link', href: '/x', children: expected }], source);
+    assert.deepEqual(content(`x <${outer}>[a<${inner}>b](/x)<${inner}></${outer}> \`${literal}\``), [
+      t('x  '), { type: 'code', value: literal },
+    ]);
+    const withBracket = `a]</${inner}>b`;
+    assert.deepEqual(content(`x <${outer}>[<${inner}>]</${outer}> [\`${withBracket}\`](/x)`), [
+      t('x  '), { type: 'link', href: '/x', children: [{ type: 'code', value: withBracket }] },
+    ]);
+  }
+});
+
 test('HTML blocks keep Unicode before raw-text tags and skip through the matching close tag', () => {
   assert.deepEqual(content('<div>İ<script>hidden</script>end</div>'), [t('İend')]);
   assert.deepEqual(content('<div>left<script>hidden</script-data>still hidden</script>right</div>'), [t('leftright')]);

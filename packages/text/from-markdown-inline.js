@@ -243,8 +243,8 @@ export const BLOCK_TAGS = [
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
 const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 
-// Keep Markdown's link and mark boundaries. When a raw-text tag opens, find the close so a
-// code span starting in its body cannot consume that close along with visible text.
+// Keep Markdown's link and mark boundaries. A code span starting in a raw-text tag's body
+// cannot consume the tag's close or the end of a link label along with visible text.
 const rawBackticks = new WeakMap();
 const lookaheadBackticks = new WeakMap();
 const inlineRules = parser.inline.ruler.__rules__;
@@ -259,24 +259,40 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   const name = raw[2].toLowerCase();
   // Link-label lookahead can reach past the end of the label before its bounds are known.
   const cache = silent ? lookaheadBackticks : rawBackticks;
-  if (!cache.has(state)) cache.set(state, { scanned: new Map(), ends: new Map() });
-  const { scanned, ends } = cache.get(state);
+  if (!cache.has(state)) cache.set(state, { spans: new Map(), ends: new Map() });
+  const { spans, ends } = cache.get(state);
   const start = state.pos;
-  const previous = scanned.get(name);
-  // Nested openings of the same tag and repeated link-label scans share a closing boundary.
-  if (previous?.limit === posMax && start >= previous.start && start <= previous.end) return true;
+  // A raw-text tag inside either kind of raw text shares the outer tag's boundary.
+  // Tokenizing a bounded link label must also preserve the scan for the surrounding text.
+  const contains = (span) => span && pos >= span.start && pos < span.end;
+  if (contains(spans.get(posMax)) || (silent && contains(rawBackticks.get(state)?.spans.get(posMax)))) return true;
 
   const scope = src.slice(0, posMax);
-  const parts = new RegExp('`+|</' + name + '\\s*>', 'gi');
+  // Only lookahead has to find a label end. Escaped and nested brackets stay within the label.
+  const brackets = silent ? String.raw`|\\[\\[\]]|\[|\]` : '';
+  const parts = new RegExp('`+|</' + name + '\\s*>' + brackets, 'gi');
   parts.lastIndex = start;
   const runs = [];
+  let nested = 0;
   let part;
-  while ((part = parts.exec(scope)) && part[0][0] === '`') runs.push([part.index, parts.lastIndex]);
-  scanned.set(name, { start, end: part?.index ?? posMax, limit: posMax });
-  if (part) {
-    for (const [from, to] of runs) {
-      for (let i = from; i < to; i++) ends.set(i, Math.min(ends.get(i) ?? Infinity, part.index));
+  while ((part = parts.exec(scope))) {
+    const first = part[0][0];
+    if (first === '<') break;
+    if (first === '`') runs.push([part.index, parts.lastIndex]);
+    if (first === '[') nested++;
+    if (first === ']') {
+      const next = scope[parts.lastIndex];
+      // A close tag beyond a possible link destination belongs to the outer inline run.
+      if (nested === 0 && (next === '(' || next === '[')) break;
+      nested = Math.max(0, nested - 1);
     }
+  }
+  const end = part?.index ?? posMax;
+  spans.set(posMax, { start, end });
+  for (const [from, to] of runs) {
+    // Without a close, lookahead must leave these ticks literal so it can find the label end.
+    const close = silent && !part ? to : end;
+    for (let i = from; i < to; i++) ends.set(i, Math.min(ends.get(i) ?? Infinity, close));
   }
   return true;
 });
