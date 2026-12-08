@@ -47,6 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
+- **Today** · 2 changes · docs: refresh the PortableDoc README and brand assets ([#3066](https://github.com/FRIKKern/portable-doc/pull/3066))
 - **Yesterday** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
