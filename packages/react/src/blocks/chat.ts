@@ -36,7 +36,7 @@ export function splitLines(s: unknown): string[] {
 function diffWithin(a: string[], b: string[], left: number): [DiffLine[], number] {
   const m = a.length
   const n = b.length
-  if (m === 0 && n === 0) return [[], left]
+  if (m === n && a.every((line, i) => line === b[i])) return [a.map((text) => ({ op: '=', text })), left]
   if (m > MAX_DIFF_LINES || n > MAX_DIFF_LINES || m * n > left) {
     // Oversized: coarse whole-block diff (all removed, then all added).
     return [[...a.map((t) => ({ op: '-', text: t })), ...b.map((t) => ({ op: '+', text: t }))], left]

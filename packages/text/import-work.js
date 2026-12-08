@@ -304,7 +304,7 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   let spent = false;
   let before = 0;
   let afterBlank = true;
-  let fence = null; // { containers, char, len, line, unindented, cost }
+  let fence = null; // { containers, char, len, line, cost }
   // The work rules charge a reopening after each cut. Read parts need one only if the code continues.
   let readFence = null;
   let resumeAt = -1;
@@ -317,8 +317,9 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
     const at = fence ? within(line, fence.containers) : -1;
     const readAt = readFence === fence ? at : readFence ? within(line, readFence.containers) : -1;
     const closing = at !== -1 && closes(line, at, fence);
+    // At the top level a closer can be indented by up to three columns, regardless of the opener.
     const readClosing = readAt !== -1 && (readFence === fence ? closing : closes(line, readAt, readFence))
-      && !(readFence.unindented && isIndented(line));
+      && !(readAt === 0 && isIndented(line));
     const skipClose = readClosing && resumeAt !== -1;
     if (fence && at === -1) fence = null; // its container ended, and the fence with it
     if (readAt === -1 || readClosing) {
@@ -346,9 +347,11 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
         const f = opener(line, p.at);
         if (f) {
           const openerCost = (p.m + Math.floor(p.w / 2) + 1) * (2 + size);
-          const opened = { ...f, containers: p.containers, line, unindented: p.at === 0, cost: openerCost };
+          const opened = { ...f, containers: p.containers, line, cost: openerCost };
           if (!fence) fence = opened;
-          if (readAt === -1 && !(isIndented(line) && read.every(isBlank))) readFence = opened;
+          // Replaying this line at the start of a part must open a fence. Four leading columns
+          // there start indented code, even if earlier lines had put the opener inside a list.
+          if (readAt === -1 && !isIndented(line)) readFence = opened;
         }
       }
       if (closing) fence = null;

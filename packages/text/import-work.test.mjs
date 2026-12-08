@@ -213,11 +213,34 @@ test('a marker indented four columns inside a top-level fence stays in the code'
   }
 });
 
+test('a four-column marker after a cut stays inside a fence opened with two spaces', () => {
+  const long = X(41);
+  for (const marker of ['    ```', '\t```']) {
+    const markdown = ['  ```js', '  first', long, marker, '  last', '   ```', 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [
+      { type: 'code', value: 'first', lang: 'js' },
+      p(long),
+      { type: 'code', value: '  ```\nlast', lang: 'js' },
+      p('after'),
+    ]);
+  }
+});
+
 test('a marker at the start of indented code does not reopen after a cut', () => {
   const long = X(41);
   assert.deepEqual(readMarkdown(['', '    ```js', long, 'after'].join('\n'), LINE).blocks, [
     { type: 'code', value: '```js' }, p(long), p('after'),
   ]);
+});
+
+test('an indented code marker after a paragraph and a blank line is kept once', () => {
+  const long = X(41);
+  for (const code of [['    ```js'], ['    first', '    ```js']]) {
+    const markdown = ['before', '', ...code, long, 'after'].join('\n');
+    assert.deepEqual(readMarkdown(markdown, LINE).blocks, [
+      p('before'), { type: 'code', value: code.map((line) => line.slice(4)).join('\n') }, p(long), p('after'),
+    ]);
+  }
 });
 
 test('past the budget, open containers close at the cut line, and the rest of the text is one plain top-level paragraph with one budget notice', () => {
