@@ -166,6 +166,60 @@ test('a long line inside an open code fence ends the code before it, and the cod
   assert.deepEqual(read(`> \`\`\`\n> code\nplain\n${X(41)}\nmore`), [quote('code'), p('plain'), p(X(41)), p('more')]);
 });
 
+test('a cut closing fence ends the code, and a fence with no code after a cut is not reopened', () => {
+  const long = X(41);
+  const code = { type: 'code', value: 'first', lang: 'js' };
+  for (const closing of [X(41, '`'), '```' + X(39, ' ')]) {
+    assert.deepEqual(readMarkdown(['```js', 'first', closing, 'after'].join('\n'), LINE).blocks, [code, p(closing), p('after')]);
+  }
+  const closing = X(41, '`');
+  assert.deepEqual(readMarkdown(['```js', 'first', closing, '~~~sh', 'second', long, 'last', '~~~'].join('\n'), LINE).blocks, [
+    code, p(closing), { type: 'code', value: 'second', lang: 'sh' }, p(long), { type: 'code', value: 'last', lang: 'sh' },
+  ]);
+  for (const tail of ['', '\n', '\n```\nafter', '\n\n```\nafter']) {
+    const blocks = readMarkdown(`\`\`\`js\nfirst\n${long}${tail}`, LINE).blocks;
+    assert.deepEqual(blocks, tail.endsWith('after') ? [code, p(long), p('after')] : [code, p(long)]);
+  }
+  assert.deepEqual(readMarkdown(['```js', 'first', long, '', 'last', '```'].join('\n'), LINE).blocks, [
+    code, p(long), { type: 'code', value: '\nlast', lang: 'js' },
+  ]);
+});
+
+test('a fence is reopened only for a continuation in its container, with its original info string', () => {
+  const long = X(41);
+  assert.deepEqual(
+    readMarkdown(`> \`\`\`js\n> first\n> ${long}\nafter`, LINE).blocks,
+    [{ type: 'blockquote', content: [t('first')] }, p(`> ${long}`), p('after')],
+  );
+  assert.deepEqual(
+    readMarkdown(['~~~js title="a`b.js"', 'first', long, '~~~ has info', 'last'].join('\n'), LINE).blocks,
+    [
+      { type: 'code', value: 'first', lang: 'js', filename: 'a`b.js' },
+      p(long),
+      { type: 'code', value: '~~~ has info\nlast', lang: 'js', filename: 'a`b.js' },
+    ],
+  );
+});
+
+test('a marker indented four columns inside a top-level fence stays in the code', () => {
+  const long = X(41);
+  for (const indented of ['    ```', '\t```']) {
+    assert.deepEqual(readMarkdown(['```js', 'first', indented, long, 'last', '```', 'after'].join('\n'), LINE).blocks, [
+      { type: 'code', value: `first\n${indented}`, lang: 'js' },
+      p(long),
+      { type: 'code', value: 'last', lang: 'js' },
+      p('after'),
+    ]);
+  }
+});
+
+test('a marker at the start of indented code does not reopen after a cut', () => {
+  const long = X(41);
+  assert.deepEqual(readMarkdown(['', '    ```js', long, 'after'].join('\n'), LINE).blocks, [
+    { type: 'code', value: '```js' }, p(long), p('after'),
+  ]);
+});
+
 test('past the budget, open containers close at the cut line, and the rest of the text is one plain top-level paragraph with one budget notice', () => {
   // A list too deep to read is cut at its own line: the whole text is one paragraph.
   const huge = `${X(100_000, '- ')}a0\n\nb0\n\n${X(300, '> ')}c0`;

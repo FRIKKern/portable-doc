@@ -151,6 +151,7 @@ const isBlank = (line) => {
   for (let i = 0; i < line.length; i++) if (!SP(line.charCodeAt(i))) return false;
   return true;
 };
+const isIndented = (line) => /^(?: {4}| {0,3}\t)/.test(line);
 /** UTF-8 bytes of `line`, as TextEncoder makes them (a lone surrogate is U+FFFD, 3 bytes); no Node global, so it runs in a browser. */
 function bytes(line) {
   let n = 0;
@@ -303,24 +304,37 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   let spent = false;
   let before = 0;
   let afterBlank = true;
-  let fence = null; // { containers, char, len, line }
+  let fence = null; // { containers, char, len, line, unindented, cost }
+  // The work rules charge a reopening after each cut. Read parts need one only if the code continues.
+  let readFence = null;
+  let resumeAt = -1;
   const colons = []; // the colons of each ::: admonition open, innermost last
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n];
     const blank = isBlank(line);
-    const long = limits.lineBytes !== null && !blank && bytes(line) > limits.lineBytes;
+    const size = bytes(line);
+    const long = limits.lineBytes !== null && !blank && size > limits.lineBytes;
     const at = fence ? within(line, fence.containers) : -1;
+    const readAt = readFence === fence ? at : readFence ? within(line, readFence.containers) : -1;
+    const closing = at !== -1 && closes(line, at, fence);
+    const readClosing = readAt !== -1 && (readFence === fence ? closing : closes(line, readAt, readFence))
+      && !(readFence.unindented && isIndented(line));
+    const skipClose = readClosing && resumeAt !== -1;
     if (fence && at === -1) fence = null; // its container ended, and the fence with it
+    if (readAt === -1 || readClosing) {
+      readFence = null;
+      resumeAt = -1;
+    }
     let cost;
     if (long) {
-      cost = bytes(line);
+      cost = size;
       before = 0;
       afterBlank = true;
       colons.length = 0; // the text after it is read afresh
     } else {
       const p = prefix(line);
       const D = blank ? before : afterBlank ? p.m + Math.floor(p.w / 2) : Math.max(p.m + Math.floor(p.w / 2), before);
-      cost = (D + colons.length + 1) * (2 + bytes(line));
+      cost = (D + colons.length + 1) * (2 + size);
       before = D;
       afterBlank = blank;
       const rest = line.slice(p.at);
@@ -328,12 +342,16 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
       if (open) colons.push(open[1].length);
       else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
-      if (fence) {
-        if (closes(line, at, fence)) fence = null;
-      } else {
+      if (!fence || readAt === -1) {
         const f = opener(line, p.at);
-        if (f) fence = { ...f, containers: p.containers, line };
+        if (f) {
+          const openerCost = (p.m + Math.floor(p.w / 2) + 1) * (2 + size);
+          const opened = { ...f, containers: p.containers, line, unindented: p.at === 0, cost: openerCost };
+          if (!fence) fence = opened;
+          if (readAt === -1 && !(isIndented(line) && read.every(isBlank))) readFence = opened;
+        }
       }
+      if (closing) fence = null;
     }
     if (!spent && (work + cost > limits.budget || n >= stop)) {
       spent = true;
@@ -348,16 +366,17 @@ export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
       flush();
       parts.push({ plain: line, rule: 'line', line: n });
       cut(n);
-      if (fence) {
-        // The code goes on after the line: read it as if the fence opened again there.
-        // Its opening line is read twice, and charged twice, at its own depth. It stands at
-        // the long line's place, so the lines after it keep their numbers.
-        start = n;
-        read.push(fence.line);
-        const p = prefix(fence.line);
-        work += (p.m + Math.floor(p.w / 2) + 1) * (2 + bytes(fence.line));
+      if (fence) work += fence.cost;
+      resumeAt = readFence ? n : -1;
+    } else if (!skipClose) {
+      if (resumeAt !== -1) {
+        if (isBlank(line.slice(readAt))) continue;
+        // Put the opening fence at the cut line so the lines after it keep their numbers.
+        start = resumeAt;
+        read.push(readFence.line);
+        for (let i = resumeAt + 1; i < n; i++) read.push(lines[i]);
+        resumeAt = -1;
       }
-    } else {
       if (!read.length) start = n;
       read.push(line);
     }
