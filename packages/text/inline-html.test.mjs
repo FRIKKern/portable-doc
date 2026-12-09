@@ -264,7 +264,7 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
   const image = '[![<script>/*][</script>](javascript:)]';
   assert.deepEqual(content(`${image}(<style>)w4x`), [t('w4x')]);
   assert.deepEqual(content(`${image}(u "<style>")w4x`), [t('w4x')]);
-  assert.deepEqual(content('[[<script>][</script>]()](/<script>)<style></script>w3x'), [t('[[w3x')]);
+  assert.deepEqual(content('[[<script>][</script>]()](/<script>)<style></script>w3x'), [t('[[](/w3x')]);
   assert.deepEqual(content(`a [<script>]</script>](u) z ${image}(<style>)w4x`), [t('a [](u) z w4x')]);
   assert.deepEqual(content('[[![<script>]</script>](javascript:)](<script>)w5x</script>'), [t('[w5x')]);
   assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style>'), [t('![w3x')]);
@@ -274,6 +274,48 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
 test('retrying an enclosing link suffix keeps text after an earlier raw opener', () => {
   assert.deepEqual(content('[a [<style>][</style>]() w3x](<style>)'), [t('[a []() w3x](')]);
   assert.deepEqual(content('[[<style>][</style>]()w3x](<style>)'), [t('[[]()w3x](')]);
+});
+
+test('a retry closes raw text at a case-insensitive closing tag inside a link label', () => {
+  const source = '[[<STYLE>][</style>]()w4x](/<style>)<script></style>';
+  assert.deepEqual(content(source), [t('[[w4x](/')]);
+  assert.deepEqual(content(source.replace('<STYLE>', '<STYLE>w0x')), [t('[[w4x](/')]);
+});
+
+test('a nested raw-only image label keeps the enclosing destination and trailing text', () => {
+  assert.deepEqual(content('[![[<script>/*][</script>]()]()](<script>)w3x</script>'), [t('[]()w3x')]);
+  assert.deepEqual(content('[![[<script>][</script>]()]()](<script>)w7x'), [t('[]()w7x')]);
+  const unicodeClose = '[![[<script>][</script\u00a0>]()](/img.png)w2x](<style>)w7x</script>w8x';
+  assert.deepEqual(content(unicodeClose), [linked('/img.png', '[]()'), t('w2xw7xw8x')]);
+});
+
+test('raw label suffix punctuation preserves words after the enclosing raw close', () => {
+  const looseClose = '[<script>*</script\u00a0>hidden[<script>]</script>](*)</script> kept';
+  assert.deepEqual(content(looseClose), [t('[ kept')]);
+});
+
+test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
+  const cases = [
+    ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
+    ['![[<script>_</SCRIPT>[<STYLE>]</style>](_)](<style>)</SCRIPT>w5x', '![[w5x'],
+    ['w0x ![[<STYLE>*</style >w3x[<script type=x>]</SCRIPT>](*)w2x](<script type=x>)w6x</style >w5x', 'w0x ![[w5x'],
+  ];
+  for (const [source, expected] of cases) assert.deepEqual(content(source), [t(expected)], source);
+});
+
+test('a rejected raw label suffix keeps comment and raw text hidden', () => {
+  assert.deepEqual(content('[<script>]</script>](/<!--)w6x-->'), [t('[](/')]);
+  assert.deepEqual(content('[<script>_</script>[<script>]</script\u00a0>](_)w2x</script\u00a0>'), [t('[')]);
+});
+
+test('a suffix retry rolls back when it opens a raw span that hides earlier text', () => {
+  const source = '[![<style>]</style>](x)](<script>)<STYLE></script> kept';
+  assert.deepEqual(content(source), [t('[![](x)]( kept')]);
+});
+
+test('a suffix retry rolls back when it would wrap an autolink in a second link', () => {
+  const source = '[<http://example.test>![<script>/*][</script>](javascript:)](<script>) </script> tail';
+  assert.deepEqual(content(source), [t('['), linked('http://example.test', 'http://example.test'), t('![](javascript:)]( tail')]);
 });
 
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
