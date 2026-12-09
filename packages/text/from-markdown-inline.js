@@ -229,6 +229,7 @@ export const attr = (node, name) => str(node.tok.attrGet?.(name));
 
 // A character reference, as markdown-it matches one (lib/common/utils.mjs).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+const decodeEntities = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 /** CommonMark's HTML-block tag names (spec 4.6, kind 6), as regex parts: h[1-6] is one. */
 export const BLOCK_TAGS = [
   'address', 'article', 'aside', 'base', 'basefont', 'blockquote', 'body', 'caption', 'center', 'col', 'colgroup',
@@ -239,7 +240,925 @@ export const BLOCK_TAGS = [
 ];
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
-const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`);
+const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
+const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
+
+const inlineRules = parser.inline.ruler.__rules__;
+const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
+const backticks = inlineRules.find((rule) => rule.name === 'backticks').fn;
+const markdownLink = inlineRules.find((rule) => rule.name === 'link').fn;
+const markdownImage = inlineRules.find((rule) => rule.name === 'image').fn;
+const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\r ]*>/gi };
+const looseCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
+// Recover at markdown-it's Unicode-whitespace closing token if the raw tag has no
+// visible ASCII close in its scope.
+const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
+  [`<${name}>`, [`<${name}>`, '', name]],
+  [`</${name}>`, [`</${name}>`, '/', name]],
+]));
+const inlineRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
+const rawScans = new WeakMap();
+const rawBackticks = new WeakMap();
+const labels = new WeakMap();
+const lastBracket = new WeakMap();
+const probes = new WeakMap();
+let activeLabel;
+
+// markdown-it reparses image alt text in a fresh state using a sliced source.
+const InlineState = parser.inline.State;
+parser.inline.State = class extends InlineState {
+  constructor(src, md, env, tokens) {
+    super(src, md, env, tokens);
+    if (md === parser && activeLabel?.image && activeLabel.rawOpen !== undefined && !activeLabel.contentState) {
+      activeLabel.contentState = this;
+    }
+  }
+};
+
+function tokenizeLabel(rule, marker, image) {
+  return (state, silent) => {
+    if (silent || !state.src.startsWith(marker, state.pos)) return rule(state, silent);
+    const previous = activeLabel;
+    activeLabel = { state, start: state.pos, image, contentState: image ? undefined : state };
+    try {
+      return rule(state, false);
+    } finally {
+      activeLabel = previous;
+    }
+  };
+}
+parser.inline.ruler.at('link', tokenizeLabel(markdownLink, '[', false));
+parser.inline.ruler.at('image', tokenizeLabel(markdownImage, '![', true));
+
+function matchBackticks(state, silent) {
+  const parent = probes.get(state)?.parent;
+  if (!parent || state.backticksScanned) return backticks(state, silent);
+  // markdown-it indexes the whole source regardless of posMax. Bounded probes
+  // over that source can share the index while still matching within their limits.
+  if (parent.backticksScanned) {
+    state.backticks = parent.backticks;
+    state.backticksScanned = true;
+    return backticks(state, silent);
+  }
+  const matched = backticks(state, silent);
+  parent.backticks = state.backticks;
+  parent.backticksScanned = state.backticksScanned;
+  return matched;
+}
+
+const parseLinkLabel = parser.helpers.parseLinkLabel;
+parser.helpers.parseLinkLabel = (state, start, disableNested) => {
+  if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
+  // A long run of opening brackets with no closer has no labels to scan.
+  if (!lastBracket.has(state)) lastBracket.set(state, state.src.lastIndexOf(']'));
+  if (lastBracket.get(state) <= start) return -1;
+  const previous = labels.get(state);
+  const label = disableNested === false ? { start: start - 1, rule: markdownImage } : { start, rule: markdownLink };
+  label.retry = previous?.retry;
+  labels.set(state, disableNested === undefined ? undefined : label);
+  try {
+    let end = parseLinkLabel(state, start, disableNested);
+    if (label.recover) {
+      const scan = rawScans.get(state);
+      if (end >= 0 && suffixEnd(state, scan, label, end) >= 0) {
+        // If this link used the image's closing bracket, the image can retry
+        // with the earlier boundary. A complete enclosing image keeps the scope.
+        if (previous) previous.recover ??= label.recover;
+      } else {
+        const { cache, skipHtmlSpecial } = state;
+        state.cache = {};
+        try {
+          label.retry = label.recover;
+          end = parseLinkLabel(state, start, disableNested);
+        } finally {
+          state.cache = cache;
+          state.skipHtmlSpecial = skipHtmlSpecial;
+        }
+      }
+    }
+    if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
+      // Keep the first close in code when tokenizing the shortened label.
+      const offset = activeLabel.image ? start + 1 : 0;
+      activeLabel.rawOpen = label.rawClose.start - offset;
+      activeLabel.end = end - offset;
+    }
+    return end;
+  } finally {
+    labels.set(state, previous);
+  }
+};
+
+// A label can restart before a previously examined closer. Index each pattern
+// once so both forward and backward jumps can get the next candidate in O(1).
+function indexRawCloses(src, scan, pattern) {
+  if (!scan.closes.has(pattern)) {
+    const positions = new Int32Array(src.length + 1);
+    const closes = [];
+    let start = 0;
+    pattern.lastIndex = 0;
+    for (let match; (match = pattern.exec(src));) {
+      positions.fill(closes.length, start, match.index + 1);
+      closes.push({ at: match.index, end: pattern.lastIndex });
+      start = match.index + 1;
+    }
+    positions.fill(closes.length, start);
+    closes.push({ at: Infinity, end: Infinity });
+    scan.closes.set(pattern, { positions, closes });
+  }
+  return scan.closes.get(pattern);
+}
+
+// Find the first unmatched bracket. Record the answer at every visited boundary so
+// later labels starting inside the same raw text can reuse the scan, even at EOF.
+function bracketBeforeClose(state, scan, end, codeLimit) {
+  const { src, pos, posMax, skipHtmlSpecial } = state;
+  if (!scan.labelEnds.has(codeLimit)) scan.labelEnds.set(codeLimit, new Map());
+  const byLimit = scan.labelEnds.get(codeLimit);
+  if (!byLimit.has(end)) byLimit.set(end, new Map());
+  const ends = byLimit.get(end);
+  if (ends.has(pos)) return ends.get(pos);
+
+  const parts = /\\[\\[\]`<]|\[|\]|<|`/g;
+  parts.lastIndex = pos;
+  const visited = [];
+  let boundary = end;
+  let depth = 0;
+  state.posMax = end;
+  state.skipHtmlSpecial = false;
+  try {
+    while (parts.lastIndex < end) {
+      const from = parts.lastIndex;
+      if (depth === 0 && ends.has(from)) {
+        boundary = ends.get(from);
+        break;
+      }
+      const part = parts.exec(src);
+      if (!part || part.index >= end) break;
+      if (part[0] === '[') depth++;
+      else if (part[0] === ']') {
+        if (depth === 0) {
+          boundary = part.index;
+          break;
+        }
+        depth--;
+      } else if (part[0] === '<') {
+        state.pos = part.index;
+        if (htmlInline(state, true) && state.pos <= end) parts.lastIndex = state.pos;
+      } else if (part[0] === '`') {
+        state.pos = part.index;
+        state.posMax = codeLimit;
+        backticks(state, true);
+        state.posMax = end;
+        parts.lastIndex = state.pos;
+      }
+      visited.push({ from, at: part.index, kind: part[0] });
+    }
+  } finally {
+    state.pos = pos;
+    state.posMax = posMax;
+    state.skipHtmlSpecial = skipHtmlSpecial;
+  }
+
+  // Walking back over a '[' consumes the nearest ']' seen on its right.
+  const closers = [];
+  for (let i = visited.length - 1; i >= 0; i--) {
+    const { from, at, kind } = visited[i];
+    if (kind === ']') closers.push(at);
+    if (kind === '[') closers.pop();
+    ends.set(from, closers.at(-1) ?? boundary);
+  }
+  ends.set(pos, boundary);
+  return boundary;
+}
+
+// Use markdown-it to read suffixes from candidate brackets and walk the tokens
+// that follow. Probes treat HTML tags as individual tokens, as Markdown does.
+const suffixParser = Object.create(parser);
+suffixParser.helpers = {
+  ...parser.helpers,
+  parseLinkLabel(state, start, disableNested) {
+    if (state.labelEnd === undefined) return parseLinkLabel(state, start, disableNested);
+    const end = state.labelEnd;
+    state.labelEnd = undefined;
+    return end;
+  },
+};
+
+function probeFor(state, scan, posMax = state.posMax) {
+  const { src } = state;
+  if (!scan.probes.has(posMax)) {
+    const tail = new parser.inline.State(src, suffixParser, state.env, []);
+    tail.posMax = posMax;
+    const probe = {
+      parent: state, scan, tail, covering: new Map(), rawOpens: new Map(),
+      steps: new Map(), htmlEnds: new Map(), closeEnds: new Map(), rawPrefixes: new Map(),
+    };
+    probes.set(tail, probe);
+    scan.probes.set(posMax, probe);
+  }
+  return scan.probes.get(posMax);
+}
+
+function suffixEnd(state, scan, label, bracket) {
+  if (state.src[bracket + 1] !== '(' && !state.env.references) return -1;
+  const { tail } = probeFor(state, scan);
+  tail.pos = label.start;
+  tail.labelEnd = bracket;
+  return label.rule(tail, true) ? tail.pos : -1;
+}
+
+const commentEnd = /-->/g;
+const instructionEnd = /\?>/g;
+const cdataEnd = /\]\]>/g;
+const declarationEnd = />/g;
+const shortTagTail = /[^<>"'\u0080-\uffff]{0,64}>/y;
+const tagNameChar = /[a-zA-Z0-9-]/;
+const attributeStart = /[a-zA-Z_:]/;
+const attributeChar = /[a-zA-Z0-9:._-]/;
+const unquotedAttributeChar = /[^"'=<>`\x00-\x20]/;
+
+function asciiLetter(code) {
+  const lower = code | 32;
+  return lower >= 97 && lower <= 122;
+}
+
+// Index markdown-it's open_tag and close_tag grammar for candidates that can
+// inspect a long suffix. Each state holds the matching end from the next
+// position. Both value and whitespace can consume Unicode whitespace, so
+// keep both paths when they overlap. A valid tag ends at its first unquoted >.
+function indexOrdinaryTagEnds(src) {
+  const ends = new Int32Array(src.length);
+  let tail = 0;
+  let spacedTail = 0;
+  let closeTail = 0;
+  let assignment = 0;
+  let value = 0;
+  let unquoted = 0;
+  let single = 0;
+  let double = 0;
+  let attributeTail = 0;
+  let openName = 0;
+  let closeName = 0;
+  let openTag = 0;
+  let slashAndCloseName = 0;
+  let closeTagName = 0;
+  for (let i = src.length - 1; i >= 0; i--) {
+    const ch = src[i];
+    const space = /\s/.test(ch);
+    const gt = ch === '>' ? i + 1 : 0;
+    const end = gt || (ch === '/' && src[i + 1] === '>' ? i + 2 : 0);
+    const nextTail = space ? spacedTail : end;
+    const nextCloseTail = space ? closeTail : gt;
+    const nextAssignment = space ? assignment : ch === '=' ? value : 0;
+    const nextUnquoted = unquotedAttributeChar.test(ch) ? unquoted || tail : 0;
+    if (ch === '<') ends[i] = openTag || slashAndCloseName;
+    slashAndCloseName = ch === '/' ? closeTagName : 0;
+    const letter = asciiLetter(src.charCodeAt(i));
+    openTag = letter ? openName : 0;
+    closeTagName = letter ? closeName : 0;
+    if (!tagNameChar.test(ch)) {
+      openName = nextTail;
+      closeName = nextCloseTail;
+    }
+    spacedTail = nextTail || (attributeStart.test(ch) ? attributeTail : 0);
+    if (!attributeChar.test(ch)) attributeTail = nextAssignment || nextTail;
+    value = (space && value) || (ch === "'" ? single : ch === '"' ? double : nextUnquoted);
+    if (ch === "'") single = tail;
+    if (ch === '"') double = tail;
+    tail = nextTail;
+    closeTail = nextCloseTail;
+    assignment = nextAssignment;
+    unquoted = nextUnquoted;
+  }
+  return ends;
+}
+
+export function escapedTagEnd(scan, tail, start) {
+  const { src, posMax } = tail;
+  const p = start + 1;
+  if (p + 2 >= posMax) return -1;
+  const ch = src.charCodeAt(p + 1);
+  if (asciiLetter(ch) || ch === 0x2f) {
+    // The first '>' bounds the regex when no quote can carry it past that
+    // boundary. Use the index for longer, quoted, or Unicode tag candidates.
+    shortTagTail.lastIndex = p + 1;
+    if (shortTagTail.test(src)) {
+      tail.pos = p;
+      const ok = htmlInline(tail, true);
+      const end = ok && tail.pos <= posMax ? tail.pos : -1;
+      tail.pos = start;
+      return end;
+    }
+    scan.ordinaryTagEnds ??= indexOrdinaryTagEnds(src);
+    const end = scan.ordinaryTagEnds[p];
+    return end && end <= posMax ? end : -1;
+  }
+
+  let from;
+  let pattern;
+  if (ch === 0x3f) {
+    from = p + 2;
+    pattern = instructionEnd;
+  } else if (ch !== 0x21) {
+    return -1;
+  } else if (src.startsWith('<!--', p)) {
+    if (src[p + 4] === '>') return p + 5 <= posMax ? p + 5 : -1;
+    if (src.startsWith('->', p + 4)) return p + 6 <= posMax ? p + 6 : -1;
+    from = p + 4;
+    pattern = commentEnd;
+  } else if (src.startsWith('<![CDATA[', p)) {
+    from = p + 9;
+    pattern = cdataEnd;
+  } else if (asciiLetter(src.charCodeAt(p + 2))) {
+    from = p + 3;
+    pattern = declarationEnd;
+  } else {
+    return -1;
+  }
+  const { positions, closes } = indexRawCloses(src, scan, pattern);
+  const end = closes[positions[from]]?.end;
+  return end <= posMax ? end : -1;
+}
+
+const probeText = /[^<`[!%\\]+/y;
+
+function coveringStep(probe, start) {
+  const { scan, tail, steps, htmlEnds } = probe;
+  const cached = steps.get(start);
+  if (cached) return cached;
+  // Only these inline rules can cover a raw close or a backtick. The other
+  // rules in silent mode have no pending text and cannot reach across them.
+  probeText.lastIndex = start;
+  let isTag = false;
+  let escapedEnd = -1;
+  let end;
+  if (probeText.test(tail.src)) {
+    end = Math.min(probeText.lastIndex, tail.posMax);
+  } else {
+    tail.pos = start;
+    if (tail.src[start] === '\\' && tail.src[start + 1] === '<') {
+      escapedEnd = escapedTagEnd(scan, tail, start);
+    }
+    const rawOpener = tail.src.startsWith('<script>', start) || tail.src.startsWith('<style>', start);
+    if (rawOpener && htmlInline(tail, true)) htmlEnds.set(start, tail.pos);
+    else parser.inline.skipToken(tail);
+    end = tail.pos;
+    isTag = htmlEnds.get(start) === end;
+  }
+  const token = { start, end, isTag, escapedEnd };
+  steps.set(start, token);
+  return token;
+}
+
+// Cache the walk to each target. Earlier labels followed by the same code span
+// or destination can share the walk even if they start at different tokens.
+function coveringToken(state, scan, from, at, end) {
+  if (from >= at) return null;
+  const probe = probeFor(state, scan);
+  const { covering } = probe;
+  if (!covering.has(at)) covering.set(at, new Map());
+  const answers = covering.get(at);
+  const visited = [];
+  let token = null;
+  while (from < at) {
+    if (answers.has(from)) {
+      token = answers.get(from);
+      break;
+    }
+    visited.push(from);
+    const step = coveringStep(probe, from);
+    if (step.end >= end) token = step;
+    from = step.end;
+  }
+  for (const pos of visited) answers.set(pos, token);
+  return token;
+}
+
+function labelBoundary(state, scan, label, start, close, limit, name) {
+  if (start === label.retry?.start) return label.retry.bracket;
+  if (close.codeEnd !== undefined) {
+    // Respect a complete label after the paired ticks if treating the second
+    // run as an opener would consume that label's bracket instead.
+    const probe = probeFor(state, scan, Math.min(limit, close.recoveryLimit));
+    const continuationEnd = coveringStep(probe, close.end).end;
+    if (close.codeEnd < continuationEnd) {
+      const bracket = bracketBeforeClose(state, scan, continuationEnd, limit);
+      if (close.codeEnd <= bracket && bracket < continuationEnd && suffixEnd(state, scan, label, bracket) >= 0) return bracket;
+    }
+  }
+  const bracket = bracketBeforeClose(state, scan, close.at, limit);
+  if (bracket < close.at) {
+    const suffix = suffixEnd(state, scan, label, bracket);
+    if (suffix >= 0) {
+      if (suffix >= close.end) return bracket;
+      const cover = coveringToken(state, scan, suffix, close.at, close.end);
+      if (cover && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
+      if (close.firstCodeEnd !== undefined && close.firstCodeEnd <= bracket) {
+        label.rawClose = { start, bracket };
+        return bracket;
+      }
+      label.recover ??= { start, bracket };
+    }
+  }
+  return close.end;
+}
+
+// A walk can start at a closer's end inside a Markdown token from an earlier
+// walk. Cache answers at the boundaries actually visited from each start.
+function nextVisibleRawOpen(state, scan, from, limit, nameFilter) {
+  const { src } = state;
+  const { tail, rawOpens } = probeFor(state, scan, limit);
+  if (!rawOpens.has(nameFilter)) rawOpens.set(nameFilter, new Map());
+  const answers = rawOpens.get(nameFilter);
+  const visited = [];
+  let next = limit;
+  tail.pos = from;
+  while (tail.pos < limit) {
+    const at = tail.pos;
+    if (answers.has(at)) {
+      next = answers.get(at);
+      break;
+    }
+    visited.push(at);
+    parser.inline.skipToken(tail);
+    if (src[at] !== '<' || tail.pos > limit || src[tail.pos - 1] !== '>' || src[tail.pos - 2] === '/') continue;
+    const tag = RAW_TAG.exec(src.slice(at, at + 9));
+    if (tag && !tag[1] && (nameFilter === undefined || tag[2].toLowerCase() === nameFilter)) {
+      next = at;
+      break;
+    }
+  }
+  for (const at of visited) answers.set(at, next);
+  return next;
+}
+
+const PLAIN = 0;
+const SINGLE = 1;
+const DOUBLE = 2;
+const BLOCK_COMMENT = 3;
+const LINE_COMMENT = 4;
+const ESCAPED = 5;
+// The second character of /* or */ belongs to the comment in both cases.
+const COMMENT_PAIR = 8;
+const rawLineEnd = /[\n\r\u2028\u2029]/;
+const unchangedSyntax = Array.from({ length: COMMENT_PAIR + 1 }, (_, mode) => ({ mode, pops: 0, pushes: 0, quoteClosed: false }));
+
+function rawSegment(src, start, end, name, initial) {
+  let mode = initial;
+  let pops = 0;
+  let pushes = 0;
+  let quoteClosed = false;
+  let inInitialQuote = initial === SINGLE || initial === DOUBLE || initial === ESCAPED + SINGLE || initial === ESCAPED + DOUBLE;
+  for (let pos = start; pos < end; pos++) {
+    const ch = src[pos];
+    const next = src[pos + 1];
+    if (mode === COMMENT_PAIR) {
+      mode = ch === '*' ? BLOCK_COMMENT : PLAIN;
+    } else if (mode === BLOCK_COMMENT) {
+      if (ch === '*' && next === '/') mode = COMMENT_PAIR;
+    } else if (mode === LINE_COMMENT) {
+      if (rawLineEnd.test(ch)) mode = PLAIN;
+    } else if (mode >= ESCAPED) {
+      mode -= ESCAPED;
+    } else if (ch === '\\') {
+      mode += ESCAPED;
+    } else if (mode === SINGLE || mode === DOUBLE) {
+      const closed = ch === (mode === SINGLE ? "'" : '"');
+      if (closed || ch === '\n' || ch === '\r') {
+        quoteClosed ||= inInitialQuote && closed;
+        inInitialQuote = false;
+        mode = PLAIN;
+      }
+    } else if (ch === "'" || ch === '"') {
+      mode = ch === "'" ? SINGLE : DOUBLE;
+    } else if (ch === '/' && next === '*') {
+      mode = COMMENT_PAIR;
+    } else if (ch === '/' && next === '/' && name === 'script') {
+      mode = LINE_COMMENT;
+    } else if (name === 'style') {
+      if (ch === '{') pushes++;
+      if (ch === '}') {
+        if (pushes > 0) pushes--;
+        else pops++;
+      }
+    }
+  }
+  return mode === initial && !pops && !pushes && !quoteClosed ? unchangedSyntax[mode] : { mode, pops, pushes, quoteClosed };
+}
+
+function startsInRawLiteral(mode, prefix, depth) {
+  return mode === BLOCK_COMMENT || mode === LINE_COMMENT || mode === COMMENT_PAIR ||
+    prefix.quoteClosed || (prefix.pops > 0 && depth > 0);
+}
+
+// A raw tag followed by backticks can borrow the opening run of a code span
+// after the close, or a run inside markup there. Stop at the next raw region.
+function codeContinuationLimit(state, scan, token, close) {
+  const { src, posMax } = state;
+  let opener = token.end - 1;
+  while (src[opener - 1] === '`') opener--;
+  if (opener < close.end) return -1;
+  const limit = nextVisibleRawOpen(state, scan, close.end, posMax);
+  if (token.end >= limit) return -1;
+  const { tail } = probeFor(state, scan, limit);
+  tail.pos = close.end;
+  while (tail.pos < opener) parser.inline.skipToken(tail);
+  if (tail.pos > opener) return limit;
+  matchBackticks(tail, true);
+  return tail.pos > token.end ? limit : -1;
+}
+
+function codeBorrowingLimit(state, scan, token, close) {
+  const { src } = state;
+  if (src[token.start] !== '`') return -1;
+  let content = token.start;
+  while (src[content] === '`') content++;
+  if (src.slice(content, close.at).trim() !== '') return -1;
+  if (token.continuation?.at !== close.at) {
+    token.continuation = { at: close.at, limit: codeContinuationLimit(state, scan, token, close) };
+  }
+  return token.continuation.limit;
+}
+
+function rawStep(src, token, name, mode) {
+  const key = name === 'script' ? mode : mode + COMMENT_PAIR + 1;
+  if (token.rawMode === key) return token.rawStep;
+  if (token.rawMode === undefined) {
+    token.rawMode = key;
+    token.rawStep = rawSegment(src, token.start, token.end, name, mode);
+    return token.rawStep;
+  }
+  token.rawSteps ??= [];
+  return token.rawSteps[key] ??= rawSegment(src, token.start, token.end, name, mode);
+}
+
+// Label recovery can reach a code token by starting inside an earlier Markdown
+// token. Lex the prefix along the same cached steps, including a partial final
+// step when the alternative path enters in the middle of a token.
+function rawBeforeToken(state, scan, from, end, name) {
+  const { src } = state;
+  const probe = probeFor(state, scan);
+  if (!probe.rawPrefixes.has(end)) probe.rawPrefixes.set(end, { script: new Map(), style: new Map() });
+  const answers = probe.rawPrefixes.get(end)[name];
+  let syntax = { mode: PLAIN, pops: 0, pushes: 0, followsTag: false };
+  let mode = PLAIN;
+  const visited = [];
+  while (from < end) {
+    const key = from * (COMMENT_PAIR + 1) + mode;
+    if (answers.has(key)) {
+      syntax = answers.get(key);
+      break;
+    }
+    const step = coveringStep(probe, from);
+    const part = step.end <= end ? rawStep(src, step, name, mode) : rawSegment(src, from, end, name, mode);
+    const followsTag = (step.isTag && step.end === end) || step.escapedEnd === end;
+    visited.push({ key, part, followsTag });
+    mode = part.mode;
+    from = step.end;
+    syntax.mode = mode;
+  }
+  for (let i = visited.length - 1; i >= 0; i--) {
+    const { key, part, followsTag } = visited[i];
+    const pairs = Math.min(part.pushes, syntax.pops);
+    syntax = {
+      mode: syntax.mode, pops: part.pops + syntax.pops - pairs, pushes: part.pushes + syntax.pushes - pairs,
+      followsTag: followsTag || syntax.followsTag,
+    };
+    answers.set(key, syntax);
+  }
+  return syntax;
+}
+
+function rawCloseInsideToken(state, scan, token, close, from, name) {
+  if (token.start <= from) return false;
+  const { src } = state;
+  const before = rawBeforeToken(state, scan, from, token.start, name);
+  const prefix = rawSegment(src, token.start, close.at, name, before.mode);
+  return startsInRawLiteral(before.mode, prefix, before.pushes) ||
+    (before.followsTag && codeBorrowingLimit(state, scan, token, close) >= 0);
+}
+
+function closeAnswers(probe, limit, pattern) {
+  if (!probe.closeEnds.has(limit)) probe.closeEnds.set(limit, new Map());
+  const byPattern = probe.closeEnds.get(limit);
+  if (!byPattern.has(pattern)) byPattern.set(pattern, new Map());
+  return byPattern.get(pattern);
+}
+
+function matchCloseAnswer(answer, depth, limit) {
+  if (answer && answer.minDepth <= depth && depth <= answer.maxDepth && answer.through <= limit) return answer;
+  const other = answer?.other;
+  if (other && other.minDepth <= depth && depth <= other.maxDepth && other.through <= limit) return other;
+  return undefined;
+}
+
+function rememberClose(answers, key, answer) {
+  const previous = answers.get(key);
+  // The first depth-dependent decision either accepts the close, or skips it
+  // with an empty stack. The rest of that walk is then independent of depth.
+  const sameInterval = previous?.minDepth === answer.minDepth && previous.maxDepth === answer.maxDepth;
+  const other = sameInterval ? previous.other : previous;
+  if (other && (other.maxDepth < answer.minDepth || other.minDepth > answer.maxDepth)) {
+    answers.set(key, { ...answer, other: { ...other, other: undefined } });
+  } else {
+    answers.set(key, answer);
+  }
+}
+
+function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, allowBorrowing = true) {
+  const { src } = state;
+  const { positions, closes } = indexRawCloses(src, scan, pattern);
+  let close = closes[positions[from]];
+  if (close.end > limit) return close;
+  const probe = probeFor(state, scan);
+  const byEscapedEnd = closeAnswers(probe, limit, pattern);
+  const sharedByEscapedEnd = scan.probes.get(src.length)?.closeEnds.get(src.length)?.get(pattern);
+
+  const visited = [];
+  let mode = PLAIN;
+  let depth = 0;
+  let tag = false;
+  let escapedEnd = -1;
+  let minDepth = 0;
+  let maxDepth = Infinity;
+  let through = 0;
+
+  while (close.end <= limit) {
+    // A closer beginning at a token boundary is visible. Otherwise walk with
+    // the lexical mode so raw openers that reach this boundary share the suffix.
+    if (from === close.at) break;
+    const followsTag = allowBorrowing && (tag || escapedEnd === from);
+    if (from >= escapedEnd) escapedEnd = -1;
+    // Reaching the same backtick from inside a tag does not give it the tag's
+    // boundary. Keep that evidence in the suffix cache key.
+    const afterTag = followsTag && src[from] === '`';
+    const key = (from * (COMMENT_PAIR + 1) + mode) * 4 + 2 * Number(allowBorrowing) + Number(afterTag);
+    // An opener inside an escaped attribute has a different suffix from a
+    // walk that already knows where that escaped tag ends.
+    let answers = byEscapedEnd.get(escapedEnd);
+    if (!answers) byEscapedEnd.set(escapedEnd, answers = new Map());
+    const shared = sharedByEscapedEnd?.get(escapedEnd);
+    const local = matchCloseAnswer(answers.get(key), depth, Infinity);
+    const answer = local ?? (shared !== answers && matchCloseAnswer(shared?.get(key), depth, limit));
+    if (answer) {
+      ({ close, minDepth, maxDepth } = answer);
+      through = Math.max(through, answer.through);
+      break;
+    }
+    const token = coveringStep(probe, from);
+    if (token.escapedEnd > escapedEnd) escapedEnd = token.escapedEnd;
+    through = Math.max(through, token.end);
+    let braceDependent = false;
+    if (token.end > close.at) {
+      if (token.end < close.end) break;
+      if (inRawBody) {
+        const prefixKey = name === 'script' ? mode : mode + COMMENT_PAIR + 1;
+        if (token.prefixMode !== prefixKey) {
+          token.prefixMode = prefixKey;
+          token.rawPrefix = rawSegment(src, from, close.at, name, mode);
+        }
+        const prefix = token.rawPrefix;
+        const literal = startsInRawLiteral(mode, prefix, 0);
+        let borrowingLimit = -1;
+        if (!literal && afterTag) {
+          through = state.posMax;
+          borrowingLimit = codeBorrowingLimit(state, scan, token, close);
+        }
+        braceDependent = prefix.pops > 0;
+        const borrows = borrowingLimit >= 0;
+        if (literal || borrows || (braceDependent && depth > 0)) {
+          if (!literal && !borrows) minDepth = 1;
+          else if (borrows) close = { ...close, recoveryLimit: borrowingLimit, codeEnd: token.end };
+          rememberClose(answers, key, { close, minDepth, maxDepth, through });
+          break;
+        }
+      }
+    }
+
+    // Each lexical transition is shared even if a different CSS brace depth
+    // takes a different branch at the next candidate.
+    let pops = 0;
+    let pushes = 0;
+    let nextMode = PLAIN;
+    if (inRawBody) {
+      ({ pops, pushes, mode: nextMode } = rawStep(src, token, name, mode));
+    }
+    visited.push(answers, key, pops, pushes, braceDependent);
+    depth = Math.max(0, depth - pops) + pushes;
+    mode = nextMode;
+    tag = token.isTag;
+    from = token.end;
+    close = closes[positions[from]];
+  }
+
+  // Translate each suffix's valid input depth interval back over the token.
+  // Unmatched '}'s pop earlier '{'s, and unmatched '{'s add to the stack.
+  // A brace-dependent skip is valid only when that incoming stack is empty.
+  let answer = { close, minDepth, maxDepth, through };
+  for (let i = visited.length; i > 0; i -= 5) {
+    const answers = visited[i - 5];
+    const key = visited[i - 4];
+    const pops = visited[i - 3];
+    const pushes = visited[i - 2];
+    const braceDependent = visited[i - 1];
+    if (braceDependent || ((pops || pushes) && (minDepth > 0 || maxDepth < Infinity))) {
+      minDepth = minDepth <= pushes ? 0 : minDepth - pushes + pops;
+      maxDepth = braceDependent ? 0 : maxDepth - pushes + pops;
+      answer = { close, minDepth, maxDepth, through };
+    }
+    rememberClose(answers, key, answer);
+  }
+  return close;
+}
+
+function endsVisibleCode(state, scan, from, close, limit) {
+  const { src } = state;
+  if (close.end >= limit || src[close.end] !== '`') return false;
+  const step = coveringStep(probeFor(state, scan, limit), close.end);
+  if (step.openingRunEnd === undefined) {
+    let runEnd = close.end + 1;
+    while (runEnd < limit && src[runEnd] === '`') runEnd++;
+    step.openingRunEnd = runEnd;
+  }
+  // A closing run in already balanced code is evidence for the earlier raw
+  // close unless this run can also open code after the later raw close.
+  if (step.end > step.openingRunEnd) return false;
+  const token = coveringToken(state, scan, from, close.at, close.end);
+  return token?.end === step.openingRunEnd && src[token.start] === '`';
+}
+
+function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
+  const pattern = looseCloses[name];
+  let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true, allowBorrowing);
+  if (loose.recoveryLimit !== undefined) {
+    // Keep the first close if there is no later visible close before the next
+    // raw region, or if the later close belongs to balanced Markdown code.
+    const recoveryLimit = Math.min(limit, loose.recoveryLimit);
+    const { positions, closes } = indexRawCloses(state.src, scan, pattern);
+    if (closes[positions[loose.end]].end <= recoveryLimit) {
+      const actual = visibleRawClose(state, scan, name, pattern, state.pos, recoveryLimit, true, false);
+      if (actual.end <= recoveryLimit && !endsVisibleCode(state, scan, loose.end, actual, recoveryLimit)) {
+        loose = { ...actual, firstCodeEnd: loose.codeEnd };
+      }
+    }
+  }
+  if (inLabelLookahead || loose.end > limit || ASCII_RAW_CLOSE.test(state.src.slice(loose.at, loose.end))) return loose;
+  // Prefer a later ASCII close once the enclosing Markdown label has a known end.
+  const nextOpen = nextVisibleRawOpen(state, scan, loose.end, limit, name);
+  const asciiLimit = Math.min(limit, nextOpen);
+  const ascii = visibleRawClose(state, scan, name, rawCloses[name], loose.end, asciiLimit, false);
+  return ascii.end <= asciiLimit ? ascii : loose;
+}
+
+// Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
+// their HTML boundaries so the delimiter pass can respect enclosing links and marks.
+parser.inline.ruler.at('html_inline', (state, silent) => {
+  const { src, pos, posMax } = state;
+  if (!htmlInline(state, silent)) return false;
+  const probe = probes.get(state);
+  if (probe) {
+    probe.htmlEnds.set(pos, state.pos);
+    return true;
+  }
+  const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
+  if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
+
+  const label = silent ? labels.get(state) : undefined;
+  if (silent && !label) return true;
+  const parent = rawBackticks.get(state)?.get(posMax);
+  const insideParent = parent && pos >= parent.start && pos < parent.end;
+  if (!silent && insideParent) return true;
+  const limit = insideParent ? parent.end : posMax;
+  if (state.pos > limit) return true;
+  if (!rawScans.has(state)) rawScans.set(state, { closes: new Map(), labelEnds: new Map(), probes: new Map() });
+  const scan = rawScans.get(state);
+  const name = raw[2].toLowerCase();
+  const allowBorrowing = activeLabel?.contentState !== state || activeLabel.end !== posMax || activeLabel.rawOpen !== pos;
+  const close = rawClose(state, scan, name, limit, silent, allowBorrowing);
+  if (label) {
+    if (close.end <= limit) state.pos = labelBoundary(state, scan, label, pos, close, limit, name);
+  } else {
+    if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
+    rawBackticks.get(state).set(posMax, { start: state.pos, end: Math.min(close.at, limit) });
+  }
+  return true;
+});
+
+parser.inline.ruler.at('backticks', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x60) return false;
+  const max = state.posMax;
+  const span = rawBackticks.get(state)?.get(max);
+  if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return matchBackticks(state, silent);
+  state.posMax = span.end;
+  try {
+    return matchBackticks(state, silent);
+  } finally {
+    state.posMax = max;
+  }
+});
+
+// Find the Markdown containers as they stood before hiding raw text. A tag opened
+// within a link or mark can end with that container. A closing tag inside a wholly
+// hidden container yields to a later close outside it.
+const balancePairs = parser.inline.ruler2.__rules__.find((rule) => rule.name === 'balance_pairs').fn;
+
+function delimiterScopes(state) {
+  const copy = (delimiters) => delimiters.map((d) => ({ ...d }));
+  const delimiters = copy(state.delimiters);
+  const tokens_meta = state.tokens_meta.map((meta) => meta?.delimiters ? { delimiters: copy(meta.delimiters) } : null);
+  balancePairs({ delimiters, tokens_meta });
+  const markEnds = new Map();
+  for (const list of [delimiters, ...tokens_meta.filter(Boolean).map((meta) => meta.delimiters)]) {
+    for (const d of list) if (d.end >= 0) markEnds.set(d.token, list[d.end].token);
+  }
+  const linkEnds = new Map();
+  const links = [];
+  state.tokens.forEach((token, i) => {
+    if (token.type === 'link_open') links.push(i);
+    if (token.type === 'link_close') linkEnds.set(links.pop(), i);
+  });
+  return { markEnds, linkEnds };
+}
+
+parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
+  if (!rawBackticks.has(state)) return;
+  const { tokens } = state;
+  const hasDelimiters = state.delimiters.length > 0 || state.tokens_meta.some((meta) => meta?.delimiters?.length);
+  if (!hasDelimiters && !tokens.some((token) => token.type === 'html_inline' && token.content[1] === '/')) return;
+  const tags = tokens.map((tok) => tok.type === 'html_inline' ? inlineRawTag(tok.content) : null);
+  const closes = { script: tokens.length, style: tokens.length };
+  const asciiCloses = { ...closes };
+  const opens = { ...closes };
+  const nextClose = new Uint32Array(tokens.length);
+  const nextAsciiClose = new Uint32Array(tokens.length);
+  const nextOpen = new Uint32Array(tokens.length);
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const tag = tags[i];
+    if (!tag) continue;
+    const name = tag[2].toLowerCase();
+    nextClose[i] = closes[name];
+    nextAsciiClose[i] = asciiCloses[name];
+    nextOpen[i] = opens[name];
+    if (tag[1]) {
+      closes[name] = i;
+      if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
+    } else if (!tokens[i].content.endsWith('/>')) {
+      opens[name] = i;
+    }
+  }
+
+  const { markEnds, linkEnds } = delimiterScopes(state);
+  const marks = [];
+  const links = [];
+  const scopes = [];
+  let scope = { mark: undefined, link: undefined };
+  for (let i = 0; i < tokens.length; i++) {
+    while (marks.at(-1)?.end <= i) marks.pop();
+    while (links.at(-1)?.end <= i) links.pop();
+    const mark = marks.at(-1);
+    const link = links.at(-1);
+    if (mark !== scope.mark || link !== scope.link) scope = { mark, link };
+    scopes.push(scope);
+    if (markEnds.has(i)) marks.push({ start: i, end: markEnds.get(i) });
+    if (linkEnds.has(i)) links.push({ start: i, end: linkEnds.get(i) });
+  }
+
+  const hidden = new Uint8Array(tokens.length);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
+    const { mark, link } = scopes[i];
+    const limit = link?.end ?? tokens.length;
+    const owned = (at) => scopes[at].mark?.start > i || scopes[at].link?.start > i;
+    const asciiLimit = Math.min(limit, nextOpen[i]);
+    let ascii = nextAsciiClose[i];
+    while (ascii < asciiLimit && owned(ascii)) ascii = nextAsciiClose[ascii];
+    const promote = ascii < asciiLimit;
+    const first = promote ? ascii : nextClose[i];
+    let end = Math.min(first, limit);
+    // A mark can bound an unclosed tag. A mark whose sole token is the opening
+    // tag also bounds it, even if a close tag appears outside that mark.
+    const tagOnlyMark = mark?.start === i - 1 && mark.end === i + 1;
+    if (mark && (end === limit || tagOnlyMark)) end = Math.min(end, mark.end);
+    while (!promote && end < limit && end >= first && owned(end)) {
+      const next = nextClose[end];
+      if (next >= limit) {
+        end = first;
+        break;
+      }
+      end = next;
+    }
+    for (let close = nextClose[i]; close < end; close = nextClose[close]) tokens[close].content = '';
+    hidden.fill(1, i + 1, end);
+    i = end - 1;
+  }
+
+  const mask = (delimiters) => {
+    for (const d of delimiters) if (hidden[d.token]) d.open = d.close = false;
+  };
+  mask(state.delimiters);
+  for (const meta of state.tokens_meta) if (meta?.delimiters) mask(meta.delimiters);
+});
 
 /**
  * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
@@ -274,10 +1193,10 @@ function tagEnd(s, lt, lastQuote) {
  */
 export function visibleText(html) {
   const s = str(html);
-  const lower = s.toLowerCase();
   let out = '';
   let gap = false; // a <br> or block tag since the last text
-  const put = (chunk) => {
+  const put = (raw) => {
+    const chunk = decodeEntities(raw);
     if (chunk === '') return;
     if (gap && out !== '' && !/\s/.test(out.at(-1)) && !/\s/.test(chunk[0])) out += ' ';
     gap = false;
@@ -292,12 +1211,12 @@ export function visibleText(html) {
       break;
     }
     put(s.slice(i, lt));
-    if (!/[a-z/!?]/.test(lower[lt + 1] ?? '')) {
+    if (!/[a-z/!?]/i.test(s[lt + 1] ?? '')) {
       put('<'); // '1 < 2': a '<' not followed by a letter, '/', '!' or '?' is text, as in a browser
       i = lt + 1;
       continue;
     }
-    if (lower.startsWith('<!--', lt)) {
+    if (s.startsWith('<!--', lt)) {
       const end = s.indexOf('-->', lt + 4);
       if (end === -1) break;
       i = end + 3;
@@ -308,18 +1227,21 @@ export function visibleText(html) {
       put(s.slice(lt));
       break;
     }
-    const hidden = /^<(script|style)[\s/>]/.exec(lower.slice(lt, lt + 8));
-    if (hidden) {
-      const close = lower.indexOf(`</${hidden[1]}`, gt + 1);
-      const end = close === -1 ? -1 : s.indexOf('>', close);
+    const start = s.slice(lt, lt + 14);
+    const hidden = RAW_TAG.exec(start);
+    if (hidden && !hidden[1]) {
+      const close = new RegExp(`</${hidden[2]}(?=[\\t\\n\\f\\r />])`, 'gi');
+      close.lastIndex = gt + 1;
+      const match = close.exec(s);
+      const end = match ? tagEnd(s, match.index, lastQuote) : -1;
       if (end === -1) break;
       i = end + 1;
       continue;
     }
-    if (GAP.test(lower.slice(lt, lt + 14))) gap = true;
+    if (GAP.test(start)) gap = true;
     i = gt + 1;
   }
-  return out.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
+  return out;
 }
 
 export const text = (value) => ({ type: 'text', value });
@@ -356,22 +1278,23 @@ export const langOf = (node) => (node.type === 'fence' ? str(node.tok.info).trim
  */
 function rawTag(node, skipping) {
   if (node.type !== 'html_inline') return skipping;
-  const m = /^<(\/?)(script|style)\b[^>]*?(\/?)>$/i.exec(str(node.tok.content).trim());
+  const tag = str(node.tok.content).trim();
+  const m = inlineRawTag(tag);
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;
-  return skipping ?? (m[3] ? null : name);
+  return skipping ?? (tag.endsWith('/>') ? null : name);
 }
 
 // A <br> tag, with or without attributes or a closing slash, is a hard break: "\n", as a
 // hardbreak is. So is </br>, which browsers read as <br>.
 const isBr = (node) =>
-  node.type === 'html_inline' && /^(?:<br(?:\s[^>]*|\/)?>|<\/br\s*>)$/i.test(str(node.tok.content).trim());
+  node.type === 'html_inline' && /^<\/?br(?=[\t\n\f\r />])/i.test(str(node.tok.content).trimStart());
 
 // Any other inline tag on the GAP list (a <ul>, <li>, <div> in a paragraph or table cell) keeps the
 // words on each side of it apart, as it does in an HTML block (visibleText): a space between them.
 const isGap = (node) =>
-  node.type === 'html_inline' && !isBr(node) && GAP.test(str(node.tok.content).trim().slice(0, 14).toLowerCase());
+  node.type === 'html_inline' && GAP.test(str(node.tok.content).trimStart());
 // Whether a space is needed between text ending `before` and text starting `after`.
 const apart = (before, after) => /\S$/.test(before) && /^\S/.test(after);
 
@@ -590,7 +1513,7 @@ export function inline(nodes, level, past = undefined, inLink = false) {
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
-  for (const n of pairTags(asList(nodes), rawTag, (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref)))) {
+  for (const n of pairTags(asList(nodes), rawTag, decodeEntities)) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;

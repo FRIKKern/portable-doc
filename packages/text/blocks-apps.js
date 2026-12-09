@@ -16,7 +16,7 @@ import { gitlabOf } from './gitlab-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
-const chatStatus = (s) => STATUS_WORD[s] ?? s;
+const chatStatus = (s) => (Object.hasOwn(STATUS_WORD, s) ? STATUS_WORD[s] : s);
 const present = (b, k, dflt) => (b[k] == null ? dflt : str(b[k]));
 // Markdown and email write the status as a label (Approved, Rejected, Pending, ✓ Allowed); plain text as the renderer's word.
 const chatHead = (ctx, title, status) => `${ctx.bold(one(ctx, title))} — ${one(ctx, ctx.md ? chatStatusLabel(status) : chatStatus(status))}`;

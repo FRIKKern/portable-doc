@@ -126,8 +126,9 @@ function lineage(b, ctx) {
     const title = titled(ctx, shown(get(n, 'title')));
     const over = shown(get(n, 'overline'));
     const head = title ? title + (over ? ` (${one(ctx, over)})` : '') : one(ctx, over);
-    const value = [shown(get(n, 'value')), shown(get(n, 'unit'))].filter(Boolean).join(' ');
-    return { head: [head, one(ctx, value), one(ctx, shown(get(n, 'body')))].filter(Boolean).join(' — ') };
+    const value = shown(get(n, 'value'));
+    const datum = value && [value, shown(get(n, 'unit'))].filter(Boolean).join(' ');
+    return { head: [head, one(ctx, datum), one(ctx, shown(get(n, 'body')))].filter(Boolean).join(' — ') };
   });
   return paras(ctx.list(items, { ordered: true }), sources(ctx, nodes, shown(get(b, 'sourceDefault')), (n) => shown(get(n, 'value')) !== ''));
 }

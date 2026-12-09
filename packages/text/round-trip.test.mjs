@@ -25,6 +25,17 @@ const native = (block) => isDeepStrictEqual(fromMarkdown(toMarkdown([block])), [
 /** Can import bring `block` back: its readable Markdown reads back as it, or import splices a fence of it? */
 const keepable = (block) => native(block) || !checkFence([block], new Set()).reason;
 
+test('a leading divider cannot turn the body into YAML front matter', () => {
+  const divider = { type: 'divider' };
+  const paragraph = (value) => ({ type: 'paragraph', content: [{ type: 'text', value }] });
+  const blocks = [divider, paragraph('title: Sample'), divider, paragraph('After')];
+  for (const doc of [blocks, { title: 'Actual title', blocks }]) {
+    const { markdown, lost } = toMarkdown(doc, ROUND_TRIP);
+    assert.doesNotMatch(markdown, /portabledoc/);
+    assert.deepEqual([lost, fromMarkdown(markdown)], [[], blocks]);
+  }
+});
+
 test('inline code keeps its edge spaces, backticks, backslashes and table pipes in Markdown', () => {
   const code = (value) => ({ type: 'code', value });
   const t = (value) => ({ type: 'text', value });

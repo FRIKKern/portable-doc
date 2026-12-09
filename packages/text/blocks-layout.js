@@ -5,7 +5,7 @@
 import { stringOf } from './number-text.js';
 import { asList, codeSpan, isMap, listIndent, maxOf, nonblank, paras, parasOf, safeUrl, str, tableOut } from './util.js';
 import { body, bodyOf, codeSource, linked } from './blocks-prose.js';
-import { fileOfDiff } from './fence-types-import.js';
+import { fileOfDiff, sessionParts } from './fence-types-import.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { paperLinkRefs, paperLinksTitle } from './paper-links.js';
@@ -230,7 +230,11 @@ function sessionFence(b, ctx) {
   if (!children.every((c) => isMap(c) && c.type === 'code' && str(fieldOf(c, 'lang')) === 'console' && codeSource(c).trim() !== '')) return '';
   const title = str(b.title);
   if (!fenceTitle(title)) return '';
-  return titledFence(ctx, children.map((c) => codeSource(c).replace(/\n+$/, '')).join('\n'), 'console', title);
+  const sources = children.map((c) => codeSource(c).replace(/\n+$/, ''));
+  const source = sources.join('\n');
+  const parts = sessionParts(source);
+  if (!parts || parts.length !== sources.length || parts.some((part, i) => part !== sources[i])) return '';
+  return titledFence(ctx, source, 'console', title);
 }
 
 const filetree = (b, ctx) => paras(verbatim(ctx, str(b.text), ''), ctx.text(str(b.legend)));
