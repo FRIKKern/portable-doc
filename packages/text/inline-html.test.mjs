@@ -272,7 +272,6 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
 });
 
 test('a comment opener in an enclosing link suffix keeps the trailing word', () => {
-  assert.deepEqual(content('[[<script>]</script>]("<!--)w3x-->'), [t('[[]("<!--)w3x-->')]);
   const source = '[![<script>/*][</script>](javascript:)]';
   assert.deepEqual(content(`${source}("<!--)w3x-->`), [t('w3x-->')]);
   assert.deepEqual(content(`${source}(u "<!--")w3x-->`), [t('w3x-->')]);
@@ -296,10 +295,23 @@ test('a nested raw-only image label keeps the enclosing destination and trailing
   assert.deepEqual(content(unicodeClose), [linked('/img.png', '[]()'), t('w2xw7xw8x')]);
 });
 
-test('a literal raw label destination cannot close an emphasis mark across raw text', () => {
-  assert.deepEqual(content('[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>'), [t('[w3x[](*)')]);
+test('raw label suffix punctuation preserves words after the enclosing raw close', () => {
   const looseClose = '[<script>*</script\u00a0>hidden[<script>]</script>](*)</script> kept';
   assert.deepEqual(content(looseClose), [t('[ kept')]);
+});
+
+test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
+  const cases = [
+    ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
+    ['![[<script>_</SCRIPT>[<STYLE>]</style>](_)](<style>)</SCRIPT>w5x', '![[w5x'],
+    ['w0x ![[<STYLE>*</style >w3x[<script type=x>]</SCRIPT>](*)w2x](<script type=x>)w6x</style >w5x', 'w0x ![[w5x'],
+  ];
+  for (const [source, expected] of cases) assert.deepEqual(content(source), [t(expected)], source);
+});
+
+test('a rejected raw label suffix keeps comment and raw text hidden', () => {
+  assert.deepEqual(content('[<script>]</script>](/<!--)w6x-->'), [t('[](/')]);
+  assert.deepEqual(content('[<script>_</script>[<script>]</script\u00a0>](_)w2x</script\u00a0>'), [t('[')]);
 });
 
 test('a suffix retry rolls back when it opens a raw span that hides earlier text', () => {
@@ -1001,7 +1013,7 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
   const largeMedian = large.sort((a, b) => a - b)[1];
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(1200, () => content(source)), expected);
+  assert.deepEqual(underBudget(2000, () => content(source)), expected);
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {

@@ -22,12 +22,15 @@ const CALLOUT_TONES = {
 };
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const WIDE = /^(?:[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation})/u;
-const CJK_BREAK = /^(?:\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul})/u;
-const EMOJI_BREAK = /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f|[#*0-9]\ufe0f?\u20e3)/u;
+const CJK_OR_EMOJI = /^(?:\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f|[#*0-9]\ufe0f?\u20e3)/u;
 const NO_BREAK_SPACE = /^[\u00a0\u2007\u202f]/u;
 const WORD_JOINER = /^[\u2060\ufeff]/u;
-const OPEN_BRACKET = /^\p{Ps}/u;
-const CLOSE_BRACKET = /^\p{Pe}/u;
+const OPEN_PUNCTUATION = /^\p{Ps}/u;
+const CLOSE_PUNCTUATION = /^[\p{Pe}、。，．｡､\ufe10-\ufe12\ufe50\ufe52]/u;
+const QUOTE_PUNCTUATION = /^["'\p{Pi}\p{Pf}]/u;
+// Unicode 15.1 CJ class (small kana and prolonged sound marks) in strict mode.
+const JAPANESE_NONSTARTER = /^[ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶーㇰ-ㇿｧ-ｰ\u{1b132}\u{1b150}-\u{1b152}\u{1b155}\u{1b164}-\u{1b167}]/u;
+const TRAILING_PUNCTUATION = /^[!?,.:;…：；！？]/u;
 const ZERO_WIDTH_SPACE = '\u200b';
 const SOFT_HYPHEN = '\u00ad';
 
@@ -78,12 +81,17 @@ function codeText(block) {
 
 /** Measure terminal cells under a fixed narrow-ambiguous, wide CJK/emoji policy.
  * Prose wraps at breakable spaces, discretionary breaks, and CJK/emoji graphemes.
+ * Word joiners and quotation marks suppress adjacent grapheme breaks. Brackets
+ * and trailing punctuation stay attached to CJK and emoji. Closing punctuation
+ * and ellipses can break before an opening bracket. Small kana stay with the
+ * preceding grapheme.
  * Code keeps physical lines and tab stops.
  */
 function measure(text, code = false) {
   let naturalCells = 0;
   let minimumCells = 0;
-  for (const raw of text.split(/\r\n|\n/)) {
+  const source = code ? text : text.replace(/^\ufeff/u, '');
+  for (const raw of source.split(/\r\n|\n/)) {
     // Preserve no-break spaces, joiners and discretionary breaks when measuring prose.
     const line = code ? raw.split('\t').map(shown).join('\t')
       : raw.replace(/[^\S\u00a0\u2007\u202f\ufeff]+/gu, ' ').replace(/^ | $/gu, '').replace(/[^\u00ad\u200b\u2060\ufeff]+/gu, shown);
@@ -106,9 +114,12 @@ function measure(text, code = false) {
         token = 0;
       } else {
         const discretionaryBreak = previous === ZERO_WIDTH_SPACE || (previous === SOFT_HYPHEN && !joiner);
-        const graphemeBreak = (CJK_BREAK.test(previous) || CJK_BREAK.test(segment)
-          || (EMOJI_BREAK.test(previous) && !CLOSE_BRACKET.test(segment))
-          || (EMOJI_BREAK.test(segment) && !OPEN_BRACKET.test(previous)))
+        const beforeOpening = (CLOSE_PUNCTUATION.test(previous) || previous === '…') && OPEN_PUNCTUATION.test(segment);
+        const nextToCjkOrEmoji = (CJK_OR_EMOJI.test(previous) || CJK_OR_EMOJI.test(segment))
+          && !OPEN_PUNCTUATION.test(previous) && !CLOSE_PUNCTUATION.test(segment)
+          && !TRAILING_PUNCTUATION.test(segment) && !JAPANESE_NONSTARTER.test(segment);
+        const graphemeBreak = (beforeOpening || nextToCjkOrEmoji)
+          && !QUOTE_PUNCTUATION.test(previous) && !QUOTE_PUNCTUATION.test(segment)
           && !NO_BREAK_SPACE.test(previous) && !NO_BREAK_SPACE.test(segment)
           && !WORD_JOINER.test(previous) && !joiner;
         if (discretionaryBreak || graphemeBreak) {
