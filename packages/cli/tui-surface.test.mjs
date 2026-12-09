@@ -153,6 +153,65 @@ test('ordinary wrapping passes for paragraphs and all recognized heading spellin
   assert.deepEqual(stage1.viewports[0].issues, []);
 });
 
+test('checks quote text at the compact column boundary including the two-cell rail', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'quote', text: 'x'.repeat(90) },
+    { type: 'quote', content: [text('x'.repeat(76))] },
+    { type: 'blockquote', text: 'x'.repeat(77) },
+  ]);
+  const [compact, medium, wide] = stage1.viewports;
+  assert.equal(stage1.ok, false);
+  assert.deepEqual(compact.checks.map(({ type, availableCells, minimumCells, status }) => [type, availableCells, minimumCells, status]), [
+    ['quote', 76, 90, 'overflows'], ['quote', 76, 76, 'fits'], ['blockquote', 76, 77, 'overflows'],
+  ]);
+  assert.deepEqual(compact.issues, [
+    { rule: 'quote-overflow', path: '/blocks/0', availableCells: 76, minimumCells: 90 },
+    { rule: 'blockquote-overflow', path: '/blocks/2', availableCells: 76, minimumCells: 77 },
+  ]);
+  assert.equal(medium.ok, true);
+  assert.equal(wide.ok, true);
+});
+
+test('checks list item text at its marker inset and before its child blocks', () => {
+  const { stage1 } = analyzeTuiSurface([{
+    type: 'list', items: [
+      { text: 'x'.repeat(90), children: [{ type: 'quote', text: 'x'.repeat(75) }] },
+      { text: 'x'.repeat(76) },
+      { text: 'x'.repeat(77) },
+    ],
+  }]);
+  const [compact, medium, wide] = stage1.viewports;
+  assert.equal(stage1.ok, false);
+  assert.deepEqual(compact.checks.map(({ path, availableCells, minimumCells, status }) => [path, availableCells, minimumCells, status]), [
+    ['/blocks/0/items/0', 76, 90, 'overflows'],
+    ['/blocks/0/items/0/children/0', 74, 75, 'overflows'],
+    ['/blocks/0/items/1', 76, 76, 'fits'],
+    ['/blocks/0/items/2', 76, 77, 'overflows'],
+  ]);
+  assert.deepEqual(compact.issues, [
+    { rule: 'list-item-overflow', path: '/blocks/0/items/0', availableCells: 76, minimumCells: 90 },
+    { rule: 'quote-overflow', path: '/blocks/0/items/0/children/0', availableCells: 74, minimumCells: 75 },
+    { rule: 'list-item-overflow', path: '/blocks/0/items/2', availableCells: 76, minimumCells: 77 },
+  ]);
+  assert.equal(medium.ok, true);
+  assert.equal(wide.ok, true);
+});
+
+test('ordinary wrapping passes for quote and list item prose', () => {
+  const words = 'Follow the path along the harbour until you reach the old lighthouse near the end of the pier.';
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'quote', text: words },
+    { type: 'bulletList', items: [words, [text(words)], { content: [text(words)] }] },
+  ]);
+  const [compact] = stage1.viewports;
+  assert.equal(stage1.ok, true);
+  assert.deepEqual(compact.issues, []);
+  assert.deepEqual(compact.checks.map(({ type, naturalCells, minimumCells, status }) => [type, naturalCells, minimumCells, status]), [
+    ['quote', words.length, 10, 'wraps'],
+    ...Array.from({ length: 3 }, () => ['list-item', words.length, 10, 'wraps']),
+  ]);
+});
+
 test('budgets tables, literal code, callout prose and nested callout insets at each width', () => {
   const { stage1 } = analyzeTuiSurface([
     { type: 'table', head: ['Name', 'Details'], rows: [['Item', 'word '.repeat(20)]] },

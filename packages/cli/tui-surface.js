@@ -11,7 +11,7 @@ const VIEWPORTS = [
 ];
 
 const SIDE_MARGINS = 2; // One cell on either side of the reading column.
-const BLOCK_INSET = 2; // A callout rail and space, or a code indent.
+const BLOCK_INSET = 2; // Space for rails, list markers and code indentation.
 const IMAGE_LABEL = '[Image]';
 const LIST_TYPES = new Set(['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list']);
 const DECORATIVE_ROLES = new Set(['decorative', 'none', 'presentation']);
@@ -139,7 +139,7 @@ function calloutText(block) {
 /** Keep author array order, with explicit reader order for named slots. CSS order,
  * spans, collapse state and object insertion order never change the sequence.
  */
-function walk(blocks, visit, issue) {
+function walk(blocks, visit, visitListItem, issue) {
   const blockList = (items, path, inset, depth, media = false) => {
     for (const [index, value] of list(items).entries()) {
       const block = media && map(value) && !Object.hasOwn(value, 'type') ? { ...value, type: 'image' } : value;
@@ -157,7 +157,12 @@ function walk(blocks, visit, issue) {
       children(owner[key], `${at}${key}`);
     };
     if (LIST_TYPES.has(block.type)) {
-      list(block.items).forEach((item, i) => children(item?.children, `items/${i}/children`, BLOCK_INSET));
+      const itemInset = inset + BLOCK_INSET;
+      list(block.items).forEach((item, i) => {
+        const itemPath = `${path}/items/${i}`;
+        visitListItem(item, itemPath, itemInset);
+        blockList(item?.children, `${itemPath}/children`, itemInset, depth + 1);
+      });
       return;
     }
     switch (block.type) {
@@ -208,6 +213,11 @@ export function analyzeTuiSurface(doc) {
   const issue = (entry) => issues.push(entry);
   let previousHeading = null;
 
+  function visitListItem(item, path, inset) {
+    const words = map(item) ? prose(item) : inline(item);
+    if (words) measured.push({ path, type: 'list-item', inset, ...measure(words) });
+  }
+
   function visit(block, path, inset) {
     const { type, id } = block;
     readingOrder.push({ path, type, ...(typeof id === 'string' ? { id } : {}) });
@@ -234,6 +244,7 @@ export function analyzeTuiSurface(doc) {
 
     switch (type) {
       case 'paragraph': width(type, measure(prose(block))); break;
+      case 'quote': case 'blockquote': case 'pullquote': width(type, measure(prose(block)), BLOCK_INSET); break;
       case 'table': width(type, tableWidth(block)); break;
       case 'code': width(type, measure(codeText(block), true), BLOCK_INSET); break;
       case 'code-tabs':
@@ -273,7 +284,7 @@ export function analyzeTuiSurface(doc) {
   }
 
   if (!Array.isArray(blocks)) issue({ rule: 'not-a-doc', path: '/blocks' });
-  else walk(blocks, visit, issue);
+  else walk(blocks, visit, visitListItem, issue);
   if (readingOrder.length === 0 && issues.length === 0) issue({ rule: 'empty-doc', path: '/blocks' });
   const viewports = VIEWPORTS.map((viewport) => viewportReport(viewport, measured));
   return { stage1: { ok: issues.length === 0 && viewports.every((viewport) => viewport.ok), readingOrder, headings, images, issues, viewports }, stage2: { hints } };
