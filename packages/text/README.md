@@ -1234,6 +1234,18 @@ Where it differs from Barkpark, on purpose:
   (emphasis, strong, strikethrough) and not closed there ends with it; a link
   or mark inside a script or style goes with it, whole. Text kept as text
   reads them the same way.
+
+  During Markdown import, the body of a closed `<style>`, `<script>` or HTML
+  comment is opaque. Its text never becomes visible, and any `*`, `_`,
+  backticks or `]` inside the body cannot pair with Markdown outside it.
+  A nested tag has the same result as its escaped form (`<span>` or `\<span>`).
+  A closing tag with a no-break space (`</style >`) closes the body only when
+  no plain closing tag for that element follows. This deliberately departs
+  from CommonMark. [#3076](https://github.com/FRIKKern/portable-doc/pull/3076)
+
+  - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
+  - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
+    (the link still points to `/outer`).
 - The parser is markdown-it, not Earmark. No visible word is ever left out,
   however deep it is nested. Blocks nest as deep as validate's `MAX_DEPTH`
   (100): one Markdown level is one format level, a list, a list in a list
