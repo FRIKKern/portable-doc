@@ -221,6 +221,7 @@ export function analyzeTuiSurface(doc) {
       const valid = Number.isInteger(level) && level >= 1 && level <= 6;
       if (!valid) issue({ rule: 'heading-level', path });
       const words = prose(block);
+      width('heading', measure(words));
       const text = printableLine(words);
       headings.push({ path, level: valid ? level : 2, text });
       const visible = hasVisibleText(words);
@@ -232,6 +233,7 @@ export function analyzeTuiSurface(doc) {
     }
 
     switch (type) {
+      case 'paragraph': width(type, measure(prose(block))); break;
       case 'table': width(type, tableWidth(block)); break;
       case 'code': width(type, measure(codeText(block), true), BLOCK_INSET); break;
       case 'code-tabs':
