@@ -47,9 +47,8 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 15 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
-- **Yesterday** · 11 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
-- **This week** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
+- **Yesterday** · 15 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
+- **This week** · 36 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
