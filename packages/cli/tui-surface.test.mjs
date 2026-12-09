@@ -212,6 +212,77 @@ test('ordinary wrapping passes for quote and list item prose', () => {
   ]);
 });
 
+test('applies Unicode breaks to quotes and list items within their insets', () => {
+  const { stage1 } = analyzeTuiSurface([
+    { type: 'quote', text: `${'x'.repeat(40)}\u00ad${'y'.repeat(40)}` },
+    { type: 'list', items: [{ text: `${'x'.repeat(49)}\u00a0${'y'.repeat(49)}` }] },
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks, [
+    { path: '/blocks/0', type: 'quote', availableCells: 76, naturalCells: 80, minimumCells: 41, status: 'wraps' },
+    { path: '/blocks/1/items/0', type: 'list-item', availableCells: 76, naturalCells: 99, minimumCells: 99, status: 'overflows' },
+  ]);
+});
+
+for (const emoji of ['🌊', '🏔️', '👨‍👩‍👧‍👦']) {
+  test(`wraps between ${emoji} graphemes`, () => {
+    const { stage1 } = analyzeTuiSurface([paragraph('emoji', emoji.repeat(40))]);
+    const [{ checks, issues }] = stage1.viewports;
+    assert.deepEqual(checks[0], {
+      path: '/blocks/0', type: 'paragraph', availableCells: 78, naturalCells: 80, minimumCells: 2, status: 'wraps',
+    });
+    assert.deepEqual(issues, []);
+  });
+}
+
+test('wraps at a zero-width space without adding a cell', () => {
+  const { stage1 } = analyzeTuiSurface([heading(1, `${'x'.repeat(40)}\u200b${'y'.repeat(40)}`)]);
+  assert.deepEqual(stage1.viewports[0].checks[0], {
+    path: '/blocks/0', type: 'heading', availableCells: 78, naturalCells: 80, minimumCells: 40, status: 'wraps',
+  });
+});
+
+test('counts the soft hyphen cell only when wrapping at it', () => {
+  const word = 'x'.repeat(40);
+  const longWord = 'x'.repeat(78);
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('soft-hyphen', `${word}\u00ad${'y'.repeat(40)}`),
+    paragraph('hyphenated-overflow', `${longWord}\u00ady`),
+    paragraph('unused-hyphen', `${longWord}\u00ad`),
+  ]);
+  assert.deepEqual(stage1.viewports[0].checks.map(({ naturalCells, minimumCells, status }) => [naturalCells, minimumCells, status]), [
+    [80, 41, 'wraps'], [79, 79, 'overflows'], [78, 78, 'fits'],
+  ]);
+});
+
+for (const [name, space] of [['no-break space', '\u00a0'], ['narrow no-break space', '\u202f']]) {
+  test(`keeps text glued across a ${name}`, () => {
+    const { stage1 } = analyzeTuiSurface([
+      paragraph('joined-words', `${'x'.repeat(49)}${space}${'y'.repeat(49)}`),
+      paragraph('joined-graphemes', `漢${space}🌊`),
+    ]);
+    const [compact, medium, wide] = stage1.viewports;
+    assert.deepEqual([compact, medium].map(({ issues }) => issues), [
+      [{ rule: 'paragraph-overflow', path: '/blocks/0', availableCells: 78, minimumCells: 99 }],
+      [{ rule: 'paragraph-overflow', path: '/blocks/0', availableCells: 98, minimumCells: 99 }],
+    ]);
+    assert.deepEqual(wide.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [[99, 99], [5, 5]]);
+    assert.deepEqual(wide.issues, []);
+  });
+}
+
+test('retains wrapping for ordinary prose and CJK and keeps URLs and literal code intact', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('prose', `${'x'.repeat(40)} \t ${'y'.repeat(40)}`),
+    paragraph('cjk', '漢'.repeat(40)),
+    paragraph('url', `https://example.test/${'a1/'.repeat(20)}path`),
+    { type: 'code', value: 'x\u200by\u00adz\u00a0w\u202fv' },
+  ]);
+  assert.deepEqual(stage1.viewports[0].checks.map(({ naturalCells, minimumCells, status }) => [naturalCells, minimumCells, status]), [
+    [81, 40, 'wraps'], [80, 2, 'wraps'], [85, 85, 'overflows'], [19, 19, 'fits'],
+  ]);
+});
+
 test('budgets tables, literal code, callout prose and nested callout insets at each width', () => {
   const { stage1 } = analyzeTuiSurface([
     { type: 'table', head: ['Name', 'Details'], rows: [['Item', 'word '.repeat(20)]] },
