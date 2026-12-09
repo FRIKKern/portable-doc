@@ -33,9 +33,9 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## News
 
 <!-- news:start -->
-**Tuesday 8 December.** 13 pull requests merged in Portable Doc. A new command checks Web output for heading order, image accessibility and layout at three widths. Markdown keeps more of its original formatting, and CLI checks handle invalid input and output paths more carefully. [The full day](docs/news/2026-12-08.md)
-- **Web audit:** Check headings, landmarks, images and estimated table or code overflow at widths of 1,280, 768 and 375 pixels. ([#3065](https://github.com/FRIKKern/portable-doc/pull/3065))
-- **Import and validation:** Preserve escaped Markdown and inline code spaces, reject unreadable fields, and count missing array entries. ([#3068](https://github.com/FRIKKern/portable-doc/pull/3068), [#3069](https://github.com/FRIKKern/portable-doc/pull/3069))
+**Tuesday 8 December.** 13 pull requests merged in Portable Doc. A new command reads source JSON to check heading order and image accessibility and estimate table and code overflow at three widths. Markdown export preserves more of the original formatting through re-import, and CLI checks handle invalid input and output paths more carefully. [The full day](docs/news/2026-12-08.md)
+- **Web audit:** Analyze source JSON for headings, landmarks and images, and estimate table or code overflow at widths of 1,280, 768 and 375 pixels. ([#3065](https://github.com/FRIKKern/portable-doc/pull/3065))
+- **Markdown export and validation:** Preserve escaped Markdown and inline code spaces through export and re-import, reject unreadable fields, and count missing array entries. ([#3068](https://github.com/FRIKKern/portable-doc/pull/3068), [#3069](https://github.com/FRIKKern/portable-doc/pull/3069))
 - **Tooling and sync:** Protect CLI inputs and bound tool messages. Two sync merges refreshed the Barkpark conformance data. ([#3071](https://github.com/FRIKKern/portable-doc/pull/3071), [#3074](https://github.com/FRIKKern/portable-doc/pull/3074), [#3077](https://github.com/FRIKKern/portable-doc/pull/3077), [#3079](https://github.com/FRIKKern/portable-doc/pull/3079))
 
 **Monday 7 December.** 27 pull requests merged in Portable Doc. The project names Web, Email and terminal as its three immediate surfaces, with new command-line audits for Email and terminal layouts. Imports preserve more of a document’s tables, code and links, and render can turn a folder of documents into one file per document. [The full day](docs/news/2026-12-07.md)
