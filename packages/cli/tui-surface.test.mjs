@@ -346,6 +346,49 @@ test('keeps punctuation with adjacent emoji and CJK graphemes', () => {
   ]);
 });
 
+test('keeps curly and straight quotes attached across grapheme boundaries', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('quote-before-bracket', 'say ”(x)'),
+    paragraph('bracket-before-quote', ')“x'),
+    paragraph('adjacent-quotes', '“🌊”“🔥”'),
+    paragraph('double-quotes', '"🌊"'),
+    paragraph('single-quotes', "'🌊'"),
+    paragraph('quotes-next-to-cjk', '漢“字”漢'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [8, 4], [3, 3], [8, 8], [4, 4], [4, 4], [8, 8],
+  ]);
+});
+
+test('preserves ordinary breaks in English around apostrophes and quoted words', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('contraction', "don't go"),
+    paragraph('contraction-with-quotes', `it's "fine"`),
+    paragraph('single-quoted-word', "say 'hello'"),
+    { type: 'paragraph', content: [{ ...text('config.get("theme")'), marks: [{ type: 'code' }] }] },
+    paragraph('sentence-before-bracket', 'word.(x)'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [8, 5], [11, 6], [11, 7], [19, 19], [8, 8],
+  ]);
+});
+
+test('keeps strict Japanese nonstarters with the preceding grapheme', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('small-hiragana', 'ちょっと'),
+    paragraph('bracketed-small-hiragana', '…（かっこ）…'),
+    paragraph('small-katakana', 'キャット'),
+    paragraph('halfwidth-small-katakana', 'ｶｯｺ'),
+    paragraph('prolonged-sound-mark', 'コー'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [8, 6], [12, 6], [8, 6], [3, 2], [4, 4],
+  ]);
+});
+
 test('trims leading prose space after a BOM', () => {
   const { stage1 } = analyzeTuiSurface([paragraph('bom', '\ufeff hello')]);
   const [compact] = stage1.viewports;
@@ -353,8 +396,8 @@ test('trims leading prose space after a BOM', () => {
 });
 
 test('CPU cost grows below a quadratic budget for adjacent bracketed groups', (t) => {
-  const small = [paragraph('small', '(🌊)(🔥)'.repeat(128))];
-  const large = [paragraph('large', '(🌊)(🔥)'.repeat(1024))];
+  const small = [paragraph('small', '(🌊)(🔥)'.repeat(512))];
+  const large = [paragraph('large', '(🌊)(🔥)'.repeat(4096))];
   analyzeTuiSurface(small);
   analyzeTuiSurface(large);
   const cpuMicros = (blocks) => {
@@ -371,7 +414,7 @@ test('CPU cost grows below a quadratic budget for adjacent bracketed groups', (t
     largeTimes.push(cpuMicros(large));
   }
   const [smallCpu, largeCpu] = [smallTimes, largeTimes].map((times) => times.sort((a, b) => a - b)[1]);
-  t.diagnostic(`Median CPU for two audits: ${smallCpu} µs at 256 groups and ${largeCpu} µs at 2,048 groups`);
+  t.diagnostic(`Median CPU for two audits: ${smallCpu} µs at 1,024 groups and ${largeCpu} µs at 8,192 groups`);
   // Eight times the input gives 64 times the work on a quadratic path.
   assert.ok(largeCpu <= 24 * smallCpu, `8x input used ${(largeCpu / smallCpu).toFixed(1)}x CPU`);
 });

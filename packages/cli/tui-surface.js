@@ -25,8 +25,11 @@ const WIDE = /^(?:[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u
 const CJK_OR_EMOJI = /^(?:\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f|[#*0-9]\ufe0f?\u20e3)/u;
 const NO_BREAK_SPACE = /^[\u00a0\u2007\u202f]/u;
 const WORD_JOINER = /^[\u2060\ufeff]/u;
-const OPEN_PUNCTUATION = /^[\p{Ps}\p{Pi}]/u;
-const CLOSE_PUNCTUATION = /^[\p{Pe}\p{Pf}、。，．｡､\ufe10-\ufe12\ufe50\ufe52]/u;
+const OPEN_PUNCTUATION = /^\p{Ps}/u;
+const CLOSE_PUNCTUATION = /^[\p{Pe}、。，．｡､\ufe10-\ufe12\ufe50\ufe52]/u;
+const QUOTE_PUNCTUATION = /^["'\p{Pi}\p{Pf}]/u;
+// Unicode 15.1 CJ class (small kana and prolonged sound marks) in strict mode.
+const JAPANESE_NONSTARTER = /^[ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶーㇰ-ㇿｧ-ｰ\u{1b132}\u{1b150}-\u{1b152}\u{1b155}\u{1b164}-\u{1b167}]/u;
 const TRAILING_PUNCTUATION = /^[!?,.:;…：；！？]/u;
 const ZERO_WIDTH_SPACE = '\u200b';
 const SOFT_HYPHEN = '\u00ad';
@@ -78,9 +81,10 @@ function codeText(block) {
 
 /** Measure terminal cells under a fixed narrow-ambiguous, wide CJK/emoji policy.
  * Prose wraps at breakable spaces, discretionary breaks, and CJK/emoji graphemes.
- * Word joiners suppress adjacent grapheme breaks. Brackets, directional quotes and
- * trailing punctuation stay attached to CJK and emoji. Closing punctuation can
- * break before an opening bracket or quote.
+ * Word joiners and quotation marks suppress adjacent grapheme breaks. Brackets
+ * and trailing punctuation stay attached to CJK and emoji. Closing punctuation
+ * and ellipses can break before an opening bracket. Small kana stay with the
+ * preceding grapheme.
  * Code keeps physical lines and tab stops.
  */
 function measure(text, code = false) {
@@ -110,10 +114,12 @@ function measure(text, code = false) {
         token = 0;
       } else {
         const discretionaryBreak = previous === ZERO_WIDTH_SPACE || (previous === SOFT_HYPHEN && !joiner);
-        const beforeOpening = CLOSE_PUNCTUATION.test(previous) && OPEN_PUNCTUATION.test(segment);
+        const beforeOpening = (CLOSE_PUNCTUATION.test(previous) || previous === '…') && OPEN_PUNCTUATION.test(segment);
         const nextToCjkOrEmoji = (CJK_OR_EMOJI.test(previous) || CJK_OR_EMOJI.test(segment))
-          && !OPEN_PUNCTUATION.test(previous) && !CLOSE_PUNCTUATION.test(segment) && !TRAILING_PUNCTUATION.test(segment);
+          && !OPEN_PUNCTUATION.test(previous) && !CLOSE_PUNCTUATION.test(segment)
+          && !TRAILING_PUNCTUATION.test(segment) && !JAPANESE_NONSTARTER.test(segment);
         const graphemeBreak = (beforeOpening || nextToCjkOrEmoji)
+          && !QUOTE_PUNCTUATION.test(previous) && !QUOTE_PUNCTUATION.test(segment)
           && !NO_BREAK_SPACE.test(previous) && !NO_BREAK_SPACE.test(segment)
           && !WORD_JOINER.test(previous) && !joiner;
         if (discretionaryBreak || graphemeBreak) {
