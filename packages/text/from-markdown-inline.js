@@ -418,7 +418,7 @@ function probeFor(state, scan, posMax = state.posMax) {
     tail.posMax = posMax;
     const probe = {
       parent: state, scan, tail, covering: new Map(), rawOpens: new Map(),
-      steps: new Map(), tagBefore: new Map(), closeEnds: new Map(), rawPrefixes: new Map(),
+      steps: new Map(), htmlEnds: new Map(), closeEnds: new Map(), rawPrefixes: new Map(),
     };
     probes.set(tail, probe);
     scan.probes.set(posMax, probe);
@@ -432,12 +432,6 @@ function suffixEnd(state, scan, label, bracket) {
   tail.pos = label.start;
   tail.labelEnd = bracket;
   return label.rule(tail, true) ? tail.pos : -1;
-}
-
-// Of tags ending at the same boundary, the latest start is reachable from the
-// most raw openers. A cached step may already have recorded that later start.
-function recordTag(tagBefore, end, start) {
-  if (start > (tagBefore.get(end) ?? -1)) tagBefore.set(end, start);
 }
 
 const commentEnd = /-->/g;
@@ -506,7 +500,7 @@ function indexOrdinaryTagEnds(src) {
   return ends;
 }
 
-function escapedTagEnd(scan, tail, start) {
+export function escapedTagEnd(scan, tail, start) {
   const { src, posMax } = tail;
   const p = start + 1;
   if (p + 2 >= posMax) return -1;
@@ -518,12 +512,13 @@ function escapedTagEnd(scan, tail, start) {
     if (shortTagTail.test(src)) {
       tail.pos = p;
       const ok = htmlInline(tail, true);
-      const end = ok ? tail.pos : -1;
+      const end = ok && tail.pos <= posMax ? tail.pos : -1;
       tail.pos = start;
       return end;
     }
     scan.ordinaryTagEnds ??= indexOrdinaryTagEnds(src);
-    return scan.ordinaryTagEnds[p] || -1;
+    const end = scan.ordinaryTagEnds[p];
+    return end && end <= posMax ? end : -1;
   }
 
   let from;
@@ -534,8 +529,8 @@ function escapedTagEnd(scan, tail, start) {
   } else if (ch !== 0x21) {
     return -1;
   } else if (src.startsWith('<!--', p)) {
-    if (src[p + 4] === '>') return p + 5;
-    if (src.startsWith('->', p + 4)) return p + 6;
+    if (src[p + 4] === '>') return p + 5 <= posMax ? p + 5 : -1;
+    if (src.startsWith('->', p + 4)) return p + 6 <= posMax ? p + 6 : -1;
     from = p + 4;
     pattern = commentEnd;
   } else if (src.startsWith('<![CDATA[', p)) {
@@ -549,19 +544,15 @@ function escapedTagEnd(scan, tail, start) {
   }
   const { positions, closes } = indexRawCloses(src, scan, pattern);
   const end = closes[positions[from]]?.end;
-  return Number.isFinite(end) ? end : -1;
+  return end <= posMax ? end : -1;
 }
 
 const probeText = /[^<`[!%\\]+/y;
 
 function coveringStep(probe, start) {
-  const { scan, tail, steps, tagBefore } = probe;
+  const { scan, tail, steps, htmlEnds } = probe;
   const cached = steps.get(start);
-  if (cached) {
-    if (cached.isTag) recordTag(tagBefore, cached.end, start);
-    if (cached.escapedEnd > 0) recordTag(tagBefore, cached.escapedEnd, start + 1);
-    return cached;
-  }
+  if (cached) return cached;
   // Only these inline rules can cover a raw close or a backtick. The other
   // rules in silent mode have no pending text and cannot reach across them.
   probeText.lastIndex = start;
@@ -574,13 +565,12 @@ function coveringStep(probe, start) {
     tail.pos = start;
     if (tail.src[start] === '\\' && tail.src[start + 1] === '<') {
       escapedEnd = escapedTagEnd(scan, tail, start);
-      if (escapedEnd > 0) recordTag(tagBefore, escapedEnd, start + 1);
     }
     const rawOpener = tail.src.startsWith('<script>', start) || tail.src.startsWith('<style>', start);
-    if (rawOpener && htmlInline(tail, true)) recordTag(tagBefore, tail.pos, start);
+    if (rawOpener && htmlInline(tail, true)) htmlEnds.set(start, tail.pos);
     else parser.inline.skipToken(tail);
     end = tail.pos;
-    isTag = tail.src[start] === '<' && tail.src[end - 1] === '>' && tagBefore.get(end) === start;
+    isTag = htmlEnds.get(start) === end;
   }
   const token = { start, end, isTag, escapedEnd };
   steps.set(start, token);
@@ -716,38 +706,31 @@ function startsInRawLiteral(mode, prefix, depth) {
 
 // A raw tag followed by backticks can borrow the opening run of a code span
 // after the close, or a run inside markup there. Stop at the next raw region.
-function codeContinuesAfterClose(state, scan, token, close) {
+function codeContinuationLimit(state, scan, token, close) {
   const { src, posMax } = state;
   let opener = token.end - 1;
   while (src[opener - 1] === '`') opener--;
-  if (opener < close.end) return false;
+  if (opener < close.end) return -1;
   const limit = nextVisibleRawOpen(state, scan, close.end, posMax);
-  if (token.end >= limit) return false;
+  if (token.end >= limit) return -1;
   const { tail } = probeFor(state, scan, limit);
   tail.pos = close.end;
   while (tail.pos < opener) parser.inline.skipToken(tail);
-  if (tail.pos > opener) return true;
+  if (tail.pos > opener) return limit;
   matchBackticks(tail, true);
-  return tail.pos > token.end;
+  return tail.pos > token.end ? limit : -1;
 }
 
-function nestedTagBeforeCode(state, scan, token, close) {
+function codeBorrowingLimit(state, scan, token, close) {
   const { src } = state;
-  if (src[token.start - 1] !== '>') return -1;
-  const tag = probeFor(state, scan).tagBefore.get(token.start);
-  if (tag === undefined) return -1;
+  if (src[token.start] !== '`') return -1;
   let content = token.start;
   while (src[content] === '`') content++;
   if (src.slice(content, close.at).trim() !== '') return -1;
-  return tag;
-}
-
-function codeBorrowsRun(state, scan, token, close, from) {
-  if (state.src[token.start] !== '`' || from > nestedTagBeforeCode(state, scan, token, close)) return false;
   if (token.continuation?.at !== close.at) {
-    token.continuation = { at: close.at, continues: codeContinuesAfterClose(state, scan, token, close) };
+    token.continuation = { at: close.at, limit: codeContinuationLimit(state, scan, token, close) };
   }
-  return token.continuation.continues;
+  return token.continuation.limit;
 }
 
 function rawStep(src, token, name, mode) {
@@ -770,7 +753,7 @@ function rawBeforeToken(state, scan, from, end, name) {
   const probe = probeFor(state, scan);
   if (!probe.rawPrefixes.has(end)) probe.rawPrefixes.set(end, { script: new Map(), style: new Map() });
   const answers = probe.rawPrefixes.get(end)[name];
-  let syntax = { mode: PLAIN, pops: 0, pushes: 0 };
+  let syntax = { mode: PLAIN, pops: 0, pushes: 0, followsTag: false };
   let mode = PLAIN;
   const visited = [];
   while (from < end) {
@@ -781,15 +764,19 @@ function rawBeforeToken(state, scan, from, end, name) {
     }
     const step = coveringStep(probe, from);
     const part = step.end <= end ? rawStep(src, step, name, mode) : rawSegment(src, from, end, name, mode);
-    visited.push({ key, part });
+    const followsTag = (step.isTag && step.end === end) || step.escapedEnd === end;
+    visited.push({ key, part, followsTag });
     mode = part.mode;
     from = step.end;
     syntax.mode = mode;
   }
   for (let i = visited.length - 1; i >= 0; i--) {
-    const { key, part } = visited[i];
+    const { key, part, followsTag } = visited[i];
     const pairs = Math.min(part.pushes, syntax.pops);
-    syntax = { mode: syntax.mode, pops: part.pops + syntax.pops - pairs, pushes: part.pushes + syntax.pushes - pairs };
+    syntax = {
+      mode: syntax.mode, pops: part.pops + syntax.pops - pairs, pushes: part.pushes + syntax.pushes - pairs,
+      followsTag: followsTag || syntax.followsTag,
+    };
     answers.set(key, syntax);
   }
   return syntax;
@@ -800,7 +787,8 @@ function rawCloseInsideToken(state, scan, token, close, from, name) {
   const { src } = state;
   const before = rawBeforeToken(state, scan, from, token.start, name);
   const prefix = rawSegment(src, token.start, close.at, name, before.mode);
-  return startsInRawLiteral(before.mode, prefix, before.pushes) || codeBorrowsRun(state, scan, token, close, from);
+  return startsInRawLiteral(before.mode, prefix, before.pushes) ||
+    (before.followsTag && codeBorrowingLimit(state, scan, token, close) >= 0);
 }
 
 function closeAnswers(probe, limit, pattern) {
@@ -830,8 +818,7 @@ function rememberClose(answers, key, answer) {
   }
 }
 
-function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
-  const startFrom = from;
+function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, allowEscaped = true) {
   const { src } = state;
   const { positions, closes } = indexRawCloses(src, scan, pattern);
   let close = closes[positions[from]];
@@ -843,6 +830,7 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
   const visited = [];
   let mode = PLAIN;
   let depth = 0;
+  let tag = false;
   let escapedEnd = -1;
   let minDepth = 0;
   let maxDepth = Infinity;
@@ -852,10 +840,12 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
     // A closer beginning at a token boundary is visible. Otherwise walk with
     // the lexical mode so raw openers that reach this boundary share the suffix.
     if (from === close.at) break;
+    const escapedTag = allowEscaped && !tag && escapedEnd === from;
     if (from >= escapedEnd) escapedEnd = -1;
-    const tag = src[from] === '`' && src[from - 1] === '>' ? (probe.tagBefore.get(from) ?? -1) : -1;
-    const afterTag = tag >= startFrom;
-    const key = (from * (COMMENT_PAIR + 1) + mode) * 2 + Number(afterTag);
+    // Reaching the same backtick from inside a tag does not give it the tag's
+    // boundary. Keep the two kinds of tag evidence in the suffix cache key.
+    const tagKind = src[from] === '`' ? Number(tag) + 2 * Number(escapedTag) : 0;
+    const key = (from * (COMMENT_PAIR + 1) + mode) * 6 + 3 * Number(allowEscaped) + tagKind;
     // An opener inside an escaped attribute has a different suffix from a
     // walk that already knows where that escaped tag ends.
     let answers = byEscapedEnd.get(escapedEnd);
@@ -882,14 +872,16 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
         }
         const prefix = token.rawPrefix;
         const literal = startsInRawLiteral(mode, prefix, 0);
-        let borrows = false;
-        if (!literal && afterTag) {
+        let borrowingLimit = -1;
+        if (!literal && tagKind) {
           through = state.posMax;
-          borrows = codeBorrowsRun(state, scan, token, close, tag);
+          borrowingLimit = codeBorrowingLimit(state, scan, token, close);
         }
         braceDependent = prefix.pops > 0;
+        const borrows = borrowingLimit >= 0;
         if (literal || borrows || (braceDependent && depth > 0)) {
           if (!literal && !borrows) minDepth = 1;
+          else if (escapedTag && borrows) close = { ...close, recoveryLimit: borrowingLimit };
           rememberClose(answers, key, { close, minDepth, maxDepth, through });
           break;
         }
@@ -907,6 +899,7 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
     visited.push(answers, key, pops, pushes, braceDependent);
     depth = Math.max(0, depth - pops) + pushes;
     mode = nextMode;
+    tag = token.isTag;
     from = token.end;
     close = closes[positions[from]];
   }
@@ -931,8 +924,35 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody) {
   return close;
 }
 
+function endsVisibleCode(state, scan, from, close, limit) {
+  const { src } = state;
+  if (close.end >= limit || src[close.end] !== '`') return false;
+  const step = coveringStep(probeFor(state, scan, limit), close.end);
+  if (step.openingRunEnd === undefined) {
+    let runEnd = close.end + 1;
+    while (runEnd < limit && src[runEnd] === '`') runEnd++;
+    step.openingRunEnd = runEnd;
+  }
+  // A closing run in already balanced code is evidence for the earlier raw
+  // close unless this run can also open code after the later raw close.
+  if (step.end > step.openingRunEnd) return false;
+  const token = coveringToken(state, scan, from, close.at, close.end);
+  return token?.end === step.openingRunEnd && src[token.start] === '`';
+}
+
 function rawClose(state, scan, name, limit, inLabelLookahead) {
-  const loose = visibleRawClose(state, scan, name, looseCloses[name], state.pos, limit, true);
+  const pattern = looseCloses[name];
+  let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true);
+  if (loose.recoveryLimit !== undefined) {
+    // Markdown leaves an escaped tag in the text. Its boundary can recover a
+    // borrowed run when there is no other close before the next raw region.
+    const recoveryLimit = Math.min(limit, loose.recoveryLimit);
+    const { positions, closes } = indexRawCloses(state.src, scan, pattern);
+    if (closes[positions[loose.end]].end <= recoveryLimit) {
+      const actual = visibleRawClose(state, scan, name, pattern, state.pos, recoveryLimit, true, false);
+      if (actual.end <= recoveryLimit && !endsVisibleCode(state, scan, loose.end, actual, recoveryLimit)) loose = actual;
+    }
+  }
   if (inLabelLookahead || loose.end > limit || ASCII_RAW_CLOSE.test(state.src.slice(loose.at, loose.end))) return loose;
   // Prefer a later ASCII close once the enclosing Markdown label has a known end.
   const nextOpen = nextVisibleRawOpen(state, scan, loose.end, limit, name);
@@ -948,7 +968,7 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!htmlInline(state, silent)) return false;
   const probe = probes.get(state);
   if (probe) {
-    recordTag(probe.tagBefore, state.pos, pos);
+    probe.htmlEnds.set(pos, state.pos);
     return true;
   }
   const raw = RAW_TAG.exec(src.slice(pos, pos + 9));

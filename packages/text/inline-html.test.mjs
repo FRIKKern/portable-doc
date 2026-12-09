@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { parser } from './from-markdown-inline.js';
+import { escapedTagEnd, parser } from './from-markdown-inline.js';
 import { fromMarkdown, readMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -321,6 +321,57 @@ test('an escaped nested HTML tag leaves code after a backtick-wrapped raw close 
     assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
   }
 });
+
+test('escaped nested markup leaves a later raw close and trailing code intact', async (test) => {
+  const name = 'st' + 'yle';
+  const close = closeTag(name);
+  const source = 'a' + openTag(name) + '\\' + openTag('span') + '`' + close + '` and `hidden`' + close + '`keep` z';
+  const children = [t('a'), code('keep'), t(' z')];
+  await test.test('in a paragraph', () => assert.deepEqual(content(source), children));
+  await test.test('in a link label', () => assert.deepEqual(content('[' + source + '](/x)'), [
+    { type: 'link', href: '/x', children },
+  ]));
+  await test.test('in a nested label after a shorter raw scope', () => {
+    assert.deepEqual(content('[a' + openTag(name) + '](/short) ![pre [' + source + '](/x) post](/image)'), [
+      linked('/short', 'a'), t(' '), linked('/image', 'pre akeep z post'),
+    ]);
+  });
+});
+
+test('a true raw close leaves a later quoted close in visible code', () => {
+  const name = 'st' + 'yle';
+  const close = closeTag(name);
+  for (const escape of ['', '\\']) {
+    const source = 'a' + openTag(name) + escape + openTag('span') + '`' + close + '`visible` and `' + close + '` z';
+    const children = [t('a'), code('visible'), t(' and '), code(close), t(' z')];
+    assert.deepEqual(content(source), children, source);
+    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+  }
+});
+
+for (const [tag, bound] of [
+  [openTag('span', ' title="x>y"'), 12],
+  [openTag('span'), 5],
+  [htmlComment('x>y'), 9],
+  ['<!-->', 5],
+  ['<!--->', 6],
+  ['<?pi x>y?>', 8],
+  ['<![CDATA[x>y]]>', 12],
+  ['<!DOCTYPE html>', 12],
+]) {
+  test(`escaped tag endpoints stay within the inline range for ${tag}`, () => {
+    const src = '\\' + tag + ' tail';
+    const end = tag.length + 1;
+    const scan = { closes: new Map() };
+    const tail = new parser.inline.State(src, parser, {}, []);
+    tail.posMax = end;
+    assert.equal(escapedTagEnd(scan, tail, 0), end);
+    for (const posMax of [bound, end - 1]) {
+      tail.posMax = posMax;
+      assert.equal(escapedTagEnd(scan, tail, 0), -1, `posMax ${posMax}`);
+    }
+  });
+}
 
 test('a raw opener inside an escaped tag gets its own close scan', () => {
   const name = 'st' + 'yle';
@@ -671,6 +722,16 @@ test('repeated closed raw labels reuse the backtick index', () => {
   const source = '[a <style>a = "`";</style>`keep` z](/outer) '.repeat(repetitions);
   const [line] = underBudget(350, () => parser.parseInline(source, {}));
   assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/outer').length, repetitions);
+  assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
+});
+
+test('repeated raw labels with escaped tags reuse the scan for the later close', () => {
+  const name = 'st' + 'yle';
+  const close = closeTag(name);
+  const label = '[a' + openTag(name) + '\\' + openTag('span') + '`' + close + '` and `hidden`' + close + '`keep` z](/x) ';
+  const repetitions = 6400;
+  const [line] = underBudget(350, () => parser.parseInline(label.repeat(repetitions), {}));
+  assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/x').length, repetitions);
   assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
 });
 
