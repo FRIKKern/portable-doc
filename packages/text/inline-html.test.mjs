@@ -195,6 +195,22 @@ test('literal raw labels preserve neighboring scopes and link syntax', () => {
   assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a  z')]);
 });
 
+test('literal raw labels preserve syntax through nested empty and unsafe links', () => {
+  const raw = '<style>]</style>';
+  assert.deepEqual(content(`[[>[${raw}](x)]()`), [t('[[>[](x)]()')]);
+  const cases = [[`[[>[${raw}](x)]()]()`, '[[>[](x)]()]()']];
+  for (const prefix of ['[[', '[a [']) {
+    for (const destination of ['', 'javascript:x']) {
+      const suffix = `](${destination})](${destination}) z`;
+      cases.push([`q ${prefix}![${raw}](u)/${suffix}`, `q ${prefix}![](u)/${suffix}`]);
+    }
+  }
+  for (const [source, expected] of cases) {
+    assert.deepEqual(content(source), [t(expected)], source);
+    assert.deepEqual(read(`![${source}](/image)`), [{ type: 'image', src: '/image', alt: expected }], source);
+  }
+});
+
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
   for (const whitespace of ['', '\u00a0']) {
     for (const run of ['`', '``']) {

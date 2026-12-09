@@ -309,6 +309,11 @@ function matchBackticks(state, silent) {
   return matched;
 }
 
+function markLiteralLink(label) {
+  // An already marked label has also marked every label above it.
+  for (let outer = label; outer && !outer.literalLink; outer = outer.previous) outer.literalLink = true;
+}
+
 const parseLinkLabel = parser.helpers.parseLinkLabel;
 parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
@@ -316,8 +321,8 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (!lastBracket.has(state)) lastBracket.set(state, state.src.lastIndexOf(']'));
   if (lastBracket.get(state) <= start) return -1;
   const previous = labels.get(state);
-  const label = disableNested === false ? { start: start - 1, rule: markdownImage } : { start, rule: markdownLink };
-  label.retry = previous?.retry;
+  const image = disableNested === false;
+  const label = { start: image ? start - 1 : start, rule: image ? markdownImage : markdownLink, previous, retry: previous?.retry };
   labels.set(state, disableNested === undefined ? undefined : label);
   try {
     let end = parseLinkLabel(state, start, disableNested);
@@ -347,12 +352,23 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
     // During its lookahead, keep the nested-link rule's original boundary.
     if (disableNested !== undefined && end === skippedClose?.end && previous?.start !== start - 1) {
       scan.literalLabelCloses.set(start + 1, skippedClose);
-      if (disableNested && previous?.rule === markdownLink) previous.literalLink = true;
+      if (disableNested) markLiteralLink(previous);
       return -1;
     }
-    // Keep the surrounding syntax visible if rejecting the nested link would
-    // create an enclosing link that the importer would discard.
-    if (label.literalLink && end >= 0 && safeUrl(inlineDestination(state, end)) === null) return -1;
+    if (disableNested && end >= 0) {
+      // The next scan can skip the nested label using markdown-it's cache.
+      // Remember which enclosing links were rejected to keep their syntax.
+      const literalEnds = scan?.literalLinkEnds.get(start);
+      if (literalEnds?.has(end)) {
+        markLiteralLink(previous);
+        return -1;
+      }
+      if (label.literalLink && safeUrl(inlineDestination(state, end)) === null) {
+        if (literalEnds) literalEnds.add(end);
+        else scan.literalLinkEnds.set(start, new Set([end]));
+        return -1;
+      }
+    }
     if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
       // Keep the first close in code when tokenizing the shortened label.
       const offset = activeLabel.image ? start + 1 : 0;
@@ -1096,7 +1112,7 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (state.pos > limit) return true;
   if (!rawScans.has(state)) rawScans.set(state, {
     closes: new Map(), labelEnds: new Map(), skippedLabelBrackets: new Map(), literalLabelCloses: new Map(),
-    literalLabelOwners: new Map(), probes: new Map(),
+    literalLabelOwners: new Map(), literalLinkEnds: new Map(), probes: new Map(),
   });
   const scan = rawScans.get(state);
   const literalClose = scan.literalLabelCloses.get(pos);
