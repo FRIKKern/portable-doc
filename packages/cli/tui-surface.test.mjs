@@ -271,6 +271,54 @@ for (const [name, space] of [['no-break space', '\u00a0'], ['narrow no-break spa
   });
 }
 
+test('preserves figure space and the legacy zero-width no-break space', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('figure-space', `${'9\u2007'.repeat(39)}9`),
+    paragraph('legacy-joiner', `${'9\ufeff'.repeat(78)}9`),
+    paragraph('legacy-joiner-cjk', '漢\ufeff🌊'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells, status }) => [naturalCells, minimumCells, status]), [
+    [79, 79, 'overflows'], [79, 79, 'overflows'], [4, 4, 'fits'],
+  ]);
+});
+
+test('keeps word joiners zero-width and suppresses breaks beside them', () => {
+  const { stage1 } = analyzeTuiSurface([
+    heading(1, '🌊\u2060🌊\u2060🌊'),
+    paragraph('joined-cjk', '漢\u2060字\u2060仮'),
+    paragraph('joined-space', '漢 \u2060🌊'),
+    paragraph('joined-soft-hyphen', '漢\u00ad\u2060🌊'),
+    paragraph('zero-width-break', '漢\u200b\u2060🌊'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [6, 6], [6, 6], [5, 5], [4, 4], [4, 2],
+  ]);
+});
+
+test('checks joined emoji in quotes against the rail inset', () => {
+  const { stage1 } = analyzeTuiSurface([{ type: 'quote', text: `${'🌊\u2060'.repeat(38)}🌊` }]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks, [
+    { path: '/blocks/0', type: 'quote', availableCells: 76, naturalCells: 78, minimumCells: 78, status: 'overflows' },
+  ]);
+});
+
+test('keeps opening and closing brackets attached to emoji', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('bracketed-emoji', `(${'🌊'.repeat(40)})`),
+    paragraph('opening-bracket', '(🌊'),
+    paragraph('closing-bracket', '🌊)'),
+    paragraph('single-bracketed-emoji', '(🌊)'),
+    paragraph('wide-brackets', '〔🌊〕'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [82, 3], [3, 3], [3, 3], [4, 4], [6, 6],
+  ]);
+});
+
 test('retains wrapping for ordinary prose and CJK and keeps URLs and literal code intact', () => {
   const { stage1 } = analyzeTuiSurface([
     paragraph('prose', `${'x'.repeat(40)} \t ${'y'.repeat(40)}`),

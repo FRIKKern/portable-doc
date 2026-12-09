@@ -22,8 +22,12 @@ const CALLOUT_TONES = {
 };
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const WIDE = /^(?:[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation})/u;
-const GRAPHEME_BREAK = /^(?:\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f|[#*0-9]\ufe0f?\u20e3)/u;
-const NO_BREAK_SPACE = /^[\u00a0\u202f]/u;
+const CJK_BREAK = /^(?:\p{Ideographic}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul})/u;
+const EMOJI_BREAK = /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f|[#*0-9]\ufe0f?\u20e3)/u;
+const NO_BREAK_SPACE = /^[\u00a0\u2007\u202f]/u;
+const WORD_JOINER = /^[\u2060\ufeff]/u;
+const OPEN_BRACKET = /^\p{Ps}/u;
+const CLOSE_BRACKET = /^\p{Pe}/u;
 const ZERO_WIDTH_SPACE = '\u200b';
 const SOFT_HYPHEN = '\u00ad';
 
@@ -80,27 +84,33 @@ function measure(text, code = false) {
   let naturalCells = 0;
   let minimumCells = 0;
   for (const raw of text.split(/\r\n|\n/)) {
-    // Keep no-break spaces and discretionary breaks in the input to the width calculation.
+    // Preserve no-break spaces, joiners and discretionary breaks when measuring prose.
     const line = code ? raw.split('\t').map(shown).join('\t')
-      : raw.replace(/[^\S\u00a0\u202f]+/gu, ' ').replace(/^ | $/gu, '').replace(/[^\u00ad\u200b]+/gu, shown);
+      : raw.replace(/[^\S\u00a0\u2007\u202f\ufeff]+/gu, ' ').replace(/^ | $/gu, '').replace(/[^\u00ad\u200b\u2060\ufeff]+/gu, shown);
     let width = 0;
     let token = 0;
     let previous = '';
-    for (const { segment } of graphemes.segment(line)) {
+    for (const { segment, index } of graphemes.segment(line)) {
       if (segment === ZERO_WIDTH_SPACE || segment === SOFT_HYPHEN) {
         if (previous !== ZERO_WIDTH_SPACE) previous = segment;
         continue;
       }
-      const cells = segment === '\t' ? 8 - width % 8 : WIDE.test(segment) || segment.includes('\ufe0f') || segment.includes('\u20e3') ? 2 : 1;
+      const joiner = WORD_JOINER.test(segment);
+      const cells = joiner ? 0 : segment === '\t' ? 8 - width % 8 : WIDE.test(segment) || segment.includes('\ufe0f') || segment.includes('\u20e3') ? 2 : 1;
       width += cells;
       if (code) continue;
-      if (segment === ' ') {
+      if (segment === ' ' && WORD_JOINER.test(line[index + 1] ?? '')) {
+        token += cells;
+      } else if (segment === ' ') {
         minimumCells = Math.max(minimumCells, token, cells);
         token = 0;
       } else {
-        const discretionaryBreak = previous === ZERO_WIDTH_SPACE || previous === SOFT_HYPHEN;
-        const graphemeBreak = (GRAPHEME_BREAK.test(previous) || GRAPHEME_BREAK.test(segment))
-          && !NO_BREAK_SPACE.test(previous) && !NO_BREAK_SPACE.test(segment);
+        const discretionaryBreak = previous === ZERO_WIDTH_SPACE || (previous === SOFT_HYPHEN && !joiner);
+        const graphemeBreak = (CJK_BREAK.test(previous) || CJK_BREAK.test(segment)
+          || (EMOJI_BREAK.test(previous) && !CLOSE_BRACKET.test(segment))
+          || (EMOJI_BREAK.test(segment) && !OPEN_BRACKET.test(previous)))
+          && !NO_BREAK_SPACE.test(previous) && !NO_BREAK_SPACE.test(segment)
+          && !WORD_JOINER.test(previous) && !joiner;
         if (discretionaryBreak || graphemeBreak) {
           const hyphenCells = previous === SOFT_HYPHEN && token > 0 ? 1 : 0;
           minimumCells = Math.max(minimumCells, token + hyphenCells);
