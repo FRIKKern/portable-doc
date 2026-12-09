@@ -104,8 +104,53 @@ test('reads leaf substitutions in mark order and honors authored line breaks', (
     { type: 'callout', content: [text('x'.repeat(70)), { type: 'break' }, text('y'.repeat(70))] },
   ]);
   assert.equal(stage1.headings[0].text, '#tides Weather Map');
+  assert.equal(find(stage1.viewports[0], '/blocks/0').naturalCells, 11);
   assert.equal(find(stage1.viewports[0], '/blocks/1').naturalCells, 70);
   assert.equal(stage1.ok, true);
+});
+
+test('reports unbreakable heading and paragraph text, including resolved bindings at nested paths', () => {
+  const token = 'x'.repeat(79);
+  const blocks = [
+    heading(1, token),
+    { type: 'h2', text: token },
+    { type: 'callout', slots: { body: [{
+      ...paragraph('bound', 'Legacy text'),
+      content: [{ ...text('Fallback'), marks: [{ type: 'valueref', attrs: { resolved: token, fallback: 'Fallback' } }] }],
+    }] } },
+  ];
+  const original = structuredClone(blocks);
+  const { stage1 } = analyzeTuiSurface({ blocks });
+  assert.equal(stage1.ok, false);
+  assert.deepEqual(stage1.issues, []);
+  const [compact, medium, wide] = stage1.viewports;
+  const bodyPath = '/blocks/2/slots/body/0';
+  assert.deepEqual(compact.issues, [
+    { rule: 'heading-overflow', path: '/blocks/0', availableCells: 78, minimumCells: 79 },
+    { rule: 'heading-overflow', path: '/blocks/1', availableCells: 78, minimumCells: 79 },
+    { rule: 'paragraph-overflow', path: bodyPath, availableCells: 76, minimumCells: 79 },
+  ]);
+  assert.deepEqual(find(compact, bodyPath), {
+    path: bodyPath, type: 'paragraph', availableCells: 76, naturalCells: 79, minimumCells: 79, status: 'overflows',
+  });
+  assert.deepEqual([medium, wide].map(({ ok, issues }) => [ok, issues]), [[true, []], [true, []]]);
+  assert.equal(stage1.readingOrder[1].type, 'h2');
+  assert.deepEqual(stage1.readingOrder.at(-1), { path: bodyPath, type: 'paragraph', id: 'bound' });
+  assert.deepEqual(blocks, original);
+});
+
+test('ordinary wrapping passes for paragraphs and all recognized heading spellings', () => {
+  const words = 'harbour '.repeat(11).trimEnd();
+  const aliases = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+  const { stage1 } = analyzeTuiSurface([
+    heading(1, words), ...aliases.map((type) => ({ type, text: words })), paragraph('notes', words),
+  ]);
+  assert.equal(stage1.ok, true);
+  assert.deepEqual(stage1.viewports[0].checks.map(({ type, naturalCells, minimumCells, status }) => [type, naturalCells, minimumCells, status]), [
+    ...['heading', ...aliases].map(() => ['heading', 87, 7, 'wraps']),
+    ['paragraph', 87, 7, 'wraps'],
+  ]);
+  assert.deepEqual(stage1.viewports[0].issues, []);
 });
 
 test('budgets tables, literal code, callout prose and nested callout insets at each width', () => {
