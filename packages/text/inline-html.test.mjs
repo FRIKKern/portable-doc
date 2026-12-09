@@ -271,6 +271,12 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
   assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style><script>hidden</script>w4x'), [t('![w3xw4x')]);
 });
 
+test('a comment opener in an enclosing link suffix keeps the trailing word', () => {
+  const source = '[![<script>/*][</script>](javascript:)]';
+  assert.deepEqual(content(`${source}("<!--)w3x-->`), [t('w3x-->')]);
+  assert.deepEqual(content(`${source}(u "<!--")w3x-->`), [t('w3x-->')]);
+});
+
 test('retrying an enclosing link suffix keeps text after an earlier raw opener', () => {
   assert.deepEqual(content('[a [<style>][</style>]() w3x](<style>)'), [t('[a []() w3x](')]);
   assert.deepEqual(content('[[<style>][</style>]()w3x](<style>)'), [t('[[]()w3x](')]);
@@ -983,6 +989,31 @@ test('nested empty links with rejected raw labels scale with the source length',
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
+});
+
+test('raw openers in repeated enclosing suffixes scale with the source length', () => {
+  const piece = '[a [<style>][</style>]() w3x](<style>) ';
+  const expected = [t('[a []() w3x](')];
+  const measure = (repetitions) => {
+    const source = piece.repeat(repetitions);
+    const start = process.cpuUsage();
+    const result = content(source);
+    const { user, system } = process.cpuUsage(start);
+    assert.deepEqual(result, expected);
+    return user + system;
+  };
+  measure(2000);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(8000));
+    large.push(measure(32000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  const source = piece.repeat(16000);
+  assert.deepEqual(underBudget(2000, () => content(source)), expected);
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {

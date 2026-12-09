@@ -20,6 +20,7 @@ const rawLabelWithEmphasis = '[<script>*</SCRIPT>w3x[<style>]</style>](*)</scrip
 const pinnedSources = [
   // #3099
   commentLikeDestination,
+  '[![<script>/*][</script>](javascript:)](u "<!--")w3x-->',
   wrappedRawLabel,
   // #3100
   '[[<STYLE>][</style>]()w4x](/<style>)<script></style>',

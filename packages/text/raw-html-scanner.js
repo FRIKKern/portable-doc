@@ -6,7 +6,7 @@ import { safeImageUrl, safeUrl } from './util.js';
 export const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\r ]*>/gi };
 export const looseCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
-const rawOpenStarts = /<(?:script|style)(?=[\t\n\f\r />])/gi;
+const rawOpenStarts = /<(?:!--|(?:script|style)(?=[\t\n\f\r />]))/gi;
 const rawTagStarts = /<(?:(?:script|style)(?=[\t\n\f\r />])|\/(?:script|style)(?=\s|>))/gi;
 const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
 // Recover at markdown-it's Unicode-whitespace closing token if the raw tag has no
@@ -81,6 +81,9 @@ export function installRawHtmlScanner(parser) {
       const kept = tokens.splice(first);
       const initial = state;
       state = new this.State(src, md, env, tokens);
+      // The source is identical. Reuse the match indexes, which have no token
+      // or label state, and rebuild the caches that depend on the raw boundaries.
+      rawScans.set(state, newRawScan(rawScans.get(initial).closes));
       if (activeLabel?.contentState === initial) activeLabel.contentState = state;
       state.rawLabelFallback = fallback;
       state.rawRetryLabels = new Map();
@@ -397,8 +400,9 @@ export function installRawHtmlScanner(parser) {
           return true;
         }
         if (span?.end === src.length && end <= span.open) {
-          const name = RAW_TAG.exec(src.slice(at, at + 9))[2].toLowerCase();
-          const matches = indexRawCloses(src, scan, looseCloses[name]);
+          const tag = RAW_TAG.exec(src.slice(at, at + 9));
+          const pattern = tag ? looseCloses[tag[2].toLowerCase()] : commentEnd;
+          const matches = indexRawCloses(src, scan, pattern);
           const close = matches.closes[matches.positions[end]];
           if (span.start <= close.at && close.end <= src.length) return true;
         }
@@ -807,6 +811,10 @@ export function installRawHtmlScanner(parser) {
       probe.htmlEnds.set(pos, state.pos);
       return true;
     }
+    if (src.startsWith('<!--', pos)) {
+      if (!silent && posMax === src.length) (state.rawSpans ??= new Map()).set(pos, state.pos);
+      return true;
+    }
     const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
     if (!raw || raw[1] || src[state.pos - 2] === '/') {
       if (!silent) {
@@ -836,10 +844,7 @@ export function installRawHtmlScanner(parser) {
     if (!silent && insideParent) return true;
     const limit = insideParent ? parent.end : posMax;
     if (state.pos > limit) return true;
-    if (!rawScans.has(state)) rawScans.set(state, {
-      closes: new Map(), labelEnds: new Map(), skippedLabelBrackets: new Map(), literalLabelCloses: new Map(),
-      literalLabelOwners: new Map(), literalLinkEnds: new Map(), probes: new Map(),
-    });
+    if (!rawScans.has(state)) rawScans.set(state, newRawScan());
     const scan = rawScans.get(state);
     const literalClose = scan.literalLabelCloses.get(pos);
     if (!silent && literalClose?.end < limit) {
@@ -922,27 +927,6 @@ export function installRawHtmlScanner(parser) {
     const hasDelimiters = state.delimiters.length > 0 || state.tokens_meta.some((meta) => meta?.delimiters?.length);
     if (!hasDelimiters && !tokens.some((token) => token.type === 'html_inline' && token.content[1] === '/')) return;
     const tags = tokens.map((tok) => tok.type === 'html_inline' ? inlineRawTag(tok.content) : null);
-    const closes = { script: tokens.length, style: tokens.length };
-    const asciiCloses = { ...closes };
-    const opens = { ...closes };
-    const nextClose = new Uint32Array(tokens.length);
-    const nextAsciiClose = new Uint32Array(tokens.length);
-    const nextOpen = new Uint32Array(tokens.length);
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      const tag = tags[i];
-      if (!tag) continue;
-      const name = tag[2].toLowerCase();
-      nextClose[i] = closes[name];
-      nextAsciiClose[i] = asciiCloses[name];
-      nextOpen[i] = opens[name];
-      if (tag[1]) {
-        closes[name] = i;
-        if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
-      } else if (!tokens[i].content.endsWith('/>')) {
-        opens[name] = i;
-      }
-    }
-
     const { markEnds, linkEnds } = delimiterScopes(state);
     const marks = [];
     const links = [];
@@ -959,16 +943,46 @@ export function installRawHtmlScanner(parser) {
       if (linkEnds.has(i)) links.push({ start: i, end: linkEnds.get(i) });
     }
 
+    const closes = { script: tokens.length, style: tokens.length };
+    const asciiCloses = { ...closes };
+    const opens = { ...closes };
+    const pendingCloses = { script: [], style: [] };
+    const nextClose = new Uint32Array(tokens.length);
+    const nextAsciiClose = new Uint32Array(tokens.length);
+    const nextUnownedClose = new Uint32Array(tokens.length);
+    const nextOpen = new Uint32Array(tokens.length);
+    const ownerStarts = new Int32Array(tokens.length);
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const tag = tags[i];
+      if (!tag) continue;
+      const name = tag[2].toLowerCase();
+      const pending = pendingCloses[name];
+      nextClose[i] = closes[name];
+      nextAsciiClose[i] = asciiCloses[name];
+      nextOpen[i] = opens[name];
+      if (tag[1]) {
+        const { mark, link } = scopes[i];
+        ownerStarts[i] = Math.max(mark?.start ?? -1, link?.start ?? -1, rawLabelOwners.get(tokens[i]) ?? -1);
+        pending.push(i);
+        closes[name] = i;
+        if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
+      } else if (!tokens[i].content.endsWith('/>')) {
+        // A close owned by a later mark, link or literal label can never
+        // become unowned for an earlier opener. Discard it once in this walk.
+        while (pending.length && ownerStarts[pending.at(-1)] > i) pending.pop();
+        nextUnownedClose[i] = pending.at(-1) ?? tokens.length;
+        opens[name] = i;
+      }
+    }
+
     const hidden = new Uint8Array(tokens.length);
     for (let i = 0; i < tokens.length; i++) {
       if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
       const { mark, link } = scopes[i];
       const limit = link?.end ?? tokens.length;
-      // A literal raw label still owns its own closing tag, as a link would.
-      const owned = (at) => scopes[at].mark?.start > i || scopes[at].link?.start > i || rawLabelOwners.get(tokens[at]) > i;
       const asciiLimit = Math.min(limit, nextOpen[i]);
       let ascii = nextAsciiClose[i];
-      while (ascii < asciiLimit && owned(ascii)) ascii = nextAsciiClose[ascii];
+      while (ascii < asciiLimit && ownerStarts[ascii] > i) ascii = nextAsciiClose[ascii];
       const promote = ascii < asciiLimit;
       const first = promote ? ascii : nextClose[i];
       let end = Math.min(first, limit);
@@ -976,13 +990,8 @@ export function installRawHtmlScanner(parser) {
       // tag also bounds it, even if a close tag appears outside that mark.
       const tagOnlyMark = mark?.start === i - 1 && mark.end === i + 1;
       if (mark && (end === limit || tagOnlyMark)) end = Math.min(end, mark.end);
-      while (!promote && end < limit && end >= first && owned(end)) {
-        const next = nextClose[end];
-        if (next >= limit) {
-          end = first;
-          break;
-        }
-        end = next;
+      if (!promote && first <= end && end < limit && nextUnownedClose[i] < limit) {
+        end = nextUnownedClose[i];
       }
       const labelClose = state.rawLinkCloses?.get(i);
       if (labelClose !== undefined && labelClose <= end && scopes[labelClose].link?.start > i) {
@@ -1005,6 +1014,13 @@ export function installRawHtmlScanner(parser) {
     mask(state.delimiters);
     for (const meta of state.tokens_meta) if (meta?.delimiters) mask(meta.delimiters);
   });
+}
+
+function newRawScan(closes = new Map()) {
+  return {
+    closes, labelEnds: new Map(), skippedLabelBrackets: new Map(), literalLabelCloses: new Map(),
+    literalLabelOwners: new Map(), literalLinkEnds: new Map(), probes: new Map(),
+  };
 }
 
 // A label can restart before a previously examined closer. Index each pattern
