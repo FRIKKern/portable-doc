@@ -9,34 +9,28 @@ import { fromMarkdown } from './index.js';
 
 const browserMarkdown = new MarkdownIt({ html: true });
 const rawTags = [
-  { opens: ['<script>', '<script type=x>', '<script>/*'], closes: ['</script>', '</SCRIPT>', '</script >', '</script >'] },
+  { opens: ['<script>', '<script type=x>', '<script>/*'], closes: ['</script>', '</SCRIPT>', '</script >', '</script\u00a0>'] },
   { opens: ['<style>', '<STYLE>', '<style>`'], closes: ['</style>', '</STYLE>', '</style >'] },
   { opens: ['<!--'], closes: ['-->'] },
 ];
 
-// The #3098 baseline records missing markers by exact input. A recovered word
-// changes this list, just as a newly lost word does.
-const pinnedLosses = [
-  // #3099: outer comment title and an image wrapping a raw-only label.
-  ['[[<script>]</script>]("<!--)w3x-->', ['w3x']],
-  ['![[<script>![<style>]</style>](x)]()w7x', ['w7x']],
-  // #3100: label-internal close, closed-later forms, and nested raw-only labels.
-  ['[[<STYLE>][</style>]()w4x](/<style>)<script></style>', ['w4x']],
-  ['[![[<script>/*][</script>]()]()](<script>)w3x</script>', ['w3x']],
-  ['[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>', ['w3x']],
-  ['[![[<script>][</script>]()]()](<script>)w7x', ['w7x']],
+const wrappedRawLabel = '![[<script>![<style>]</style>](x)]()w7x';
+const pinnedSources = [
+  // #3099
+  '[[<script>]</script>]("<!--)w3x-->',
+  wrappedRawLabel,
+  // #3100
+  '[[<STYLE>][</style>]()w4x](/<style>)<script></style>',
+  '[![[<script>/*][</script>]()]()](<script>)w3x</script>',
+  '[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>',
+  '[![[<script>][</script>]()]()](<script>)w7x',
 ];
 
-// Losses from the generated seed on the original #3098 head.
+// A recovered word changes this exact-input list, just as a newly lost word does.
 const expectedLosses = new Map([
-  ...pinnedLosses,
+  [wrappedRawLabel, ['w7x']],
   ['w0x [![**w1x**](/image.png) [w2x] <style>`[w3x</style> w4x](#tail) w5x', ['w4x', 'w5x']],
   ['w0x [![**w1x**](/image.png) `w2x` <style>[w3x</STYLE> w4x](/u) w5x', ['w4x', 'w5x']],
-  ['w0x [![[<script type=x>][</SCRIPT>]()](/image.png)w2x](<script>) w5x', ['w5x']],
-  ['w0x [![[<script type=x>][</SCRIPT>]()](/image.png)w2x](x "<script>")w5x', ['w5x']],
-  ['w0x [![[<script type=x>][</script >]()](/image.png)w2x](<style>)</script >w5x', ['w5x']],
-  ['w0x [![[<script>][</script\xa0>]()](/image.png)w2x](<style>) w5x', ['w5x']],
-  ['w0x [![[<style>`][</style>]()](/image.png)w2x](<style>) w5x', ['w5x']],
   ['w0x [![w1x](/image.png) [w2x] <style>`[w3x</style> w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [<STYLE>[w3x</style > w2x ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<STYLE>[w3x</style> ![**w1x**](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
@@ -130,8 +124,19 @@ test('nested raw HTML labels keep browser-visible words against the fixed-seed b
   const losses = underBudget(1500, () => {
     const next = seeded(61803398);
     const sources = Array.from({ length: 2048 }, () => generate(next));
+    // Put a word before and after a later close. The label's close can use
+    // Unicode whitespace, and the outside suffix can open a different tag.
+    for (const open of ['<script>', '<script>/*', '<script type=x>']) {
+      for (const close of rawTags[0].closes) {
+        for (const destination of ['<script>', '<style>', '/<style>', '/u "<script>"']) {
+          for (const tail of ['', '</script>']) {
+            sources.push(`w0x [![[${open}][${close}]()](/image.png)w2x](${destination})w7x${tail}w8x`);
+          }
+        }
+      }
+    }
     const missingByInput = new Map();
-    for (const source of sources.concat(pinnedLosses.map(([input]) => input))) {
+    for (const source of sources.concat(pinnedSources)) {
       const visible = visibleWords(source);
       if (source.startsWith('w0x ')) assert.equal(visible[0], 'w0x', source);
       const imported = new Set(words(importedText(fromMarkdown(source))));

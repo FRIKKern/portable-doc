@@ -17,6 +17,9 @@ const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
 ]));
 export const inlineRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
 
+// Label lookahead sees individual HTML tags inside a previously parsed image.
+const RETRY_IMAGE = 2;
+
 /** Install the raw HTML rules on the Markdown importer’s parser. */
 export function installRawHtmlScanner(parser) {
   const inlineRules = parser.inline.ruler.__rules__;
@@ -47,7 +50,9 @@ export function installRawHtmlScanner(parser) {
     let state = new this.State(src, md, env, tokens);
     if (activeLabel?.image) {
       const offset = activeLabel.start + 2;
-      state.rawLabelFallback = activeLabel.state.rawLabelFallback?.subarray(offset, offset + src.length);
+      const fallback = activeLabel.state.rawLabelFallback;
+      // A completed image keeps the raw scope of its independently parsed alt.
+      if (fallback?.[offset] !== RETRY_IMAGE) state.rawLabelFallback = fallback?.subarray(offset, offset + src.length);
     }
     this.tokenize(state);
     const span = rawBackticks.get(state)?.get(src.length);
@@ -63,6 +68,15 @@ export function installRawHtmlScanner(parser) {
         fallback.fill(1, Math.max(start, through), end);
         through = end;
       }
+      const images = state.parsedImages ?? [];
+      let image = 0;
+      for (const { start, end } of ranges) {
+        while (images[image]?.start < start) image++;
+        while (images[image]?.end <= end) {
+          const bounds = images[image++];
+          fallback.fill(RETRY_IMAGE, bounds.start, bounds.end);
+        }
+      }
       const kept = tokens.splice(first);
       const initial = state;
       state = new this.State(src, md, env, tokens);
@@ -73,7 +87,7 @@ export function installRawHtmlScanner(parser) {
       const retry = rawBackticks.get(state)?.get(src.length);
       const hidesEarlier = retry?.end === src.length && (span?.end !== src.length || retry.open <= span.open);
       // An escaped opener should return to its enclosing suffix. Reject a retry
-      // that swallows it elsewhere or puts a raw closing tag inside a nested link.
+      // that swallows it elsewhere or produces nested anchors.
       const unresolved = ranges.some(({ start, end, escaped }) => escaped && state.rawRetryLabels.get(start) !== end);
       if (hidesEarlier || unresolved || hasNestedLinks(tokens, first)) {
         tokens.length = first;
@@ -89,7 +103,7 @@ export function installRawHtmlScanner(parser) {
     return (state, silent) => {
       if (silent || !state.src.startsWith(marker, state.pos)) return rule(state, silent);
       const previous = activeLabel;
-      activeLabel = { state, start: state.pos, image, contentState: image ? undefined : state };
+      activeLabel = { state, start: state.pos, limit: state.posMax, image, contentState: image ? undefined : state };
       try {
         const accepted = rule(state, false);
         if (accepted) {
@@ -370,14 +384,8 @@ export function installRawHtmlScanner(parser) {
     const { src } = state;
     const scan = rawScans.get(state);
     const { positions, closes } = indexRawCloses(src, scan, rawOpenStarts);
-    const images = state.parsedImages;
-    let image = 0;
-    // A completed image has already parsed its alt in its own raw scope. Keep
-    // that scope when a suffix guess would reparse the whole image.
     return state.rawSuffixes.sort((a, b) => a.start - b.start).filter((suffix) => {
-      const { start, end } = suffix;
-      while (images?.[image]?.start < start) image++;
-      if (images?.[image]?.end <= end) return false;
+      const { end } = suffix;
       let { at } = suffix;
       while (at < end) {
         // The suffix opener escaped into the text and its raw span extends past
@@ -468,7 +476,7 @@ export function installRawHtmlScanner(parser) {
     const bracket = bracketBeforeClose(state, scan, close.at, limit);
     if (bracket < close.at) {
       const rawOnly = allowLiteral && start === label.start + (label.rule === markdownImage ? 2 : 1) &&
-        state.src.startsWith('](', close.end) && canKeepRawLabelLiteral(state, scan, close, limit, name);
+        state.src.startsWith('](', close.end) && canKeepRawLabelLiteral(state, scan, label, close, limit, name);
       const complete = rawOnly ? suffixEnd(state, scan, label, close.end) : -1;
       const destination = state.src[complete - 1] === ')' ? inlineDestination(state, close.end) : undefined;
       const suffix = suffixEnd(state, scan, label, bracket);
@@ -727,12 +735,19 @@ export function installRawHtmlScanner(parser) {
     return ascii.end <= asciiLimit ? ascii : loose;
   }
 
-  function canKeepRawLabelLiteral(state, scan, close, limit, name) {
+  function canKeepRawLabelLiteral(state, scan, label, close, limit, name) {
     const { positions, closes } = indexRawCloses(state.src, scan, rawTagStarts);
     // Other raw tags in the label can belong to an enclosing raw region.
     if (closes[positions[state.pos]].at < close.at) return false;
-    return ASCII_RAW_CLOSE.test(state.src.slice(close.at, close.end)) ||
-      preferredAsciiClose(state, scan, name, close, limit) === close;
+    if (ASCII_RAW_CLOSE.test(state.src.slice(close.at, close.end))) return true;
+    const ascii = preferredAsciiClose(state, scan, name, close, limit);
+    if (ascii === close) return true;
+    const image = label.previous;
+    if (image?.rule !== markdownImage) return false;
+    // The alt is parsed independently. An ASCII close after the image cannot
+    // replace its Unicode-whitespace close.
+    const imageEnd = coveringStep(probeFor(state, scan), image.start).end;
+    return close.end < imageEnd && imageEnd <= ascii.at;
   }
 
   function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
@@ -767,7 +782,7 @@ export function installRawHtmlScanner(parser) {
     // An unmatched ']' inside this raw-only label can leave an apparent nested
     // link whose label borrows the real closing bracket. Keep the raw close.
     if (cover?.end > close.end && (src[cover.start] === '[' || src.startsWith('![', cover.start)) &&
-        canKeepRawLabelLiteral(state, scan, close, limit, name) &&
+        canKeepRawLabelLiteral(state, scan, label, close, limit, name) &&
         cover.end === suffixEnd(state, scan, label, close.end)) return close;
   }
 
@@ -794,14 +809,27 @@ export function installRawHtmlScanner(parser) {
     const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
     if (!raw || raw[1] || src[state.pos - 2] === '/') {
       if (!silent) {
+        const token = state.tokens.at(-1);
         const owner = rawScans.get(state)?.literalLabelOwners.get(pos);
-        if (owner !== undefined) rawLabelOwners.set(state.tokens.at(-1), owner);
+        if (owner !== undefined) rawLabelOwners.set(token, owner);
+        // During a retry, the ordinary Markdown label can render an HTML
+        // close inside a link opened in the raw body. The browser sees that
+        // close even though it saw the opening anchor as raw text.
+        if (raw?.[1] && activeLabel?.state === state && !activeLabel.image) {
+          const span = rawBackticks.get(state)?.get(activeLabel.limit);
+          if (span?.tokenIndex !== undefined && activeLabel.start >= span.start && pos <= span.end &&
+              ASCII_RAW_CLOSE.test(token.content) && raw[2].toLowerCase() === span.name) {
+            span.end = pos;
+            span.labelClose = { at: pos, end: state.pos };
+            (state.rawLinkCloses ??= new Map()).set(span.tokenIndex, state.tokens.length - 1);
+          }
+        }
       }
       return true;
     }
 
     const label = silent ? state.rawLabel : undefined;
-    if (silent && !label) return true;
+    if (silent && (!label || state.rawLabelFallback?.[pos] === RETRY_IMAGE)) return true;
     const parent = rawBackticks.get(state)?.get(posMax);
     const insideParent = parent && pos >= parent.start && pos < parent.end;
     if (!silent && insideParent) return true;
@@ -817,9 +845,14 @@ export function installRawHtmlScanner(parser) {
       // A rejected raw-only label is literal text around the raw element. Leave
       // its closing tag visible to the parser instead of letting a body token own it.
       scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
-      // A raw opener in a destination or title is still part of the syntax.
       const { positions, closes } = indexRawCloses(src, scan, rawTagStarts);
-      if (closes[positions[literalClose.end]].at < literalClose.suffixEnd) scan.literalSuffix = literalClose;
+      const suffixTag = closes[positions[literalClose.end]].at < literalClose.suffixEnd;
+      const priorClose = parent?.labelClose;
+      // Keep suffix punctuation literal after an ASCII close. After a loose
+      // close it can still show that the earlier raw scope owns the text.
+      if (suffixTag || !priorClose || ASCII_RAW_CLOSE.test(src.slice(priorClose.at, priorClose.end))) {
+        scan.literalSuffix = literalClose;
+      }
       state.pos = literalClose.at;
       return true;
     }
@@ -839,7 +872,12 @@ export function installRawHtmlScanner(parser) {
         if (first.end <= limit) labelClose = first;
       }
       const end = Math.min(close.at, limit);
-      rawBackticks.get(state).set(posMax, { open: pos, start: state.pos, end, labelClose });
+      const span = { open: pos, start: state.pos, end, labelClose };
+      if (state.rawLabelFallback?.[pos]) {
+        span.tokenIndex = state.tokens.length - 1;
+        span.name = name;
+      }
+      rawBackticks.get(state).set(posMax, span);
       if (posMax === src.length) (state.rawSpans ??= new Map()).set(pos, end);
     }
     return true;
@@ -948,6 +986,16 @@ export function installRawHtmlScanner(parser) {
           break;
         }
         end = next;
+      }
+      const labelClose = state.rawLinkCloses?.get(i);
+      if (labelClose !== undefined && labelClose <= end && scopes[labelClose].link?.start > i) {
+        end = labelClose;
+        const { start, end: linkEnd } = scopes[end].link;
+        // The anchor was opened inside raw text. Keep its label tokens in
+        // this scope so the closing tag and the text after it can be read.
+        for (const boundary of [start, linkEnd]) {
+          Object.assign(tokens[boundary], { type: 'text', tag: '', nesting: 0, attrs: null });
+        }
       }
       for (let close = nextClose[i]; close < end; close = nextClose[close]) tokens[close].content = '';
       hidden.fill(1, i + 1, end);
