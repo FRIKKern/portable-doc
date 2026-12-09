@@ -258,6 +258,14 @@ test('raw tags in a rejected label destination stay literal and preserve the suf
   assert.deepEqual(content('a ![<style>]</style>](/u "<script>") tail.'), [t('a ![](/u "<script>") tail.')]);
 });
 
+test('raw tags in an enclosing link suffix preserve text after a rejected raw label', () => {
+  const image = '[![<script>/*][</script>](javascript:)]';
+  assert.deepEqual(content(`${image}(<style>)w4x`), [t('w4x')]);
+  assert.deepEqual(content(`${image}(u "<style>")w4x`), [t('w4x')]);
+  assert.deepEqual(content('[[<script>][</script>]()](/<script>)<style></script>w3x'), [t('[[w3x')]);
+  assert.deepEqual(content(`a [<script>]</script>](u) z ${image}(<style>)w4x`), [t('a [](u) z w4x')]);
+});
+
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
   for (const whitespace of ['', '\u00a0']) {
     for (const run of ['`', '``']) {
@@ -896,6 +904,28 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
       underBudget(budget, () => parser.parseInline(source, {}));
     }
   }
+});
+
+test('nested empty links with rejected raw labels scale with the source length', () => {
+  const piece = '[[>[<style>]</style>](x)]() ';
+  const measure = (repetitions) => {
+    const source = piece.repeat(repetitions);
+    const start = process.cpuUsage();
+    const result = content(source);
+    const { user, system } = process.cpuUsage(start);
+    assert.deepEqual(result, [t('[[>[](x)]() '.repeat(repetitions).trimEnd())]);
+    return user + system;
+  };
+  measure(1000);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(4000));
+    large.push(measure(16000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {
