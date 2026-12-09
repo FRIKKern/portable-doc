@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 5 changes · TUI audit: measure quote and list item width ([#3091](https://github.com/FRIKKern/portable-doc/pull/3091))
+- **Today** · 6 changes · Fix Unicode line breaks in TUI width audits ([#3092](https://github.com/FRIKKern/portable-doc/pull/3092))
 - **Yesterday** · 11 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
 - **This week** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
