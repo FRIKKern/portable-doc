@@ -322,20 +322,70 @@ test('an escaped nested HTML tag leaves code after a backtick-wrapped raw close 
   }
 });
 
-test('escaped nested markup leaves a later raw close and trailing code intact', async (test) => {
-  const name = 'st' + 'yle';
+test('nested markup leaves a later raw close and trailing code intact', () => {
+  for (const name of ['script', 'style']) {
+    const close = closeTag(name);
+    for (const tag of [openTag('span'), openTag('b'), htmlComment('x'), openTag('span', ' title="a"')]) {
+      for (const escape of ['', '\\']) {
+        for (const [hidden, gap] of [[' secret ', ' '], [' and `hidden`', '']]) {
+          const source = 'a' + openTag(name) + escape + tag + '`' + close + '`' + hidden + close + gap + '`keep` z';
+          const children = [t('a' + gap), code('keep'), t(' z')];
+          assert.deepEqual(content(source), children, source);
+          assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+          assert.deepEqual(content('x ![' + source + '](/x)'), [
+            t('x '), linked('/x', 'a' + gap + 'keep z'),
+          ], source);
+        }
+      }
+    }
+  }
+});
+
+test('a later raw close after a destination keeps the preceding label raw to its end', () => {
+  for (const name of ['script', 'style']) {
+    for (const escape of ['', '\\']) {
+      const raw = 'a' + openTag(name) + escape + openTag('span') + '`' + closeTag(name) + '`';
+      for (const marker of ['', '!']) {
+        for (const [hidden, gap] of [[' secret', ' '], [' and `hidden`', '']]) {
+          const source = 'x ' + marker + '[' + raw + hidden + '](/x) ' + closeTag(name) + gap + '`keep` z';
+          assert.deepEqual(content(source), [t('x '), linked('/x', 'a'), t(' ' + gap), code('keep'), t(' z')], source);
+        }
+      }
+    }
+  }
+});
+
+test('a label may close immediately after backticks around a raw closing tag', () => {
+  for (const name of ['script', 'style']) {
+    for (const escape of ['', '\\']) {
+      const raw = 'a' + openTag(name) + escape + openTag('span') + '`' + closeTag(name) + '`';
+      for (const marker of ['', '!']) {
+        for (const [labelTail, tail] of [['', ' z'], [' next', ' z](/y)']]) {
+          const source = marker + '[' + raw + labelTail + '](/x) `keep`' + tail;
+          assert.deepEqual(content(source), [linked('/x', 'a'), t(' '), code('keep'), t(tail)], source);
+        }
+      }
+    }
+  }
+});
+
+test('the first raw close can recover a code span when there is no later close', () => {
+  for (const escape of ['', '\\']) {
+    const source = 'a' + openTag('style') + escape + openTag('span') + '`' + closeTag('style') + '` hidden `keep` z';
+    const children = [t('a'), code('hidden'), t('keep` z')];
+    assert.deepEqual(content(source), children, source);
+    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+    assert.deepEqual(content('x ![' + source + '](/x)'), [t('x '), linked('/x', 'ahiddenkeep` z')], source);
+  }
+});
+
+test('a nested label after a shorter raw scope can recover a later close', () => {
+  const name = 'style';
   const close = closeTag(name);
   const source = 'a' + openTag(name) + '\\' + openTag('span') + '`' + close + '` and `hidden`' + close + '`keep` z';
-  const children = [t('a'), code('keep'), t(' z')];
-  await test.test('in a paragraph', () => assert.deepEqual(content(source), children));
-  await test.test('in a link label', () => assert.deepEqual(content('[' + source + '](/x)'), [
-    { type: 'link', href: '/x', children },
-  ]));
-  await test.test('in a nested label after a shorter raw scope', () => {
-    assert.deepEqual(content('[a' + openTag(name) + '](/short) ![pre [' + source + '](/x) post](/image)'), [
-      linked('/short', 'a'), t(' '), linked('/image', 'pre akeep z post'),
-    ]);
-  });
+  assert.deepEqual(content('[a' + openTag(name) + '](/short) ![pre [' + source + '](/x) post](/image)'), [
+    linked('/short', 'a'), t(' '), linked('/image', 'pre akeep z post'),
+  ]);
 });
 
 test('a true raw close leaves a later quoted close in visible code', () => {
@@ -725,14 +775,22 @@ test('repeated closed raw labels reuse the backtick index', () => {
   assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
 });
 
-test('repeated raw labels with escaped tags reuse the scan for the later close', () => {
-  const name = 'st' + 'yle';
+test('recovery for later raw closes scales across repeated labels', () => {
+  const name = 'style';
   const close = closeTag(name);
-  const label = '[a' + openTag(name) + '\\' + openTag('span') + '`' + close + '` and `hidden`' + close + '`keep` z](/x) ';
-  const repetitions = 6400;
-  const [line] = underBudget(350, () => parser.parseInline(label.repeat(repetitions), {}));
-  assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/x').length, repetitions);
-  assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
+  for (const escape of ['', '\\']) {
+    const raw = '[a' + openTag(name) + escape + openTag('span') + '`' + close + '` and `hidden`';
+    for (const label of [raw + close + '`keep` z](/x) ', raw + '](/x) ' + close + '`keep` z ']) {
+      for (const repetitions of [1000, 2000, 4000, 8000]) {
+        // Allow startup and collection at small sizes without loosening the large-input budget.
+        const budget = Math.max(200, repetitions / 16);
+        const [line] = underBudget(budget, () => parser.parseInline(label.repeat(repetitions), {}));
+        const tokens = line.children;
+        assert.equal(tokens.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/x').length, repetitions);
+        assert.equal(tokens.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
+      }
+    }
+  }
 });
 
 test('an inner raw-text tag leaves code after the outer closing tag intact', () => {

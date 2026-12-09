@@ -263,6 +263,33 @@ const rawBackticks = new WeakMap();
 const labels = new WeakMap();
 const lastBracket = new WeakMap();
 const probes = new WeakMap();
+let activeLabel;
+
+// markdown-it reparses image alt text in a fresh state using a sliced source.
+const InlineState = parser.inline.State;
+parser.inline.State = class extends InlineState {
+  constructor(src, md, env, tokens) {
+    super(src, md, env, tokens);
+    if (md === parser && activeLabel?.image && activeLabel.rawOpen !== undefined && !activeLabel.contentState) {
+      activeLabel.contentState = this;
+    }
+  }
+};
+
+function tokenizeLabel(rule, marker, image) {
+  return (state, silent) => {
+    if (silent || !state.src.startsWith(marker, state.pos)) return rule(state, silent);
+    const previous = activeLabel;
+    activeLabel = { state, start: state.pos, image, contentState: image ? undefined : state };
+    try {
+      return rule(state, false);
+    } finally {
+      activeLabel = previous;
+    }
+  };
+}
+parser.inline.ruler.at('link', tokenizeLabel(markdownLink, '[', false));
+parser.inline.ruler.at('image', tokenizeLabel(markdownImage, '![', true));
 
 function matchBackticks(state, silent) {
   const parent = probes.get(state)?.parent;
@@ -291,25 +318,32 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   label.retry = previous?.retry;
   labels.set(state, disableNested === undefined ? undefined : label);
   try {
-    const end = parseLinkLabel(state, start, disableNested);
-    if (!label.recover) return end;
-    const scan = rawScans.get(state);
-    if (end >= 0 && suffixEnd(state, scan, label, end) >= 0) {
-      // If this link used the image's closing bracket, the image can retry with
-      // the earlier boundary. A complete enclosing image keeps the raw scope.
-      if (previous) previous.recover ??= label.recover;
-      return end;
+    let end = parseLinkLabel(state, start, disableNested);
+    if (label.recover) {
+      const scan = rawScans.get(state);
+      if (end >= 0 && suffixEnd(state, scan, label, end) >= 0) {
+        // If this link used the image's closing bracket, the image can retry
+        // with the earlier boundary. A complete enclosing image keeps the scope.
+        if (previous) previous.recover ??= label.recover;
+      } else {
+        const { cache, skipHtmlSpecial } = state;
+        state.cache = {};
+        try {
+          label.retry = label.recover;
+          end = parseLinkLabel(state, start, disableNested);
+        } finally {
+          state.cache = cache;
+          state.skipHtmlSpecial = skipHtmlSpecial;
+        }
+      }
     }
-
-    const { cache, skipHtmlSpecial } = state;
-    state.cache = {};
-    try {
-      label.retry = label.recover;
-      return parseLinkLabel(state, start, disableNested);
-    } finally {
-      state.cache = cache;
-      state.skipHtmlSpecial = skipHtmlSpecial;
+    if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
+      // Keep the first close in code when tokenizing the shortened label.
+      const offset = activeLabel.image ? start + 1 : 0;
+      activeLabel.rawOpen = label.rawClose.start - offset;
+      activeLabel.end = end - offset;
     }
+    return end;
   } finally {
     labels.set(state, previous);
   }
@@ -603,6 +637,16 @@ function coveringToken(state, scan, from, at, end) {
 
 function labelBoundary(state, scan, label, start, close, limit, name) {
   if (start === label.retry?.start) return label.retry.bracket;
+  if (close.codeEnd !== undefined) {
+    // Respect a complete label after the paired ticks if treating the second
+    // run as an opener would consume that label's bracket instead.
+    const probe = probeFor(state, scan, Math.min(limit, close.recoveryLimit));
+    const continuationEnd = coveringStep(probe, close.end).end;
+    if (close.codeEnd < continuationEnd) {
+      const bracket = bracketBeforeClose(state, scan, continuationEnd, limit);
+      if (close.codeEnd <= bracket && bracket < continuationEnd && suffixEnd(state, scan, label, bracket) >= 0) return bracket;
+    }
+  }
   const bracket = bracketBeforeClose(state, scan, close.at, limit);
   if (bracket < close.at) {
     const suffix = suffixEnd(state, scan, label, bracket);
@@ -610,6 +654,10 @@ function labelBoundary(state, scan, label, start, close, limit, name) {
       if (suffix >= close.end) return bracket;
       const cover = coveringToken(state, scan, suffix, close.at, close.end);
       if (cover && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
+      if (close.firstCodeEnd !== undefined && close.firstCodeEnd <= bracket) {
+        label.rawClose = { start, bracket };
+        return bracket;
+      }
       label.recover ??= { start, bracket };
     }
   }
@@ -818,7 +866,7 @@ function rememberClose(answers, key, answer) {
   }
 }
 
-function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, allowEscaped = true) {
+function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, allowBorrowing = true) {
   const { src } = state;
   const { positions, closes } = indexRawCloses(src, scan, pattern);
   let close = closes[positions[from]];
@@ -840,12 +888,12 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, all
     // A closer beginning at a token boundary is visible. Otherwise walk with
     // the lexical mode so raw openers that reach this boundary share the suffix.
     if (from === close.at) break;
-    const escapedTag = allowEscaped && !tag && escapedEnd === from;
+    const followsTag = allowBorrowing && (tag || escapedEnd === from);
     if (from >= escapedEnd) escapedEnd = -1;
     // Reaching the same backtick from inside a tag does not give it the tag's
-    // boundary. Keep the two kinds of tag evidence in the suffix cache key.
-    const tagKind = src[from] === '`' ? Number(tag) + 2 * Number(escapedTag) : 0;
-    const key = (from * (COMMENT_PAIR + 1) + mode) * 6 + 3 * Number(allowEscaped) + tagKind;
+    // boundary. Keep that evidence in the suffix cache key.
+    const afterTag = followsTag && src[from] === '`';
+    const key = (from * (COMMENT_PAIR + 1) + mode) * 4 + 2 * Number(allowBorrowing) + Number(afterTag);
     // An opener inside an escaped attribute has a different suffix from a
     // walk that already knows where that escaped tag ends.
     let answers = byEscapedEnd.get(escapedEnd);
@@ -873,7 +921,7 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, all
         const prefix = token.rawPrefix;
         const literal = startsInRawLiteral(mode, prefix, 0);
         let borrowingLimit = -1;
-        if (!literal && tagKind) {
+        if (!literal && afterTag) {
           through = state.posMax;
           borrowingLimit = codeBorrowingLimit(state, scan, token, close);
         }
@@ -881,7 +929,7 @@ function visibleRawClose(state, scan, name, pattern, from, limit, inRawBody, all
         const borrows = borrowingLimit >= 0;
         if (literal || borrows || (braceDependent && depth > 0)) {
           if (!literal && !borrows) minDepth = 1;
-          else if (escapedTag && borrows) close = { ...close, recoveryLimit: borrowingLimit };
+          else if (borrows) close = { ...close, recoveryLimit: borrowingLimit, codeEnd: token.end };
           rememberClose(answers, key, { close, minDepth, maxDepth, through });
           break;
         }
@@ -940,17 +988,19 @@ function endsVisibleCode(state, scan, from, close, limit) {
   return token?.end === step.openingRunEnd && src[token.start] === '`';
 }
 
-function rawClose(state, scan, name, limit, inLabelLookahead) {
+function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
   const pattern = looseCloses[name];
-  let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true);
+  let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true, allowBorrowing);
   if (loose.recoveryLimit !== undefined) {
-    // Markdown leaves an escaped tag in the text. Its boundary can recover a
-    // borrowed run when there is no other close before the next raw region.
+    // Keep the first close if there is no later visible close before the next
+    // raw region, or if the later close belongs to balanced Markdown code.
     const recoveryLimit = Math.min(limit, loose.recoveryLimit);
     const { positions, closes } = indexRawCloses(state.src, scan, pattern);
     if (closes[positions[loose.end]].end <= recoveryLimit) {
       const actual = visibleRawClose(state, scan, name, pattern, state.pos, recoveryLimit, true, false);
-      if (actual.end <= recoveryLimit && !endsVisibleCode(state, scan, loose.end, actual, recoveryLimit)) loose = actual;
+      if (actual.end <= recoveryLimit && !endsVisibleCode(state, scan, loose.end, actual, recoveryLimit)) {
+        loose = { ...actual, firstCodeEnd: loose.codeEnd };
+      }
     }
   }
   if (inLabelLookahead || loose.end > limit || ASCII_RAW_CLOSE.test(state.src.slice(loose.at, loose.end))) return loose;
@@ -984,7 +1034,8 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!rawScans.has(state)) rawScans.set(state, { closes: new Map(), labelEnds: new Map(), probes: new Map() });
   const scan = rawScans.get(state);
   const name = raw[2].toLowerCase();
-  const close = rawClose(state, scan, name, limit, silent);
+  const allowBorrowing = activeLabel?.contentState !== state || activeLabel.end !== posMax || activeLabel.rawOpen !== pos;
+  const close = rawClose(state, scan, name, limit, silent, allowBorrowing);
   if (label) {
     if (close.end <= limit) state.pos = labelBoundary(state, scan, label, pos, close, limit, name);
   } else {
