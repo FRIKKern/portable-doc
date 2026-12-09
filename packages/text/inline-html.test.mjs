@@ -159,6 +159,16 @@ test('brackets inside a closed raw body leave the enclosing link or image destin
   }
 });
 
+test('a hidden closing bracket cannot turn an otherwise empty raw label into a link or image', () => {
+  for (const tag of ['script', 'style']) {
+    const raw = `${openTag(tag)}]${closeTag(tag)}`;
+    assert.deepEqual(content(`a [${raw}](u) z`), [t('a [](u) z')]);
+    assert.deepEqual(content(`a ![${raw}](u) z`), [t('a ![](u) z')]);
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')]);
+    assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }]);
+  }
+});
+
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
   for (const whitespace of ['', '\u00a0']) {
     for (const run of ['`', '``']) {
@@ -698,6 +708,17 @@ test('a raw closing tag with NBSP leaves trailing Markdown intact when there is 
     assert.deepEqual(content(`a <${tag}>hidden${malformed} **hidden**</${tag}\t> **keep**`), [
       t('a  '), { type: 'strong', children: [t('keep')] },
     ]);
+  }
+});
+
+test('a raw closing tag with NBSP can end a raw comment or quote', () => {
+  for (const [tag, body, tail] of [['style', '/*', '{'], ['style', "'", '"'], ['script', '//', '{']]) {
+    const raw = `${openTag(tag)}${body}${closeTag(tag, '\u00a0')}`;
+    assert.deepEqual(content(raw + tail), [t(tail)]);
+    assert.deepEqual(content(`a ${raw}${tail}`), [t(`a ${tail}`)]);
+    assert.deepEqual(content(`[a ${raw}${tail}](/outer)`), [linked('/outer', `a ${tail}`)]);
+    assert.deepEqual(read(`![a ${raw}${tail}](/outer)`), [{ type: 'image', src: '/outer', alt: `a ${tail}` }]);
+    assert.deepEqual(content(`${raw}${tail}${closeTag(tag)}keep`), [t('keep')]);
   }
 });
 

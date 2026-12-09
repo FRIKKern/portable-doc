@@ -337,6 +337,9 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
         }
       }
     }
+    // A label made only of a raw element stays literal if its apparent closing
+    // bracket had to be skipped inside that element.
+    if (disableNested !== undefined && end === rawScans.get(state)?.skippedLabelBrackets.get(start + 1)) return -1;
     if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
       // Keep the first close in code when tokenizing the shortened label.
       const offset = activeLabel.image ? start + 1 : 0;
@@ -660,6 +663,7 @@ function labelBoundary(state, scan, label, start, close, limit, name) {
       }
       label.recover ??= { start, bracket };
     }
+    if (state.src[close.end] === ']') scan.skippedLabelBrackets.set(start, close.end);
   }
   return close.end;
 }
@@ -1031,7 +1035,7 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!silent && insideParent) return true;
   const limit = insideParent ? parent.end : posMax;
   if (state.pos > limit) return true;
-  if (!rawScans.has(state)) rawScans.set(state, { closes: new Map(), labelEnds: new Map(), probes: new Map() });
+  if (!rawScans.has(state)) rawScans.set(state, { closes: new Map(), labelEnds: new Map(), skippedLabelBrackets: new Map(), probes: new Map() });
   const scan = rawScans.get(state);
   const name = raw[2].toLowerCase();
   const allowBorrowing = activeLabel?.contentState !== state || activeLabel.end !== posMax || activeLabel.rawOpen !== pos;
@@ -1203,6 +1207,7 @@ export function visibleText(html) {
     out += chunk;
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
+  const noPlainClose = new Set();
   let i = 0;
   while (i < s.length) {
     const lt = s.indexOf('<', i);
@@ -1230,10 +1235,21 @@ export function visibleText(html) {
     const start = s.slice(lt, lt + 14);
     const hidden = RAW_TAG.exec(start);
     if (hidden && !hidden[1]) {
-      const close = new RegExp(`</${hidden[2]}(?=[\\t\\n\\f\\r />])`, 'gi');
-      close.lastIndex = gt + 1;
-      const match = close.exec(s);
-      const end = match ? tagEnd(s, match.index, lastQuote) : -1;
+      const name = hidden[2].toLowerCase();
+      let end = -1;
+      if (!noPlainClose.has(name)) {
+        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+        close.lastIndex = gt + 1;
+        const match = close.exec(s);
+        if (match) end = tagEnd(s, match.index, lastQuote);
+        if (end === -1) noPlainClose.add(name);
+      }
+      if (end === -1) {
+        // With no plain close left, recover at a Unicode-whitespace close.
+        const close = looseCloses[name];
+        close.lastIndex = gt + 1;
+        if (close.exec(s)) end = close.lastIndex - 1;
+      }
       if (end === -1) break;
       i = end + 1;
       continue;
