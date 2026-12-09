@@ -23,7 +23,7 @@ const listenWords = (error) => (Object.hasOwn(LISTEN_WORDS, error?.code ?? '') ?
 const isSearched = (rel) => isDoc(rel.replace(/\.(?:md|markdown)$/, '.json'));
 
 // Stat only: the inode also changes on an atomic save, even if the editor preserves the mtime.
-function fileStamp(file) {
+export function fileStamp(file) {
   try {
     const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
     if (stat?.isFile()) return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
@@ -33,35 +33,37 @@ function fileStamp(file) {
   return null;
 }
 
-function sameFiles(before, after) {
+export function sameFiles(before, after) {
   if (before.size !== after.size) return false;
   for (const [file, stamp] of after) if (before.get(file) !== stamp) return false;
   return true;
 }
 
 /**
- * Serve `folder`'s search until `stopped` resolves; resolves to the exit code. `files()` lists the
- * docs to check. `build(docs)` resolves to { docs, rank(q, n) }, the indexed doc count and its ranking.
+ * Serve `folder`'s search until `stopped` resolves; resolves to the exit code. `inputs()` gives the
+ * docs and optional saved index to check. `build(docs, snapshot)` resolves to { docs, rank(q, n) },
+ * the indexed doc count and its ranking.
  * Throws an error with `listen` or `watch` set when the port or the folder cannot be used.
  */
-export async function serveSearch(folder, { port, files, saved = null, build, io, stopped, watch = fs.watch, clock = globalThis }) {
+export async function serveSearch(folder, { port, inputs, build, io, stopped, watch = fs.watch, clock = globalThis }) {
   const scan = () => {
+    const { files, saved = null } = inputs();
     const docs = new Map();
-    for (const file of files()) {
+    for (const file of files) {
       const stamp = fileStamp(file);
       if (stamp !== null) docs.set(file, stamp);
     }
-    return { docs, indexStamp: saved === null ? null : fileStamp(saved) };
+    return { docs, saved, indexStamp: saved === null ? null : fileStamp(saved) };
   };
   // Snapshot before reading so a save during a build is still visible to the next scan.
-  const buildFiles = ({ docs }) => build([...docs.keys()].sort());
+  const buildFiles = (snapshot) => build([...snapshot.docs.keys()].sort(), snapshot);
   let indexed = scan();
   let current = await buildFiles(indexed);
   let built = new Date().toISOString();
 
   async function refresh() {
     const next = scan();
-    if (indexed.indexStamp === next.indexStamp && sameFiles(indexed.docs, next.docs)) return;
+    if (indexed.saved === next.saved && indexed.indexStamp === next.indexStamp && sameFiles(indexed.docs, next.docs)) return;
     current = await buildFiles(next);
     indexed = next;
     built = new Date().toISOString();

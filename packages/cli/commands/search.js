@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { PICK_FLAGS, PICK_USAGE } from '../pick.js';
-import { readConfig } from '../config.js';
+import { findConfigs, readConfig, readConfigSources } from '../config.js';
 import { indexFile } from '../index-file.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
 import { searchFile } from '../search-reader.js';
-import { serveSearch } from '../search-serve.js';
+import { fileStamp, sameFiles, serveSearch } from '../search-serve.js';
 import { UsageError, jsonText, number, parseArgs, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { isCurrent, stampOf } from './index.js';
@@ -110,6 +110,26 @@ async function indexDocs(docs, io, stamps = null) {
   return { index, failed, added };
 }
 
+// Discover added and removed layers on each scan. Only read config and its dependencies on a change.
+function configReader(from) {
+  let config;
+  let layers;
+  let dependencies = new Map();
+  return () => {
+    const next = new Map(findConfigs(from).map((file) => [file, fileStamp(file)]));
+    if (layers && sameFiles(layers, next) && [...dependencies].every(([file, stamp]) => fileStamp(file) === stamp)) return config;
+    const inputs = new Map();
+    config = readConfigSources(from, {
+      onRead(file) {
+        if (!next.has(file) && !inputs.has(file)) inputs.set(file, fileStamp(file));
+      },
+    })?.config ?? null;
+    layers = next;
+    dependencies = inputs;
+    return config;
+  };
+}
+
 /** --serve: one folder's search over HTTP until Ctrl-C, built as search builds it and again as a doc is saved. */
 async function serve(args, opts, io) {
   const port = number('--port', opts.port, { min: 0, max: 65535, fallback: 0 });
@@ -119,7 +139,7 @@ async function serve(args, opts, io) {
   if (args.length !== 1 || args[0] === '-' || !isFolder(args[0])) throw new UsageError('--serve takes one folder and no words: each query brings its own');
   const folder = args[0];
   const root = fs.realpathSync(folder);
-  const saved = opts.index ?? readConfig()?.index ?? null;
+  const readSettings = configReader(process.cwd());
   // A doc whose real path leaves the folder (a symlink out) is not read.
   const inside = (file) => {
     try {
@@ -128,11 +148,24 @@ async function serve(args, opts, io) {
       return false;
     }
   };
-  const files = () => docsAndNotes(folder, undefined, undefined, { allowEmpty: true, sort: false })
-    .filter((file) => inside(file) && (saved === null || !sameFile(file, saved)));
-  const build = async (docs) => {
+  const inputs = () => {
+    const config = readSettings();
+    const saved = opts.index ?? config?.index ?? null;
+    const files = docsAndNotes(folder, config, undefined, { allowEmpty: true, sort: false })
+      .filter((file) => inside(file) && (saved === null || !sameFile(file, saved)));
+    return { files, saved };
+  };
+  let verified;
+  const build = async (docs, snapshot) => {
+    const { saved, indexStamp } = snapshot;
+    verified ??= snapshot;
+    // Keep comparing with the last verified snapshot even after falling back to a fresh build.
+    const needsHash = (file) => saved !== verified.saved || indexStamp !== verified.indexStamp || snapshot.docs.get(file) !== verified.docs.get(file);
     const prebuilt = saved === null ? null : readIndex(saved);
-    if (prebuilt !== null && isCurrent(prebuilt, docs)) return { docs: docs.length, rank: (q, n) => searchFile(prebuilt, q, { limit: n }).map(({ url, ...row }) => row) };
+    if (prebuilt !== null && isCurrent(prebuilt, docs, needsHash)) {
+      verified = snapshot;
+      return { docs: docs.length, rank: (q, n) => searchFile(prebuilt, q, { limit: n }).map(({ url, ...row }) => row) };
+    }
     const { index, added } = await indexDocs(docs, io);
     return { docs: added, rank: (q, n) => index.search(q, { limit: n }) };
   };
@@ -141,7 +174,7 @@ async function serve(args, opts, io) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    return await serveSearch(folder, { port, files, saved, build, io, stopped });
+    return await serveSearch(folder, { port, inputs, build, io, stopped });
   } catch (error) {
     if (error.listen) return io.stderr(`portable-doc search: cannot listen on 127.0.0.1:${port}: ${error.message}\n`), 2;
     if (error.watch) return io.stderr(`portable-doc search: cannot watch ${shown(folder)} for changes: ${readWords(error.cause)}\n`), 2;

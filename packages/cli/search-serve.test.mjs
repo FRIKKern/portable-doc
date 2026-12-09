@@ -16,8 +16,9 @@ import { main } from './index.js';
 import { serveSearch } from './search-serve.js';
 
 const bin = fileURLToPath(new URL('./bin/portable-doc.mjs', import.meta.url));
+const preload = (source) => 'data:text/javascript,' + encodeURIComponent(source);
 // The CLI refresh test must exercise the fallback even on a machine with prompt file events.
-const silentWatch = 'data:text/javascript,' + encodeURIComponent("import fs from 'node:fs'; fs.watch = () => ({ close() {} });");
+const silentWatch = preload("import fs from 'node:fs'; fs.watch = () => ({ close() {} });");
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'search-serve-')));
 const doc = (blocks) => `${JSON.stringify({ blocks })}\n`;
 fs.writeFileSync(path.join(dir, 'start.json'), doc([{ type: 'heading', level: 2, text: 'Install' }, { type: 'paragraph', text: 'Run npm install portable-doc to add the CLI.' }]));
@@ -28,10 +29,10 @@ let child;
 let port;
 let exited;
 
-before(async () => {
-  child = spawn(process.execPath, ['--import', silentWatch, bin, 'search', '--serve', dir, '--port', '0'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
-  exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
-  port = await new Promise((resolve, reject) => {
+async function startSearch(cwd, folder, args = [], imports = []) {
+  const child = spawn(process.execPath, ['--import', silentWatch, ...imports.flatMap((url) => ['--import', url]), bin, 'search', '--serve', folder, '--port', '0', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
+  const port = await new Promise((resolve, reject) => {
     let out = '';
     child.stdout.on('data', (d) => {
       out += d;
@@ -39,8 +40,14 @@ before(async () => {
       if (m) resolve(Number(m[1]));
     });
     child.stderr.on('data', (d) => (out += d));
+    child.on('error', reject);
     exited.then(() => reject(new Error(`search --serve exited: ${out}`)));
   });
+  return { child, exited, port };
+}
+
+before(async () => {
+  ({ child, exited, port } = await startSearch(dir, dir));
 });
 after(() => {
   if (child.exitCode === null) child.kill('SIGKILL');
@@ -48,7 +55,7 @@ after(() => {
 });
 
 /** GET `where` from the server with the Host header `host`; resolves to { status, headers, body }. */
-const get = (where, host = `127.0.0.1:${port}`) =>
+const getAt = (port, where, host = `127.0.0.1:${port}`) =>
   new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path: where, headers: { host } }, (res) => {
       let body = '';
@@ -58,6 +65,17 @@ const get = (where, host = `127.0.0.1:${port}`) =>
     });
     req.on('error', reject);
   });
+const get = (where, host) => getAt(port, where, host);
+const getJson = async (port, where) => JSON.parse((await getAt(port, where)).body);
+
+async function until(read, matches) {
+  let value = await read();
+  for (let tries = 0; tries < 100 && !matches(value); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    value = await read();
+  }
+  return value;
+}
 
 test('search --serve prints its port, and /search answers as search --json ranks, with no CORS header', async () => {
   assert.ok(port > 0);
@@ -90,14 +108,104 @@ test('search and health catch edited, added, and renamed files without watch eve
   fs.mkdirSync(path.dirname(note));
   fs.renameSync(path.join(dir, 'notes.md'), moved);
   fs.writeFileSync(note, '# Airships\n\nA zeppelin is an airship.\n');
-  let rows = [];
-  for (let tries = 0; tries < 100 && rows.length < 2; tries++) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    rows = JSON.parse((await get('/search?q=zeppelin')).body);
-  }
+  const rows = await until(() => getJson(port, '/search?q=zeppelin'), (rows) => rows.length === 2);
   assert.deepEqual(rows.map(({ file }) => file).sort(), [faq, note]);
   assert.deepEqual(JSON.parse((await get('/search?q=tide')).body).map(({ file }) => file), [moved]);
   assert.equal(JSON.parse((await get('/health')).body).docs, 4);
+});
+
+test('polls reuse config and glossary reads until configuration inputs change', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'search-serve-config-')));
+  const folder = path.join(root, 'docs');
+  const config = path.join(root, 'portable-doc.json');
+  const shared = path.join(root, 'shared.json');
+  const terms = path.join(root, 'terms.json');
+  const log = path.join(root, 'reads.log');
+  const note = path.join(folder, 'note.md');
+  const hidden = path.join(folder, 'hidden.md');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(config, '{"extends":"shared.json"}');
+  fs.writeFileSync(shared, '{"lint":{"terms":"terms.json"},"exclude":["docs/hidden.md"]}');
+  fs.writeFileSync(terms, '{"e-mail":"email"}');
+  fs.writeFileSync(note, 'A ferry.');
+  fs.writeFileSync(hidden, 'A compass.');
+  const countReads = preload(`
+    import fs from 'node:fs';
+    const tracked = new Set(${JSON.stringify([config, shared, terms])});
+    const log = ${JSON.stringify(log)};
+    const open = fs.openSync;
+    fs.openSync = function (file, ...args) {
+      if (tracked.has(file)) fs.appendFileSync(log, file + '\\n');
+      return open.call(this, file, ...args);
+    };
+    const readdir = fs.readdirSync;
+    fs.readdirSync = function (dir, ...args) {
+      if (dir === ${JSON.stringify(folder)}) fs.appendFileSync(log, 'scan\\n');
+      return readdir.call(this, dir, ...args);
+    };
+  `);
+  const server = await startSearch(root, folder, [], [countReads]);
+  t.after(async () => {
+    server.child.kill('SIGKILL');
+    await server.exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const rows = (q) => getJson(server.port, `/search?q=${q}`);
+  const logLines = () => fs.readFileSync(log, 'utf8').trimEnd().split('\n');
+  const reads = (lines) => lines.filter((line) => line !== 'scan');
+  const scans = (lines) => lines.length - reads(lines).length;
+  const startup = logLines();
+  for (const file of [config, shared, terms]) assert.ok(reads(startup).includes(file));
+
+  assert.ok(scans(await until(logLines, (lines) => scans(lines) > scans(startup))) > scans(startup));
+  assert.deepEqual(await rows('compass'), []);
+  assert.deepEqual(reads(logLines()), reads(startup), 'an idle poll reuses the parsed config');
+
+  fs.writeFileSync(terms, '{"e-mail":"email","web-site":"website"}');
+  const glossaryReads = () => reads(logLines()).slice(reads(startup).length);
+  assert.ok((await until(glossaryReads, (files) => files.includes(terms))).includes(terms), 'a changed glossary reloads the config');
+
+  fs.writeFileSync(shared, '{"lint":{"terms":"terms.json"}}');
+  assert.deepEqual((await until(() => rows('compass'), (rows) => rows.length > 0)).map(({ file }) => file), [hidden]);
+});
+
+test('--serve --index rejects a replaced doc with the same size and mtime on later polls too', async (t) => {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'search-serve-index-')));
+  const saved = path.join(folder, 'search.json');
+  const file = path.join(folder, 'note.md');
+  const other = path.join(folder, 'other.md');
+  const tmp = path.join(folder, 'note.tmp');
+  const time = new Date('2026-01-01T00:00:00Z');
+  fs.writeFileSync(file, 'A ferry.');
+  fs.utimesSync(file, time, time);
+  fs.writeFileSync(other, 'A harbour.');
+  let err = '';
+  assert.equal(await main(['index', folder, '-o', saved], { stdout() {}, stderr: (text) => (err += text) }), 0, err);
+  const server = await startSearch(folder, folder, ['--index', saved]);
+  t.after(async () => {
+    server.child.kill('SIGKILL');
+    await server.exited;
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+  const rows = async (q) => (await getJson(server.port, `/search?q=${q}`)).map(({ file }) => file);
+  const health = () => getJson(server.port, '/health');
+  assert.deepEqual(await rows('ferry'), [file]);
+  const before = fs.statSync(file);
+  fs.writeFileSync(tmp, 'A crane.');
+  fs.utimesSync(tmp, time, time);
+  fs.renameSync(tmp, file);
+  const after = fs.statSync(file);
+  assert.equal(after.size, before.size);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.notEqual(after.ino, before.ino);
+
+  assert.deepEqual(await until(() => rows('crane'), (rows) => rows.length > 0), [file]);
+  assert.deepEqual(await rows('ferry'), []);
+  const { built } = await health();
+  fs.utimesSync(other, time, time);
+  assert.notEqual((await until(health, (current) => current.built !== built)).built, built);
+  assert.deepEqual(await rows('crane'), [file]);
+  assert.deepEqual(await rows('ferry'), []);
 });
 
 test('watch events share one debounced rebuild before the first poll', async (t) => {
@@ -112,7 +220,7 @@ test('watch events share one debounced rebuild before the first poll', async (t)
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const done = serveSearch(folder, {
     port: 0,
-    files: () => [file],
+    inputs: () => ({ files: [file] }),
     build: (docs) => {
       builds.push(fs.readFileSync(docs[0], 'utf8'));
       return { docs: docs.length, rank: () => [] };
