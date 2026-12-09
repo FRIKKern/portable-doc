@@ -224,7 +224,7 @@ test('applies Unicode breaks to quotes and list items within their insets', () =
   ]);
 });
 
-for (const emoji of ['🌊', '🏔️', '👨‍👩‍👧‍👦']) {
+for (const emoji of ['🌊', '🏔️', '👨‍👩‍👧‍👦', '🇳🇴', '1️⃣']) {
   test(`wraps between ${emoji} graphemes`, () => {
     const { stage1 } = analyzeTuiSurface([paragraph('emoji', emoji.repeat(40))]);
     const [{ checks, issues }] = stage1.viewports;
@@ -317,6 +317,63 @@ test('keeps opening and closing brackets attached to emoji', () => {
   assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
     [82, 3], [3, 3], [3, 3], [4, 4], [6, 6],
   ]);
+});
+
+test('wraps between adjacent bracketed groups unless joined', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('adjacent-groups', '(🌊)(🔥)'.repeat(15)),
+    paragraph('joined-groups', '(🌊)\u2060(🔥)'),
+  ]);
+  assert.deepEqual(stage1.viewports.map(({ checks }) => checks.map(({ naturalCells, minimumCells, status }) => (
+    [naturalCells, minimumCells, status]
+  ))), [
+    [[120, 4, 'wraps'], [8, 8, 'fits']],
+    [[120, 4, 'wraps'], [8, 8, 'fits']],
+    [[120, 4, 'fits'], [8, 8, 'fits']],
+  ]);
+});
+
+test('keeps punctuation with adjacent emoji and CJK graphemes', () => {
+  const { stage1 } = analyzeTuiSurface([
+    paragraph('trailing-punctuation', '🌊!'),
+    paragraph('curly-quotes', '“🌊”'),
+    paragraph('cjk-brackets', '「漢字」'),
+    paragraph('cjk-sentence-boundary', '「漢字」を読む。「漢字」'),
+  ]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [
+    [3, 3], [4, 4], [8, 4], [24, 4],
+  ]);
+});
+
+test('trims leading prose space after a BOM', () => {
+  const { stage1 } = analyzeTuiSurface([paragraph('bom', '\ufeff hello')]);
+  const [compact] = stage1.viewports;
+  assert.deepEqual(compact.checks.map(({ naturalCells, minimumCells }) => [naturalCells, minimumCells]), [[5, 5]]);
+});
+
+test('CPU cost grows below a quadratic budget for adjacent bracketed groups', (t) => {
+  const small = [paragraph('small', '(🌊)(🔥)'.repeat(128))];
+  const large = [paragraph('large', '(🌊)(🔥)'.repeat(1024))];
+  analyzeTuiSurface(small);
+  analyzeTuiSurface(large);
+  const cpuMicros = (blocks) => {
+    const started = process.cpuUsage();
+    analyzeTuiSurface(blocks);
+    analyzeTuiSurface(blocks);
+    const { user, system } = process.cpuUsage(started);
+    return user + system;
+  };
+  const smallTimes = [];
+  const largeTimes = [];
+  for (let run = 0; run < 3; run += 1) {
+    smallTimes.push(cpuMicros(small));
+    largeTimes.push(cpuMicros(large));
+  }
+  const [smallCpu, largeCpu] = [smallTimes, largeTimes].map((times) => times.sort((a, b) => a - b)[1]);
+  t.diagnostic(`Median CPU for two audits: ${smallCpu} µs at 256 groups and ${largeCpu} µs at 2,048 groups`);
+  // Eight times the input gives 64 times the work on a quadratic path.
+  assert.ok(largeCpu <= 24 * smallCpu, `8x input used ${(largeCpu / smallCpu).toFixed(1)}x CPU`);
 });
 
 test('retains wrapping for ordinary prose and CJK and keeps URLs and literal code intact', () => {
