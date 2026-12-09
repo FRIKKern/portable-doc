@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
+import { asList, isMap, isTagName, linkTitle, safeImageUrl, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -314,6 +314,25 @@ function markLiteralLink(label) {
   for (let outer = label; outer && !outer.literalLink; outer = outer.previous) outer.literalLink = true;
 }
 
+// Keep the effect of a rejected label with markdown-it's cached advance.
+// A retry uses a fresh cache, so it also gets fresh rejection markers.
+const literalSkips = new WeakMap();
+const skipToken = parser.inline.skipToken.bind(parser.inline);
+parser.inline.skipToken = (state) => {
+  const { pos, cache } = state;
+  if (cache[pos] === pos + 1 && literalSkips.get(cache)?.has(pos)) markLiteralLink(labels.get(state));
+  skipToken(state);
+};
+
+function rejectLiteralLabel(state, label) {
+  if (label.previous) {
+    markLiteralLink(label.previous);
+    if (!literalSkips.has(state.cache)) literalSkips.set(state.cache, new Set());
+    literalSkips.get(state.cache).add(label.start);
+  }
+  return -1;
+}
+
 const parseLinkLabel = parser.helpers.parseLinkLabel;
 parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
@@ -348,25 +367,29 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
     // bracket had to be skipped inside that element.
     const scan = rawScans.get(state);
     const skippedClose = scan?.skippedLabelBrackets.get(start + 1);
-    // A directly surrounding '[' can be pairing with a different suffix.
-    // During its lookahead, keep the nested-link rule's original boundary.
-    if (disableNested !== undefined && end === skippedClose?.end && previous?.start !== start - 1) {
+    // A directly surrounding '[' may use a different suffix. Keep its
+    // original boundary if the nested label has a destination.
+    if (disableNested !== undefined && end === skippedClose?.end &&
+        (previous?.start !== start - 1 || skippedClose.emptyDestination)) {
       scan.literalLabelCloses.set(start + 1, skippedClose);
-      if (disableNested) markLiteralLink(previous);
-      return -1;
+      return disableNested ? rejectLiteralLabel(state, label) : -1;
+    }
+    const rawBoundary = rawBackticks.get(state)?.get(state.posMax)?.labelClose;
+    if (disableNested !== undefined && end >= 0 && rawBoundary?.at === start + 1) {
+      // Do not let punctuation inside a raw span pull the next label in with
+      // its closing tag. A rejected nested link can cause the same reread.
+      const nextImage = image && state.src.startsWith('![', rawBoundary.end);
+      if (label.literalLink || nextImage) return rejectLiteralLabel(state, label);
     }
     if (disableNested && end >= 0) {
       // The next scan can skip the nested label using markdown-it's cache.
       // Remember which enclosing links were rejected to keep their syntax.
-      const literalEnds = scan?.literalLinkEnds.get(start);
-      if (literalEnds?.has(end)) {
-        markLiteralLink(previous);
-        return -1;
-      }
+      const literalEnds = scan?.literalLinkEnds.get(label.start);
+      if (literalEnds?.has(end)) return rejectLiteralLabel(state, label);
       if (label.literalLink && safeUrl(inlineDestination(state, end)) === null) {
         if (literalEnds) literalEnds.add(end);
-        else scan.literalLinkEnds.set(start, new Set([end]));
-        return -1;
+        else scan.literalLinkEnds.set(label.start, new Set([end]));
+        return rejectLiteralLabel(state, label);
       }
     }
     if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
@@ -690,22 +713,30 @@ function labelBoundary(state, scan, label, start, close, limit, name, allowLiter
   }
   const bracket = bracketBeforeClose(state, scan, close.at, limit);
   if (bracket < close.at) {
+    const rawOnly = allowLiteral && start === label.start + (label.rule === markdownImage ? 2 : 1) &&
+      state.src.startsWith('](', close.end) && canKeepRawLabelLiteral(state, scan, close, limit, name);
+    const complete = rawOnly ? suffixEnd(state, scan, label, close.end) : -1;
+    const destination = state.src[complete - 1] === ')' ? inlineDestination(state, close.end) : undefined;
     const suffix = suffixEnd(state, scan, label, bracket);
     if (suffix >= 0) {
       if (suffix >= close.end) return bracket;
       const cover = coveringToken(state, scan, suffix, close.at, close.end);
-      if (cover && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
+      // Prefer the complete raw label when the earlier boundary would make
+      // an unusable inline link and move its closing tag into the next label.
+      const nextLabel = state.src[suffix] === '[' || state.src.startsWith('![', suffix);
+      const preserveRaw = nextLabel && destination && safeImageUrl(destination) === null;
+      if (cover && !preserveRaw && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
       if (close.firstCodeEnd !== undefined && close.firstCodeEnd <= bracket) {
         label.rawClose = { start, bracket };
         return bracket;
       }
       label.recover ??= { start, bracket };
     }
-    if (allowLiteral && state.src[close.end] === ']' && inlineDestination(state, close.end) &&
-        canKeepRawLabelLiteral(state, scan, close, limit, name)) {
-      const suffix = suffixEnd(state, scan, label, close.end);
-      if (state.src[suffix - 1] === ')') scan.skippedLabelBrackets.set(start, close);
-    }
+    // With an empty destination, preserve the syntax when a hidden opening
+    // bracket would otherwise borrow the actual closing bracket.
+    const nextOpen = destination === '' && suffix < 0 ? state.src.indexOf('[', bracket + 1) : -1;
+    const emptyDestination = nextOpen >= 0 && nextOpen < close.at;
+    if (destination || emptyDestination) scan.skippedLabelBrackets.set(start, { ...close, suffixEnd: complete, emptyDestination });
   }
   return close.end;
 }
@@ -1084,6 +1115,16 @@ function rawLabelClose(state, scan, label, start, name, limit) {
       cover.end === suffixEnd(state, scan, label, close.end)) return close;
 }
 
+// A rejected raw-only label keeps its validated destination as literal text.
+parser.inline.ruler.before('text', 'literal_raw_suffix', (state, silent) => {
+  if (state.src[state.pos] !== ']' || silent) return false;
+  const suffix = rawScans.get(state)?.literalSuffix;
+  if (suffix?.end !== state.pos || suffix.suffixEnd > state.posMax) return false;
+  state.pending += state.src.slice(state.pos, suffix.suffixEnd);
+  state.pos = suffix.suffixEnd;
+  return true;
+});
+
 // Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
 // their HTML boundaries so the delimiter pass can respect enclosing links and marks.
 parser.inline.ruler.at('html_inline', (state, silent) => {
@@ -1120,6 +1161,9 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
     // A rejected raw-only label is literal text around the raw element. Leave
     // its closing tag visible to the parser instead of letting a body token own it.
     scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
+    // A raw opener in a destination or title is still part of the syntax.
+    const { positions, closes } = indexRawCloses(src, scan, rawTagStarts);
+    if (closes[positions[literalClose.end]].at < literalClose.suffixEnd) scan.literalSuffix = literalClose;
     state.pos = literalClose.at;
     return true;
   }
@@ -1131,7 +1175,13 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
     if (close.end <= limit) state.pos = labelBoundary(state, scan, label, pos, close, limit, name, !insideParent);
   } else {
     if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
-    rawBackticks.get(state).set(posMax, { start: state.pos, end: Math.min(close.at, limit) });
+    let labelClose = close.end <= limit ? close : undefined;
+    if (!labelClose) {
+      const { positions, closes } = indexRawCloses(src, scan, looseCloses[name]);
+      const first = closes[positions[state.pos]];
+      if (first.end <= limit) labelClose = first;
+    }
+    rawBackticks.get(state).set(posMax, { start: state.pos, end: Math.min(close.at, limit), labelClose });
   }
   return true;
 });
