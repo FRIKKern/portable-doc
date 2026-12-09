@@ -11,9 +11,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { DEBOUNCE_MS } from './commands/watch.js';
 import { main } from './index.js';
+import { serveSearch } from './search-serve.js';
 
 const bin = fileURLToPath(new URL('./bin/portable-doc.mjs', import.meta.url));
+// The CLI refresh test must exercise the fallback even on a machine with prompt file events.
+const silentWatch = 'data:text/javascript,' + encodeURIComponent("import fs from 'node:fs'; fs.watch = () => ({ close() {} });");
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'search-serve-')));
 const doc = (blocks) => `${JSON.stringify({ blocks })}\n`;
 fs.writeFileSync(path.join(dir, 'start.json'), doc([{ type: 'heading', level: 2, text: 'Install' }, { type: 'paragraph', text: 'Run npm install portable-doc to add the CLI.' }]));
@@ -25,7 +29,7 @@ let port;
 let exited;
 
 before(async () => {
-  child = spawn(process.execPath, [bin, 'search', '--serve', dir, '--port', '0'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, ['--import', silentWatch, bin, 'search', '--serve', dir, '--port', '0'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
   exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
   port = await new Promise((resolve, reject) => {
     let out = '';
@@ -77,15 +81,71 @@ test('/health reports the doc count, notes included', async () => {
   assert.ok(!Number.isNaN(Date.parse(body.built)), body.built);
 });
 
-test('a saved doc rebuilds the index', async () => {
+test('search and health catch edited, added, and renamed files without watch events', async () => {
   assert.deepEqual(JSON.parse((await get('/search?q=zeppelin')).body), []);
-  fs.writeFileSync(path.join(dir, 'faq.json'), doc([{ type: 'heading', level: 2, text: 'Zeppelin' }, { type: 'paragraph', text: 'A zeppelin floats.' }]));
+  const faq = path.join(dir, 'faq.json');
+  const moved = path.join(dir, 'guides', 'tides.markdown');
+  const note = path.join(dir, 'guides', 'airships.md');
+  fs.writeFileSync(faq, doc([{ type: 'heading', level: 2, text: 'Zeppelin' }, { type: 'paragraph', text: 'A zeppelin floats.' }]));
+  fs.mkdirSync(path.dirname(note));
+  fs.renameSync(path.join(dir, 'notes.md'), moved);
+  fs.writeFileSync(note, '# Airships\n\nA zeppelin is an airship.\n');
   let rows = [];
-  for (let tries = 0; tries < 100 && !rows.length; tries++) {
+  for (let tries = 0; tries < 100 && rows.length < 2; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
     rows = JSON.parse((await get('/search?q=zeppelin')).body);
   }
-  assert.equal(rows[0]?.file, path.join(dir, 'faq.json'));
+  assert.deepEqual(rows.map(({ file }) => file).sort(), [faq, note]);
+  assert.deepEqual(JSON.parse((await get('/search?q=tide')).body).map(({ file }) => file), [moved]);
+  assert.equal(JSON.parse((await get('/health')).body).docs, 4);
+});
+
+test('watch events share one debounced rebuild before the first poll', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'search-serve-watch-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'watch.json');
+  fs.writeFileSync(file, 'one');
+  const builds = [];
+  let event;
+  const ready = Promise.withResolvers();
+  const stop = Promise.withResolvers();
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const done = serveSearch(folder, {
+    port: 0,
+    files: () => [file],
+    build: (docs) => {
+      builds.push(fs.readFileSync(docs[0], 'utf8'));
+      return { docs: docs.length, rank: () => [] };
+    },
+    watch: (_folder, _options, callback) => {
+      event = callback;
+      return { close() {} };
+    },
+    io: { stdout: ready.resolve, stderr() {} },
+    stopped: stop.promise,
+  });
+  try {
+    await Promise.race([ready.promise, done]);
+    fs.writeFileSync(file, 'two');
+    event('change', 'watch.json');
+    t.mock.timers.tick(DEBOUNCE_MS - 1);
+    fs.writeFileSync(file, 'three');
+    event('change', 'watch.json');
+    t.mock.timers.tick(DEBOUNCE_MS - 1);
+    assert.deepEqual(builds, ['one']);
+    t.mock.timers.tick(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(builds, ['one', 'three']);
+
+    // A late event for the same save does not rebuild an index that is already current.
+    event('change', 'watch.json');
+    t.mock.timers.tick(DEBOUNCE_MS);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(builds, ['one', 'three']);
+  } finally {
+    stop.resolve();
+    assert.equal(await done, 0);
+  }
 });
 
 test('a Host header other than 127.0.0.1 or localhost is refused with 403; localhost is answered', async () => {

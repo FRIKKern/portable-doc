@@ -128,13 +128,9 @@ async function serve(args, opts, io) {
       return false;
     }
   };
-  const build = async () => {
-    let docs = [];
-    try {
-      docs = docsOf([folder], saved).filter(inside);
-    } catch (error) {
-      if (!(error instanceof UsageError)) throw error; // no doc there yet: answer nothing until one is saved
-    }
+  const files = () => docsAndNotes(folder, undefined, undefined, { allowEmpty: true, sort: false })
+    .filter((file) => inside(file) && (saved === null || !sameFile(file, saved)));
+  const build = async (docs) => {
     const prebuilt = saved === null ? null : readIndex(saved);
     if (prebuilt !== null && isCurrent(prebuilt, docs)) return { docs: docs.length, rank: (q, n) => searchFile(prebuilt, q, { limit: n }).map(({ url, ...row }) => row) };
     const { index, added } = await indexDocs(docs, io);
@@ -145,7 +141,7 @@ async function serve(args, opts, io) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    return await serveSearch(folder, { port, build, io, stopped });
+    return await serveSearch(folder, { port, files, saved, build, io, stopped });
   } catch (error) {
     if (error.listen) return io.stderr(`portable-doc search: cannot listen on 127.0.0.1:${port}: ${error.message}\n`), 2;
     if (error.watch) return io.stderr(`portable-doc search: cannot watch ${shown(folder)} for changes: ${readWords(error.cause)}\n`), 2;
@@ -205,8 +201,9 @@ is not a doc or an index that cannot be rewritten.
 \`--serve\` keeps one folder's search open on \`127.0.0.1\` for an editor plugin, a
 script or a local docs site: it builds the index once, prints its address (\`--port\`
 picks the port; the default 0 takes a free one) and answers \`GET /search?q=<words>&n=<limit>\`
-with the list \`--json\` prints, and \`GET /health\` with \`{ docs, built }\`. Each saved
-doc rebuilds the index, as \`watch\` sees saves. It answers only a Host header of
-\`127.0.0.1\` or \`localhost\` (403 otherwise, so a page that points its own name at this
-machine gets nothing), sends no CORS headers, refuses a \`q\` over 500 characters or an
-\`n\` over 100, gives each request 2 seconds and reads no doc outside the folder. Ctrl-C stops it.`;
+with the list \`--json\` prints, and \`GET /health\` with \`{ docs, built }\`. Saves rebuild
+the index, and a check every two seconds catches changes missed by the file watcher.
+It answers only a Host header of \`127.0.0.1\` or \`localhost\` (403 otherwise, so a page
+that points its own name at this machine gets nothing), sends no CORS headers, refuses
+a \`q\` over 500 characters or an \`n\` over 100, gives each request 2 seconds and reads
+no doc outside the folder. Ctrl-C stops it.`;
