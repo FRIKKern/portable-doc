@@ -159,6 +159,105 @@ test('brackets inside a closed raw body leave the enclosing link or image destin
   }
 });
 
+test('a hidden closing bracket cannot turn an otherwise empty raw label into a link or image', () => {
+  for (const tag of ['script', 'style']) {
+    const raw = `${openTag(tag)}]${closeTag(tag)}`;
+    assert.deepEqual(content(`a [${raw}](u) z`), [t('a [](u) z')]);
+    assert.deepEqual(content(`a ![${raw}](u) z`), [t('a ![](u) z')]);
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')]);
+    assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }]);
+  }
+});
+
+test('an apparent nested label inside raw HTML leaves the surrounding words intact', () => {
+  for (const [tag, body] of [
+    ['script', '/*]['], ['script', '//]['], ['script', "']["], ['script', ']/*['],
+    ['style', '/*]['], ['script', 'x]['],
+  ]) {
+    const raw = `${openTag(tag)}${body}${closeTag(tag)}`;
+    assert.deepEqual(content(`a [${raw}](u) z tail`), [t('a [](u) z tail')], body);
+    assert.deepEqual(content(`a ![${raw}](u) z tail`), [t('a ![](u) z tail')], body);
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')], body);
+    assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }], body);
+  }
+  const balanced = `${openTag('script')}[]${closeTag('script')}`;
+  assert.deepEqual(content(`a [${balanced}](u) z`), [t('a  z')]);
+});
+
+test('literal raw labels preserve neighboring scopes and link syntax', () => {
+  const raw = openTag('script') + ']' + closeTag('script');
+  assert.deepEqual(content(`[[${raw}](o)](u)`), [t('[[](o)](u)')]);
+  assert.deepEqual(content(`[>[${raw}](o)]()`), [t('[>[](o)]()')]);
+  assert.deepEqual(content(`[${raw}][r][]\n\n[r]: /r`), [linked('/r', '/r'), t('[]')]);
+  assert.deepEqual(content(`p${openTag('script')}*${closeTag('script')}*[${raw}](u)`), [t('p*[](u)')]);
+  const loose = openTag('style') + ']' + closeTag('style', '\u00a0');
+  assert.deepEqual(content(`a [${loose}](u) z`), [t('a [](u) z')]);
+  assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a  z')]);
+});
+
+test('literal raw labels preserve syntax through nested empty and unsafe links', () => {
+  const raw = '<style>]</style>';
+  assert.deepEqual(content(`[[>[${raw}](x)]()`), [t('[[>[](x)]()')]);
+  const cases = [[`[[>[${raw}](x)]()]()`, '[[>[](x)]()]()']];
+  for (const prefix of ['[[', '[a [']) {
+    for (const destination of ['', 'javascript:x']) {
+      const suffix = `](${destination})](${destination}) z`;
+      cases.push([`q ${prefix}![${raw}](u)/${suffix}`, `q ${prefix}![](u)/${suffix}`]);
+    }
+  }
+  for (const [source, expected] of cases) {
+    assert.deepEqual(content(source), [t(expected)], source);
+    assert.deepEqual(read(`![${source}](/image)`), [{ type: 'image', src: '/image', alt: expected }], source);
+  }
+});
+
+test('rejected nested links keep the text after an earlier raw opening bracket', () => {
+  for (const tag of ['script', 'style']) {
+    const opening = openTag(tag) + '[' + closeTag(tag);
+    const nested = openTag(tag) + '](u)' + closeTag(tag);
+    for (const destination of ['', 'javascript:x']) {
+      const ending = `](${destination})`;
+      const source = `Intro [a${opening} [${nested}](o)${ending} and this whole sentence **vanishes**.`;
+      assert.deepEqual(content(source), [
+        t(`Intro [a [](o)${ending} and this whole sentence `), { type: 'strong', children: [t('vanishes')] }, t('.'),
+      ], source);
+      const label = `[${opening}[${openTag(tag)}]()${closeTag(tag)}](o)${ending}`;
+      assert.deepEqual(content(label), [t(`[[](o)${ending}`)], label);
+      assert.deepEqual(read(`![${label}](/i)`), [{ type: 'image', src: '/i', alt: `[[](o)${ending}` }], label);
+    }
+    assert.deepEqual(content(`[a${opening} [${nested}](o)](/ok) tail.`), [linked('/ok', 'a [](o)'), t(' tail.')]);
+    assert.deepEqual(content(`[${openTag(tag)}x${closeTag(tag)}[${nested}](o)]()`), [t('[[](o)]()')]);
+  }
+});
+
+test('raw label recovery preserves empty and unsafe Markdown syntax', () => {
+  for (const tag of ['script', 'style']) {
+    const raw = openTag(tag) + '][' + closeTag(tag);
+    for (const destination of ['', 'javascript:x']) {
+      const ending = `(${destination})`;
+      assert.deepEqual(content(`a [${raw}]${ending} tail`), [t(`a []${ending} tail`)]);
+      assert.deepEqual(content(`a ![${raw}]${ending} tail`), [t(`a ![]${ending} tail`)]);
+    }
+    for (const innerDestination of ['', 'u']) {
+      assert.deepEqual(content(`[![${openTag(tag)}](${innerDestination})[ ${closeTag(tag)}](javascript:x)${closeTag(tag)} tail`), [
+        t('[![](javascript:x) tail'),
+      ]);
+    }
+    assert.deepEqual(content(`[[${openTag(tag)}]${closeTag(tag)}]()](/)`), [t('[](/)')]);
+    assert.deepEqual(content(`![[${openTag(tag)}]()[[${closeTag(tag)}](u)]()`), [t('![[]()')]);
+  }
+});
+
+test('an apparent image inside raw text cannot take the raw closing tag', () => {
+  const source = 'a [<style>![</style>[[[<script>][</script>]()</script>][r]]]() tail.';
+  assert.deepEqual(content(source), [t('a [[[[][r]]]() tail.')]);
+});
+
+test('raw tags in a rejected label destination stay literal and preserve the suffix', () => {
+  assert.deepEqual(content('a [<script>]</script>](<style>) tail.'), [t('a [](<style>) tail.')]);
+  assert.deepEqual(content('a ![<style>]</style>](/u "<script>") tail.'), [t('a ![](/u "<script>") tail.')]);
+});
+
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
   for (const whitespace of ['', '\u00a0']) {
     for (const run of ['`', '``']) {
@@ -701,6 +800,17 @@ test('a raw closing tag with NBSP leaves trailing Markdown intact when there is 
   }
 });
 
+test('a raw closing tag with NBSP can end a raw comment or quote', () => {
+  for (const [tag, body, tail] of [['style', '/*', '{'], ['style', "'", '"'], ['script', '//', '{']]) {
+    const raw = `${openTag(tag)}${body}${closeTag(tag, '\u00a0')}`;
+    assert.deepEqual(content(raw + tail), [t(tail)]);
+    assert.deepEqual(content(`a ${raw}${tail}`), [t(`a ${tail}`)]);
+    assert.deepEqual(content(`[a ${raw}${tail}](/outer)`), [linked('/outer', `a ${tail}`)]);
+    assert.deepEqual(read(`![a ${raw}${tail}](/outer)`), [{ type: 'image', src: '/outer', alt: `a ${tail}` }]);
+    assert.deepEqual(content(`${raw}${tail}${closeTag(tag)}keep`), [t('keep')]);
+  }
+});
+
 test('unclosed raw label lookahead scales across repeated opening brackets', () => {
   for (const repetitions of [800, 1600, 3200, 6400]) {
     const source = 'prefix ' + '[a<script>'.repeat(repetitions);
@@ -773,6 +883,19 @@ test('repeated closed raw labels reuse the backtick index', () => {
   const [line] = underBudget(350, () => parser.parseInline(source, {}));
   assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/outer').length, repetitions);
   assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
+});
+
+test('repeated apparent labels inside raw HTML scale with the source length', () => {
+  for (const body of ['/*][', 'x][']) {
+    const raw = `${openTag('script')}${body}${closeTag('script')}`;
+    const label = `[${raw}](u) z `;
+    for (const repetitions of [8000, 16000, 32000, 64000]) {
+      // Allow startup and collection at small sizes, then grow the CPU budget linearly.
+      const budget = Math.max(230, repetitions / 72);
+      const source = 'a ' + label.repeat(repetitions) + 'tail';
+      underBudget(budget, () => parser.parseInline(source, {}));
+    }
+  }
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {

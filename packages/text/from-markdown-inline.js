@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
+import { asList, isMap, isTagName, linkTitle, safeImageUrl, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -250,6 +250,7 @@ const markdownLink = inlineRules.find((rule) => rule.name === 'link').fn;
 const markdownImage = inlineRules.find((rule) => rule.name === 'image').fn;
 const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\r ]*>/gi };
 const looseCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+const rawTagStarts = /<(?:(?:script|style)(?=[\t\n\f\r />])|\/(?:script|style)(?=\s|>))/gi;
 const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
 // Recover at markdown-it's Unicode-whitespace closing token if the raw tag has no
 // visible ASCII close in its scope.
@@ -260,6 +261,7 @@ const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
 const inlineRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
 const rawScans = new WeakMap();
 const rawBackticks = new WeakMap();
+const rawLabelOwners = new WeakMap();
 const labels = new WeakMap();
 const lastBracket = new WeakMap();
 const probes = new WeakMap();
@@ -307,6 +309,30 @@ function matchBackticks(state, silent) {
   return matched;
 }
 
+function markLiteralLink(label) {
+  // An already marked label has also marked every label above it.
+  for (let outer = label; outer && !outer.literalLink; outer = outer.previous) outer.literalLink = true;
+}
+
+// Keep the effect of a rejected label with markdown-it's cached advance.
+// A retry uses a fresh cache, so it also gets fresh rejection markers.
+const literalSkips = new WeakMap();
+const skipToken = parser.inline.skipToken.bind(parser.inline);
+parser.inline.skipToken = (state) => {
+  const { pos, cache } = state;
+  if (cache[pos] === pos + 1 && literalSkips.get(cache)?.has(pos)) markLiteralLink(labels.get(state));
+  skipToken(state);
+};
+
+function rejectLiteralLabel(state, label) {
+  if (label.previous) {
+    markLiteralLink(label.previous);
+    if (!literalSkips.has(state.cache)) literalSkips.set(state.cache, new Set());
+    literalSkips.get(state.cache).add(label.start);
+  }
+  return -1;
+}
+
 const parseLinkLabel = parser.helpers.parseLinkLabel;
 parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
@@ -314,8 +340,8 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
   if (!lastBracket.has(state)) lastBracket.set(state, state.src.lastIndexOf(']'));
   if (lastBracket.get(state) <= start) return -1;
   const previous = labels.get(state);
-  const label = disableNested === false ? { start: start - 1, rule: markdownImage } : { start, rule: markdownLink };
-  label.retry = previous?.retry;
+  const image = disableNested === false;
+  const label = { start: image ? start - 1 : start, rule: image ? markdownImage : markdownLink, previous, retry: previous?.retry };
   labels.set(state, disableNested === undefined ? undefined : label);
   try {
     let end = parseLinkLabel(state, start, disableNested);
@@ -335,6 +361,35 @@ parser.helpers.parseLinkLabel = (state, start, disableNested) => {
           state.cache = cache;
           state.skipHtmlSpecial = skipHtmlSpecial;
         }
+      }
+    }
+    // A label made only of a raw element stays literal if its apparent closing
+    // bracket had to be skipped inside that element.
+    const scan = rawScans.get(state);
+    const skippedClose = scan?.skippedLabelBrackets.get(start + 1);
+    // A directly surrounding '[' may use a different suffix. Keep its
+    // original boundary if the nested label has a destination.
+    if (disableNested !== undefined && end === skippedClose?.end &&
+        (previous?.start !== start - 1 || skippedClose.emptyDestination)) {
+      scan.literalLabelCloses.set(start + 1, skippedClose);
+      return disableNested ? rejectLiteralLabel(state, label) : -1;
+    }
+    const rawBoundary = rawBackticks.get(state)?.get(state.posMax)?.labelClose;
+    if (disableNested !== undefined && end >= 0 && rawBoundary?.at === start + 1) {
+      // Do not let punctuation inside a raw span pull the next label in with
+      // its closing tag. A rejected nested link can cause the same reread.
+      const nextImage = image && state.src.startsWith('![', rawBoundary.end);
+      if (label.literalLink || nextImage) return rejectLiteralLabel(state, label);
+    }
+    if (disableNested && end >= 0) {
+      // The next scan can skip the nested label using markdown-it's cache.
+      // Remember which enclosing links were rejected to keep their syntax.
+      const literalEnds = scan?.literalLinkEnds.get(label.start);
+      if (literalEnds?.has(end)) return rejectLiteralLabel(state, label);
+      if (label.literalLink && safeUrl(inlineDestination(state, end)) === null) {
+        if (literalEnds) literalEnds.add(end);
+        else scan.literalLinkEnds.set(label.start, new Set([end]));
+        return rejectLiteralLabel(state, label);
       }
     }
     if (end === label.rawClose?.bracket && activeLabel?.state === state && activeLabel.start === label.start) {
@@ -466,6 +521,15 @@ function suffixEnd(state, scan, label, bracket) {
   tail.pos = label.start;
   tail.labelEnd = bracket;
   return label.rule(tail, true) ? tail.pos : -1;
+}
+
+function inlineDestination(state, bracket) {
+  const { src, posMax, md } = state;
+  if (src[bracket + 1] !== '(') return '';
+  let pos = bracket + 2;
+  while (pos < posMax && /[\t\n ]/.test(src[pos])) pos++;
+  const destination = md.helpers.parseLinkDestination(src, pos, posMax);
+  return destination.ok ? md.normalizeLink(destination.str) : '';
 }
 
 const commentEnd = /-->/g;
@@ -635,7 +699,7 @@ function coveringToken(state, scan, from, at, end) {
   return token;
 }
 
-function labelBoundary(state, scan, label, start, close, limit, name) {
+function labelBoundary(state, scan, label, start, close, limit, name, allowLiteral) {
   if (start === label.retry?.start) return label.retry.bracket;
   if (close.codeEnd !== undefined) {
     // Respect a complete label after the paired ticks if treating the second
@@ -649,17 +713,30 @@ function labelBoundary(state, scan, label, start, close, limit, name) {
   }
   const bracket = bracketBeforeClose(state, scan, close.at, limit);
   if (bracket < close.at) {
+    const rawOnly = allowLiteral && start === label.start + (label.rule === markdownImage ? 2 : 1) &&
+      state.src.startsWith('](', close.end) && canKeepRawLabelLiteral(state, scan, close, limit, name);
+    const complete = rawOnly ? suffixEnd(state, scan, label, close.end) : -1;
+    const destination = state.src[complete - 1] === ')' ? inlineDestination(state, close.end) : undefined;
     const suffix = suffixEnd(state, scan, label, bracket);
     if (suffix >= 0) {
       if (suffix >= close.end) return bracket;
       const cover = coveringToken(state, scan, suffix, close.at, close.end);
-      if (cover && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
+      // Prefer the complete raw label when the earlier boundary would make
+      // an unusable inline link and move its closing tag into the next label.
+      const nextLabel = state.src[suffix] === '[' || state.src.startsWith('![', suffix);
+      const preserveRaw = nextLabel && destination && safeImageUrl(destination) === null;
+      if (cover && !preserveRaw && !rawCloseInsideToken(state, scan, cover, close, state.pos, name)) return bracket;
       if (close.firstCodeEnd !== undefined && close.firstCodeEnd <= bracket) {
         label.rawClose = { start, bracket };
         return bracket;
       }
       label.recover ??= { start, bracket };
     }
+    // With an empty destination, preserve the syntax when a hidden opening
+    // bracket would otherwise borrow the actual closing bracket.
+    const nextOpen = destination === '' && suffix < 0 ? state.src.indexOf('[', bracket + 1) : -1;
+    const emptyDestination = nextOpen >= 0 && nextOpen < close.at;
+    if (destination || emptyDestination) scan.skippedLabelBrackets.set(start, { ...close, suffixEnd: complete, emptyDestination });
   }
   return close.end;
 }
@@ -988,6 +1065,20 @@ function endsVisibleCode(state, scan, from, close, limit) {
   return token?.end === step.openingRunEnd && src[token.start] === '`';
 }
 
+function preferredAsciiClose(state, scan, name, loose, limit) {
+  const asciiLimit = nextVisibleRawOpen(state, scan, loose.end, limit, name);
+  const ascii = visibleRawClose(state, scan, name, rawCloses[name], loose.end, asciiLimit, false);
+  return ascii.end <= asciiLimit ? ascii : loose;
+}
+
+function canKeepRawLabelLiteral(state, scan, close, limit, name) {
+  const { positions, closes } = indexRawCloses(state.src, scan, rawTagStarts);
+  // Other raw tags in the label can belong to an enclosing raw region.
+  if (closes[positions[state.pos]].at < close.at) return false;
+  return ASCII_RAW_CLOSE.test(state.src.slice(close.at, close.end)) ||
+    preferredAsciiClose(state, scan, name, close, limit) === close;
+}
+
 function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
   const pattern = looseCloses[name];
   let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true, allowBorrowing);
@@ -1005,11 +1096,34 @@ function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
   }
   if (inLabelLookahead || loose.end > limit || ASCII_RAW_CLOSE.test(state.src.slice(loose.at, loose.end))) return loose;
   // Prefer a later ASCII close once the enclosing Markdown label has a known end.
-  const nextOpen = nextVisibleRawOpen(state, scan, loose.end, limit, name);
-  const asciiLimit = Math.min(limit, nextOpen);
-  const ascii = visibleRawClose(state, scan, name, rawCloses[name], loose.end, asciiLimit, false);
-  return ascii.end <= asciiLimit ? ascii : loose;
+  return preferredAsciiClose(state, scan, name, loose, limit);
 }
+
+function rawLabelClose(state, scan, label, start, name, limit) {
+  if (start !== label.start + (label.rule === markdownImage ? 2 : 1)) return;
+  const { src, pos } = state;
+  const { positions, closes } = indexRawCloses(src, scan, looseCloses[name]);
+  const close = closes[positions[pos]];
+  if (close.end >= limit || !src.startsWith('](', close.end)) return;
+  if (!canKeepRawLabelLiteral(state, scan, close, limit, name)) return;
+  const bracket = bracketBeforeClose(state, scan, close.at, limit);
+  if (bracket === close.at) return;
+  const cover = coveringToken(state, scan, bracket + 1, close.at, close.end);
+  // An unmatched ']' inside this raw-only label can leave an apparent nested
+  // link whose label borrows the real closing bracket. Keep the raw close.
+  if (cover?.end > close.end && (src[cover.start] === '[' || src.startsWith('![', cover.start)) &&
+      cover.end === suffixEnd(state, scan, label, close.end)) return close;
+}
+
+// A rejected raw-only label keeps its validated destination as literal text.
+parser.inline.ruler.before('text', 'literal_raw_suffix', (state, silent) => {
+  if (state.src[state.pos] !== ']' || silent) return false;
+  const suffix = rawScans.get(state)?.literalSuffix;
+  if (suffix?.end !== state.pos || suffix.suffixEnd > state.posMax) return false;
+  state.pending += state.src.slice(state.pos, suffix.suffixEnd);
+  state.pos = suffix.suffixEnd;
+  return true;
+});
 
 // Link-label lookahead consumes closed raw bodies as a unit. Normal tokenization keeps
 // their HTML boundaries so the delimiter pass can respect enclosing links and marks.
@@ -1022,7 +1136,13 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
     return true;
   }
   const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
-  if (!raw || raw[1] || src[state.pos - 2] === '/') return true;
+  if (!raw || raw[1] || src[state.pos - 2] === '/') {
+    if (!silent) {
+      const owner = rawScans.get(state)?.literalLabelOwners.get(pos);
+      if (owner !== undefined) rawLabelOwners.set(state.tokens.at(-1), owner);
+    }
+    return true;
+  }
 
   const label = silent ? labels.get(state) : undefined;
   if (silent && !label) return true;
@@ -1031,16 +1151,37 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
   if (!silent && insideParent) return true;
   const limit = insideParent ? parent.end : posMax;
   if (state.pos > limit) return true;
-  if (!rawScans.has(state)) rawScans.set(state, { closes: new Map(), labelEnds: new Map(), probes: new Map() });
+  if (!rawScans.has(state)) rawScans.set(state, {
+    closes: new Map(), labelEnds: new Map(), skippedLabelBrackets: new Map(), literalLabelCloses: new Map(),
+    literalLabelOwners: new Map(), literalLinkEnds: new Map(), probes: new Map(),
+  });
   const scan = rawScans.get(state);
+  const literalClose = scan.literalLabelCloses.get(pos);
+  if (!silent && literalClose?.end < limit) {
+    // A rejected raw-only label is literal text around the raw element. Leave
+    // its closing tag visible to the parser instead of letting a body token own it.
+    scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
+    // A raw opener in a destination or title is still part of the syntax.
+    const { positions, closes } = indexRawCloses(src, scan, rawTagStarts);
+    if (closes[positions[literalClose.end]].at < literalClose.suffixEnd) scan.literalSuffix = literalClose;
+    state.pos = literalClose.at;
+    return true;
+  }
   const name = raw[2].toLowerCase();
   const allowBorrowing = activeLabel?.contentState !== state || activeLabel.end !== posMax || activeLabel.rawOpen !== pos;
-  const close = rawClose(state, scan, name, limit, silent, allowBorrowing);
+  const close = (label && !insideParent ? rawLabelClose(state, scan, label, pos, name, limit) : undefined) ??
+    rawClose(state, scan, name, limit, silent, allowBorrowing);
   if (label) {
-    if (close.end <= limit) state.pos = labelBoundary(state, scan, label, pos, close, limit, name);
+    if (close.end <= limit) state.pos = labelBoundary(state, scan, label, pos, close, limit, name, !insideParent);
   } else {
     if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
-    rawBackticks.get(state).set(posMax, { start: state.pos, end: Math.min(close.at, limit) });
+    let labelClose = close.end <= limit ? close : undefined;
+    if (!labelClose) {
+      const { positions, closes } = indexRawCloses(src, scan, looseCloses[name]);
+      const first = closes[positions[state.pos]];
+      if (first.end <= limit) labelClose = first;
+    }
+    rawBackticks.get(state).set(posMax, { start: state.pos, end: Math.min(close.at, limit), labelClose });
   }
   return true;
 });
@@ -1129,7 +1270,8 @@ parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
     if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
     const { mark, link } = scopes[i];
     const limit = link?.end ?? tokens.length;
-    const owned = (at) => scopes[at].mark?.start > i || scopes[at].link?.start > i;
+    // A literal raw label still owns its own closing tag, as a link would.
+    const owned = (at) => scopes[at].mark?.start > i || scopes[at].link?.start > i || rawLabelOwners.get(tokens[at]) > i;
     const asciiLimit = Math.min(limit, nextOpen[i]);
     let ascii = nextAsciiClose[i];
     while (ascii < asciiLimit && owned(ascii)) ascii = nextAsciiClose[ascii];
@@ -1203,6 +1345,7 @@ export function visibleText(html) {
     out += chunk;
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
+  const noPlainClose = new Set();
   let i = 0;
   while (i < s.length) {
     const lt = s.indexOf('<', i);
@@ -1230,10 +1373,21 @@ export function visibleText(html) {
     const start = s.slice(lt, lt + 14);
     const hidden = RAW_TAG.exec(start);
     if (hidden && !hidden[1]) {
-      const close = new RegExp(`</${hidden[2]}(?=[\\t\\n\\f\\r />])`, 'gi');
-      close.lastIndex = gt + 1;
-      const match = close.exec(s);
-      const end = match ? tagEnd(s, match.index, lastQuote) : -1;
+      const name = hidden[2].toLowerCase();
+      let end = -1;
+      if (!noPlainClose.has(name)) {
+        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+        close.lastIndex = gt + 1;
+        const match = close.exec(s);
+        if (match) end = tagEnd(s, match.index, lastQuote);
+        if (end === -1) noPlainClose.add(name);
+      }
+      if (end === -1) {
+        // With no plain close left, recover at a Unicode-whitespace close.
+        const close = looseCloses[name];
+        close.lastIndex = gt + 1;
+        if (close.exec(s)) end = close.lastIndex - 1;
+      }
       if (end === -1) break;
       i = end + 1;
       continue;
