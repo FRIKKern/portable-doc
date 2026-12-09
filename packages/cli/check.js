@@ -24,11 +24,11 @@ export const isFolder = (file) => {
 };
 
 /**
- * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinks to anything but a file inside `folder` are skipped, as is a file `skip(path)` holds.
+ * Every file under `folder` whose name ends in one of `endings`, sorted unless `sort` is false.
+ * Dot folders, node_modules, symlinks to anything but a file inside `folder`, and files `skip(path)` holds are skipped.
  * None found is a usage error naming `what` unless `allowEmpty` is set. A folder that cannot be read is always an error.
  */
-export function filesUnder(folder, endings, what, skip = () => false, names = [], { allowEmpty = false } = {}) {
+export function filesUnder(folder, endings, what, skip = () => false, names = [], { allowEmpty = false, sort = true } = {}) {
   const found = [];
   const walk = (dir) => {
     let entries;
@@ -51,7 +51,7 @@ export function filesUnder(folder, endings, what, skip = () => false, names = []
   if (!found.length && !allowEmpty) throw new UsageError(`no ${what} file in ${shown(folder)}`);
   const left = picked(folder, found);
   if (!left.length && !allowEmpty) throw new UsageError(`no ${what} file in ${shown(folder)} is left by --include and --exclude`);
-  return left.sort();
+  return sort ? left.sort() : left;
 }
 
 /**

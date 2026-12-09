@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc search --serve`: one folder's search over HTTP on 127.0.0.1, so an editor plugin, a
 // script or a local docs site can ask it live. Ranked and snipped as search ranks them; rebuilt as a
-// doc is saved, with watch's file watching. Answers this host only, with no CORS headers.
+// doc is saved, with file watching and a periodic check. Answers this host only, with no CORS headers.
 
 import fs from 'node:fs';
 import http from 'node:http';
@@ -13,6 +13,7 @@ export const HOST = '127.0.0.1';
 export const MAX_QUERY = 500; // characters of q
 export const MAX_RESULTS = 100; // the largest n
 export const QUERY_MS = 2000; // the time one request may take, headers to answer
+const POLL_MS = 2000;
 
 // A listen failure in plain words where the code has them, else its message.
 const LISTEN_WORDS = { EADDRINUSE: 'the port is in use', EACCES: 'permission denied', EADDRNOTAVAIL: 'the address is not available' };
@@ -21,33 +22,78 @@ const listenWords = (error) => (Object.hasOwn(LISTEN_WORDS, error?.code ?? '') ?
 /** A note saved under the folder counts as a doc saved, as search reads both. */
 const isSearched = (rel) => isDoc(rel.replace(/\.(?:md|markdown)$/, '.json'));
 
+// Stat only: the inode also changes on an atomic save, even if the editor preserves the mtime.
+export function fileStamp(file) {
+  try {
+    const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+    if (stat?.isFile()) return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch {
+    // A file can disappear or become unreadable between listing and stat.
+  }
+  return null;
+}
+
+export function sameFiles(before, after) {
+  if (before.size !== after.size) return false;
+  for (const [file, stamp] of after) if (before.get(file) !== stamp) return false;
+  return true;
+}
+
 /**
- * Serve `folder`'s search until `stopped` resolves; resolves to the exit code. `build()` resolves to
- * { docs, rank(q, n) }, the folder's doc count and its ranking; it runs once, then after each save.
+ * Serve `folder`'s search until `stopped` resolves; resolves to the exit code. `inputs()` gives the
+ * docs and optional saved index to check. `build(docs, snapshot)` resolves to { docs, rank(q, n) },
+ * the indexed doc count and its ranking.
  * Throws an error with `listen` or `watch` set when the port or the folder cannot be used.
  */
-export async function serveSearch(folder, { port, build, io, stopped, watch = fs.watch, clock = globalThis }) {
-  let current = await build();
+export async function serveSearch(folder, { port, inputs, build, io, stopped, watch = fs.watch, clock = globalThis }) {
+  const scan = () => {
+    const { files, saved = null } = inputs();
+    const docs = new Map();
+    for (const file of files) {
+      const stamp = fileStamp(file);
+      if (stamp !== null) docs.set(file, stamp);
+    }
+    return { docs, saved, indexStamp: saved === null ? null : fileStamp(saved) };
+  };
+  // Snapshot before reading so a save during a build is still visible to the next scan.
+  const buildFiles = (snapshot) => build([...snapshot.docs.keys()].sort(), snapshot);
+  let indexed = scan();
+  let current = await buildFiles(indexed);
   let built = new Date().toISOString();
 
-  let queue = Promise.resolve(); // one rebuild at a time, in save order
+  async function refresh() {
+    const next = scan();
+    if (indexed.saved === next.saved && indexed.indexStamp === next.indexStamp && sameFiles(indexed.docs, next.docs)) return;
+    current = await buildFiles(next);
+    indexed = next;
+    built = new Date().toISOString();
+  }
+
+  let queue = Promise.resolve();
+  let queued = false; // at most one refresh waiting behind an active build
   let timer = null;
-  const saved = (_event, name) => {
-    if (name == null || !isSearched(String(name))) return;
+  let pollPending = false;
+  const refreshSoon = (fromPoll = false) => {
+    // A stream of watch events can reset the debounce only until the polling deadline.
+    pollPending ||= fromPoll;
+    if (timer !== null && pollPending) return;
     clock.clearTimeout(timer);
     timer = clock.setTimeout(() => {
       timer = null;
-      queue = queue
-        .then(async () => {
-          current = await build();
-          built = new Date().toISOString();
-        })
-        .catch((error) => io.stderr(`portable-doc search: ${shown(error?.message ?? error)}\n`));
+      pollPending = false;
+      if (queued) return;
+      queued = true;
+      queue = queue.then(() => {
+        queued = false;
+        return refresh();
+      }).catch((error) => io.stderr(`portable-doc search: ${shown(error?.message ?? error)}\n`));
     }, DEBOUNCE_MS);
   };
   let watcher;
   try {
-    watcher = watch(folder, { recursive: true }, saved);
+    watcher = watch(folder, { recursive: true }, (_event, name) => {
+      if (name != null && isSearched(String(name))) refreshSoon();
+    });
   } catch (cause) {
     throw Object.assign(new Error('cannot watch'), { watch: true, cause });
   }
@@ -91,8 +137,11 @@ export async function serveSearch(folder, { port, build, io, stopped, watch = fs
     });
   } catch (error) {
     watcher.close();
+    clock.clearTimeout(timer);
     throw Object.assign(new Error(listenWords(error)), { listen: true });
   }
+  const poll = clock.setInterval(() => refreshSoon(true), POLL_MS);
+  poll.unref?.();
   io.stdout(`http://${HOST}:${server.address().port}/\n`);
   io.stderr(`Serving search of ${shown(folder)}, ${current.docs} ${current.docs === 1 ? 'doc' : 'docs'} (Ctrl-C stops)\n`);
   const failed = new Promise((resolve) =>
@@ -103,6 +152,7 @@ export async function serveSearch(folder, { port, build, io, stopped, watch = fs
   );
   const code = await Promise.race([stopped.then(() => 0), failed]);
   watcher.close();
+  clock.clearInterval(poll);
   clock.clearTimeout(timer);
   await new Promise((resolve) => {
     server.close(() => resolve());
