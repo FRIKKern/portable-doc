@@ -289,10 +289,23 @@ test('a nested raw-only image label keeps the enclosing destination and trailing
   assert.deepEqual(content(unicodeClose), [linked('/img.png', '[]()'), t('w2xw7xw8x')]);
 });
 
-test('a literal raw label destination cannot close an emphasis mark across raw text', () => {
-  assert.deepEqual(content('[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>'), [t('[w3x[](*)')]);
+test('raw label suffix punctuation preserves words after the enclosing raw close', () => {
   const looseClose = '[<script>*</script\u00a0>hidden[<script>]</script>](*)</script> kept';
   assert.deepEqual(content(looseClose), [t('[ kept')]);
+});
+
+test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
+  const cases = [
+    ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
+    ['![[<script>_</SCRIPT>[<STYLE>]</style>](_)](<style>)</SCRIPT>w5x', '![[w5x'],
+    ['w0x ![[<STYLE>*</style >w3x[<script type=x>]</SCRIPT>](*)w2x](<script type=x>)w6x</style >w5x', 'w0x ![[w5x'],
+  ];
+  for (const [source, expected] of cases) assert.deepEqual(content(source), [t(expected)], source);
+});
+
+test('a rejected raw label suffix keeps comment and raw text hidden', () => {
+  assert.deepEqual(content('[<script>]</script>](/<!--)w6x-->'), [t('[](/')]);
+  assert.deepEqual(content('[<script>_</script>[<script>]</script\u00a0>](_)w2x</script\u00a0>'), [t('[')]);
 });
 
 test('a suffix retry rolls back when it opens a raw span that hides earlier text', () => {

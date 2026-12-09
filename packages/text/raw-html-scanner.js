@@ -18,6 +18,7 @@ const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
 export const inlineRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
 
 // Label lookahead sees individual HTML tags inside a previously parsed image.
+// Keep this value truthy so rawLabelFallback checks still treat it as a retry.
 const RETRY_IMAGE = 2;
 
 /** Install the raw HTML rules on the Markdown importer’s parser. */
@@ -846,13 +847,9 @@ export function installRawHtmlScanner(parser) {
       // its closing tag visible to the parser instead of letting a body token own it.
       scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
       const { positions, closes } = indexRawCloses(src, scan, rawTagStarts);
+      // A raw tag in a rejected destination or title is still part of its syntax.
       const suffixTag = closes[positions[literalClose.end]].at < literalClose.suffixEnd;
-      const priorClose = parent?.labelClose;
-      // Keep suffix punctuation literal after an ASCII close. After a loose
-      // close it can still show that the earlier raw scope owns the text.
-      if (suffixTag || !priorClose || ASCII_RAW_CLOSE.test(src.slice(priorClose.at, priorClose.end))) {
-        scan.literalSuffix = literalClose;
-      }
+      if (suffixTag) scan.literalSuffix = literalClose;
       state.pos = literalClose.at;
       return true;
     }

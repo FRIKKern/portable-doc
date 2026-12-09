@@ -15,20 +15,26 @@ const rawTags = [
 ];
 
 const wrappedRawLabel = '![[<script>![<style>]</style>](x)]()w7x';
+const commentLikeDestination = '[[<script>]</script>]("<!--)w3x-->';
+const rawLabelWithEmphasis = '[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>';
 const pinnedSources = [
   // #3099
-  '[[<script>]</script>]("<!--)w3x-->',
+  commentLikeDestination,
   wrappedRawLabel,
   // #3100
   '[[<STYLE>][</style>]()w4x](/<style>)<script></style>',
   '[![[<script>/*][</script>]()]()](<script>)w3x</script>',
-  '[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>',
+  rawLabelWithEmphasis,
   '[![[<script>][</script>]()]()](<script>)w7x',
+  '[<script>]</script>](/<!--)w6x-->',
+  '[<script>_</script>[<script>]</script\u00a0>](_)w2x</script\u00a0>',
 ];
 
 // A recovered word changes this exact-input list, just as a newly lost word does.
 const expectedLosses = new Map([
+  [commentLikeDestination, ['w3x']],
   [wrappedRawLabel, ['w7x']],
+  [rawLabelWithEmphasis, ['w3x']],
   ['w0x [![**w1x**](/image.png) [w2x] <style>`[w3x</style> w4x](#tail) w5x', ['w4x', 'w5x']],
   ['w0x [![**w1x**](/image.png) `w2x` <style>[w3x</STYLE> w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [![w1x](/image.png) [w2x] <style>`[w3x</style> w4x](/u) w5x', ['w4x', 'w5x']],
@@ -57,6 +63,124 @@ const expectedLosses = new Map([
   ['w0x [w2x ![`w1x`](/image.png) <style>`[w3x</style > w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [w2x ![w1x](/image.png) <script type=x>[w3x</script > w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [w2x ![w1x](/image.png) <script>[w3x</script > w4x](x) w5x', ['w4x', 'w5x']],
+]);
+
+// A browser-hidden word carried into PortableDoc is also an exact-input exception.
+const expectedLeaks = new Map([
+  ['w0x [![**w1x**](/image.png) `w2x` <script type=x>w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [![**w1x**](/image.png) `w2x` <script>/* ` */w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [![**w1x**](/image.png) `w2x` <script>/*[ ]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [![**w1x**](/image.png) `w2x` <script>/*{}w3x</script\u00a0> w4x](x) w5x', ['w4x', 'w5x']],
+  ['w0x [![`w1x`](/image.png) `w2x` <script>/*[w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [![w1x](/image.png) [w2x] <script type=x>xw3x</script\u00a0> w4x](x) w5x', ['w4x', 'w5x']],
+  ['w0x [![w1x](/image.png) [w2x] <script>xw3x</script\u00a0> w4x](x) w5x', ['w4x', 'w5x']],
+  ['w0x [![w1x](/image.png) `w2x` <script type=x>[x]w3x</script\u00a0> w4x](x) w5x', ['w4x', 'w5x']],
+  ['w0x [![w1x](/image.png) `w2x` <script>]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [[[<script type=x>][</script\u00a0>]()]w2x](/<script>)w5x', ['w2x', 'w5x']],
+  ['w0x [[[<script type=x>][</script\u00a0>]()]w2x](/u "<!--") w5x', ['w2x', 'w5x']],
+  ['w0x [[[<script type=x>][</script\u00a0>]()]w2x](#tail "<script>")</script\u00a0>w5x', ['w2x', 'w5x']],
+  ['w0x [[[<script>][</script >]()]w2x](#tail "<style>") w5x', ['w5x']],
+  ['w0x [[[<script>][</SCRIPT>]()]w2x](/<style>)w5x', ['w5x']],
+  ['w0x [[[<script>/*][</script\u00a0>]()]w2x](#tail \'<script>\') w5x', ['w2x', 'w5x']],
+  ['w0x [[[<script>/*][</script\u00a0>]()]w2x](#tail "<script>")w5x', ['w2x', 'w5x']],
+  ['w0x [[[<script>/*][</script>]()]w2x](/<script>)w5x', ['w5x']],
+  ['w0x [[[<style>][</style >]()]w2x](/<script>) w5x', ['w5x']],
+  ['w0x [[[<style>][</style >]()]w2x](#tail \'<style>\')w5x', ['w5x']],
+  ['w0x [[[<STYLE>][</style>]()]w2x](/u \'<script>\')w5x', ['w5x']],
+  ['w0x [[<script type=x>[x]w3x</script\u00a0>] w2x ![w1x](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>]w3x</script\u00a0>] ![w1x](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>]w3x</script\u00a0>] w2x ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>]w3x</script\u00a0>] w2x ![w1x](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>{}w3x</script\u00a0>] ![w1x](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</script\u00a0>] ![w1x](/image.png) `w2x`](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</script >] w2x ![`w1x`](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] w2x ![`w1x`](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script type=x>xw3x</script\u00a0>] ![`w1x`](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>[ ]w3x</script\u00a0>] ![w1x](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>]w3x</script\u00a0>] w2x ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</script\u00a0>] ![**w1x**](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</script\u00a0>] [w2x] ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</script\u00a0>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</script>] ![`w1x`](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</script>] [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/* ` */w3x</SCRIPT>] [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*[x]w3x</script\u00a0>] w2x ![**w1x**](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*][</script\u00a0>]()w2x](<script>)w5x', ['w2x']],
+  ['w0x [[<script>/*]w3x</script\u00a0>] ![`w1x`](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*]w3x</script\u00a0>] [w2x] ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*{}w3x</script\u00a0>] [w2x] ![w1x](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*/* ` */w3x</SCRIPT>] ![w1x](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*/* ` */w3x</script>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>/*w3x</script\u00a0>] [w2x] ![**w1x**](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>xw3x</script\u00a0>] ![**w1x**](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<script>xw3x</script\u00a0>] ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<STYLE>][</style >]()w2x](/<script>)w5x', ['w5x']],
+  ['w0x [[<style>][</STYLE>]()w2x](/u "<script>") w5x', ['w5x']],
+  ['w0x [[<STYLE>/* ` */w3x</STYLE>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [[<style>`[ ]w3x</style>] ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
+  ['w0x [[<style>`[ ]w3x</style>] ![`w1x`](/image.png) `w2x`](x) w5x', ['w5x']],
+  ['w0x [[<style>`[x]w3x</style>] ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [[<style>`][</style>]()w2x](/u \'<style>\') w5x', ['w5x']],
+  ['w0x [[w2x] ![**w1x**](/image.png) <script>/*[ ]w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [[w2x] ![**w1x**](/image.png) <script>/*[x]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [[w2x] ![w1x](/image.png) <script>[ ]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [[w2x] ![w1x](/image.png) <script>/*]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [<script type=x>[x]w3x</script\u00a0> ![w1x](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>[x]w3x</script\u00a0> w2x ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>/* ` */w3x</script > ![`w1x`](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>/* ` */w3x</script > ![`w1x`](/image.png) `w2x`](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>/* ` */w3x</script\u00a0> [w2x] ![w1x](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>w3x</script\u00a0> w2x ![w1x](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script type=x>xw3x</script\u00a0> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>[x]w3x</script\u00a0> [w2x] ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>[x]w3x</script\u00a0> [w2x] ![**w1x**](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/* ` */w3x</script\u00a0> ![**w1x**](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/* ` */w3x</script\u00a0> ![`w1x`](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/* ` */w3x</script> ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/* ` */w3x</SCRIPT> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*[ ]w3x</script\u00a0> ![`w1x`](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*[ ]w3x</script\u00a0> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*[ ]w3x</script\u00a0> w2x ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*[ ]w3x</script\u00a0> w2x ![`w1x`](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*[w3x</script\u00a0> [w2x] ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*]w3x</script\u00a0> ![w1x](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*{}w3x</script\u00a0> [w2x] ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*{}w3x</script\u00a0> [w2x] ![w1x](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*/* ` */w3x</script > ![w1x](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>/*w3x</script\u00a0> ![**w1x**](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>w3x</script\u00a0> ![**w1x**](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>w3x</script\u00a0> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<script>w3x</script\u00a0> [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<STYLE>/* ` */w3x</style > [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<STYLE>/* ` */w3x</STYLE> ![**w1x**](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<style>/* ` */w3x</style> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
+  ['w0x [<style>`[ ]w3x</STYLE> [w2x] ![`w1x`](/image.png)](#tail) w5x', ['w5x']],
+  ['w0x [<style>`[w3x</STYLE> ![**w1x**](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [<style>`[w3x</STYLE> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w2x', 'w5x']],
+  ['w0x [<style>`[w3x</style> ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [<style>`[x]w3x</style > ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
+  ['w0x [<style>`[x]w3x</style > w2x ![`w1x`](/image.png)](#tail) w5x', ['w5x']],
+  ['w0x [<style>`[x]w3x</STYLE> ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
+  ['w0x [<style>`[x]w3x</style> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w2x', 'w5x']],
+  ['w0x [<style>`[x]w3x</STYLE> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [<style>`]w3x</STYLE> ![`w1x`](/image.png) [w2x]](/u) w5x', ['w2x', 'w5x']],
+  ['w0x [<style>`]w3x</style> ![`w1x`](/image.png) `w2x`](/u) w5x', ['w5x']],
+  ['w0x [<style>`{}w3x</STYLE> ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
+  ['w0x [<style>`w3x</style > ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [<style>`w3x</style> ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
+  ['w0x [<style>`xw3x</style > ![`w1x`](/image.png) [w2x]](x) w5x', ['w2x', 'w5x']],
+  ['w0x [<style>`xw3x</style > w2x ![`w1x`](/image.png)](/u) w5x', ['w5x']],
+  ['w0x [w2x ![**w1x**](/image.png) <script>[ ]w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![**w1x**](/image.png) <script>/* ` */w3x</script\u00a0> w4x](x) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![**w1x**](/image.png) <script>/*[x]w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![`w1x`](/image.png) <script type=x>[x]w3x</script\u00a0> w4x](#tail) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![`w1x`](/image.png) <script>/*{}w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![`w1x`](/image.png) <script>/*w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![w1x](/image.png) <script type=x>w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  ['w0x [w2x ![w1x](/image.png) <script>[ ]w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
 ]);
 
 // Vary raw-element boundaries, suffixes and bracket placement independently,
@@ -120,8 +244,8 @@ test('the raw HTML oracle counts visible text and image alt words', () => {
   assert.deepEqual(visibleWords(source), ['w0x', 'w1x', 'w7x']);
 });
 
-test('nested raw HTML labels keep browser-visible words against the fixed-seed baseline', () => {
-  const losses = underBudget(1500, () => {
+test('nested raw HTML labels match the fixed-seed baselines for lost and leaked words', () => {
+  const { losses, leaks } = underBudget(1500, () => {
     const next = seeded(61803398);
     const sources = Array.from({ length: 2048 }, () => generate(next));
     // Put a word before and after a later close. The label's close can use
@@ -135,15 +259,20 @@ test('nested raw HTML labels keep browser-visible words against the fixed-seed b
         }
       }
     }
-    const missingByInput = new Map();
+    const losses = new Map();
+    const leaks = new Map();
     for (const source of sources.concat(pinnedSources)) {
       const visible = visibleWords(source);
       if (source.startsWith('w0x ')) assert.equal(visible[0], 'w0x', source);
+      const visibleSet = new Set(visible);
       const imported = new Set(words(importedText(fromMarkdown(source))));
       const missing = visible.filter((word) => !imported.has(word)).sort();
-      if (missing.length) missingByInput.set(source, missing);
+      const extra = [...imported].filter((word) => !visibleSet.has(word)).sort();
+      if (missing.length) losses.set(source, missing);
+      if (extra.length) leaks.set(source, extra);
     }
-    return missingByInput;
+    return { losses, leaks };
   });
   assert.deepEqual(losses, expectedLosses);
+  assert.deepEqual(leaks, expectedLeaks);
 });
