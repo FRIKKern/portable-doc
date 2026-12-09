@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 1 change · Fix search serve reindexing when file events are delayed ([#3082](https://github.com/FRIKKern/portable-doc/pull/3082))
+- **Today** · 4 changes · TUI surface audit flags heading and paragraph words wider than the column ([#3083](https://github.com/FRIKKern/portable-doc/pull/3083))
 - **Yesterday** · 11 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
 - **This week** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
