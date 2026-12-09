@@ -169,6 +169,32 @@ test('a hidden closing bracket cannot turn an otherwise empty raw label into a l
   }
 });
 
+test('an apparent nested label inside raw HTML leaves the surrounding words intact', () => {
+  for (const [tag, body] of [
+    ['script', '/*]['], ['script', '//]['], ['script', "']["], ['script', ']/*['],
+    ['style', '/*]['], ['script', 'x]['],
+  ]) {
+    const raw = `${openTag(tag)}${body}${closeTag(tag)}`;
+    assert.deepEqual(content(`a [${raw}](u) z tail`), [t('a [](u) z tail')], body);
+    assert.deepEqual(content(`a ![${raw}](u) z tail`), [t('a ![](u) z tail')], body);
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')], body);
+    assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }], body);
+  }
+  const balanced = `${openTag('script')}[]${closeTag('script')}`;
+  assert.deepEqual(content(`a [${balanced}](u) z`), [t('a  z')]);
+});
+
+test('literal raw labels preserve neighboring scopes and link syntax', () => {
+  const raw = openTag('script') + ']' + closeTag('script');
+  assert.deepEqual(content(`[[${raw}](o)](u)`), [t('[[](o)](u)')]);
+  assert.deepEqual(content(`[>[${raw}](o)]()`), [t('[>[](o)]()')]);
+  assert.deepEqual(content(`[${raw}][r][]\n\n[r]: /r`), [linked('/r', '/r'), t('[]')]);
+  assert.deepEqual(content(`p${openTag('script')}*${closeTag('script')}*[${raw}](u)`), [t('p*[](u)')]);
+  const loose = openTag('style') + ']' + closeTag('style', '\u00a0');
+  assert.deepEqual(content(`a [${loose}](u) z`), [t('a [](u) z')]);
+  assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a  z')]);
+});
+
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
   for (const whitespace of ['', '\u00a0']) {
     for (const run of ['`', '``']) {
@@ -794,6 +820,19 @@ test('repeated closed raw labels reuse the backtick index', () => {
   const [line] = underBudget(350, () => parser.parseInline(source, {}));
   assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/outer').length, repetitions);
   assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
+});
+
+test('repeated apparent labels inside raw HTML scale with the source length', () => {
+  for (const body of ['/*][', 'x][']) {
+    const raw = `${openTag('script')}${body}${closeTag('script')}`;
+    const label = `[${raw}](u) z `;
+    for (const repetitions of [8000, 16000, 32000, 64000]) {
+      // Allow startup and collection at small sizes, then grow the CPU budget linearly.
+      const budget = Math.max(230, repetitions / 72);
+      const source = 'a ' + label.repeat(repetitions) + 'tail';
+      underBudget(budget, () => parser.parseInline(source, {}));
+    }
+  }
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {
