@@ -286,24 +286,37 @@ parser.inline.parse = function (src, md, env, tokens) {
     state.rawLabelFallback = activeLabel.state.rawLabelFallback?.subarray(offset, offset + src.length);
   }
   this.tokenize(state);
-  const ranges = rawSuffixConflicts(state);
+  const span = rawBackticks.get(state)?.get(src.length);
+  const ranges = rawSuffixConflicts(state, span);
   if (ranges?.length) {
     // Re-evaluate just the ambiguous labels with the ordinary raw boundaries.
     // Start with fresh tokens and skip state so neither parse borrows the other's
     // links, raw scopes or delimiter decisions.
     const fallback = new Uint8Array(src.length);
     let through = 0;
-    for (const [start, end] of ranges.sort(([a], [b]) => a - b)) {
+    for (const { start, end } of ranges) {
       if (end <= through) continue;
       fallback.fill(1, Math.max(start, through), end);
       through = end;
     }
-    tokens.length = first;
+    const kept = tokens.splice(first);
     const initial = state;
     state = new this.State(src, md, env, tokens);
     if (activeLabel?.contentState === initial) activeLabel.contentState = state;
     state.rawLabelFallback = fallback;
+    state.rawRetryLabels = new Map();
     this.tokenize(state);
+    const retry = rawBackticks.get(state)?.get(src.length);
+    const hidesEarlier = retry?.end === src.length && (span?.end !== src.length || retry.open <= span.open);
+    // An escaped opener should return to its enclosing suffix. Reject a retry
+    // that swallows it elsewhere or puts a raw closing tag inside a nested link.
+    const unresolved = ranges.some(({ start, end, escaped }) => escaped && state.rawRetryLabels.get(start) !== end);
+    if (hidesEarlier || unresolved || hasNestedLinks(tokens, first)) {
+      tokens.length = first;
+      for (const token of kept) tokens.push(token);
+      if (activeLabel?.contentState === state) activeLabel.contentState = initial;
+      state = initial;
+    }
   }
   for (const rule of this.ruler2.getRules('')) rule(state);
 };
@@ -314,7 +327,12 @@ function tokenizeLabel(rule, marker, image) {
     const previous = activeLabel;
     activeLabel = { state, start: state.pos, image, contentState: image ? undefined : state };
     try {
-      return rule(state, false);
+      const accepted = rule(state, false);
+      if (accepted) {
+        state.rawRetryLabels?.set(activeLabel.start, state.pos);
+        if (image && state.rawSuffixes) (state.parsedImages ??= []).push({ start: activeLabel.start, end: state.pos });
+      }
+      return accepted;
     } finally {
       activeLabel = previous;
     }
@@ -609,22 +627,43 @@ function rememberRawSuffix(state, label, bracket) {
   const { at } = closes[positions[bracket + 2]];
   if (at >= state.posMax) return;
   const end = suffixEnd(state, scan, label, bracket);
-  if (at < end && src[end - 1] === ')') (state.rawSuffixes ??= []).push([label.start, end, at]);
+  if (at < end && src[end - 1] === ')') (state.rawSuffixes ??= []).push({ start: label.start, end, at });
 }
 
-function rawSuffixConflicts(state) {
+function hasNestedLinks(tokens, first) {
+  let link = false;
+  for (let i = first; i < tokens.length; i++) {
+    if (tokens[i].type === 'link_open') {
+      if (link) return true;
+      link = true;
+    } else if (tokens[i].type === 'link_close') link = false;
+  }
+  return false;
+}
+
+function rawSuffixConflicts(state, span) {
   if (!state.rawSuffixes) return;
   const { src } = state;
-  const span = rawBackticks.get(state)?.get(src.length);
-  if (span?.end !== src.length) return;
   const scan = rawScans.get(state);
   const { positions, closes } = indexRawCloses(src, scan, rawOpenStarts);
-  return state.rawSuffixes.filter(([, end, at]) => {
+  const images = state.parsedImages;
+  let image = 0;
+  // A completed image has already parsed its alt in its own raw scope. Keep
+  // that scope when a suffix guess would reparse the whole image.
+  return state.rawSuffixes.sort((a, b) => a.start - b.start).filter((suffix) => {
+    const { start, end } = suffix;
+    while (images?.[image]?.start < start) image++;
+    if (images?.[image]?.end <= end) return false;
+    let { at } = suffix;
     while (at < end) {
-      // The suffix opener escaped into the text, or a matching closer after the
-      // last unclosed span escaped from the suffix opener's scope.
-      if (at === span.open) return true;
-      if (end <= span.open) {
+      // The suffix opener escaped into the text and its raw span extends past
+      // the suffix, or a later unclosed span hides the suffix opener's closer.
+      const rawEnd = state.rawSpans?.get(at);
+      if (rawEnd === src.length || rawEnd > end) {
+        suffix.escaped = true;
+        return true;
+      }
+      if (span?.end === src.length && end <= span.open) {
         const name = RAW_TAG.exec(src.slice(at, at + 9))[2].toLowerCase();
         const matches = indexRawCloses(src, scan, looseCloses[name]);
         const close = matches.closes[matches.positions[end]];
@@ -1286,7 +1325,9 @@ parser.inline.ruler.at('html_inline', (state, silent) => {
       const first = closes[positions[state.pos]];
       if (first.end <= limit) labelClose = first;
     }
-    rawBackticks.get(state).set(posMax, { open: pos, start: state.pos, end: Math.min(close.at, limit), labelClose });
+    const end = Math.min(close.at, limit);
+    rawBackticks.get(state).set(posMax, { open: pos, start: state.pos, end, labelClose });
+    if (posMax === src.length) (state.rawSpans ??= new Map()).set(pos, end);
   }
   return true;
 });

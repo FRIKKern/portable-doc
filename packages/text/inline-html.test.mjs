@@ -264,6 +264,14 @@ test('raw tags in an enclosing link suffix preserve text after a rejected raw la
   assert.deepEqual(content(`${image}(u "<style>")w4x`), [t('w4x')]);
   assert.deepEqual(content('[[<script>][</script>]()](/<script>)<style></script>w3x'), [t('[[w3x')]);
   assert.deepEqual(content(`a [<script>]</script>](u) z ${image}(<style>)w4x`), [t('a [](u) z w4x')]);
+  assert.deepEqual(content('[[![<script>]</script>](javascript:)](<script>)w5x</script>'), [t('[w5x')]);
+  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style>'), [t('![w3x')]);
+  assert.deepEqual(content('![[![<style>]</style>](x)](<style>)w3x</style><script>hidden</script>w4x'), [t('![w3xw4x')]);
+});
+
+test('retrying an enclosing link suffix keeps text after an earlier raw opener', () => {
+  assert.deepEqual(content('[a [<style>][</style>]() w3x](<style>)'), [t('[a []() w3x](')]);
+  assert.deepEqual(content('[[<style>][</style>]()w3x](<style>)'), [t('[[]()w3x](')]);
 });
 
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
@@ -908,12 +916,13 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
 
 test('nested empty links with rejected raw labels scale with the source length', () => {
   const piece = '[[>[<style>]</style>](x)]() ';
+  const expected = (repetitions) => [t('[[>[](x)]() '.repeat(repetitions).trimEnd())];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
     const start = process.cpuUsage();
     const result = content(source);
     const { user, system } = process.cpuUsage(start);
-    assert.deepEqual(result, [t('[[>[](x)]() '.repeat(repetitions).trimEnd())]);
+    assert.deepEqual(result, expected(repetitions));
     return user + system;
   };
   measure(1000);
@@ -926,6 +935,8 @@ test('nested empty links with rejected raw labels scale with the source length',
   const smallMedian = small.sort((a, b) => a - b)[1];
   const largeMedian = large.sort((a, b) => a - b)[1];
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  const source = piece.repeat(16000);
+  assert.deepEqual(underBudget(450, () => content(source)), expected(16000));
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {
