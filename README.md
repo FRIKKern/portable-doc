@@ -47,7 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 8 changes · docs(text): document opaque raw HTML in Markdown import ([#3094](https://github.com/FRIKKern/portable-doc/pull/3094))
+- **Today** · 10 changes · fix(text): a raw tag in an outer link destination keeps the paragraph's trailing text ([#3098](https://github.com/FRIKKern/portable-doc/pull/3098))
 - **Yesterday** · 11 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
 - **This week** · 25 changes · Wire Tier 1 surface checks into the CLI ([#3064](https://github.com/FRIKKern/portable-doc/pull/3064))
 - **Last week** · 1616 changes, 1 milestone closed
