@@ -18,6 +18,7 @@ const wrappedRawLabel = '![[<script>![<style>]</style>](x)]()w7x';
 const pinnedSources = [
   // #3099
   '[[<script>]</script>]("<!--)w3x-->',
+  '[![<script>/*][</script>](javascript:)](u "<!--")w3x-->',
   wrappedRawLabel,
   // #3100
   '[[<STYLE>][</style>]()w4x](/<style>)<script></style>',
