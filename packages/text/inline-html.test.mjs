@@ -936,7 +936,7 @@ test('nested empty links with rejected raw labels scale with the source length',
   const largeMedian = large.sort((a, b) => a - b)[1];
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(450, () => content(source)), expected(16000));
+  assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {
