@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import MarkdownIt from 'markdown-it';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { escapedTagEnd, parser } from './from-markdown-inline.js';
+import { parser } from './from-markdown-inline.js';
 import { fromMarkdown, readMarkdown } from './index.js';
+import { escapedTagEnd } from './raw-html-scanner.js';
 
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
@@ -514,6 +516,8 @@ test('a true raw close leaves a later quoted close in visible code', () => {
   }
 });
 
+const htmlInline = new MarkdownIt({ html: true }).inline.ruler.__rules__.find((rule) => rule.name === 'html_inline').fn;
+
 for (const [tag, bound] of [
   [openTag('span', ' title="x>y"'), 12],
   [openTag('span'), 5],
@@ -530,10 +534,10 @@ for (const [tag, bound] of [
     const scan = { closes: new Map() };
     const tail = new parser.inline.State(src, parser, {}, []);
     tail.posMax = end;
-    assert.equal(escapedTagEnd(scan, tail, 0), end);
+    assert.equal(escapedTagEnd(scan, tail, 0, htmlInline), end);
     for (const posMax of [bound, end - 1]) {
       tail.posMax = posMax;
-      assert.equal(escapedTagEnd(scan, tail, 0), -1, `posMax ${posMax}`);
+      assert.equal(escapedTagEnd(scan, tail, 0, htmlInline), -1, `posMax ${posMax}`);
     }
   });
 }
