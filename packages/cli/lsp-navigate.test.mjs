@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { references } from './lsp-navigate.js';
 
@@ -12,7 +12,7 @@ const OTHER = 'file:///tmp/portable-doc-lsp/other.json';
 
 /** portable-doc lsp as a child: send(message), next(predicate) for the next message it sends that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -52,7 +52,7 @@ const other = ['{', '  "blocks": [', '    { "type": "paragraph", "text": "Intro"
 const at = (line, needle) => ({ line, character: rows[line].indexOf(needle) + 2 });
 const doc = { textDocument: { uri: URI } };
 
-test('lsp follows a #link to its heading, lists the links to a block, and renames its id with every #link to it', async () => {
+test('lsp follows a #link to its heading, lists the links to a block, and renames its id with every #link to it', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   const init = await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
   assert.equal(init.result.capabilities.definitionProvider, true);
@@ -96,7 +96,7 @@ test('lsp follows a #link to its heading, lists the links to a block, and rename
   assert.equal(await lsp.exited, 0);
 });
 
-test('references resolve each link once: 2,000 links to one heading among 2,000 with the same words answer in linear time', () => {
+test('references resolve each link once: 2,000 links to one heading among 2,000 with the same words answer in linear time', { timeout: LSP_TIMEOUT_MS }, () => {
   const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
   const blocks = [];
   for (let i = 0; i < 2000; i++) blocks.push({ type: 'heading', level: 2, text: 'a' }, linked('#a-2000'), linked(i % 2 ? '#nope' : '#a'));

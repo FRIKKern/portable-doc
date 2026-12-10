@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: request(method, params) for its reply, send(message), and stop() for its exit code. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   let id = 0;
   child.stdout.on('data', framer((m) => m.id !== undefined && replies.get(m.id)?.(m)));
@@ -25,7 +25,7 @@ const link = (href) => `{ "type": "paragraph", "content": [{ "type": "text", "va
 const docText = (row) =>
   ['{', '  "blocks": [', '    { "type": "heading", "level": 2, "text": "Set up the boat" },', '    { "type": "paragraph", "id": "tides", "text": "High at noon." },', `    ${row}`, '  ]', '}'].join('\n');
 
-test('lsp completes link addresses in an href: own #anchors, sibling docs and their #anchors, nothing new elsewhere', async () => {
+test('lsp completes link addresses in an href: own #anchors, sibling docs and their #anchors, nothing new elsewhere', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-complete-links-')));
   fs.writeFileSync(path.join(dir, 'guide.json'), JSON.stringify({ blocks: [{ type: 'heading', level: 2, text: 'Install steps' }, { type: 'paragraph', id: 'faq', text: 'Ask.' }] }));
   fs.mkdirSync(path.join(dir, 'sub'));

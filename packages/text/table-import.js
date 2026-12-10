@@ -9,6 +9,7 @@
 // a cell, or words outside its cells is not read.
 
 import { BLOCK_TAGS, inline, merge, parser, text, tree } from './from-markdown-inline.js';
+import { NO_IMG_ALT } from './inline-html.js';
 import { str } from './util.js';
 
 /** The code of the notice that a raw HTML table is kept as its words, and `why`. */
@@ -186,9 +187,10 @@ function spansOf(merged, grid, width, top, groupEnd, groupSrcEnd) {
  * `spread` when a colspan or rowspan cell was only spread over empty cells), { why } when it stays as today's words ('too_big' when its grid would
  * pass MAX_CELLS), or null when it is no table.
  * `level` is the table's value level (as from-markdown.js table() counts it) and `past` gets
- * `past: true` when marks past MAX_VALUE_DEPTH are kept as text.
+ * `past: true` when marks past MAX_VALUE_DEPTH are kept as text. `imgAlt`: an <img> in a cell may
+ * show its alt (inline-html.js IMG_ALT); else it reads as before.
  */
-export function htmlTable(html, level, past = undefined) {
+export function htmlTable(html, level, past = undefined, imgAlt = false) {
   const read = rowsOf(html);
   if (!read || read.why) return read;
   // thead first and tfoot last, as a browser shows them; source order within each.
@@ -254,7 +256,7 @@ export function htmlTable(html, level, past = undefined) {
   // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
   const cellOf = (cell, j, at) => {
     const align = aligns[j] === 'left' ? null : aligns[j];
-    const content = cell ? trimmed(inline(tree(parser.parseInline(literal(cell.html), {})), at + (align ? 1 : 0), past)) : [];
+    const content = cell ? trimmed(inline(tree(parser.parseInline(literal(cell.html), imgAlt ? {} : { [NO_IMG_ALT]: true })), at + (align ? 1 : 0), past)) : [];
     return align ? { content, align } : content;
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));

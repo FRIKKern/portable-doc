@@ -1,12 +1,13 @@
 // portable-doc lsp: workspace/symbol finds headings across the folder from an index built once and kept per file;
 // textDocument/codeLens puts each top-level section's words and reading time above its heading, as stats --sections counts them.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { MAX_SYMBOLS, workspaceSymbols } from './lsp-workspace-symbols.js';
 
@@ -14,7 +15,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask(method, params) for its reply, next(match) for the next message that matches. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -49,7 +50,7 @@ const GUIDE = doc(para('Read this first.'), heading('Install'), para('Run the in
 const TOOLS = doc(heading('Install the tools'), para('Fetch them.'));
 const NOTES = doc(heading('Café hours'), para('Open at noon.'));
 
-test('lsp finds headings across the folder, folded as search folds them, and lenses each top-level section with stats --sections words', async () => {
+test('lsp finds headings across the folder, folded as search folds them, and lenses each top-level section with stats --sections words', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-symbols-')));
   const lsp = client();
   try {
@@ -117,7 +118,7 @@ test('lsp finds headings across the folder, folded as search folds them, and len
   }
 });
 
-test('workspace/symbol gives at most MAX_SYMBOLS headings, and an open doc counts with its live text', async () => {
+test('workspace/symbol gives at most MAX_SYMBOLS headings, and an open doc counts with its live text', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-symbols-cap-')));
   try {
     const many = Array.from({ length: MAX_SYMBOLS + 50 }, (_, i) => heading(`Part ${i}`));
