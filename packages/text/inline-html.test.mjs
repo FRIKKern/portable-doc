@@ -311,6 +311,37 @@ test('a raw close inside a mark opened in the raw body ends the raw text, as in 
   }
 });
 
+test('a raw close in the label of a link opened in the raw body ends the raw text, as in a browser (#3107)', () => {
+  // markdown-it renders `<style>) [a [<style>]<a href=""></style></a> w4x](`: a
+  // browser reads the anchor's opening tag as raw text, so the close ends it.
+  const piece = (word) => `[a [<style>][</style>]() ${word}](<style>) `;
+  assert.deepEqual(content(piece('w3x') + piece('w4x') + piece('w5x')), [t('[a []() w3x]( w4x]( w5x](')]);
+  assert.deepEqual(content('w0x <style>) [b [<style>][</style>]() w4x](/u) w5x'), [t('w0x  w4x](/u) w5x')]);
+  // The rest of the label shows as text, and so does what follows as a browser reads it.
+  assert.deepEqual(content('w0x <STYLE>[w1x</style>w2x](/u) w3x [w4x](/v) `w5x`'), [
+    t('w0x w2x w3x '), linked('/v', 'w4x'), t(' '), { type: 'code', value: 'w5x' },
+  ]);
+  // Unless a browser provably reads the rest the same, the link is skipped whole.
+  for (const source of [
+    'w0x <style>[</style>]()w1x *<style>* w2x',
+    'w0x <script>[</SCRIPT>]()w1x <style></style\u00a0>w2x',
+    'w0x <script>[</script>](javascript:<style>)w1x',
+  ]) assert.deepEqual(content(source), [t('w0x ')], source);
+});
+
+test('a comment in the address of a link a browser does not form hides the text after it (#3107)', () => {
+  // markdown-it leaves `[…](javascript: (<!--))` as text, and `<!--))-->` is a comment.
+  assert.deepEqual(content('w0x [w1x](javascript: (<!--))w2x-->w3x'), [t('w0x w1xw3x')]);
+  assert.deepEqual(content('w0x [w1x](vbscript:x "<!--") w2x **w3x** --> w4x'), [t('w0x w1x w4x')]);
+  assert.deepEqual(content('w0x [![[<style>][</style>]()](/image.png)w2x](javascript: (<!--))-->w5x'), [
+    t('w0x '), linked('/image.png', '[]()'), t('w2xw5x'),
+  ]);
+  // A link a browser forms keeps its address out of the text.
+  assert.deepEqual(content('w0x [w1x](/u "<!--")w2x-->w3x'), [
+    t('w0x '), { type: 'link', href: '/u', title: '<!--', children: [t('w1x')] }, t('w2x-->w3x'),
+  ]);
+});
+
 test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
   const cases = [
     ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
@@ -1071,13 +1102,14 @@ test('labels over unclosed comments and repeated raw openers scale with the sour
 
 test('raw openers in repeated enclosing suffixes scale with the source length', () => {
   const piece = '[a [<style>][</style>]() w3x](<style>) ';
-  const expected = [t('[a []() w3x](')];
+  // Each suffix's <style> ends at the next piece's close, as in a browser (#3107).
+  const expected = (repetitions) => [t('[a []() w3x](' + ' w3x]('.repeat(repetitions - 1))];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
     const start = process.cpuUsage();
     const result = content(source);
     const { user, system } = process.cpuUsage(start);
-    assert.deepEqual(result, expected);
+    assert.deepEqual(result, expected(repetitions));
     return user + system;
   };
   measure(2000);
@@ -1091,7 +1123,7 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
   const largeMedian = large.sort((a, b) => a - b)[1];
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(2000, () => content(source)), expected);
+  assert.deepEqual(underBudget(2000, () => content(source)), expected(16000));
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {

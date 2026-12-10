@@ -32,6 +32,26 @@ export function installRawHtmlScanner(parser) {
   const rawBackticks = new WeakMap();
   const rawLabelOwners = new WeakMap();
   const probes = new WeakMap();
+  // Where each html_inline token starts in the source, and where each link
+  // and code span starts and ends (#3107). Kept on the token: a WeakMap
+  // entry per short-lived token costs the collector more than the parse.
+  const SOURCE_START = Symbol('sourceStart');
+  const SOURCE_END = Symbol('sourceEnd');
+  const tokenAt = (token) => token[SOURCE_START];
+  const spanOf = (token) => token[SOURCE_END] === undefined ? undefined : { start: token[SOURCE_START], end: token[SOURCE_END] };
+  const setSpan = (token, start, end) => {
+    token[SOURCE_START] = start;
+    token[SOURCE_END] = end;
+  };
+  // The browser's markdown-it: the importer parses every link (validateLink),
+  // while the browser's default checks leave some as text, address and all.
+  const browser = new parser.constructor('default', { html: true });
+  const browserLink = (href) => browser.validateLink(browser.normalizeLink(href));
+  const browserLabel = browser.helpers.parseLinkLabel;
+  const browserHtml = browser.inline.ruler.__rules__.find((rule) => rule.name === 'html_inline').fn;
+  // The same answer, without a walk when no closing bracket follows.
+  browser.helpers.parseLinkLabel = (state, start, disableNested) =>
+    state.src.lastIndexOf(']', state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
   let activeLabel;
 
   // markdown-it reparses image alt text in a fresh state using a sliced source.
@@ -112,8 +132,14 @@ export function installRawHtmlScanner(parser) {
       const previous = activeLabel;
       activeLabel = { state, start: state.pos, limit: state.posMax, image, contentState: image ? undefined : state };
       try {
+        const first = state.tokens.length;
         const accepted = rule(state, false);
         if (accepted) {
+          if (!image) {
+            // The link's text, if any, comes first.
+            const open = state.tokens[first]?.type === 'link_open' ? state.tokens[first] : state.tokens[first + 1];
+            if (open?.type === 'link_open') setSpan(open, activeLabel.start, state.pos);
+          }
           state.rawRetryLabels?.set(activeLabel.start, state.pos);
           if (image && state.rawSuffixes) (state.parsedImages ??= []).push({ start: activeLabel.start, end: state.pos });
         }
@@ -879,6 +905,7 @@ export function installRawHtmlScanner(parser) {
   parser.inline.ruler.at('html_inline', (state, silent) => {
     const { src, pos, posMax } = state;
     if (!matchHtmlInline(state, silent)) return false;
+    if (!silent) state.tokens.at(-1)[SOURCE_START] = pos;
     const probe = probes.get(state);
     if (probe) {
       probe.htmlEnds.set(pos, state.pos);
@@ -960,6 +987,13 @@ export function installRawHtmlScanner(parser) {
 
   parser.inline.ruler.at('backticks', (state, silent) => {
     if (state.src.charCodeAt(state.pos) !== 0x60) return false;
+    const start = state.pos;
+    if (!codeSpan(state, silent)) return false;
+    if (!silent && state.tokens.at(-1)?.type === 'code_inline') setSpan(state.tokens.at(-1), start, state.pos);
+    return true;
+  });
+
+  function codeSpan(state, silent) {
     const max = state.posMax;
     const span = rawBackticks.get(state)?.get(max);
     if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return matchBackticks(state, silent);
@@ -969,7 +1003,7 @@ export function installRawHtmlScanner(parser) {
     } finally {
       state.posMax = max;
     }
-  });
+  }
 
   // Find the Markdown containers as they stood before hiding raw text. A tag opened
   // within a link or mark can end with that container. A closing tag inside a wholly
@@ -993,6 +1027,130 @@ export function installRawHtmlScanner(parser) {
     });
     return { markEnds, linkEnds };
   }
+
+  // How a browser reads an inline source (#3107): its markdown-it (html on,
+  // default link checks) tokens, and the raw text parse5 makes of the tags
+  // those render as written. `tops` holds the end of each top-level token by
+  // its start, `regions` the close (or Infinity) of each raw text by its
+  // opening tag, `comments` the end of each comment. `diverged` is where a
+  // tag ends raw text or a comment unlike markdown-it's tokens, if anywhere.
+  const browserReads = new WeakMap();
+  // Text that is its source as written: no escape, entity or line break.
+  const PLAIN_TEXT = /^[^\\&\n]*$/;
+  const LABEL_CODE_OR_TAG = /[[<`]/g;
+  const browserCloses = { script: /<\/script[\t\n\f\r />]/i, style: /<\/style[\t\n\f\r />]/i };
+  function browserReading(state) {
+    if (browserReads.has(state)) return browserReads.get(state);
+    const { src } = state;
+    const walk = new browser.inline.State(src, browser, state.env, []);
+    // Token ends by start at the top level, raw text by where it opens.
+    const tops = new Map();
+    const regions = new Map();
+    const comments = new Map();
+    let diverged = Infinity;
+    let raw;
+    const visit = (from, to, top) => {
+      walk.pos = from;
+      walk.posMax = to;
+      while (walk.pos < to && diverged === Infinity) {
+        const at = walk.pos;
+        browser.inline.skipToken(walk);
+        const end = walk.pos;
+        const code = src.charCodeAt(at);
+        // Only tokens that can start with a tag, a label or code are looked up.
+        if (top && (code === 0x3c || code === 0x5b || code === 0x60)) tops.set(at, end);
+        if (code === 0x3c) {
+          walk.pos = at;
+          const html = browserHtml(walk, true) && walk.pos === end;
+          walk.pos = end;
+          if (!html) continue;
+          const tag = src.slice(at, end);
+          if (raw) {
+            // parse5 ends raw text at the first such close, even one in
+            // an attribute or a comment (rendered as written).
+            const close = tag.search(raw.close);
+            if (close === 0 && ASCII_RAW_CLOSE.test(tag)) {
+              regions.set(raw.at, at);
+              raw = undefined;
+            } else if (close >= 0) diverged = at;
+          } else {
+            const open = /^<(script|style)[\t\n\f\r />]/i.exec(tag);
+            // parse5 also ends a comment at --!>.
+            if (open) raw = { at, close: browserCloses[open[1].toLowerCase()] };
+            else if (tag.startsWith('<!--')) {
+              if (tag.includes('--!>')) diverged = at;
+              else comments.set(at, end);
+            }
+          }
+        } else if (code === 0x5b && end > at + 1) {
+          // A link's label renders its tags as written. Links do not nest.
+          walk.pos = at;
+          walk.posMax = src.length;
+          const labelEnd = browser.helpers.parseLinkLabel(walk, at, true);
+          if (labelEnd < 0 || labelEnd >= end) diverged = at;
+          else visit(at + 1, labelEnd, false);
+          walk.pos = end;
+          walk.posMax = to;
+        }
+      }
+    };
+    visit(0, src.length, true);
+    if (raw) regions.set(raw.at, Infinity);
+    const read = { tops, regions, comments, diverged };
+    browserReads.set(state, read);
+    return read;
+  }
+
+  // #3107: a link a browser's markdown-it does not form (validateLink)
+  // leaves its destination and title as text, where a comment can open and
+  // hide what follows the link up to its end. The import keeps the link
+  // (util.js safeUrl decides), and hides the text after it to that end. It
+  // only hides text, and only text the browser's comment hides.
+  parser.inline.ruler2.before('balance_pairs', 'hide_rejected_link_suffix', (state) => {
+    const { src, tokens } = state;
+    if (state.imageAlt || !src.includes('<!--')) return;
+    let read;
+    const hidden = new Set();
+    for (let i = 0; i < tokens.length; i++) {
+      const span = tokens[i].type === 'link_open' ? spanOf(tokens[i]) : undefined;
+      if (!span || browserLink(tokens[i].attrGet('href') ?? '')) continue;
+      read ??= browserReading(state);
+      if (read.diverged !== Infinity) return;
+      let end = -1;
+      for (let at = src.indexOf('<!--', span.start); at >= 0 && at < span.end; at = src.indexOf('<!--', at + 1)) {
+        if (read.comments.get(at) > span.end) {
+          end = read.comments.get(at);
+          break;
+        }
+      }
+      if (end < 0) continue;
+      let k = i + 1;
+      while (k < tokens.length && tokens[k].type !== 'link_close') k++;
+      // The text after the link, lined up with the source to the comment's end.
+      const cuts = [];
+      let pos = span.end;
+      for (k++; pos < end && k < tokens.length && tokens[k].type === 'text'; k++) {
+        if (!src.startsWith(tokens[k].content, pos)) break;
+        cuts.push({ k, pos });
+        pos += tokens[k].content.length;
+      }
+      if (pos < end) continue;
+      for (const cut of cuts) {
+        const token = tokens[cut.k];
+        if (cut.pos + token.content.length <= end) {
+          token.content = '';
+          hidden.add(cut.k);
+        } else token.content = token.content.slice(end - cut.pos);
+      }
+      i = k - 1;
+    }
+    if (!hidden.size) return;
+    const mask = (delimiters) => {
+      for (const d of delimiters) if (hidden.has(d.token)) d.open = d.close = false;
+    };
+    mask(state.delimiters);
+    for (const meta of state.tokens_meta) if (meta?.delimiters) mask(meta.delimiters);
+  });
 
   parser.inline.ruler2.before('balance_pairs', 'hide_raw_delimiters', (state) => {
     if (!rawBackticks.has(state)) return;
@@ -1107,6 +1265,111 @@ export function installRawHtmlScanner(parser) {
       return false;
     };
 
+    // #3107: a raw tag whose first close sits in the label of a link opened
+    // in its body. A browser reads that anchor's opening tag as raw text, so
+    // the close ends the raw text and the rest of the label shows as text.
+    // The import still skips such a link whole, unless a browser provably
+    // reads the same from the raw tag on: its markdown-it forms that link,
+    // its raw text opens at the tag and ends at that close, and after it each
+    // token lines up with the browser's: plain text, a comment, a stray close,
+    // or a raw tag whose raw text ends where the browser's does.
+    // Text that is its source as written, and where it holds a '[', '<' or
+    // '`', the browser reads that char as text.
+    const readsAsText = (text, pos, read) => {
+      if (!PLAIN_TEXT.test(text) || !state.src.startsWith(text, pos)) return false;
+      LABEL_CODE_OR_TAG.lastIndex = 0;
+      for (let m; (m = LABEL_CODE_OR_TAG.exec(text));) if (read.tops.get(pos + m.index) !== pos + m.index + 1) return false;
+      return true;
+    };
+    const sameLink = (link, read) => {
+      const span = spanOf(tokens[link.start]);
+      return span && read.tops.get(span.start) === span.end ? span : undefined;
+    };
+    // Where the raw text opened at token j ends, and its source end, if a
+    // browser's raw text opened there ends there too.
+    const browserEnd = (j, read) => {
+      if (scopes[j].link || scopes[j].mark) return undefined;
+      const at = tokenAt(tokens[j]);
+      const close = read.regions.get(at);
+      if (close === undefined) return undefined;
+      if (close === Infinity) return nextClose[j] === tokens.length ? { end: tokens.length } : undefined;
+      const end = rawEnd(j, ownedAscii(j));
+      if (end !== nextClose[j] || end >= tokens.length || !closedBy(end, j) || tokenAt(tokens[end]) !== close) return undefined;
+      const { mark, link } = scopes[end];
+      if ((mark?.start ?? -1) > j) return undefined;
+      const after = close + tokens[end].content.length;
+      if (!link) return read.tops.get(close) === after ? { end, after } : undefined;
+      const span = sameLink(link, read);
+      return span ? { end, after, link, span } : undefined;
+    };
+    // Whether the tokens from k on, the first at source position pos, read
+    // as a browser reads that source. A link whose close a raw tag took ends
+    // at its label's end.
+    let alikeFrom;
+    const restReadsAlike = (k, pos, link, read) => {
+      const { src } = state;
+      // Each raw tag on the way starts with no link open, at a known source
+      // position: remember the answer there for later tags.
+      const visited = [];
+      const answer = (alike) => {
+        for (const at of visited) alikeFrom.set(at, alike);
+        return alike;
+      };
+      while (k < tokens.length) {
+        const token = tokens[k];
+        if (!link && alikeFrom.has(k)) return answer(alikeFrom.get(k));
+        if (token.type === 'link_open' && !link) {
+          // A link a browser forms the same way, its label read as below.
+          const span = scopes[k + 1]?.link?.start === k ? sameLink(scopes[k + 1].link, read) : undefined;
+          if (span?.start !== pos) return answer(false);
+          link = { ...scopes[k + 1].link, span };
+          pos++;
+          k++;
+        } else if (token.type === 'code_inline') {
+          const span = spanOf(token);
+          if (span?.start !== pos || read.tops.get(pos) !== span.end) return answer(false);
+          pos = span.end;
+          k++;
+        } else if (token.type === 'link_close') {
+          if (!link || k !== link.end) return answer(false);
+          walkLabel.pos = link.span.start;
+          walkLabel.posMax = src.length;
+          if (browser.helpers.parseLinkLabel(walkLabel, link.span.start, true) !== pos) return answer(false);
+          pos = link.span.end;
+          link = undefined;
+          k++;
+        } else if (link && token.type !== 'text') return answer(false);
+        else if (token.type === 'text') {
+          if (!readsAsText(token.content, pos, read)) return answer(false);
+          pos += token.content.length;
+          k++;
+        } else if (token.type !== 'html_inline' || tokenAt(token) !== pos || pos >= read.diverged) return answer(false);
+        else if (isOpen(k)) {
+          visited.push(k);
+          const found = browserEnd(k, read);
+          if (!found) return answer(false);
+          if (found.end === tokens.length) return answer(true);
+          k = found.end + 1;
+          pos = found.after;
+          link = found.link && { ...found.link, span: found.span };
+        } else if (tags[k]?.[1] || (token.content.startsWith('<!--') && !tags[k])) {
+          pos += token.content.length;
+          k++;
+        } else return answer(false);
+      }
+      return answer(!link && pos === src.length);
+    };
+    let walkLabel;
+    const unwrapsLink = (i, end) => {
+      const read = browserReading(state);
+      if (read.diverged !== Infinity) return false;
+      walkLabel ??= new browser.inline.State(state.src, browser, state.env, []);
+      alikeFrom ??= new Map();
+      const found = browserEnd(i, read);
+      if (!found?.link || found.end !== end) return false;
+      return restReadsAlike(end + 1, found.after, { ...found.link, span: found.span }, read);
+    };
+
     const hidden = new Uint8Array(tokens.length);
     // Closing delimiters of marks an earlier close leaves without their opening.
     const closers = new Set();
@@ -1149,7 +1412,9 @@ export function installRawHtmlScanner(parser) {
         }
       }
       const labelClose = state.rawLinkCloses?.get(i);
-      if (labelClose === end && scopes[end].link?.start > i) {
+      const linkClose = labelClose === undefined && !state.imageAlt && scopes[end]?.link?.start > i &&
+        unwrapsLink(i, end);
+      if ((labelClose === end || linkClose) && scopes[end].link?.start > i) {
         const { start, end: linkEnd } = scopes[end].link;
         // The anchor was opened inside raw text. Keep its label tokens in
         // this scope so the closing tag and the text after it can be read.
