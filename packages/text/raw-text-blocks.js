@@ -41,6 +41,12 @@ const PLAINTEXT = 26;
 const UNKNOWN = 27; // a <select>, a <template>, a tag left open across blocks, or a tree the pass cannot tell: no longer followed, so nothing hidden
 const CDATA = 28; // a CDATA section in <svg> or <math>: shown text to its ]]>
 
+// What a browser's rendering has between two blocks: no tag, a tag, or what the
+// import cannot tell (a token a browser's markdown-it does not make).
+export const GAP_NONE = 0;
+export const GAP_TAG = 1;
+export const GAP_UNKNOWN = 2;
+
 // The raw text an element's start tag opens in the body (13.2.6.4.4, with parse5's
 // scripting on): hidden for <script> and <style>, shown for the rest.
 const RAW_HIDDEN = new Set(['script', 'style']);
@@ -359,7 +365,7 @@ export function browserStream(page = ANY_PAGE) {
     }
   };
 
-  const hidden = () => closing || mutedAll || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
+  const hidden = () => closing || mutedAll || state === BOGUS || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
   const plain = () => state === RAW && !raw.shown && !mutedAny && (raw.name === 'style' || raw.ends.idle());
   let lost = false; // the tree parted from the browser's in this feed
   const stop = () => {
@@ -702,14 +708,18 @@ export function browserStream(page = ANY_PAGE) {
   };
 
   // Between two blocks come only the block tags, closed: a raw text or comment runs on
-  // through them unchanged. A tag, attribute or bogus comment a block leaves open (the
-  // end tag of a hidden raw text too) reads on, in a browser, through those tags and
-  // the blocks after, to a '>' or quote the import does not see: the pass stops there,
-  // and the blocks after read as each block does on its own.
-  const between = () => {
+  // through them unchanged. A bogus comment ('<?x', '</1') a block leaves open ends at
+  // the first '>': at the first of those tags, or, where `gap` says there is none, in
+  // the next block, as a comment does (#3109). A tag or attribute a block leaves open
+  // (the end tag of a hidden raw text too), or a bogus comment where the tags between
+  // are not known, reads on, in a browser, through those tags and the blocks after, to
+  // a '>' or quote the import does not see: the pass stops there, and the blocks after
+  // read as each block does on its own.
+  const between = (gap = GAP_UNKNOWN) => {
     if (state === DATA || state === RAW || state === PLAINTEXT || state === UNKNOWN || state === CDATA) return;
     if (state >= COMMENT_START && state <= COMMENT_END_BANG) return;
-    state = UNKNOWN;
+    if (state === BOGUS && gap === GAP_NONE) return;
+    state = state === BOGUS && gap === GAP_TAG ? DATA : UNKNOWN;
     closing = false;
   };
 
@@ -729,6 +739,7 @@ export function browserStream(page = ANY_PAGE) {
     entered: () => entered,
     muted: () => mutedAll,
     inTree: () => stacks !== null && (state === DATA || state === CDATA),
+    bogus: () => state === BOGUS,
   };
 }
 
@@ -740,6 +751,12 @@ export function browserStream(page = ANY_PAGE) {
 export const PLAIN_HTML_START = Symbol('plainHtmlStart');
 const TEMPLATE = /<template(?=[\t\n\f\r />])/i;
 
+// The tokens a browser's markdown-it makes for blocks: containers, whose tags render
+// unless hidden, and leaves, of which these start with a tag of their own (<hr>, <pre>).
+const CONTAINERS = new Set(['blockquote', 'bullet_list', 'ordered_list', 'list_item', 'paragraph', 'heading', 'table', 'thead', 'tbody', 'tr', 'th', 'td']
+  .flatMap((name) => [`${name}_open`, `${name}_close`]));
+const LEAVES = new Set(['inline', 'html_block', 'hr', 'fence', 'code_block']);
+const OPENS_WITH_TAG = new Set(['hr', 'fence', 'code_block']);
 // A page can hide text past its block only with a raw text or comment.
 const MAY_HIDE = /<(?:(?:script|style)(?=[\t\n\f\r />])|!--)/i;
 const FOREIGN = /<(?:svg|math)(?=[\t\n\f\r />])/i;
@@ -788,10 +805,21 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     // What the last block leaves open hides nothing after it.
     let last = tokens.length - 1;
     while (last >= 0 && (tokens[last].nesting !== 0 || tokens[last].type === 'comment')) last--;
+    // What a browser's rendering has since the last block (GAP_*): a container's tag or
+    // a shown paragraph's (a tight list's are hidden), or a tag the block opens with.
+    let gap = GAP_NONE;
     for (let i = 0; i <= last; i++) {
       const tok = tokens[i];
-      if (tok.nesting !== 0 || tok.type === 'comment') continue;
-      stream.between();
+      if (tok.nesting !== 0 || tok.type === 'comment') {
+        if (!CONTAINERS.has(tok.type)) gap = GAP_UNKNOWN;
+        else if (!tok.hidden && gap === GAP_NONE) gap = GAP_TAG;
+        continue;
+      }
+      if (!LEAVES.has(tok.type)) gap = GAP_UNKNOWN;
+      else if (OPENS_WITH_TAG.has(tok.type) && gap === GAP_NONE) gap = GAP_TAG;
+      // Where the pass follows <svg> or <math>, a bogus comment left open stops it, as before.
+      stream.between(watch ? GAP_UNKNOWN : gap);
+      gap = GAP_NONE;
       const tags = watch ? tagsBetween(tokens, after, i) : '';
       if (tags === null) stream.unsure();
       if (stream.inTree()) {
@@ -810,7 +838,8 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       let eager = false;
       if (tok.type === 'html_block') piece = tok.content;
       else if (tok.type === 'inline') {
-        const read = hidden && !stream.muted() ? tok.content.includes('<') : MAY_OPEN.test(tok.content) || !stream.idle();
+        // A bogus comment ends at a '>', which any mark, code or link renders.
+        const read = hidden && !stream.muted() ? stream.bogus() || tok.content.includes('<') : MAY_OPEN.test(tok.content) || !stream.idle();
         eager = !read && watch && !stream.reopened() && tok.content.includes('<');
         if (read || eager) piece = browser.renderInline(tok.content, env);
       }

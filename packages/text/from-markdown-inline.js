@@ -474,7 +474,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
       return visibleText(html, false, imgAlt);
     }
     if (gt === -1) {
+      // Plain HTML here, as far as the reading can tell: no <svg> or <math> open, or one that may be.
+      const plainHere = foreign !== null && !foreign.open.length && !foreign.unsure;
       if (diverged()) return visibleText(html, false, imgAlt);
+      // A tag or bogus comment left open (</1, <?x, <a b) runs on, in a browser, past the block's
+      // end to a later '>': the rest is hidden, where the block is known to start in plain HTML, is
+      // in it here (in <svg>, <![CDATA[ is text) and no element whose text is raw came before, as
+      // for a quote left open (#3109).
+      if (plainHere && !rawShown) break;
       put(s.slice(lt));
       break;
     }

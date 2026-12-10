@@ -99,11 +99,13 @@ const pinnedSources = [
   'w0x <script>*[x</script>w1x*](u) w2x</script> w3x',
   'w0x <script>*w1x<!-- </script> -->w2x* w3x</script> w4x',
   'w0x <script><!--<script></script>--><b title="</script>">w1x</script> w2x',
-  // The import keeps the later close where it cannot read the rest as a
-  // browser does (expectedLosses).
+  // A close in the label of a link opened in the raw body; an end tag with an
+  // attribute; a bare tag right after the close (#3109).
   'w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x',
   'w0x <script><b title="</script><i>">w1x</script> w2x',
   'w0x <script><b title="</script x>">w1x</script> w2x',
+  // The import keeps the later close where it cannot read the rest as a
+  // browser does (expectedLosses).
   'w0x  <script><!-- </script> --><!-- </script> -->]<b title="</style>">] w1x <style><b title="</style>"><script>*](u)</style> w2x',
   'w0x </i><!-- </script> --><script> w1x w2x<b title="</script>"><i>[</script></script >w3x*</i><style>**](u) w4x',
   // Each leaked a word without a guard: a later raw tag a browser reads on
@@ -202,15 +204,11 @@ const expectedLosses = new Map([
   ['w0x [<style>`[w3x</STYLE> [w2x] ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<style>`[w3x</STYLE> w2x ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
   // #3109: a browser shows these words, but the import keeps the later close:
-  // the earlier close is in a link opened in the raw body, which the import
-  // skips whole; the end tag has more after it, or the tag a tag; a later
-  // style ends in an attribute; a link the shown text opens holds the later close.
-  ['w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x', ['w2x', 'w3x']],
+  // a later style ends in an attribute; a link the shown text opens holds the
+  // later close.
   // A link a browser does not form follows, its title a comment: the import
   // keeps the later close (here none), as main does.
   ['w0x <style>*<!-- </style> -->[w1x](javascript:x "<!--") w2x --> w3x', ['w1x', 'w3x']],
-  ['w0x <script><b title="</script><i>">w1x</script> w2x', ['w1x']],
-  ['w0x <script><b title="</script x>">w1x</script> w2x', ['w1x']],
   ['w0x  <script><!-- </script> --><!-- </script> -->]<b title="</style>">] w1x <style><b title="</style>"><script>*](u)</style> w2x', ['w1x']],
   ['w0x </i><!-- </script> --><script> w1x w2x<b title="</script>"><i>[</script></script >w3x*</i><style>**](u) w4x', ['w3x']],
   // #3109: a browser ends the raw text at a close in a link opened in its
@@ -613,14 +611,9 @@ function generateMarks(next) {
 // new leak or loss fails here, and a fix updates them.
 const closesAndAltLosses = new Map([
   ['w0x <STYLE><?x </style/> ?><!--<script></style/>-->[w1x<b title="</script/>"><i title=\'</style x>\'> w2x </style> w3x w4x', ['w1x', 'w2x']],
-  ['w0x <STYLE><?x </style x> ?><!-- </style/> -->-->_-->[w1x</style\u00a0> w2x </style x> w3x w4x', ['w1x']],
   ['w0x <style>/*<!-- w1x -->[<b title="</style >"><!-- w2x --></style\u00a0></style\u00a0> w3x </STYLE> w4x w5x', ['w3x']],
-  ['w0x <SCRIPT> w1x  w2x <style><i title=\'</script >\'> w3x </script x> w4x w5x', ['w3x', 'w4x', 'w5x']],
   ['w0x <SCRIPT>[_`**<i title=\'</SCRIPT>\'>][w1x](u)</script > w2x', ['w1x']],
   ['w0x <script type=x><style> w1x `[w2x](u)<!--<script> </script x> </script>--><b title="<!--<script>"> w3x', ['w3x']],
-  ['w0x <style>]<b title="</style><i>">](u)-->*]_ w1x', ['w1x']],
-  ['w0x <STYLE><?x </style x> ?>w1x](u)[w2x<STYLE>[</style x> w3x', ['w1x', 'w2x']],
-  ['w0x <script>[w1x<i title=\'</script x>\'> w2x', ['w2x']],
   ['w0x <SCRIPT>w1x**[[x]</script> w2x `c` w3x**](/</SCRIPT>) *w4x* </script > `w5x` w6x w7x\n\n[r]: /r', ['w2x', 'w3x', 'w4x']],
   ['w0x <script>~~[[x]</script ><!-- w1x -->~~](u) w2x [w3x](u) </script\u00a0> w4x w5x\n\n[r]: /r', ['w2x', 'w3x']],
   ['w0x <SCRIPT><!-- -->*[[x]</script >w1x ![w2x](/i.png)*](u "t") w3x [w4x](u) </script > w5x w6x\n\n[r]: /r', ['w1x', 'w2x', 'w3x', 'w4x']],
@@ -642,11 +635,9 @@ const closesAndAltLosses = new Map([
   ['w0x <script><!-- -->~~[x</script> w1x `c` w2x~~]() w3x [w4x](u) </SCRIPT> w5x w6x\n\n[r]: /r', ['w1x', 'w2x', 'w3x', 'w4x']],
   ['w0x <script><!-- -->*[<script></script>w1x ![w2x](/i.png)*](u) w3x </script> w4x </script\u00a0> w5x w6x\n\n[r]: /r', ['w1x', 'w2x', 'w3x']],
   ['w0x ![![<script>w1x](/j.png)<style>[</style>*w2x*<style>w3x</style>](/i.png) w4x', ['w2x', 'w4x']],
-  ['w0x *![<style>[</style>w1x](/i.png)* w2x w3x', ['w1x']],
   ['w0x [![![w1x](/j.png)&amp;<script>w2x<!--\\<b>](/i.png "t") w3x](u) w4x w5x', ['w2x']],
   ['w0x <script>w1x</script>![ w2x <!--<script>w3x]()w4x w5x', ['w3x']],
   ['w0x ![![<script>w1x](/j.png)<style>w2x</style><script>]</script>](/i.png)w3x</script> w4x w5x', ['w1x']],
-  ['w0x <script>`</script><script>](u)***][<i><span title="<!--<script>"><script><i></script><!-- </script> -->](u)** w1x w2x', ['w1x', 'w2x']],
   ['w0x <span title="<!--<script>"><script><!--<script><b title="</style>">*_<i></style>*<b title="</script>"></style><b title="</script>"> w1x * w2x w3x', ['w1x', 'w2x', 'w3x']],
 ]);
 
@@ -700,4 +691,88 @@ test('closes in a tag, a comment or a label, and HTML in an alt, match their fix
   });
   assert.deepEqual(losses, closesAndAltLosses);
   assert.deepEqual(leaks, closesAndAltLeaks);
+});
+
+// #3109: the shapes #3116 kept as losses: a close in a tag or comment in the
+// label of a link opened in the raw body, an end tag with attributes, a bare tag
+// after the close, and #3107's link label close inside marks.
+function generateSplits(next) {
+  const pick = (choices) => choices[next(choices.length)];
+  const name = pick(['script', 'style']);
+  const open = pick([`<${name}>`, `<${name.toUpperCase()}>`, `<${name} type=x>`]);
+  const close = () => pick([`</${name}>`, `</${name.toUpperCase()}>`, `</${name} >`]);
+  const end = pick([close(), `</${name} x>`, `</${name} a=b c>`, `</${name}\ta='>'>`, `</${name} a="b">`]);
+  const rest = pick(['', '<i>', '</b>', '<br>', '<i></i>', 'x<b>']);
+  const holder = pick([`<b title="${end}${rest}">`, `<i title='${end}${rest}'>`, `<!-- ${end}${rest} -->`]);
+  const mark = pick(['', '*', '**', '_', '~~']);
+  const body = pick([
+    `${holder}W`,
+    `[W${holder}W](u)`,
+    `[W${holder}*W*](/u "t")`,
+    `[W${holder}W][r]`,
+    `${mark}[W${holder}W${mark}](u)`,
+    ` [a${close()}W](u)`,
+    ` ${mark}[a${close()}W${mark}](u)`,
+  ]);
+  const tail = pick(['', ` W${close()} W`, ` W ${close()} W ${close()} W`, ` *W* ${close()} \`W\` W`]);
+  let source = `W ${open}${body}${tail} W`;
+  const outer = pick(['', '', '*', '**', '_', '~~']);
+  if (outer) source = `${outer}W ${source} W${outer}`;
+  return numbered(`${source}\n\n[r]: /r`);
+}
+
+// Main loses 86 of these 96 sources' words. The one left: an end tag whose quoted
+// attribute runs past markdown-it's tag, so the browser's end is not in one token.
+const splitLosses = new Map([
+  ['~~w0x w1x <script>[w2x<i title=\'</script\ta=\'>\'>\'>*w3x*](/u "t") w4x </script> w5x </SCRIPT> w6x w7x w8x~~\n\n[r]: /r', ['w3x', 'w4x']],
+]);
+
+test('closes in a link opened in raw text, end tags with attributes, tags after a close and closes in marks match their fixed-seed baselines (#3109)', () => {
+  const { losses, leaks } = underBudget(400, () => {
+    const next = seeded(3109);
+    const losses = new Map();
+    const leaks = new Map();
+    for (let n = 0; n < 96; n++) {
+      const source = generateSplits(next);
+      const visible = visibleWords(source);
+      const visibleSet = new Set(visible);
+      const imported = new Set(words(importedText(fromMarkdown(source))));
+      const missing = visible.filter((word) => !imported.has(word)).sort();
+      const extra = [...imported].filter((word) => !visibleSet.has(word)).sort();
+      if (missing.length) losses.set(source, missing);
+      if (extra.length) leaks.set(source, extra);
+    }
+    return { losses, leaks };
+  });
+  assert.deepEqual(losses, splitLosses);
+  assert.deepEqual(leaks, new Map());
+});
+
+test('splitting raw text at closes in tags, labels and marks scales with the source length (#3109)', () => {
+  const shapes = [
+    (n) => 'w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x '.repeat(n),
+    (n) => 'w0x <style><b title="</style a=\'>\' b c=d>">w1x</style> w2x '.repeat(n),
+    (n) => 'w0x <script><b title="</script><i></b><br>">w1x</script> w2x '.repeat(n),
+    (n) => `w0x <script><b title="</script>${'<i>x</i>'.repeat(n)}">w1x</script> w2x`,
+    (n) => `*m ${'x <style> [a</style>w1x](https://a.example) w2x </style> w3x '.repeat(n)}m*`,
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      const start = process.cpuUsage();
+      fromMarkdown(source);
+      const { user, system } = process.cpuUsage(start);
+      return user + system;
+    };
+    measure(250);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(500));
+      large.push(measure(2000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
 });

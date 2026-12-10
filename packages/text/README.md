@@ -1255,12 +1255,25 @@ Where it differs from Barkpark, on purpose:
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
     (the link still points to `/outer`).
 
+  As in a browser, a close inside a tag's attribute or a comment ends the
+  raw text, and the rest of that tag shows: its text, and bare tags (`<i>`)
+  as tags. So does a close in the label of a link opened in the raw body (a
+  browser reads the anchor as raw text), and an end tag with attributes
+  (`</style a=b>`). Where the import cannot show that the rest reads as a
+  browser reads it, the later close still ends the raw text.
+
+  - `a <script><b title="</script x>">b</script> c` → `a ">b c`.
+
   A `<style>`, `<script>` or comment that a block leaves open runs on, as in
   a browser, through the blocks after it: paragraphs, quotes, list items,
   headings, code and tables go, to the block it closes in, or to the end of
   the text. That block keeps its text from the close on, as the browser
   shows it (plain text where the import's own reading would show other
-  words). A `<textarea>` or `<title>` left open hides nothing.
+  words). A `<textarea>` or `<title>` left open hides nothing. A bogus
+  comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
+  or, where none comes between, in the next block's text. In an HTML block
+  read from plain HTML, a tag or bogus comment left open (`</1 b`) hides the
+  rest of the block, as it does in a browser.
   [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
 
   - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
