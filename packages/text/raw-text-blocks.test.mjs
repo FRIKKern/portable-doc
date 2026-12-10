@@ -105,6 +105,26 @@ test('a comment or an escaped script an HTML block leaves open hides the blocks 
   }
 });
 
+test('a tag a block leaves open stops the pass: later blocks read as on their own (#3109)', () => {
+  // A browser reads such a tag on through the block tags and the blocks after it, to a
+  // '>' or quote the import does not see. A <style>, <script> or comment in it opens
+  // nothing: the pass stops, and the blocks after show what each shows on its own, as on main.
+  const cases = [
+    // The #3117 review's inputs: an attribute and a start tag left open.
+    ['<div title="\n\na <style> b\n\nw1x\n\n<b title="x"> w2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
+    ['> <script\n\na <style> b\n\nw1x </script> w2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
+    ["- <div title='\n\na <script> b\n\nw1x\n\n<b title='x'> w2x", ['w1x', 'w2x']],
+    // A bogus comment: the browser's <script> hides w3x, which the import shows, as main does.
+    ['> <?x\n\nw1x <script> w2x\n\nw3x', ['w1x', 'w3x']],
+    // The end tag of a hidden raw text left open: the browser shows what follows its '>'.
+    ['w0x <style>\n\n<div>\n</style a=\n\nw1x\n\nw2x', ['w0x', 'w1x', 'w2x']],
+    ['w0x <style>\n\n<div>\n</style\n\nw1x\n\nw2x', ['w0x', 'w1x', 'w2x']],
+  ];
+  for (const [source, shown] of cases) assert.deepEqual(importedWords(source), shown, source);
+  // Where the browser shows the same words, the import matches it.
+  for (const [source] of cases.slice(4)) assert.deepEqual(importedWords(source), visibleWords(source), source);
+});
+
 test('text a browser shows after a raw tag stays shown (#3109)', () => {
   const cases = [
     // A <textarea> or <title> holds the rest as text: shown, and a <style> in it opens nothing.
@@ -239,6 +259,90 @@ test('raw text across blocks matches its fixed-seed baselines (#3109)', () => {
   }
   assert.deepEqual(leaks, blockLeaks);
   assert.deepEqual(losses, blockLosses);
+});
+
+// Multi-block: a block that ends inside a tag, an attribute or a bogus comment (an
+// unclosed quoted or unquoted attribute, a start tag in a quote or a list item, <!x
+// and <?x, the end tag of a hidden raw text), then blocks with raw tags, comments,
+// quotes and '>' in them.
+function generateTagAcross(next) {
+  const pick = (choices) => choices[next(choices.length)];
+  const left = () => pick(['<div title="', "<div title='", '<div title=x', '<div title=', '<div title', '<div ', '<div', '<pre title="W',
+    "<p title='W", '<script', '<style', '<script type="', '<style a=', '<!x', '<!X', '<?x', '<?x W', '<![CDATA[', '<!-', '</ x']);
+  const rawEnd = () => pick(['</style a=', "</style a='", '</script a="', '</style', '</style a', '</script ', '</style/']);
+  const where = () => pick(['', '', '> ', '- ', '1. ', '> - ', '>\n> ']);
+  const piece = () => pick(['W', ' W ', 'W W', '<style>', '<script>', '<!--', '-->', '</style>', '</script>', '"', "'", '>', '"> W', "'> W",
+    '<b title="x"> W', '<i title=\'W\'>', '<!-- W -->', '*W*', '[W](u)', '![W](/i.png)', '`W`', '<b>W</b>', '<textarea>', '&amp;W']);
+  const inline = () => {
+    let s = '';
+    for (let k = 1 + next(4); k > 0; k--) s += piece();
+    return s.trim() === '' ? 'W' : s;
+  };
+  const block = () => {
+    switch (next(9)) {
+      case 0: return `> ${inline()}`;
+      case 1: return `- ${inline()}\n- ${inline()}`;
+      case 2: return `# ${inline()}`;
+      case 3: return pick(['```', '~~~']) + `\nW ${pick(['', '"', "'", '>', '<style>'])}\n` + pick(['```', '~~~']);
+      case 4: return `<div>\nW ${pick(['', '"', "'", '>', '<style>', '<!--', '-->'])} W\n</div>`;
+      case 5: return `| W | W |\n| --- | --- |\n| ${inline()} | W |`;
+      case 6: return `${where()}${left()}`;
+      default: return inline();
+    }
+  };
+  const first = () => {
+    switch (next(4)) {
+      case 0: return `W ${pick(['<style>', '<script>', '<!--'])}\n\n${where()}<div>\n${rawEnd()}`;
+      case 1: return `W ${pick(['<style>', '<script>'])}\n\n${inline()}<b title="${rawEnd()}>">${pick(['', ' W'])}`;
+      default: return `${pick(['', 'W\n\n'])}${where()}${left()}${pick(['', ' W', '\nW', '\nW "'])}`;
+    }
+  };
+  let source = first();
+  for (let n = 1 + next(5); n > 0; n--) source += pick(['\n\n', '\n\n', '\n']) + block();
+  return numbered(source);
+}
+
+// Words main loses or leaks in this shape too; the pass adds none. A fix updates them.
+const tagAcrossLosses = new Map([
+  ["1. <?x w0x w1x\n\n# <textarea>-->![w2x](/i.png)<style>\n\n# </style>![w3x](/i.png)\n\n<div>\nw4x ' w5x\n</div>\n\n> </script><i title='w6x'>", ["w6x"]],
+  ["<?x\n<div>\nw0x --> w1x\n</div>\n- w2x w3x[w4x](u)\"<textarea>\n- '> w5x\n<style\n\n- [w6x](u)w7x w8x'> w9x\n- &amp;w10x![w11x](/i.png)<style>", ["w10x","w11x","w6x","w7x","w8x","w9x"]],
+  ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w10x","w5x","w7x","w8x","w9x"]],
+  ["w0x\n\n>\n> <![CDATA[\n\n# </style><!-- w1x --><textarea><b>w2x</b>\n\n| w3x | w4x |\n| --- | --- |\n| <!--[w5x](u) | w6x |\n\nw7x<textarea>![w8x](/i.png)\"\n<div>\nw9x <!-- w10x\n</div>", ["w10x"]],
+]);
+const tagAcrossLeaks = new Map([
+  ["> - <script w0x\n<!-- w1x -->\n\n<!-- w2x --><script>w3x w4x<textarea>\n\n- <textarea>w5x\n- <!-- w6x --><i title='w7x'>", ["w0x","w5x"]],
+  ["1. <script type=\"\nw0x\n\n~~~\nw1x \"\n~~~", ["w0x","w1x"]],
+  ["w0x <style>\n\n&amp;w1xw2x w3x`w4x`<b title=\"</style a>\"> w5x\n- <script\n w6x \n\n>\n> <!X\n| w7x | w8x |\n| --- | --- |\n| ><i title='w9x'> | w10x |", ["w10x","w6x","w7x","w8x"]],
+  ["1. <?x w0x w1x\n\n# <textarea>-->![w2x](/i.png)<style>\n\n# </style>![w3x](/i.png)\n\n<div>\nw4x ' w5x\n</div>\n\n> </script><i title='w6x'>", ["w0x","w1x"]],
+  ["w0x\n\n> - <div w1x\n\n~~~\nw2x >\n```\n\n# *w3x**w4x*", ["w1x"]],
+  ["w0x <script>\n\n&amp;w1x<textarea><b title=\"</script a=\">\"> w2x\n\n> - <pre title=\"w3x\n<!---->*w4x*\n\n> <textarea>\n\n# w5x\"> w6x<textarea>w7x\n\nw8xw9x", ["w3x"]],
+  ["w0x <style>\n\n'*w1x*<b title=\"</style/>\">\n\n>\n> <div title='\n\n<div>\nw2x <!-- w3x\n</div>", ["w2x"]],
+  ["w0x\n\n>\n> <?x w1x\n\n<div title", ["w1x"]],
+  ["w0x\n\n<div\nw1x\n\n```\nw2x >\n```\n\n~~~\nw3x <style>\n```\n\n<i title='w4x'> w5x ", ["w1x"]],
+  ["w0x <style>\n\n<textarea>--></script><b title=\"</style a='>\">\n~~~\nw1x >\n~~~\n# '", ["w1x"]],
+  ["w0x\n\n1. <!x w1x\n<div>\nw2x \" w3x\n</div>\n\n| w4x | w5x |\n| --- | --- |\n| <i title='w6x'>*w7x*\"'> w8x | w9x |", ["w1x"]],
+  ["<div \nw0x\n\n```\nw1x '\n~~~\n<!--</style> w2x ", ["w0x"]],
+  ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w1x","w2x"]],
+  ["w0x\n\n1. <div title='\nw1x \"\n| w2x | w3x |\n| --- | --- |\n| <textarea>![w4x](/i.png)'> w5x | w6x |\n```\nw7x '\n~~~\n\n| w8x | w9x |\n| --- | --- |\n| </style>>&amp;w10x<script> | w11x |", ["w1x","w2x","w3x","w4x","w5x"]],
+  ["1. <div title=\"\nw0x\n<div>\nw1x > w2x\n</div>\n-  w3x  w4x \n- &amp;w5x\n\n<p title='w6x\n- <style", ["w0x","w1x","w2x","w3x","w4x","w5x","w6x"]],
+]);
+
+test('a block that ends inside a tag matches its fixed-seed baselines (#3109)', () => {
+  const losses = new Map();
+  const leaks = new Map();
+  const next = seeded(3117);
+  for (let n = 0; n < 64; n++) {
+    const source = generateTagAcross(next);
+    const visible = visibleWords(source);
+    const visibleSet = new Set(visible);
+    const imported = new Set(importedWords(source));
+    const missing = [...visibleSet].filter((word) => !imported.has(word)).sort();
+    const extra = [...imported].filter((word) => !visibleSet.has(word)).sort();
+    if (missing.length) losses.set(source, missing);
+    if (extra.length) leaks.set(source, extra);
+  }
+  assert.deepEqual(leaks, tagAcrossLeaks);
+  assert.deepEqual(losses, tagAcrossLosses);
 });
 
 test('raw text across blocks scales with the source length (#3109)', () => {

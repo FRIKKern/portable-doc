@@ -38,7 +38,7 @@ const COMMENT_END = 23;
 const COMMENT_END_BANG = 24;
 const RAW = 25; // a <script>'s or <style>'s text, or another element's raw text or RCDATA
 const PLAINTEXT = 26;
-const UNKNOWN = 27; // foreign content or a <select>: no longer followed, so nothing hidden
+const UNKNOWN = 27; // foreign content, a <select>, or a tag left open across blocks: no longer followed, so nothing hidden
 
 // The raw text an element's start tag opens in the body (13.2.6.4.4, with parse5's
 // scripting on): hidden for <script> and <style>, shown for the rest.
@@ -62,7 +62,7 @@ const alpha = (c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
  * text or comment that hides is open now; `plain()` whether it is a <style>'s, or a
  * <script>'s with no escaped comment open: an inline source read from `opener()` on
  * hides the same. `between()` crosses the tags between two blocks, which close no
- * raw text. Linear in what it is fed.
+ * raw text, and stops following where a block leaves a tag open. Linear in what it is fed.
  */
 export function browserStream() {
   let state = DATA;
@@ -282,10 +282,16 @@ export function browserStream() {
     return resumed;
   };
 
-  // Between two blocks come only the block tags, closed: a tag or bogus comment a block
-  // left open ends there, and a raw text or comment runs on unchanged.
+  // Between two blocks come only the block tags, closed: a raw text or comment runs on
+  // through them unchanged. A tag, attribute or bogus comment a block leaves open (the
+  // end tag of a hidden raw text too) reads on, in a browser, through those tags and
+  // the blocks after, to a '>' or quote the import does not see: the pass stops there,
+  // and the blocks after read as each block does on its own.
   const between = () => {
-    if (state !== RAW && state !== PLAINTEXT && state !== UNKNOWN && !hidden()) state = DATA;
+    if (state === DATA || state === RAW || state === PLAINTEXT || state === UNKNOWN) return;
+    if (state >= COMMENT_START && state <= COMMENT_END_BANG) return;
+    state = UNKNOWN;
+    closing = false;
   };
 
   return { feed, hidden, plain, between, opener: () => `<${raw.name}>`, idle: () => state === DATA, followed: () => state !== UNKNOWN };
