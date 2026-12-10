@@ -3,6 +3,7 @@
 // </template> or the end, across Markdown blocks; and the text it shows after a comment or bogus
 // comment it ends before markdown-it's token does (<!-- a --!> b -->, <? a > b ?>).
 
+import { IMG_ALT, unlikeBodyAt } from './inline-html.js';
 import { rawTextEnds } from './raw-html-scanner.js';
 
 // The browser's tokenizer states (HTML spec 13.2.5), as far as they decide where a tag, comment or
@@ -62,8 +63,9 @@ const alpha = (c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
  * with as much of the tree builder as decides which tags open raw text: <svg> and <math> (foreign
  * content, where a <style> is no raw text and a <template> shows its content) and <select> (which
  * drops a <title> or <style>). `feed(s, out)` reads a piece; given `out`, it pushes on `out.hidden`
- * each [from, to) of the piece a template keeps out of the page, and on `out.shown` each
- * { from, to, decode } of text the page shows there. `inTemplate()` whether a template is open,
+ * each [from, to) of the piece a template keeps out of the page, on `out.shown` each
+ * { from, to, decode } of text the page shows there, and on `out.images` (given one) each
+ * { from, to } of an <img> start tag the page reads there, sure of it. `inTemplate()` whether a template is open,
  * `hidden()` whether the page shows nothing here (a template, comment, tag or hidden raw text open).
  * Linear in what it is fed.
  *
@@ -154,6 +156,7 @@ export function templateStream() {
       } else if (name !== 'script' && name !== 'template') return DATA;
       if (name === 'select') return DATA;
     }
+    if (name === 'img' && !inTemplate() && !unsure && !doubt) out?.images?.push({ from: tagStart, to: k + 1 });
     if (TABLE_TAGS.has(name)) table = true;
     if (name === 'template') {
       seen = true;
@@ -562,16 +565,27 @@ function inlineSource(tok, stream, browser, env, decode) {
       // import reads its raw texts from its own tags (rawTag).
       const kept = !stream.inTemplate();
       const plain = stream.data() && stream.sure();
-      const out = { hidden: [], shown: [] };
+      const out = { hidden: [], shown: [], images: [] };
       stream.feed(child.content, out);
       if (!kept) {
         touch();
         continue;
       }
       children.push(child);
-      // A comment or bogus comment a browser ends early shows the text after its end.
+      // A comment or bogus comment a browser ends early shows the text after its end, and each
+      // <img> there its alt, where the comment's token may show one (inline-html.js IMG_ALT) and
+      // no element past which an alt may hide is written before it.
       if (!plain || !COMMENT_LIKE.test(child.content)) continue;
-      for (const run of out.shown) {
+      const stop = out.images.length && child[IMG_ALT] === true ? unlikeBodyAt(child.content) : 0;
+      const images = out.images.filter((img) => img.from > 0 && (stop < 0 || img.from < stop));
+      for (const run of [...out.shown, ...images].sort((a, b) => a.from - b.from)) {
+        if (run.decode === undefined) {
+          const img = new child.constructor('html_inline', '', 0);
+          img.content = child.content.slice(run.from, run.to);
+          img[IMG_ALT] = true;
+          children.push(img);
+          continue;
+        }
         const t = new child.constructor('text', '', 0);
         const words = child.content.slice(run.from, run.to);
         t.content = run.decode ? decode(words) : words;

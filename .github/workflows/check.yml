@@ -30,6 +30,9 @@ jobs:
     name: test ${{ matrix.shard }}/2
     # Studio when the variable is on and the code is this repository's own (see the header); otherwise GitHub's.
     runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    # A shard takes about 5 min on the Studio (9 at most in recent runs) and longer on ubuntu-latest. 30 min ends a
+    # hung run, such as a test that leaves a server waiting on stdin, long before GitHub's 6 h default.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -63,6 +66,8 @@ jobs:
     needs: [test]
     # Same choice as the shards, so it does not wait for a GitHub runner when the Studio is on (jq ships with macOS).
     runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    # It reads the shards' results in seconds.
+    timeout-minutes: 5
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}

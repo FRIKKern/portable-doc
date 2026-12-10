@@ -3,12 +3,13 @@
 // a new one keeps its severity, and an edit to the baseline file shows on the next publish.
 
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { fingerprints } from './check-gitlab.js';
 import { BASELINE_MAX, baselines } from './lsp-baseline.js';
 import { frame, framer } from './lsp-core.js';
@@ -20,7 +21,7 @@ const WARNING = 2;
 
 /** portable-doc lsp as a child in `cwd` with `args`: send, ask, the next diagnostics it publishes for a uri (those in CODES), stop and kill. */
 function client(cwd, args = []) {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio', ...args], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio', ...args], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -72,7 +73,7 @@ function folder() {
   return { dir, uri: pathToFileURL(path.join(dir, 'guide.json')).href, baseline: path.join(dir, 'check-baseline.json') };
 }
 
-test('lsp shows a problem in portable-doc.json\'s baseline as a Hint marked (baseline), a new one as a Warning, and follows edits to the baseline', async () => {
+test('lsp shows a problem in portable-doc.json\'s baseline as a Hint marked (baseline), a new one as a Warning, and follows edits to the baseline', { timeout: LSP_TIMEOUT_MS }, async () => {
   const { dir, uri, baseline } = folder();
   fs.writeFileSync(path.join(dir, 'portable-doc.json'), '{ "baseline": "check-baseline.json" }\n');
   const lsp = client(os.tmpdir());
@@ -101,7 +102,7 @@ test('lsp shows a problem in portable-doc.json\'s baseline as a Hint marked (bas
   }
 });
 
-test('lsp --baseline <file> takes paths from the folder it starts in, and the baseline file itself gets no diagnostics', async () => {
+test('lsp --baseline <file> takes paths from the folder it starts in, and the baseline file itself gets no diagnostics', { timeout: LSP_TIMEOUT_MS }, async () => {
   const { dir, uri, baseline } = folder();
   const lsp = client(dir, ['--baseline', 'check-baseline.json']);
   try {
@@ -118,7 +119,7 @@ test('lsp --baseline <file> takes paths from the folder it starts in, and the ba
   }
 });
 
-test('a baseline of 5 MiB or more hides nothing; under it, the same file read again does', () => {
+test('a baseline of 5 MiB or more hides nothing; under it, the same file read again does', { timeout: LSP_TIMEOUT_MS }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-baseline-')));
   try {
     const file = path.join(dir, 'guide.json');

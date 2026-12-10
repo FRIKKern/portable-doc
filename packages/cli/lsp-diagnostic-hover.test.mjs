@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { LINT_RULES } from './check-sarif.js';
 import { codeDetail, codeText } from './commands/codes.js';
 import { explainText } from './lint-explain.js';
@@ -15,7 +15,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, the next message that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -51,7 +51,7 @@ const text = [
   '}',
 ].join('\n');
 
-test('lsp hover inside a diagnostic shows its code\'s or rule\'s explanation and fix, and each diagnostic links to its docs page', async () => {
+test('lsp hover inside a diagnostic shows its code\'s or rule\'s explanation and fix, and each diagnostic links to its docs page', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-explain-'));
   const uri = pathToFileURL(path.join(dir, 'notes.json')).href;
   const lsp = client();

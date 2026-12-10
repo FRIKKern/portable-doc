@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { lint } from './lint-core.js';
 import { frame, framer } from './lsp-core.js';
 
@@ -11,7 +11,7 @@ const URI = 'file:///tmp/portable-doc-lsp-promote/guide.json';
 
 /** portable-doc lsp as a child over stdio: ask(method, params) gives the response. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => m.id !== undefined && waiting.has(m.id) && waiting.get(m.id)(m)));
   let id = 0;
@@ -66,7 +66,7 @@ const lineOf = (needle) => TEXT.split('\n').findIndex((l) => l.includes(needle))
 const jumps = (doc) => lint(doc.blocks).filter((p) => p.rule === 'heading-jump');
 const levels = (doc) => doc.blocks.flatMap((b) => (b.type === 'heading' ? [[b.id, b.level]] : []));
 
-test('Promote section and Demote section move a heading with its whole section, only when levels stay valid', async () => {
+test('Promote section and Demote section move a heading with its whole section, only when levels stay valid', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   try {
     await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });

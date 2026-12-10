@@ -68,9 +68,15 @@ const getAt = (port, where, host = `127.0.0.1:${port}`) =>
 const get = (where, host) => getAt(port, where, host);
 const getJson = async (port, where) => JSON.parse((await getAt(port, where)).body);
 
+/**
+ * Read until `matches` holds, every 100 ms, at most 300 times; gives the last value either way, for the assertion.
+ * Changes reach the server by its 2 s poll, not by file events (the server here gets an fs.watch that sends none,
+ * since a loaded Mac's fseventsd delivers them late or never), and a poll's rebuild on a busy runner can take
+ * seconds more: 30 s, not 10, so only a server that never catches up fails.
+ */
 async function until(read, matches) {
   let value = await read();
-  for (let tries = 0; tries < 100 && !matches(value); tries++) {
+  for (let tries = 0; tries < 300 && !matches(value); tries++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
     value = await read();
   }
