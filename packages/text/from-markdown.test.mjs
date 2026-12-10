@@ -418,7 +418,8 @@ test('inline <script> and <style> keep no text, in a paragraph or a heading', ()
   assert.deepEqual(fromMarkdown('<b>hi</b> <script>bad()</script>there <style>p{}</style>end'), [{ type: 'paragraph', content: [{ type: 'strong', children: [t('hi')] }, t(' there end')] }]);
   // The space before the script stays, as in a paragraph; written back, the heading is "# Title".
   assert.deepEqual(fromMarkdown('# Title <script>bad()</script>'), [{ type: 'heading', level: 1, content: [t('Title ')] }]);
-  assert.deepEqual(fromMarkdown('a <script/> b'), [{ type: 'paragraph', content: [t('a  b')] }]);
+  // A browser ignores the slash on <script/>: it opens raw text, which hides the rest (#3109).
+  assert.deepEqual(fromMarkdown('a <script/> b'), [{ type: 'paragraph', content: [t('a ')] }]);
 });
 
 test('a portabledoc fence whose deepest container sits at doc level MAX_VALUE_DEPTH is spliced in, whatever it holds; one level more, or 8,000, stays a code block', () => {

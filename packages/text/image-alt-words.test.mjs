@@ -1,7 +1,8 @@
 // An image's alt is its label's words only, as a shape test reads them: it never shows its Markdown
-// source. A label with no words (only a link, an image or raw HTML) gives no alt, so the image is a
-// link labelled by its safe address, as an image with no alt is, and kept as text it shows that
-// address. An alt with words is as before.
+// source. A label with no words (only a link or an image) gives no alt, so the image is a link
+// labelled by its safe address, as an image with no alt is, and kept as text it shows that address.
+// An alt with words is as before. An alt is an attribute, so the HTML in it is text: it shows as
+// written, as a browser shows the alt (#3109).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
@@ -35,9 +36,11 @@ const PLACES = [
   ['in a quote that is a list item\'s text', (inner) => `- > ${inner}`],
   ['in a list inside a quote', (inner) => `> q\n>\n> - ${inner}`],
 ];
-// Labels with no words: only an empty link, a link whose label is only a tag, an image with no alt,
-// raw HTML or an HTML comment.
-const NO_WORDS = [`[](${U})`, `[<span></span>](${U})`, `![](${J})`, '<b></b>', '<style>x</style>', '<!-- c -->'];
+// Labels with no words: only an empty link or an image with no alt.
+const NO_WORDS = [`[](${U})`, `![](${J})`];
+// Labels of HTML, as [the label, the alt]: a link whose label is only a tag, a tag, raw HTML and an
+// HTML comment show as written, as in a browser's alt.
+const HTML_ALTS = [[`[<span></span>](${U})`, '<span></span>'], ['<b></b>', '<b></b>'], ['<style>x</style>', '<style>x</style>'], ['<!-- c -->', '<!-- c -->']];
 
 test('an image\'s alt never shows its Markdown source: a label with no words gives no alt, at the top level and kept as text, and the image shows its safe address', () => {
   for (const label of NO_WORDS) {
@@ -50,6 +53,20 @@ test('an image\'s alt never shows its Markdown source: a label with no words giv
       const words = texts(read(at(`w ${md} z`), name).blocks).join('');
       assert.ok(!source(words), `${name}: ${words.slice(-80)}`);
       assert.ok(words.includes(`w ${I} z`), `${name}: ${words.slice(-80)}`);
+    }
+  }
+});
+
+test('an image\'s alt that holds HTML shows it as written, as a browser does, at the top level and kept as text (#3109)', () => {
+  for (const [label, alt] of HTML_ALTS) {
+    const md = `![${label}](${I})`;
+    assert.deepEqual(read(md, md).blocks, [{ type: 'image', src: I, alt }], md);
+    assert.deepEqual(read(`w ${md} z`, md).blocks, [{ type: 'paragraph', content: [t('w '), { type: 'link', href: I, children: [t(alt)] }, t(' z')] }], md);
+    for (const [place, at] of PLACES) {
+      const name = `${md} ${place}`;
+      const words = texts(read(at(`w ${md} z`), name).blocks).join('');
+      assert.ok(words.includes(`w ${alt} z`), `${name}: ${words.slice(-80)}`);
+      assert.ok(!words.includes(I) && !words.includes(U), name);
     }
   }
 });

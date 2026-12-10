@@ -962,7 +962,9 @@ is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
 only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `<center>` tags, and no text), is an `image` block, with the tag's `alt`,
 `width` and `height`; an image among words, a linked image or a row of badges
-stays inline. Such an image whose address is a base64 `data:image` (png, jpeg,
+stays inline. An image's alt is its label's words; an alt that holds HTML is
+the alt a browser shows, an attribute, so its HTML as written, a script's or a
+comment's text too. Such an image whose address is a base64 `data:image` (png, jpeg,
 gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with
 `[image1]: <data:image/png;base64,…>` at the end, keeps that address as its
 `src`; `portable-doc import -o` writes it out as a file. An HTML block that is one `<figure>` holding one picture (an
@@ -1246,6 +1248,29 @@ Where it differs from Barkpark, on purpose:
   - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
     (the link still points to `/outer`).
+
+  A `<style>`, `<script>` or comment that a block leaves open runs on, as in
+  a browser, through the blocks after it: paragraphs, quotes, list items,
+  headings, code and tables go, to the block it closes in, or to the end of
+  the text. That block keeps its text from the close on, as the browser
+  shows it (plain text where the import's own reading would show other
+  words). A `<textarea>` or `<title>` left open hides nothing.
+  [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
+
+  - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
+
+  A self-closed `<style/>` or `<script/>` reads as `<style>` or `<script>`:
+  a browser ignores the slash on an HTML element and opens raw text, inline,
+  in a link's label and across blocks. Where the import reads that open tag
+  unlike a browser (a no-break-space close it recovers at, say), and the
+  reading would show a word the tag read closed hides, the paragraph reads
+  the tag closed instead. In `<svg>` or `<math>` the slash closes the tag,
+  and it hides nothing. In an HTML block where a tag or comment may end
+  elsewhere than in a browser (`<g =">`, where the `=` starts a name and
+  the tag ends at the first `>`), the tag hides, as an HTML one does.
+
+  - `a <style/> b` → `a `.
+  - `<div>` + `<svg><style/> a</svg> b` + `</div>` → `a b`.
 - The parser is markdown-it, not Earmark. No visible word is ever left out,
   however deep it is nested. Blocks nest as deep as validate's `MAX_DEPTH`
   (100): one Markdown level is one format level, a list, a list in a list

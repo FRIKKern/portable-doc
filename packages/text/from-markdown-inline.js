@@ -9,7 +9,8 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { RAW_TAG, inlineRawTag, installRawHtmlScanner, looseCloses } from './raw-html-scanner.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, looseCloses, selfClosing } from './raw-html-scanner.js';
+import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
@@ -230,6 +231,59 @@ export const attr = (node, name) => str(node.tok.attrGet?.(name));
 
 // A character reference, as markdown-it matches one (lib/common/utils.mjs).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+// A self-closed <script/> or <style/> the scanner reads open.
+const selfClosedOpen = (tok) => tok.type === 'html_inline' && !tok[SELF_CLOSED_SHUT] && tok.content.endsWith('/>') && RAW_TAG.exec(tok.content)?.[1] === '';
+const holdsSelfClosed = (tokens) => tokens.some((tok) => selfClosedOpen(tok) || (tok.children && holdsSelfClosed(tok.children)));
+// Whether every piece of `open` is a piece of `shut`, in order.
+const piecesWithin = (open, shut) => {
+  let at = 0;
+  for (const piece of open) {
+    while (at < shut.length && shut[at] !== piece) at++;
+    if (at++ === shut.length) return false;
+  }
+  return true;
+};
+
+/**
+ * A browser ignores the slash on a self-closed <script/> or <style/> and opens raw text, which
+ * hides the text after it; main read the tag closed and showed that text. An inline source that
+ * holds one is read both ways. The open reading is kept where every piece of text it shows, the
+ * closed reading shows too, in order. Where the import reads the open tag unlike a browser (a
+ * no-break-space close it recovers at, say), the open reading could show a word the closed one
+ * hid: then the source reads closed, as on main.
+ */
+function installSelfClosedRawTags(md) {
+  // The text a reading shows, in pieces: its words, cut at each text token's ends too, so text
+  // the closed reading glues across a tag (a<style/>b) is two pieces. A NUL marks the ends: the
+  // parser reads none from the source (it reads U+FFFD).
+  const piecesOf = (tokens) => {
+    const marked = [];
+    const mark = (list) => {
+      for (const t of list) {
+        if (t.type === 'text' || t.type === 'text_special' || t.type === 'code_inline') {
+          marked.push([t, t.content]);
+          t.content = `\0${t.content}\0`;
+        }
+        if (t.children) mark(t.children);
+      }
+    };
+    mark(tokens);
+    try {
+      return flattenText(tree(tokens)).split(/[\s\0]+/).filter(Boolean);
+    } finally {
+      for (const [t, content] of marked) t.content = content;
+    }
+  };
+  md.core.ruler.before('raw_text_across_blocks', 'raw_self_closed', (state) => {
+    for (const tok of state.tokens) {
+      if (tok.type !== 'inline' || !tok.children || !tok.content.includes('/>') || !holdsSelfClosed(tok.children)) continue;
+      const shut = [];
+      shutSelfClosed(() => md.inline.parse(tok.content, md, state.env, shut));
+      if (!piecesWithin(piecesOf(tok.children), piecesOf(shut))) tok.children = shut;
+    }
+  });
+}
+
 const decodeEntities = (s) => s.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 /** CommonMark's HTML-block tag names (spec 4.6, kind 6), as regex parts: h[1-6] is one. */
 export const BLOCK_TAGS = [
@@ -239,17 +293,20 @@ export const BLOCK_TAGS = [
   'meta', 'nav', 'noframes', 'ol', 'optgroup', 'option', 'p', 'param', 'search', 'section', 'summary', 'table',
   'tbody', 'td', 'tfoot', 'th', 'thead', 'title', 'tr', 'track', 'ul',
 ];
+// Elements a browser reads raw text or RCDATA in, or reads tags in unlike the body.
+const UNTRACKED = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|select|template)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
-installRawHtmlScanner(parser);
+const { shutSelfClosed } = installRawHtmlScanner(parser);
 
 /**
  * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
- * browser does. A quote left open falls back to the first '>' after it. -1 if there is none. Linear:
- * lastQuote holds the last index of each quote mark, so an open quote never scans to the end twice.
+ * browser does. A quote left open falls back to the first '>' after it (and sets `fell.back`, given
+ * `fell`). -1 if there is none. Linear: lastQuote holds the last index of each quote mark, so an
+ * open quote never scans to the end twice.
  */
-function tagEnd(s, lt, lastQuote) {
+function tagEnd(s, lt, lastQuote, fell = undefined) {
   let j = lt + 1;
   while (j < s.length) {
     const c = s[j];
@@ -260,7 +317,10 @@ function tagEnd(s, lt, lastQuote) {
       const q = s[j];
       if (q === '"' || q === "'") {
         const close = j < lastQuote[q] ? s.indexOf(q, j + 1) : -1;
-        if (close === -1) return s.indexOf('>', j + 1);
+        if (close === -1) {
+          if (fell) fell.back = true;
+          return s.indexOf('>', j + 1);
+        }
         j = close + 1;
       }
       continue;
@@ -270,12 +330,20 @@ function tagEnd(s, lt, lastQuote) {
   return -1;
 }
 
+/** An HTML block's visible text, on one line: its line wraps are soft. */
+export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true).replace(/\s+/g, ' ').trim();
+
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
  * decoded. A '<' that opens no tag (1 < 2) stays as text. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. A <br>
  * or a block tag leaves a space between the words on each side, so they never glue. Linear.
+ * `foreignKnown`: the HTML starts in plain HTML, so a <style/> or <script/> in an <svg> or <math>
+ * it opens is closed (foreignStep); else such a tag hides, as an HTML one does. Where this reads
+ * unlike a browser (a <script>'s end, a close it recovers at, a tag or quote left open, an element
+ * whose text is raw, a <select> or <template>), the rest reads as if not known; and once such a
+ * tag was read closed, the whole of it, so that it shows no text a browser may hide there.
  */
-export function visibleText(html) {
+export function visibleText(html, foreignKnown = false) {
   const s = str(html);
   let out = '';
   let gap = false; // a <br> or block tag since the last text
@@ -288,6 +356,14 @@ export function visibleText(html) {
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const noPlainClose = new Set();
+  let foreign = foreignKnown ? foreignStart() : null;
+  const fell = { back: false };
+  let owed = false; // a <style/> or <script/> read closed
+  // Where the reading parts from a browser's: stop following <svg> and <math>.
+  const diverged = () => {
+    foreign = null;
+    return owed;
+  };
   let i = 0;
   while (i < s.length) {
     const lt = s.indexOf('<', i);
@@ -303,18 +379,35 @@ export function visibleText(html) {
     }
     if (s.startsWith('<!--', lt)) {
       const end = s.indexOf('-->', lt + 4);
+      // A browser ends a comment at <!--> or <!---> too, and at --!>.
+      if (foreign && (end === -1 || /^<!---?>/.test(s.slice(lt, lt + 6)) || s.slice(lt + 4, end).includes('--!>')) && diverged()) {
+        return visibleText(html);
+      }
       if (end === -1) break;
       i = end + 3;
       continue;
     }
-    const gt = tagEnd(s, lt, lastQuote);
+    const gt = tagEnd(s, lt, lastQuote, foreign ? fell : undefined);
+    // Quotes skipped a '>' a browser may stop at: a bogus comment (<?x, <!x, </ x) ends at its first
+    // '>', and so does <g ="> (the '=' starts a name) or <g a=b="> (the quote is in an unquoted value).
+    if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
+      return visibleText(html);
+    }
     if (gt === -1) {
+      if (diverged()) return visibleText(html);
       put(s.slice(lt));
       break;
     }
     const start = s.slice(lt, lt + 14);
     const hidden = RAW_TAG.exec(start);
-    if (hidden && !hidden[1]) {
+    if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html);
+    // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
+    const closed = foreign?.open.length > 0 && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
+    owed ||= closed;
+    if (foreign && !hidden) foreignStep(foreign, s.slice(lt, gt + 1));
+    if (hidden && !hidden[1] && !closed) {
+      // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
+      if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html);
       const name = hidden[2].toLowerCase();
       let end = -1;
       if (!noPlainClose.has(name)) {
@@ -329,6 +422,7 @@ export function visibleText(html) {
         const close = looseCloses[name];
         close.lastIndex = gt + 1;
         if (close.exec(s)) end = close.lastIndex - 1;
+        if (diverged()) return visibleText(html);
       }
       if (end === -1) break;
       i = end + 1;
@@ -379,7 +473,8 @@ function rawTag(node, skipping) {
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;
-  return skipping ?? (tag.endsWith('/>') ? null : name);
+  // A self-closed <script/> or <style/> opens raw text, as in a browser, unless read closed (SELF_CLOSED_SHUT).
+  return skipping ?? (node.tok[SELF_CLOSED_SHUT] ? null : name);
 }
 
 // A <br> tag, with or without attributes or a closing slash, is a hard break: "\n", as a
@@ -399,7 +494,7 @@ function leafText(node) {
     case 'softbreak': return ' ';
     case 'hardbreak': return '\n';
     // Its line wraps are soft: a "\n" in text would be a hard break.
-    case 'html_block': return visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
+    case 'html_block': return htmlBlockText(node.tok);
     case 'html_inline': case 'hr': return '';
     default: return str(node.tok.content);
   }
@@ -532,8 +627,9 @@ const IN_LINK = Object.freeze({ inLink: true });
 
 // An image's alt: its words only (CommonMark), never an address and never its Markdown source: a
 // label with no words gives none. Its kept shape is a link labelled by its alt, else by its address
-// when that is safe (inlineNode), and so is its text.
-const imageAlt = (node, count = undefined) => flattenText(node.children, count, WORDS_ONLY);
+// when that is safe (inlineNode), and so is its text. An alt that holds HTML is the alt a browser
+// shows (raw-html-scanner.js BROWSER_ALT): an attribute, so its HTML as written.
+export const imageAlt = (node, count = undefined) => node.tok?.[BROWSER_ALT] ?? flattenText(node.children, count, WORDS_ONLY);
 const imageSrc = (node) => (safeUrl(attr(node, 'src')) === null ? '' : attr(node, 'src'));
 
 function link(href, children, rawTitle = undefined) {
@@ -626,3 +722,8 @@ export function inline(nodes, level, past = undefined, inLink = false) {
   }
   return merge(out);
 }
+
+// After the inline parse: what a browser hides in a raw text or comment from an earlier block (raw-text-blocks.js).
+installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
+// Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
+installSelfClosedRawTags(parser);
