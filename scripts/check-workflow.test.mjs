@@ -50,12 +50,13 @@ test('npm run check is check:fast and then the root tests, the two parts the wor
   assert.equal(pkg.scripts.check, 'npm run check:fast && node scripts/test-files.mjs --run');
 });
 
-test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, and one red shard does not cancel the other', () => {
+test('the test job runs shards 1 and 2 of 2, check:fast in shard 1, one red shard does not cancel the other, and a hung shard stops at 30 min', () => {
   assert.equal(
     jobs().test,
     [
       '    name: test ${{ matrix.shard }}/2',
       RUNS_ON,
+      '    timeout-minutes: 30',
       '    strategy:',
       '      fail-fast: false',
       '      matrix:',
@@ -78,6 +79,7 @@ test('the job named check needs every other job, always runs, runs no repo code,
       '    if: always()',
       '    needs: [test]',
       RUNS_ON,
+      '    timeout-minutes: 5',
       '    steps:',
       '      - env:',
       '          NEEDS: ${{ toJSON(needs) }}',
