@@ -12,6 +12,7 @@ import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, looseCloses, selfClosing } from './raw-html-scanner.js';
 import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
+import { installTemplateContent } from './template-content.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
@@ -295,39 +296,114 @@ export const BLOCK_TAGS = [
 ];
 // Elements a browser reads raw text or RCDATA in, or reads tags in unlike the body.
 const UNTRACKED = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|select|template)(?=[\t\n\f\r />])/i;
+// A start tag after which a browser reads text raw and shows it (RCDATA, RAWTEXT, PLAINTEXT).
+const RAW_SHOWN_START = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
 const { shutSelfClosed } = installRawHtmlScanner(parser);
 
+const tagSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+// The tag states of a browser's tokenizer (HTML spec 13.2.5.8-13.2.5.40), as tagEnd follows them.
+const T_NAME = 0;
+const T_BEFORE_ATTR = 1;
+const T_ATTR = 2;
+const T_AFTER_ATTR = 3;
+const T_BEFORE_VALUE = 4;
+const T_UNQUOTED = 5;
+const T_AFTER_QUOTED = 6;
+const T_SELF_CLOSING = 7;
+
 /**
- * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
- * browser does. A quote left open falls back to the first '>' after it (and sets `fell.back`, given
- * `fell`). -1 if there is none. Linear: lastQuote holds the last index of each quote mark, so an
- * open quote never scans to the end twice.
+ * Where the tag opened at lt ends: its '>', as a browser's tokenizer finds it. A quoted value
+ * (title="a>b") is skipped, but a quote only opens one right after an attribute's '=': an '=' that
+ * starts an attribute's name (<div =">) or sits in an unquoted value (<g a=b=">) is part of that
+ * name or value, and so is a quote after it. A bogus comment (<?x, <!x, </ x), a doctype or (in
+ * HTML) a CDATA section ends at its first '>'. A quote left open falls back to the first '>' after
+ * it (and sets `fell.back`, given `fell`). -1 if there is none. Linear: lastQuote holds the last
+ * index of each quote mark, so an open quote never scans to the end twice.
  */
 function tagEnd(s, lt, lastQuote, fell = undefined) {
-  let j = lt + 1;
-  while (j < s.length) {
+  const first = s[lt + 1];
+  if (first === '!' || first === '?' || (first === '/' && !/[a-z]/i.test(s[lt + 2] ?? ''))) return s.indexOf('>', lt + 2);
+  let state = T_NAME;
+  for (let j = first === '/' ? lt + 2 : lt + 1; j < s.length; j++) {
     const c = s[j];
-    if (c === '>') return j;
-    if (c === '=') {
-      j += 1;
-      while (j < s.length && /\s/.test(s[j])) j += 1;
-      const q = s[j];
-      if (q === '"' || q === "'") {
-        const close = j < lastQuote[q] ? s.indexOf(q, j + 1) : -1;
-        if (close === -1) {
-          if (fell) fell.back = true;
-          return s.indexOf('>', j + 1);
+    switch (state) {
+      case T_NAME:
+        if (c === '>') return j;
+        if (tagSpace(c)) state = T_BEFORE_ATTR;
+        else if (c === '/') state = T_SELF_CLOSING;
+        break;
+      case T_BEFORE_ATTR:
+        if (c === '>') return j;
+        if (c === '/') state = T_SELF_CLOSING;
+        else if (!tagSpace(c)) state = T_ATTR; // an '=' here starts the name
+        break;
+      case T_ATTR:
+        if (c === '>') return j;
+        if (tagSpace(c)) state = T_AFTER_ATTR;
+        else if (c === '/') state = T_SELF_CLOSING;
+        else if (c === '=') state = T_BEFORE_VALUE;
+        break;
+      case T_AFTER_ATTR:
+        if (c === '>') return j;
+        if (c === '/') state = T_SELF_CLOSING;
+        else if (c === '=') state = T_BEFORE_VALUE;
+        else if (!tagSpace(c)) state = T_ATTR;
+        break;
+      case T_BEFORE_VALUE:
+        if (c === '>') return j;
+        if (c === '"' || c === "'") {
+          const close = j < lastQuote[c] ? s.indexOf(c, j + 1) : -1;
+          if (close === -1) {
+            if (fell) fell.back = true;
+            return s.indexOf('>', j + 1);
+          }
+          j = close;
+          state = T_AFTER_QUOTED;
+        } else if (!tagSpace(c)) state = T_UNQUOTED;
+        break;
+      case T_UNQUOTED:
+        if (c === '>') return j;
+        if (tagSpace(c)) state = T_BEFORE_ATTR;
+        break;
+      case T_AFTER_QUOTED:
+      case T_SELF_CLOSING:
+        if (c === '>') return j;
+        if (state === T_AFTER_QUOTED && tagSpace(c)) state = T_BEFORE_ATTR;
+        else if (state === T_AFTER_QUOTED && c === '/') state = T_SELF_CLOSING;
+        else {
+          state = T_BEFORE_ATTR;
+          j--; // read again
         }
-        j = close + 1;
-      }
-      continue;
+        break;
     }
-    j += 1;
   }
   return -1;
+}
+
+/**
+ * Just past the end of the comment opened at lt, as a browser ends it: at <!--> or <!---> (an
+ * abrupt close), else at the first --> or --!>. -1 if it has none. `next` keeps the last
+ * position each close was found at, so comments read in order never scan the source twice.
+ */
+function commentEnd(s, lt, next) {
+  if (s[lt + 4] === '>') return lt + 5;
+  if (s.startsWith('->', lt + 4)) return lt + 6;
+  const from = lt + 4;
+  if (next.close !== -1 && next.close < from) next.close = s.indexOf('-->', from);
+  if (next.bang !== -1 && next.bang < from) next.bang = s.indexOf('--!>', from);
+  const { close, bang } = next;
+  if (close === -1 && bang === -1) return -1;
+  if (bang === -1 || (close !== -1 && close < bang)) return close + 3;
+  return bang + 4;
+}
+
+/** Just past the first --> after the comment opened at lt, or -1: main's reading (commentEnd). */
+function plainCommentEnd(s, lt, next) {
+  if (next.close !== -1 && next.close < lt + 4) next.close = s.indexOf('-->', lt + 4);
+  return next.close === -1 ? -1 : next.close + 3;
 }
 
 /** An HTML block's visible text, on one line: its line wraps are soft. */
@@ -356,9 +432,11 @@ export function visibleText(html, foreignKnown = false) {
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const noPlainClose = new Set();
+  const closes = { close: -2, bang: -2 }; // commentEnd's last finds
   let foreign = foreignKnown ? foreignStart() : null;
   const fell = { back: false };
   let owed = false; // a <style/> or <script/> read closed
+  let rawShown = false; // an element whose text a browser reads raw, and shows, was read
   // Where the reading parts from a browser's: stop following <svg> and <math>.
   const diverged = () => {
     foreign = null;
@@ -378,18 +456,17 @@ export function visibleText(html, foreignKnown = false) {
       continue;
     }
     if (s.startsWith('<!--', lt)) {
-      const end = s.indexOf('-->', lt + 4);
-      // A browser ends a comment at <!--> or <!---> too, and at --!>.
-      if (foreign && (end === -1 || /^<!---?>/.test(s.slice(lt, lt + 6)) || s.slice(lt + 4, end).includes('--!>')) && diverged()) {
-        return visibleText(html);
-      }
+      // A browser ends a comment at <!--> or <!---> too, and at --!>: read so where the block is
+      // known to start in plain HTML. Else a tag an earlier block left open may hold it, and the
+      // comment runs to its -->, as main read it.
+      const end = foreignKnown ? commentEnd(s, lt, closes) : plainCommentEnd(s, lt, closes);
+      if (foreign && end === -1 && diverged()) return visibleText(html);
       if (end === -1) break;
-      i = end + 3;
+      i = end;
       continue;
     }
-    const gt = tagEnd(s, lt, lastQuote, foreign ? fell : undefined);
-    // Quotes skipped a '>' a browser may stop at: a bogus comment (<?x, <!x, </ x) ends at its first
-    // '>', and so does <g ="> (the '=' starts a name) or <g a=b="> (the quote is in an unquoted value).
+    const gt = tagEnd(s, lt, lastQuote, fell);
+    // A quoted value holds a '>': in <svg> or <math>, the rest reads as if not known.
     if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
       return visibleText(html);
     }
@@ -401,6 +478,10 @@ export function visibleText(html, foreignKnown = false) {
     const start = s.slice(lt, lt + 14);
     const hidden = RAW_TAG.exec(start);
     if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html);
+    // A quote left open runs on, in a browser, to the end of the block and past it: the rest is
+    // the tag's, and hidden, where the block is known to start in plain HTML and no element whose
+    // text is raw (a <textarea>, say) came before; else read on from the first '>', as main did.
+    if (fell.back && foreignKnown && !rawShown) break;
     // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
     const closed = foreign?.open.length > 0 && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
     owed ||= closed;
@@ -428,6 +509,7 @@ export function visibleText(html, foreignKnown = false) {
       i = end + 1;
       continue;
     }
+    rawShown ||= RAW_SHOWN_START.test(start);
     if (GAP.test(start)) gap = true;
     i = gt + 1;
   }
@@ -727,3 +809,6 @@ export function inline(nodes, level, past = undefined, inLink = false) {
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);
+// Last of all: what a <template> keeps out of the page, across blocks (template-content.js), and the
+// text after a comment a browser ends early.
+installTemplateContent(parser, { decode: decodeEntities });
