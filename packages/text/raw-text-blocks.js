@@ -337,6 +337,7 @@ export function browserStream(page = ANY_PAGE) {
   let stacks = null;
   let mutedAll = false;
   let mutedAny = false;
+  let entered = false; // whether an <svg> or <math> start tag was read: main's pass stops at the first
   // `reopen`: a formatting element a browser could reopen may be off its stack.
   // `below` and `plain`: a tag may pop HTML elements below an <svg>, or is read in plain HTML.
   // `lost`: a tag past telling what it leaves.
@@ -433,6 +434,7 @@ export function browserStream(page = ANY_PAGE) {
       if (out && alt !== null && image) out.push({ text: alt, decode: true });
       track(true, name);
       if (name === 'svg' || name === 'math') {
+        entered = true;
         if (!selfClosed) setStacks([[root(name, [], encoding)]]);
         return DATA;
       }
@@ -621,6 +623,10 @@ export function browserStream(page = ANY_PAGE) {
     out = shown ?? null;
     lost = false;
     let resumed = hidden() ? -1 : undefined;
+    // Where the tag read now starts, when it was read from text: a tag that ends a <style> or
+    // <script> in <svg> or <math> (a breakout, or an end tag) is part of the tree, so what is
+    // shown resumes at it. After a raw text's end tag or a comment, it resumes past them.
+    let tagFrom = -1;
     let k = 0;
     while (k < s.length) {
       if (state === UNKNOWN) break;
@@ -639,6 +645,7 @@ export function browserStream(page = ANY_PAGE) {
         }
         if (lt < 0) break;
         state = TAG_OPEN;
+        tagFrom = lt;
         k = lt + 1;
         continue;
       }
@@ -673,6 +680,7 @@ export function browserStream(page = ANY_PAGE) {
         if (state === UNKNOWN) break;
         if (lt < 0) break;
         k += lt + 2 + raw.name.length;
+        tagFrom = -1;
         closing = !raw.shown;
         rawEnd = true;
         end = true;
@@ -686,7 +694,7 @@ export function browserStream(page = ANY_PAGE) {
       while (again && state !== DATA) again = step(s, k);
       if (!again) k += 1 + markupSkip;
       markupSkip = 0;
-      if (before && resumed === -1 && !hidden()) resumed = k;
+      if (before && resumed === -1 && !hidden()) resumed = tagFrom >= 0 && state === DATA ? tagFrom : k;
     }
     out = null;
     // Where the tree was lost in a piece hidden at its start, the piece reads as on its own.
@@ -718,6 +726,7 @@ export function browserStream(page = ANY_PAGE) {
     opener: () => `<${raw.name}>`,
     idle: () => state === DATA && stacks === null,
     followed: () => state !== UNKNOWN,
+    entered: () => entered,
     muted: () => mutedAll,
     inTree: () => stacks !== null && (state === DATA || state === CDATA),
   };
@@ -770,8 +779,8 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     if (state.inlineMode || !MAY_HIDE.test(state.src)) return;
     const env = { references: state.env?.references };
     // With an <svg> or <math> in the page, every block's HTML is read, so the stream knows what it leaves open.
-    const watch = FOREIGN.test(state.src);
-    const stream = browserStream(watch ? pageOf(state.src, state.tokens.some((t) => t.type === 'table_open')) : undefined);
+    let watch = FOREIGN.test(state.src);
+    let stream = browserStream(watch ? pageOf(state.src, state.tokens.some((t) => t.type === 'table_open')) : undefined);
     const hide = new Set();
     const { tokens } = state;
     let template = false;
@@ -797,13 +806,23 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       if (i === last && !hidden) break;
       const opener = hidden && stream.plain() ? stream.opener() : '';
       let piece = '';
+      // Read only to follow the tree: a source the pass reads in a page with no <svg> or <math>.
+      let eager = false;
       if (tok.type === 'html_block') piece = tok.content;
-      else if (tok.type === 'inline' && (hidden && !stream.muted() ? tok.content.includes('<')
-        : MAY_OPEN.test(tok.content) || !stream.idle() || (watch && !stream.reopened() && tok.content.includes('<')))) {
-        piece = browser.renderInline(tok.content, env);
+      else if (tok.type === 'inline') {
+        const read = hidden && !stream.muted() ? tok.content.includes('<') : MAY_OPEN.test(tok.content) || !stream.idle();
+        eager = !read && watch && !stream.reopened() && tok.content.includes('<');
+        if (read || eager) piece = browser.renderInline(tok.content, env);
       }
       const shown = hidden ? [] : undefined;
       const at = stream.feed(piece, shown);
+      if (eager && !stream.followed() && !stream.entered()) {
+        // A <template> read only to follow the tree, before any <svg> or <math>: the pass with no
+        // <svg> or <math> would not read it, and goes on, so this one goes on as that one does.
+        watch = false;
+        stream = browserStream();
+        continue;
+      }
       if (at === undefined) continue;
       const text = at < 0 ? '' : shown.map((run) => (run.decode ? decode(run.text) : run.text)).join('');
       if (at >= 0 && tok.type === 'html_block' && !stream.followed()) {

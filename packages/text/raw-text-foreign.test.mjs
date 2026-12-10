@@ -89,6 +89,21 @@ test('where the browser\'s tree cannot be told, the pass stops and the blocks re
   for (const [source, shown] of cases) assert.deepEqual(importedWords(source), shown, source);
 });
 
+test('a <template> before any <svg> or <math>, and a <style> or <script> ended in them, hide as main hides them (#3109)', () => {
+  const cases = [
+    // The pass reads this paragraph's <template> only to follow the tree, where main does not read
+    // it: it goes on as main does, so the <script> after it still hides the blocks after.
+    ['w0x <template>w1x</template> w2x\n\nw3x <script>\n\nw4x\n\nw5x <svg><title>w6x</title>', ['w0x', 'w2x', 'w3x']],
+    // A <div> ends a <script> in <svg>: the block from the <div> on is read with it, so the
+    // <template> pass after this one knows the <svg> is left, and the words after it show.
+    ['<div>\n<svg>\n<template>\nw0x <script>/* w1x\n\n<div>\nw2x\n</div>\n</math> w3x\n\nw4x', ['w0x', 'w2x', 'w3x', 'w4x']],
+  ];
+  for (const [source, shown] of cases) {
+    assert.deepEqual(visibleWords(source), shown, source);
+    assert.deepEqual(importedWords(source), shown, source);
+  }
+});
+
 test('the stream reads <svg> and <math> as parse5 builds them (#3109)', () => {
   const pieces = ['W', ' ', '<svg>', '</svg>', '<math>', '</math>', '<svg/>', '<g>', '</g>', '<desc>', '</desc>', '<title>', '</title>',
     '<foreignObject>', '</foreignObject>', '<mi>', '</mi>', '<mtext>', '<annotation-xml encoding="text/html">', '</annotation-xml>',
