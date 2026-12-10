@@ -1229,6 +1229,10 @@ test('a close inside a tag\'s attribute or a comment ends raw text, as in a brow
   // The rest of the tag holds a tag, or the end tag an attribute.
   assert.deepEqual(content('w0x <script><b title="</script><i>">w1x</script> w2x'), [t('w0x  w2x')]);
   assert.deepEqual(content('w0x <script><b title="</script x>">w1x</script> w2x'), [t('w0x  w2x')]);
+  // Nor where the text after it reads unlike the import (#3109 review): a link a browser does not
+  // form, whose title opens a comment that hides what follows; a comment parse5 ends at --!>.
+  assert.deepEqual(content('Note <style>*<!-- </style> -->[a](javascript:x "<!--") private salary 90000 --> end'), [t('Note ')]);
+  assert.deepEqual(content('w0x<script type=x><b e="</script >"><!-- w3x --!><Style><!-->*w6x'), [t('w0x')]);
 });
 
 test('a close in the label of a link opened in raw text ends it, though a later close follows (#3109)', () => {

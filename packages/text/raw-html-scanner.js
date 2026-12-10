@@ -1061,6 +1061,7 @@ export function installRawHtmlScanner(parser) {
     const comments = new Map();
     const images = new Map();
     const splits = new Map();
+    const rawComments = new Map();
     let diverged = Infinity;
     let raw;
     const visit = (from, to, top) => {
@@ -1087,6 +1088,8 @@ export function installRawHtmlScanner(parser) {
             // an attribute or a comment (rendered as written), and reads past
             // one in a double-escaped comment (#3109).
             const lt = raw.ends.feed(tag);
+            // A comment markdown-it reads in raw text is hidden whole.
+            if (lt < 0 && tag.startsWith('<!--')) rawComments.set(at, end);
             if (lt === 0 && ASCII_RAW_CLOSE.test(tag)) {
               regions.set(raw.at, at);
               raw = undefined;
@@ -1125,7 +1128,7 @@ export function installRawHtmlScanner(parser) {
     };
     visit(0, src.length, true);
     if (raw) regions.set(raw.at, Infinity);
-    const read = { tops, regions, comments, images, splits, diverged };
+    const read = { tops, regions, comments, rawComments, images, splits, diverged };
     browserReads.set(state, read);
     return read;
   }
@@ -1171,7 +1174,8 @@ export function installRawHtmlScanner(parser) {
   // leaves its destination and title as text, where a comment can open and
   // hide what follows the link up to its end. The import keeps the link
   // (util.js safeUrl decides), and hides the text after it to that end. It
-  // only hides text, and only text the browser's comment hides.
+  // only hides text, and only text the browser's comment hides: a comment in
+  // a browser's raw text hides it whole too (#3109).
   parser.inline.ruler2.before('balance_pairs', 'hide_rejected_link_suffix', (state) => {
     const { src, tokens } = state;
     if (state.imageAlt || !src.includes('<!--')) return;
@@ -1184,8 +1188,9 @@ export function installRawHtmlScanner(parser) {
       if (read.diverged !== Infinity || read.splits.size) return;
       let end = -1;
       for (let at = src.indexOf('<!--', span.start); at >= 0 && at < span.end; at = src.indexOf('<!--', at + 1)) {
-        if (read.comments.get(at) > span.end) {
-          end = read.comments.get(at);
+        const comment = read.comments.get(at) ?? read.rawComments.get(at);
+        if (comment > span.end) {
+          end = comment;
           break;
         }
       }
@@ -1466,10 +1471,36 @@ export function installRawHtmlScanner(parser) {
     let read;
     const tagCloseEnd = (found, i) => {
       read ??= browserReading(state);
+      // A comment parse5 ends unlike markdown-it's token (--!>) reads the rest unlike the import.
+      if (read.diverged !== Infinity) return undefined;
       const at = tokenAt(tokens[i]);
       const close = tokenAt(tokens[found.at]);
       if (at === undefined || close === undefined || read.splits.get(at) !== close + found.lt) return undefined;
+      if (!shownAlike(found.at, close)) return undefined;
       return plainCloseEnd(tokens[found.at].content, found.lt, tags[i][2].toLowerCase());
+    };
+    // Whether what a raw text ending at token k (source position pos) shows
+    // after it holds no comment a browser reads that the import does not
+    // read as one token, and no link or image a browser does not form: its
+    // address and title are text to a browser, where a comment can open and
+    // hide what follows (#3107). The last of each, found once.
+    let lastRejected;
+    let lastUnlikeComment;
+    const shownAlike = (k, pos) => {
+      if (lastRejected === undefined) {
+        lastRejected = -1;
+        const own = new Map();
+        tokens.forEach((token, t) => {
+          if (token.type === 'link_open' && !browserLink(token.attrGet('href') ?? '')) lastRejected = t;
+          if (token.type === 'image' && !browserLink(token.attrGet('src') ?? '')) lastRejected = t;
+          if (token.type === 'html_inline' && token.content.startsWith('<!--') && tokenAt(token) !== undefined) {
+            own.set(tokenAt(token), tokenAt(token) + token.content.length);
+          }
+        });
+        lastUnlikeComment = -1;
+        for (const [start, end] of read.comments) if (own.get(start) !== end && start > lastUnlikeComment) lastUnlikeComment = start;
+      }
+      return lastRejected < k && lastUnlikeComment < pos;
     };
     // Whether the tokens from `from` to the later close `to`, shown once the
     // raw text ends earlier, read as a browser reads them: no link or mark

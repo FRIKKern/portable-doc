@@ -134,6 +134,16 @@ const pinnedSources = [
   'w0x <b title="-->"><!-- </script> --></style>![w1x<script>w2x](i)![a<b title="w3x">](i)</script>![w4x<script>w5x](i)<style><!-- </script> -->w6x</script ></style>--> w7x',
   'w0x [[w1x<!-- w2x -->](u)[-->--><!-- </script> -->![w3x<script>w4x](i)</style>![w5x<script>w6x](i)<style>]</script><script><b title="</script>"> w7x',
   'w0x *![a<b title="w1x">](i)[[<script>](u)<b title="<!--<script>">[x</script>w2x](u)![a<b title="w3x">](i)<script><b title="-->">-->[x</script>w4x](u) w5x',
+  // #3109 review: the raw text is not ended early where the browser reads
+  // the rest unlike the import: a link it does not form, whose title opens a
+  // comment that hides w2x; a comment parse5 ends at --!>, before a style.
+  'w0x <style>*<!-- </style> -->[w1x](javascript:x "<!--") w2x --> w3x',
+  'w0x<script type=x><b e="</script >"><!-- w3x --!><Style><!-->*w6x',
+  // A comment that opens in a rejected link's title inside a browser's raw
+  // text still hides the text after that link (#3107), as on main.
+  'w0x <Script><b title="<!--<script>">[w1x](javascript:x "</scr\nipt>") w2x w3x w4x ]<b title=</Script>>**[w5x](javascript:x \'<!--\') w6x --> w7x',
+  'w0x ![w1x<script>w2x](i)<script>[x</script>w3x](u)<script><b title="<!--">] w4x <b title="-->">![w5x<script>w6x](i)[<b title="<!--<script>">[x</script>w7x](u) w8x',
+  'w0x <script>*[x</script>w1x](u)<script>![w2x<script>w3x](i)<b title="<!--<script>">![a<b title="w4x">](i)</style>-->[</style>[x</script>w5x](u)[</style> w6x',
   // #3109: an image's alt shows its HTML as written, as a browser shows it.
   'w0x ![w1x<script>w2x</script>w3x](/i.png) w4x',
   'w0x ![w1x<!-- w2x -->](/i.png) w3x',
@@ -196,6 +206,9 @@ const expectedLosses = new Map([
   // skips whole; the end tag has more after it, or the tag a tag; a later
   // style ends in an attribute; a link the shown text opens holds the later close.
   ['w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x', ['w2x', 'w3x']],
+  // A link a browser does not form follows, its title a comment: the import
+  // keeps the later close (here none), as main does.
+  ['w0x <style>*<!-- </style> -->[w1x](javascript:x "<!--") w2x --> w3x', ['w1x', 'w3x']],
   ['w0x <script><b title="</script><i>">w1x</script> w2x', ['w1x']],
   ['w0x <script><b title="</script x>">w1x</script> w2x', ['w1x']],
   ['w0x  <script><!-- </script> --><!-- </script> -->]<b title="</style>">] w1x <style><b title="</style>"><script>*](u)</style> w2x', ['w1x']],
@@ -212,6 +225,8 @@ const expectedLosses = new Map([
   ['w0x <b title="-->"><!-- </script> --></style>![w1x<script>w2x](i)![a<b title="w3x">](i)</script>![w4x<script>w5x](i)<style><!-- </script> -->w6x</script ></style>--> w7x', ['w5x']],
   ['w0x [[w1x<!-- w2x -->](u)[-->--><!-- </script> -->![w3x<script>w4x](i)</style>![w5x<script>w6x](i)<style>]</script><script><b title="</script>"> w7x', ['w4x', 'w5x', 'w6x']],
   ['w0x *![a<b title="w1x">](i)[[<script>](u)<b title="<!--<script>">[x</script>w2x](u)![a<b title="w3x">](i)<script><b title="-->">-->[x</script>w4x](u) w5x', ['w4x', 'w5x']],
+  ['w0x ![w1x<script>w2x](i)<script>[x</script>w3x](u)<script><b title="<!--">] w4x <b title="-->">![w5x<script>w6x](i)[<b title="<!--<script>">[x</script>w7x](u) w8x', ['w2x', 'w3x']],
+  ['w0x <script>*[x</script>w1x](u)<script>![w2x<script>w3x](i)<b title="<!--<script>">![a<b title="w4x">](i)</style>-->[</style>[x</script>w5x](u)[</style> w6x', ['w1x']],
   ['w0x <script>[x</script>w1x](u)<script><script>[<script>](u)<script><script>[w2x<!-- w3x -->](u)<b title="<!--<script>">[x</script>w4x](u) w5x', ['w1x']],
   ['w0x <b title="</script>">![w1x<script>w2x](i)<script>[w3x<!-- w4x -->](u)[[w5x<!-- w6x -->](u)*</style>[x</script>w7x](u)<script>![a<b title="w8x">](i)<b title="<!--<script>"><b title="<!--<script>">[x</script>w9x](u) w10x', ['w2x', 'w7x']],
 ]);
@@ -332,6 +347,8 @@ const expectedLeaks = new Map([
   ['w0x [w2x ![`w1x`](/image.png) <script>/*w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [w2x ![w1x](/image.png) <script type=x>w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [w2x ![w1x](/image.png) <script>[ ]w3x</script\u00a0> w4x](/u) w5x', ['w4x', 'w5x']],
+  // As on main: the import ends the script at a close a browser reads past.
+  ['w0x <Script><b title="<!--<script>">[w1x](javascript:x "</scr\nipt>") w2x w3x w4x ]<b title=</Script>>**[w5x](javascript:x \'<!--\') w6x --> w7x', ['w5x', 'w7x']],
   // As on main.
   ['w0x *![a<b title="w1x">](i)[[<script>](u)<b title="<!--<script>">[x</script>w2x](u)![a<b title="w3x">](i)<script><b title="-->">-->[x</script>w4x](u) w5x', ['w2x']],
   // #3109, as on main: label-raw-tag.test.mjs's kept shape ends a raw tag
