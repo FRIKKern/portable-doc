@@ -28,7 +28,78 @@ const RETRY_IMAGE = 2;
  */
 export const BROWSER_ALT = Symbol('browserAlt');
 
-/** Install the raw HTML rules on the Markdown importer’s parser. */
+/**
+ * On a self-closed <script/> or <style/> token: the import reads it closed, as
+ * main did. A browser ignores the slash on an HTML element and opens raw text
+ * (HTML spec 13.2.6.4.7); only in <svg> or <math> does the slash close it. The
+ * scanner reads such a tag open, unless its inline source may hold it in <svg>
+ * or <math> (foreignStep), or the parse runs with `shutSelfClosed` (rawTag in
+ * from-markdown-inline.js).
+ */
+export const SELF_CLOSED_SHUT = Symbol('selfClosedShut');
+
+// The start tags that break out of <svg> or <math> to HTML (HTML spec 13.2.6.5), and the
+// elements in them whose content is HTML (integration points).
+const BREAKOUT = new Set(['b', 'big', 'blockquote', 'body', 'br', 'center', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'embed',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta', 'nobr', 'ol', 'p', 'pre',
+  'ruby', 's', 'small', 'span', 'strong', 'strike', 'sub', 'sup', 'table', 'tt', 'u', 'ul', 'var', 'font']);
+const INTEGRATION = new Set(['foreignobject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']);
+const TAG_NAME = /^<(\/?)([A-Za-z][^\t\n\f\r />]*)/;
+const tagSpace = (c) => c === '\t' || c === '\n' || c === '\f' || c === '\r' || c === ' ';
+/**
+ * Whether a whole start tag sets its self-closing flag, as a browser's tokenizer reads it (HTML
+ * spec 13.2.5.33-40): a '/' just before its '>', outside an attribute value. In `a=x/>` the
+ * value is "x/" and in `a=/>` it is "/": no flag. Linear.
+ */
+export function selfClosing(tag) {
+  if (!tag.endsWith('/>')) return false;
+  const name = TAG_NAME.exec(tag);
+  if (!name || name[1]) return false;
+  let quote = '';
+  let unquoted = false;
+  let afterEquals = false;
+  for (let k = name[0].length; k < tag.length - 1; k++) {
+    const c = tag[k];
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (unquoted) {
+      if (tagSpace(c)) unquoted = false;
+    } else if (afterEquals && !tagSpace(c)) {
+      afterEquals = false;
+      if (c === '"' || c === "'") quote = c;
+      else unquoted = true;
+    } else if (c === '=') afterEquals = true;
+  }
+  // The '/' before '>' is in a value when one is open there, or is the value (a=/>).
+  return !quote && !unquoted && !afterEquals;
+}
+/** Where a browser stands in <svg> and <math> (foreignStep): none open yet, and sure of it. */
+export const foreignStart = () => ({ open: [], unsure: false });
+/**
+ * What a tag does to the <svg> and <math> elements a browser holds open, as far as the import
+ * can tell. `open`: the names of those open; a self-closed one opens nothing, and an end tag
+ * closes the last of its name and those after it. A tag that breaks out to HTML closes them all.
+ * Once an element whose content is HTML, or another end tag, may have left or re-entered them,
+ * `unsure`: with none open, the reader cannot tell foreign content from HTML. `open.length` set
+ * means foreign content: a self-closed <style/> or <script/> there is closed.
+ */
+export function foreignStep(at, tag) {
+  const m = TAG_NAME.exec(tag);
+  if (!m) return;
+  const name = m[2].toLowerCase();
+  if (name === 'svg' || name === 'math') {
+    if (!m[1] && !selfClosing(tag)) at.open.push(name);
+    else if (m[1] && at.open.includes(name)) at.open.length = at.open.lastIndexOf(name);
+  } else if (at.open.length && !m[1] && BREAKOUT.has(name)) at.open.length = 0;
+  else if (at.open.length && (m[1] || INTEGRATION.has(name))) {
+    at.open.length = 0;
+    at.unsure = true;
+  }
+}
+// The tokens a browser gets as a tag that breaks out of <svg> or <math>, other than inline HTML.
+const BREAKOUT_TOKENS = { code_inline: '<code>', image: '<img>', hardbreak: '<br>' };
+
+/** Install the raw HTML rules on the Markdown importer’s parser. Returns `shutSelfClosed`. */
 export function installRawHtmlScanner(parser) {
   const inlineRules = parser.inline.ruler.__rules__;
   const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
@@ -64,6 +135,21 @@ export function installRawHtmlScanner(parser) {
   browser.helpers.parseLinkLabel = (state, start, disableNested) =>
     state.src.lastIndexOf(']', state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
   let activeLabel;
+  // Whether the parse reads every self-closed raw tag closed, as main did.
+  let shutAll = false;
+  // Per inline state: where its tokens leave a browser in <svg> and <math> (foreignStep), read to
+  // `seen`. Where it may be in one, a self-closed raw tag reads closed, as on main.
+  const foreignAt = new WeakMap();
+  const inForeign = (state) => {
+    let at = foreignAt.get(state);
+    if (!at || at.seen > state.tokens.length) foreignAt.set(state, (at = { ...foreignStart(), seen: 0 }));
+    for (; at.seen < state.tokens.length; at.seen++) {
+      const token = state.tokens[at.seen];
+      const tag = token.type === 'html_inline' ? token.content : BREAKOUT_TOKENS[token.type];
+      if (tag) foreignStep(at, tag);
+    }
+    return at.open.length > 0 || at.unsure;
+  };
 
   // markdown-it reparses image alt text in a fresh state using a sliced source.
   const InlineState = parser.inline.State;
@@ -926,7 +1012,9 @@ export function installRawHtmlScanner(parser) {
       return true;
     }
     const raw = RAW_TAG.exec(src.slice(pos, pos + 9));
-    if (!raw || raw[1] || src[state.pos - 2] === '/') {
+    const shut = raw && !raw[1] && src[state.pos - 2] === '/' && (shutAll || inForeign(state));
+    if (shut && !silent) state.tokens.at(-1)[SELF_CLOSED_SHUT] = true;
+    if (!raw || raw[1] || shut) {
       if (!silent) {
         const token = state.tokens.at(-1);
         const owner = rawScans.get(state)?.literalLabelOwners.get(pos);
@@ -1285,7 +1373,7 @@ export function installRawHtmlScanner(parser) {
         pending.push(i);
         closes[name] = i;
         if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
-      } else if (!tokens[i].content.endsWith('/>')) {
+      } else if (!tokens[i][SELF_CLOSED_SHUT]) {
         // A close owned by a later mark, link or literal label can never
         // become unowned for an earlier opener. Discard it once in this walk.
         while (pending.length && ownerStarts[pending.at(-1)] > i) pending.pop();
@@ -1294,7 +1382,7 @@ export function installRawHtmlScanner(parser) {
       }
     }
 
-    const isOpen = (i) => tags[i] && !tags[i][1] && !tokens[i].content.endsWith('/>');
+    const isOpen = (i) => tags[i] && !tags[i][1] && !tokens[i][SELF_CLOSED_SHUT];
     // The first ASCII close no later mark, link or literal label owns, before
     // the next opener of the same name.
     const ownedAscii = (i) => {
@@ -1654,6 +1742,19 @@ export function installRawHtmlScanner(parser) {
       tokens.splice(k, 1, close, rest);
     }
   });
+
+  return {
+    /** Run `parse` with every self-closed raw tag read closed (SELF_CLOSED_SHUT), as main read it. */
+    shutSelfClosed(parse) {
+      const was = shutAll;
+      shutAll = true;
+      try {
+        return parse();
+      } finally {
+        shutAll = was;
+      }
+    },
+  };
 }
 
 // Where parse5 ends the raw text of a <script> or <style>, fed the HTML a
