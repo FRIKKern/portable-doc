@@ -748,6 +748,16 @@ const unicodeCloseLosses = new Map([
   ['w0x <script></script\u00a0>**<script><script>*<b title="</script>">`]** w1x w2x', ['w1x', 'w2x']],
   ['w0x <script type=x><?x </script x> ?>w1x](u)</script\u00a0>--> w2x w3x', ['w1x', 'w2x', 'w3x']],
   ['w0x <script>/*~~x`w1x</script\u00a0>w2x[[<style>]](</style>)w3x~~ `</script > w4x`', ['w4x']],
+  // From a gate generator that mixes Unicode-space closes with <template>, early comment ends,
+  // <img alt> and <svg>/<math> (same seeds). A <script/> or <style/> in <svg> or <math> is
+  // closed, but a quoted '>' after it makes visibleText read the block as if not known, so the
+  // tag reads open; with no HTML close the rest hides. Main showed the new losses (w3x, w5x, w1x,
+  // w1x) only by ending at the Unicode-space close, here inside an attribute. Main lost w1x and w2x
+  // of the first too. No leak.
+  ['w0x\n\n<div>\n--!><textarea a=x><template\u2003><math><script/></svg>[w1x](u)[w2x](u)<b title="</script\u3000>"></script\u3000> w3x', ['w1x', 'w2x', 'w3x']],
+  ['w0x\n\n<div>\n<template\u00a0> w1x w2xw3x<math><script/><b title="</script\u00a0>">--!><img\u3000alt="w4x"> w5x <template>\n\n<div>\nw6x\n</div>', ['w5x']],
+  ['w0x\n\n</math>\n<math><script/>--!><!--><b title="</script\ufeff>"></template><img alt="w1x\u3000">\n\n<div>\nw2x\n</div>', ['w1x']],
+  ['w0x\n\n<div>\n<svg><style/>--!></style\u2003><div></math><b title="</math\ufeff>"><math>--\ufeff>![w1x](/i.png)</template>\n\n<div>\nw2x\n</div>', ['w1x']],
 ]);
 
 test('losses at ambiguous raw boundaries with Unicode space stay pinned, and leak nothing', () => {
