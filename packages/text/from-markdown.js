@@ -7,7 +7,7 @@
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { everyBlockAllowed } from './fence-blocks.js';
 import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, isWorkMeter, normalize, planText, workMeter } from './import-work.js';
-import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
+import { attr, flattenText, htmlBlockText, inline, langOf, merge, parser, text, tree, WORDS_ONLY } from './from-markdown-inline.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
@@ -513,8 +513,7 @@ function block(node, state) {
     case 'table': return [table(node, state.past, state.level, !!state.aligned?.has(lineOf(node.tok, 0, state.base)))];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
-      // Its line wraps are soft: a "\n" in text would be a hard break.
-      const visible = visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
+      const visible = htmlBlockText(node.tok);
       return htmlImage(node.tok.content) ?? paragraph(visible ? [text(visible)] : []);
     }
     default: {

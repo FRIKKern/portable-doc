@@ -203,8 +203,7 @@ function generateBlocks(next) {
 }
 
 // The losses are text a <textarea>, <title>, <xmp> or <noscript> shows as written,
-// markup and all, which main loses too. The leaks are a <style/> in one block, which
-// main shows too (from-markdown.test.mjs pins 'a <script/> b'). A fix updates them.
+// markup and all, which main loses too. A fix updates them.
 const blockLosses = new Map([
   ['w0x _w1x_[w2x][r]<noscript> x\n# **w3x**<span><xmp><xmp>\n\n\n> \\<style>w4x<!-- w5x -->\n\n\n######  w6x \n\n> <script>/*`<i title="w7x">](u)', ['w5x', 'w7x']],
   ['w0x <https://e.x/w1x><noscript> w2x \n\n- **w3x**\n- ![w4x](/i.png)*](u)\n\n1. <b>w5x</b><b>w6x</b>`w7x`\n> - <i title="w8x">*w9x*w10x w11x![w12x](/i.png)\n\n```\nw13x \n```\n##  w14x </script\t>\n\nw15x', ['w8x']],
@@ -214,7 +213,7 @@ const blockLosses = new Map([
   ['w0x &amp;w1x<noscript>w2x\n~~~\nw3x <b title="</style>">\n```\n<div>\nw4x <script><!--<script> w5x\n</div>\n\n\n```\nw6x </style>\n~~~\nw7x\n\n>\n> [w8x](u)&amp;w9x<!-- w10x --><b>w11x</b>\n\nw12x', ['w10x']],
   ['w0x <!--<noscript> x\n\n\n> - ![w1x](/i.png)[w2x](u)w3x\n\n<div>\nw4x <style>[ w5x\n\n<span>\n\n~~~\nw6x </noscript>\n```\n\nw7x', ['w5x']],
   ['w0x ![w1x](/i.png)](u)<xmp> w2x \n\n> <https://e.x/w3x><span>`[\n\n\n- [w4x][r]\n- `w5x`&amp;w6x<!-- w7x -->\n\n<span>*<https://e.x/w8x>[w9x](u)\n===\n\nw10x', ['w7x']],
-  ['w0x <i title="w1x"><noscript> w2x \n<i title="w3x">\n\n| w4x | w5x |\n| --- | --- |\n| <style type=x>* | w6x |\n\n>\n> ![w7x](/i.png)*\n\n## <style/>[w8x](u)<!--<https://e.x/w9x>\n\nw10x', ['w3x']],
+  ['w0x <i title="w1x"><noscript> w2x \n<i title="w3x">\n\n| w4x | w5x |\n| --- | --- |\n| <style type=x>* | w6x |\n\n>\n> ![w7x](/i.png)*\n\n## <style/>[w8x](u)<!--<https://e.x/w9x>\n\nw10x', ['w3x', 'w8x', 'w9x']],
   ['w0x  w1x `w2x`<xmp>w3x\n\n>\n> *w4x*](u)![w5x](/i.png)<!-- w6x -->\n\n***\n\n1. <span><!--<style>*\n\n>\n> <span>` </style> w7x', ['w6x']],
   ['w0x _w1x_<xmp>\n\n- [[w2x][r]w3x w4x*w5x*\n- w6x w7x<!-- w8x --><https://e.x/w9x>\n\n\n# \\<style> w10x [w11x](u)\n*<script><span>\n---\n\n\n###### ![w12x](/i.png)<span>\n<p>\nw13x <xmp> w14x\n</div> </style\u00a0> w15x', ['w8x']],
   ['w0x [_w1x_<title> w2x \n[<STYLE>\n\n>\n> <!-- w3x -->\n\n\n```\nw4x </xmp>\n\n\n***', ['w3x']],
@@ -234,11 +233,8 @@ const blockLosses = new Map([
   ['w0x [w1x][r]<noscript>\n\n###### &amp;w2x\n*w3x*<script><!--<script><b>w4x</b>w5x w6x\n===\n[r]: /r </SCRIPT> w7x', ['w4x', 'w5x', 'w6x']],
 ]);
 
-const blockLeaks = new Map([
-  ['w0x </style>w1x w2x<style/>w3x\n\n---\n\n</style > w4x ![w5x](/i.png)\n\nw6x', ['w3x']],
-  ['w0x [<style/> w1x \n\n\n>\n> <https://e.x/w2x><!--&amp;w3x*w4x*\n<!-- w5x --><i title="w6x">_w7x_<!-- </STYLE> w8x', ['w1x']],
-  ['w0x *</script\t><style/> w1x \n<?x\nw2x <b title="</style>"> w3x\n\n\n> [<b>w4x</b><textarea>', ['w1x']],
-]);
+// The <style/> leaks pinned here (#3117) are fixed: a self-closed raw tag opens raw text (self-closed-raw.test.mjs).
+const blockLeaks = new Map();
 
 
 test('raw text across blocks matches its fixed-seed baselines (#3109)', () => {

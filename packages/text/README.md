@@ -1258,6 +1258,17 @@ Where it differs from Barkpark, on purpose:
   [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
 
   - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
+
+  A self-closed `<style/>` or `<script/>` reads as `<style>` or `<script>`:
+  a browser ignores the slash on an HTML element and opens raw text, inline,
+  in a link's label and across blocks. Where the import reads that open tag
+  unlike a browser (a no-break-space close it recovers at, say), and the
+  reading would show a word the tag read closed hides, the paragraph reads
+  the tag closed instead. In `<svg>` or `<math>` the slash closes the tag,
+  and it hides nothing.
+
+  - `a <style/> b` → `a `.
+  - `<div>` + `<svg><style/> a</svg> b` + `</div>` → `a b`.
 - The parser is markdown-it, not Earmark. No visible word is ever left out,
   however deep it is nested. Blocks nest as deep as validate's `MAX_DEPTH`
   (100): one Markdown level is one format level, a list, a list in a list

@@ -297,6 +297,15 @@ export function browserStream() {
   return { feed, hidden, plain, between, opener: () => `<${raw.name}>`, idle: () => state === DATA, followed: () => state !== UNKNOWN };
 }
 
+/**
+ * On an HTML block a browser reads from plain HTML: no raw text, comment or tag open, and no
+ * <svg> or <math> (where the pass stops following) or <template> (whose content a page does not
+ * show) before it. In it, an <svg> or <math> the block opens is foreign content: a self-closed
+ * <style/> or <script/> there hides nothing (from-markdown-inline.js htmlBlockText).
+ */
+export const PLAIN_HTML_START = Symbol('plainHtmlStart');
+const TEMPLATE = /<template(?=[\t\n\f\r />])/i;
+
 // A page can hide text past its block only with a raw text or comment.
 const MAY_HIDE = /<(?:(?:script|style)(?=[\t\n\f\r />])|!--)/i;
 // An inline source can leave the browser in raw text only with one of these tags.
@@ -322,6 +331,7 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     const stream = browserStream();
     const hide = new Set();
     const { tokens } = state;
+    let template = false;
     // What the last block leaves open hides nothing after it.
     let last = tokens.length - 1;
     while (last >= 0 && (tokens[last].nesting !== 0 || tokens[last].type === 'comment')) last--;
@@ -330,6 +340,8 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       if (tok.nesting !== 0 || tok.type === 'comment') continue;
       stream.between();
       if (!stream.followed()) break;
+      if (tok.type === 'html_block' && stream.idle() && !template) tok[PLAIN_HTML_START] = true;
+      template ||= (tok.type === 'inline' || tok.type === 'html_block') && TEMPLATE.test(tok.content);
       const hidden = stream.hidden();
       if (i === last && !hidden) break;
       const opener = hidden && stream.plain() ? stream.opener() : '';
