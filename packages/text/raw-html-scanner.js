@@ -134,9 +134,22 @@ export function installRawHtmlScanner(parser) {
   const browserLabel = browser.helpers.parseLinkLabel;
   const browserHtml = browser.inline.ruler.__rules__.find((rule) => rule.name === 'html_inline').fn;
   const browserImage = browser.inline.ruler.__rules__.find((rule) => rule.name === 'image').fn;
-  // The same answer, without a walk when no closing bracket follows.
+  // The same answer, without a walk when no closing bracket follows. The last
+  // ']' before each position is found once per inline state (its source does
+  // not change), so a run of '[' with no ']' stays linear.
+  const lastBrackets = new WeakMap();
+  const lastBracketAt = (state, at) => {
+    const { src } = state;
+    let last = lastBrackets.get(state);
+    if (!last) {
+      last = new Int32Array(src.length);
+      for (let i = 0, prev = -1; i < src.length; i++) last[i] = prev = src.charCodeAt(i) === 0x5d ? i : prev;
+      lastBrackets.set(state, last);
+    }
+    return at < 0 ? -1 : last[Math.min(at, src.length - 1)];
+  };
   browser.helpers.parseLinkLabel = (state, start, disableNested) =>
-    state.src.lastIndexOf(']', state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
+    lastBracketAt(state, state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
   let activeLabel;
   // Whether the parse reads every self-closed raw tag closed, as main did.
   let shutAll = false;

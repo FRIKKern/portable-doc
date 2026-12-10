@@ -741,12 +741,21 @@ const unicodeCloseLosses = new Map([
   ['w0x [![[<script>][</script\u00a0>]()](/image.png)w2x](<script>)</script\u00a0>w5x', ['w5x']],
   ['w0x ` w1x ]</script>`<!--<script>[w2x](u)<b title="</style>"></script\u00a0><b title="</script>"></script\u00a0> w3x _ w4x w5x', ['w3x', 'w4x', 'w5x']],
   ['w0x `_[w1x*<!--<script></script\u00a0>**<script>**</style><b title="</script>"></style></script\u00a0> w2x ** w3x w4x', ['w2x', 'w3x', 'w4x']],
+  // From the repo generators at seeds 3109, 9101, 4242 and 1234. Main showed
+  // these only by ending the raw text at the Unicode-space close; the first
+  // and fourth leaked a word there too (w1x; w2x and w3x).
+  ['w0x <STYLE>*</style\u00a0>* w1x <i title=\'</style\t>\'> w2x w3x', ['w2x', 'w3x']],
+  ['w0x <script></script\u00a0>**<script><script>*<b title="</script>">`]** w1x w2x', ['w1x', 'w2x']],
+  ['w0x <script type=x><?x </script x> ?>w1x](u)</script\u00a0>--> w2x w3x', ['w1x', 'w2x', 'w3x']],
+  ['w0x <script>/*~~x`w1x</script\u00a0>w2x[[<style>]](</style>)w3x~~ `</script > w4x`', ['w4x']],
 ]);
 
-test('losses at ambiguous raw boundaries with Unicode space stay pinned', () => {
+test('losses at ambiguous raw boundaries with Unicode space stay pinned, and leak nothing', () => {
   for (const [source, expected] of unicodeCloseLosses) {
+    const visible = visibleWords(source);
     const imported = new Set(words(importedText(fromMarkdown(source))));
-    const missing = visibleWords(source).filter((word) => !imported.has(word)).sort();
+    const missing = visible.filter((word) => !imported.has(word)).sort();
     assert.deepEqual(missing, expected, source);
+    assert.deepEqual([...imported].filter((word) => !visible.includes(word)), [], source);
   }
 });
