@@ -67,6 +67,29 @@ const pinnedSources = [
   'w0x <style> *w1x</style>w2x* w3x </style> w4x',
   'w0x <style> **w1x</style>w2x** w3x </style> w4x',
   'w0x <style> ~~w1x</style>w2x~~ w3x </style> w4x',
+  // #3107: a raw tag's first close in the label of a link opened in its body
+  // ends the raw text, as in a browser, which reads that anchor as raw text.
+  'w0x [a [<style>][</style>]() w1x](<style>) [a [<style>][</style>]() w2x](<style>) [a [<style>][</style>]() w3x](<style>) w4x',
+  'w0x [a [<style>][</style>]() w1x](<style>) [b [<style>][</style>]() w2x](/u) w3x',
+  'w0x [a [<script>][</SCRIPT>]() w1x](<script type=x>) [a [<script>][</script >]() w2x](/<script>) w3x',
+  'w0x <style>) [b [<style>][</style>]() w1x](/u) w2x',
+  'w0x <STYLE>[w1x</style>w2x](/u) w3x [w4x] `w5x` w6x',
+  // The import keeps skipping such a link whole unless a browser provably
+  // reads the same: a later raw tag that a mark bounds, a later close the
+  // import recovers at, a link a browser does not form.
+  'w0x <style>[</style>]()w1x *<style>* w2x',
+  'w0x <script>[</SCRIPT>]()w1x <style></style\u00a0>w2x',
+  'w0x <script>[</script>](javascript:<style>)w1x',
+  // A raw tag a browser opens where the import ended a link, or inside one
+  // only the import forms.
+  'w0x [[<STYLE>][</STYLE>]()](/<STYLE>)<script>[</SCRIPT>]()w1x',
+  'w0x <STYLE>[[]</STYLE>[<style>][</style >]()](/<style>)w1x',
+  'w0x *<script>*<style>[</STYLE>]()w1x',
+  // A browser does not form a javascript: link, so a comment opened in its
+  // destination or title hides the text after it up to the comment's end.
+  'w0x [![[<style>][</style>]()](/image.png)w2x](javascript: (<!--))-->w5x',
+  'w0x [w1x](javascript: (<!--))w2x-->w3x',
+  'w0x [w1x](vbscript:x "<!--") w2x **w3x** --> w4x',
 ];
 
 // A recovered word changes this exact-input list, just as a newly lost word does.
@@ -82,9 +105,11 @@ const expectedLosses = new Map([
   // destination-close shapes below). The import keeps the later close instead.
   [backtickWithoutCode, ['w2x']],
   [backtickRunsUnlike, ['w1x']],
-  ['w0x [![**w1x**](/image.png) [w2x] <style>`[w3x</style> w4x](#tail) w5x', ['w4x', 'w5x']],
-  ['w0x [![**w1x**](/image.png) `w2x` <style>[w3x</STYLE> w4x](/u) w5x', ['w4x', 'w5x']],
-  ['w0x [![w1x](/image.png) [w2x] <style>`[w3x</style> w4x](/u) w5x', ['w4x', 'w5x']],
+  // #3107: a browser shows w1x, but the import keeps skipping the link whole
+  // when a later raw tag ends unlike a browser's (at a mark, or at a close it
+  // recovers at), as ending the raw text earlier would leak w2x.
+  ['w0x <style>[</style>]()w1x *<style>* w2x', ['w1x']],
+  ['w0x <script>[</SCRIPT>]()w1x <style></style\u00a0>w2x', ['w1x']],
   ['w0x [<STYLE>[w3x</style > w2x ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<STYLE>[w3x</style> ![**w1x**](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<script type=x>[w3x</SCRIPT> ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
@@ -102,14 +127,6 @@ const expectedLosses = new Map([
   ['w0x [<style>`[w3x</STYLE> ![w1x](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<style>`[w3x</STYLE> [w2x] ![**w1x**](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
   ['w0x [<style>`[w3x</STYLE> w2x ![**w1x**](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[w2x] ![**w1x**](/image.png) <STYLE>[w3x</style> w4x](/u) w5x', ['w4x', 'w5x']],
-  ['w0x [[w2x] ![**w1x**](/image.png) <script type=x>[w3x</script> w4x](#tail) w5x', ['w4x', 'w5x']],
-  ['w0x [[w2x] ![`w1x`](/image.png) <script>[w3x</script > w4x](#tail) w5x', ['w4x', 'w5x']],
-  ['w0x [w2x ![**w1x**](/image.png) <STYLE>[w3x</style > w4x](#tail) w5x', ['w4x', 'w5x']],
-  ['w0x [w2x ![`w1x`](/image.png) <style>[w3x</style> w4x](x) w5x', ['w4x', 'w5x']],
-  ['w0x [w2x ![`w1x`](/image.png) <style>`[w3x</style > w4x](/u) w5x', ['w4x', 'w5x']],
-  ['w0x [w2x ![w1x](/image.png) <script type=x>[w3x</script > w4x](/u) w5x', ['w4x', 'w5x']],
-  ['w0x [w2x ![w1x](/image.png) <script>[w3x</script > w4x](x) w5x', ['w4x', 'w5x']],
 ]);
 
 // A browser-hidden word carried into PortableDoc is also an exact-input exception.
