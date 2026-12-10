@@ -8,6 +8,7 @@
 
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { text, visibleText } from './from-markdown-inline.js';
+import { IMG_ALT } from './inline-html.js';
 import { str } from './util.js';
 
 // A tag's attributes, quoted values skipped, so `title="a>b"` stays in the tag.
@@ -19,13 +20,14 @@ const END = /<\/details\s*>\s*$/i;
 const TAGS = /<(\/?)details(?=[\s/>])/gi;
 const QUOTED = /"[^"]*"|'[^']*'/g;
 
-const words = (html) => visibleText(html).replace(/\s+/g, ' ').trim();
+const words = (html, imgAlt) => visibleText(html, false, imgAlt).replace(/\s+/g, ' ').trim();
 
 /**
  * An HTML block that opens a <details> with its <summary> as { summary, open, body, closed }: `body`
- * the words after the summary, `closed` when the block closes it too. Else null.
+ * the words after the summary, `closed` when the block closes it too. Else null. `imgAlt`: an <img>
+ * in it shows its alt (inline-html.js IMG_ALT).
  */
-function opener(html) {
+function opener(html, imgAlt = false) {
   const head = OPEN.exec(html);
   const sum = head && SUMMARY.exec(html.slice(head[0].length));
   if (!sum) return null;
@@ -35,7 +37,7 @@ function opener(html) {
   const closed = depth === 0 && END.test(rest);
   if (depth !== 1 && !closed) return null;
   const open = /(?:^|\s)open(?:[\s=]|$)/i.test(head[1].replace(QUOTED, '""'));
-  return { summary: words(sum[1]), open, body: words(closed ? rest.replace(END, '') : rest), closed };
+  return { summary: words(sum[1], imgAlt), open, body: words(closed ? rest.replace(END, '') : rest, imgAlt), closed };
 }
 
 // Each opening HTML block's index among `nodes` to the index of the </details> that closes it, by depth.
@@ -63,7 +65,7 @@ function pairsOf(nodes) {
  */
 export function details(nodes, i, state, convert) {
   if (state.depth + 1 >= MAX_DEPTH) return null;
-  const head = opener(str(nodes[i].tok.content));
+  const head = opener(str(nodes[i].tok.content), nodes[i].tok[IMG_ALT] === true);
   if (!head) return null;
   const end = head.closed ? i : pairsOf(nodes).get(i);
   if (end === undefined) return null;
