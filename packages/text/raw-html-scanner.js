@@ -963,22 +963,12 @@ export function installRawHtmlScanner(parser) {
     const max = state.posMax;
     const span = rawBackticks.get(state)?.get(max);
     if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return matchBackticks(state, silent);
-    const start = state.pos;
-    const pushed = state.tokens.length;
     state.posMax = span.end;
-    let matched;
     try {
-      matched = matchBackticks(state, silent);
+      return matchBackticks(state, silent);
     } finally {
       state.posMax = max;
     }
-    // Kept as text inside the raw span. Without the span's bound, as in a
-    // browser, a closing run before posMax makes it code past the raw close.
-    // Its text token is the one the pending text goes to next.
-    if (!silent && state.tokens.length === pushed && opensCodeBefore(state, start, max)) {
-      (state.rawCodeTicks ??= new Set()).add(state.tokens.length);
-    }
-    return matched;
   });
 
   // Find the Markdown containers as they stood before hiding raw text. A tag opened
@@ -1036,14 +1026,11 @@ export function installRawHtmlScanner(parser) {
     const nextOpen = new Uint32Array(tokens.length);
     const ownerStarts = new Int32Array(tokens.length);
     const asciiOwnerStarts = new Int32Array(tokens.length);
-    // Text tokens with a backtick before each token, and those whose backtick
-    // run a browser reads as code past a raw close. The scanner keeps such a
-    // code span from crossing the close. A run with no closing run opens none.
+    // Text tokens with a backtick before each token. The scanner keeps a code
+    // span from crossing a raw close that markdown-it would have kept in code.
     const ticks = new Uint32Array(tokens.length + 1);
-    const codeTicks = new Uint32Array(tokens.length + 1);
     for (let i = 0; i < tokens.length; i++) {
       ticks[i + 1] = ticks[i] + Number(tokens[i].type === 'text' && tokens[i].content.includes('`'));
-      codeTicks[i + 1] = codeTicks[i] + Number(Boolean(state.rawCodeTicks?.has(i)));
     }
     // Closes the import recovers at (Unicode whitespace), and raw openers,
     // before each token.
@@ -1141,7 +1128,7 @@ export function installRawHtmlScanner(parser) {
       if (!state.imageAlt && !bounded) {
         let early = nextAsciiClose[i];
         while (early < before && asciiOwnerStarts[early] > i) early = nextAsciiClose[early];
-        const plain = opensBefore[early] === opensBefore[i + 1] && codeTicks[early] === codeTicks[i + 1] &&
+        const plain = opensBefore[early] === opensBefore[i + 1] && ticks[early] === ticks[i + 1] &&
           looseBefore[early] === looseBefore[end];
         if (early < before && plain && !hidesPast(early + 1, end)) {
           ascii = early;
@@ -1209,35 +1196,6 @@ function indexRawCloses(src, scan, pattern) {
     scan.closes.set(pattern, { positions, closes });
   }
   return scan.closes.get(pattern);
-}
-
-// Whether the backtick run at `start` has a closing run of the same length
-// before `max`, as markdown-it's backticks rule reads it without a raw bound.
-// Runs are indexed once per state by length, so each lookup is a binary search.
-function opensCodeBefore(state, start, max) {
-  const { src } = state;
-  let open = start;
-  while (open < max && src.charCodeAt(open) === 0x60) open++;
-  if (!state.tickRuns) {
-    state.tickRuns = new Map();
-    for (let at = src.indexOf('`'); at !== -1; at = src.indexOf('`', at)) {
-      const run = at;
-      while (src.charCodeAt(++at) === 0x60);
-      const starts = state.tickRuns.get(at - run);
-      if (starts) starts.push(run);
-      else state.tickRuns.set(at - run, [run]);
-    }
-  }
-  const starts = state.tickRuns.get(open - start);
-  if (!starts) return false;
-  let low = 0;
-  let high = starts.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (starts[mid] < open) low = mid + 1;
-    else high = mid;
-  }
-  return low < starts.length && starts[low] + open - start <= max;
 }
 
 function inlineDestination(state, bracket) {
