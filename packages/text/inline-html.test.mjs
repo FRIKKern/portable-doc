@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { parser } from './from-markdown-inline.js';
+import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown, readMarkdown } from './index.js';
 import { escapedTagEnd } from './raw-html-scanner.js';
 
@@ -1259,4 +1260,122 @@ test('an image\'s alt shows the HTML in it as written, as a browser shows the al
   assert.deepEqual(read('![\\<b> &amp; <i>](/i.png)'), [{ type: 'image', src: '/i.png', alt: '<b> & <i>' }]);
   // Where a browser forms no such image, the alt is the words, as before.
   assert.deepEqual(content('w0x ![a<script>w1x]</script>](/i.png) w2x'), [t('w0x '), linked('/i.png', 'a'), t(' w2x')]);
+});
+
+test('an inline <img> with alt text reads as ![alt](src): a link to it labelled by its alt', () => {
+  assert.deepEqual(content('See <img src="/logo.png" alt="Logo"> here'), [t('See '), linked('/logo.png', 'Logo'), t(' here')]);
+  assert.deepEqual(content('See <img src="/logo.png" alt="Logo"> here'), content('See ![Logo](/logo.png) here'));
+  // Quoted, single-quoted, bare and upper-case attributes, a closing slash; the first alt and src win.
+  for (const tag of ["<img alt='Logo' src='/logo.png'>", '<IMG SRC=/logo.png ALT=Logo />', '<img src="/logo.png" alt="Logo" alt="Other" src="/b.png"/>', '<img\nsrc="/logo.png"\nalt="Logo">'])
+    assert.deepEqual(content(`a ${tag} b`), [t('a '), linked('/logo.png', 'Logo'), t(' b')], tag);
+  // An entity in the alt or src is decoded, and its spaces fold, as a browser shows it.
+  assert.deepEqual(content('a <img src="/a.png?x=1&amp;y=2" alt="Tom &amp;\n  Jerry &#33;"> b'), [t('a '), linked('/a.png?x=1&y=2', 'Tom & Jerry !'), t(' b')]);
+  // In a link, a mark or code, as its Markdown form reads there.
+  assert.deepEqual(content('<a href="/u"><img src="/a.png" alt="Logo"></a>'), content('[![Logo](/a.png)](/u)'));
+  assert.deepEqual(content('[<img src="/a.png" alt="Logo">](/u)'), content('[![Logo](/a.png)](/u)'));
+  assert.deepEqual(content('<b><img src="/a.png" alt="Logo"></b>'), content('**![Logo](/a.png)**'));
+  assert.deepEqual(content('a <code>x <img alt="y"></code>'), [t('a '), code('x y')]);
+  // A heading or table cell reads the same.
+  assert.deepEqual(read('# Hi <img src="/a.png" alt="Logo">'), [{ type: 'heading', level: 1, content: [t('Hi '), linked('/a.png', 'Logo')] }]);
+  assert.deepEqual(read('| a |\n|---|\n| <img alt="Logo"> |')[0].rows, [[[t('Logo')]]]);
+});
+
+test('an inline <img> whose address is refused or missing keeps its alt as words, and the address never reaches the output', () => {
+  const unsafe = ['javascript:alert(1)', ' JaVaScRiPt:x', 'java&#x09;script:x', '&#106;avascript:x', 'vbscript:x', 'data:text/html,<b>x</b>', '//evil.example/a.png', ''];
+  for (const src of unsafe) {
+    for (const md of [`a <img src="${src}" alt="Logo"> b`, `<a href="/u"><img src="${src}" alt="Logo"></a>`, `**<img alt="Logo" src='${src}'>**`]) {
+      const blocks = read(md);
+      const json = JSON.stringify(blocks);
+      assert.match(json, /Logo/, md);
+      assert.doesNotMatch(json, /script:|data:text|evil\.example|&#/i, md);
+      if (!md.startsWith('<a ')) assert.doesNotMatch(json, /"href"/, md);
+    }
+    assert.deepEqual(content(`a <img src="${src}" alt="Logo"> b`), [t('a Logo b')], src);
+  }
+  assert.deepEqual(content('a <img alt="Logo"> b'), [t('a Logo b')]);
+  assert.deepEqual(content('a <img src="javascript:x" alt="Logo"> b'), content('a ![Logo](javascript:x) b'));
+});
+
+test('an <img> with an empty, blank or missing alt shows no text, as in a browser, and reads as before', () => {
+  for (const alt of ['alt=""', 'alt="   "', 'alt', ''])
+    for (const src of ['src="/a.png"', 'src="javascript:x"', '']) assert.deepEqual(content(`a <img ${src} ${alt}> b`), [t('a  b')], `${src} ${alt}`);
+});
+
+test('an <img> a browser does not show, or shows as text, keeps no alt (as before)', () => {
+  // In raw text or a comment it is hidden.
+  assert.deepEqual(content('a <script><img alt="w1x"></script> b'), [t('a  b')]);
+  assert.deepEqual(content('a <!-- <img alt="w1x"> --> b'), [t('a  b')]);
+  assert.deepEqual(read('<div><style><img alt="w1x"></style></div>'), []);
+  // Past a <template>, <select> or <textarea>, in its block or a later one, a browser may show none or the tag
+  // as text; past an <svg> or <math> a later block is no longer followed (raw-text-blocks.js): no alt shows.
+  assert.deepEqual(content('a <template><img alt="w1x"></template> b'), [t('a  b')]);
+  assert.deepEqual(read('<div><select><img alt="w1x"></div>'), []);
+  for (const open of ['<template>', '<select>', '<textarea>', '<noscript>', '<svg>', '<math>'])
+    assert.doesNotMatch(JSON.stringify(read(`${open}\n\na <img alt="w1x"> b\n\n<p><img alt="w2x"></p>`)), /w1x|w2x/, open);
+  // An <img> a browser takes out of <svg> or <math> shows its alt in that block.
+  assert.deepEqual(content('a <svg><img alt="w1x"></svg> b'), [t('a w1x b')]);
+});
+
+// The words a browser shows for md (markdown-it, then parse5): text and image alt, not script, style
+// or template text.
+const shownWords = (md) => {
+  const walk = (node) => {
+    if (node.nodeName === '#text') return node.value;
+    if (node.tagName === 'script' || node.tagName === 'style') return '';
+    if (node.tagName === 'img') return ` ${node.attrs.find((a) => a.name === 'alt')?.value ?? ''} `;
+    return (node.childNodes ?? []).map(walk).join(' ');
+  };
+  return walk(parseFragment(browserMarkdown.render(md))).match(/w\d+x/g) ?? [];
+};
+const importedWords = (value, key = '') => {
+  if (typeof value === 'string') return key === 'src' || key === 'href' || key === 'type' ? [] : (value.match(/w\d+x/g) ?? []);
+  if (Array.isArray(value)) return value.flatMap((v) => importedWords(v, key));
+  return value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => importedWords(v, k)) : [];
+};
+
+const addresses = (value, key = '') => {
+  if (typeof value === 'string') return key === 'src' || key === 'href' ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((v) => addresses(v, key));
+  return value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => addresses(v, k)) : [];
+};
+
+test('an <img> alt shows no word a browser hides and no refused address, and is lost only past an element it reads unlike the body', () => {
+  const next = seeded(3109);
+  const pick = (choices) => choices[next(choices.length)];
+  let n = 0;
+  const w = () => `w${n++}x`;
+  const img = () => {
+    const src = pick(['src="/a.png"', 'src=a.png', 'src="javascript:alert(1)"', 'src="&#106;avascript:x"', 'src="data:text/html,x"', 'src=""', '']);
+    const alt = pick([`alt="${w()}"`, `alt='${w()} ${w()}'`, `alt=${w()}`, `alt="${w()} &amp; ${w()}"`, 'alt=""', 'alt', '', `ALT="a>${w()}"`]);
+    return `<${pick(['img', 'IMG'])} ${next(2) ? `${src} ${alt}` : `${alt} ${src}`}${pick(['', ' /'])}>`;
+  };
+  const piece = () => pick([
+    () => `${w()} ${img()} ${w()}`, () => `${w()} <a href="/u">${img()}</a>`, () => `${w()} [${img()}](javascript:x)`, () => `**${img()}** ${w()}`,
+    () => `${w()} <script>${img()}</script> ${w()}`, () => `${w()} <!-- ${img()} --> ${w()}`, () => `<p>${img()}</p>`, () => `<div>${w()} ${img()}${img()}</div>`,
+    () => `<figure>${img()}<figcaption>${w()}</figcaption></figure>`, () => `| a |\n|---|\n| ${img()} |`, () => `# ${w()} ${img()}`,
+    () => `<${pick(['template', 'select', 'textarea', 'svg', 'math'])}>${img()}`, () => `${w()} <svg>${img()}</svg>`,
+  ])();
+  const guard = /<(?:template|select|textarea|svg|math)\b/i;
+  underBudget(1500, () => {
+    for (let i = 0; i < 400; i++) {
+      n = 0;
+      const md = Array.from({ length: 1 + next(3) }, piece).join('\n\n');
+      const blocks = read(md);
+      // The words of each <img> alt: other words' leaks and losses are other shapes' (raw-html-fuzz.test.mjs).
+      const alts = new Set([...md.matchAll(/<img\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].flatMap((m) => m[1].match(/w\d+x/g) ?? []));
+      const shown = new Set(shownWords(md).filter((word) => alts.has(word)));
+      const kept = importedWords(blocks).filter((word) => alts.has(word));
+      assert.deepEqual(kept.filter((word) => !shown.has(word)), [], `leak: ${md}`);
+      for (const url of addresses(blocks)) assert.doesNotMatch(url, /script:|data:|^\/\//i, md);
+      const lost = [...shown].filter((word) => !kept.includes(word));
+      if (lost.length) assert.match(md, guard, `lost ${lost}: ${md}`);
+    }
+  });
+});
+
+test('many <img> tags read in linear time', () => {
+  const run = Array.from({ length: 4000 }, (_, i) => `w <img src="/a${i}.png" alt="a${i} &amp; b">`).join(' ');
+  assert.equal(underBudget(500, () => content(run)).length, 8000);
+  const block = `<div>\n${Array.from({ length: 4000 }, (_, i) => `w <img alt="a${i}" src="javascript:x">`).join('\n')}\n</div>`;
+  assert.match(underBudget(300, () => read(block))[0].content[0].value, /a3999$/);
 });

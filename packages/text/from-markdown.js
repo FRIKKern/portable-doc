@@ -8,6 +8,7 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/v
 import { everyBlockAllowed } from './fence-blocks.js';
 import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, isWorkMeter, normalize, planText, workMeter } from './import-work.js';
 import { attr, flattenText, htmlBlockText, inline, langOf, merge, parser, text, tree, WORDS_ONLY } from './from-markdown-inline.js';
+import { IMG_ALT, NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
@@ -555,7 +556,8 @@ function tabs(node, state) {
 // words adds an HTML_TABLE_KEPT_AS_TEXT notice naming why; one whose spans were spread, one
 // HTML_TABLE_SPANS_SPREAD. A notice only names a block that is there.
 function htmlTableBlock(node, i, state) {
-  const read = htmlTable(node.tok.content, state.level, state.past);
+  // A cell's <img> shows its alt where the block may, and no cell opens a <template>, <select>… (inline-html.js).
+  const read = htmlTable(node.tok.content, state.level, state.past, node.tok[IMG_ALT] === true && !opensUnlikeBody(node.tok.content));
   if (!read) return null;
   const blocks = read.why ? block(node, state) : [read.table];
   const where = whereOf(node, state);
@@ -622,7 +624,8 @@ function shortcodeBlock(node, state) {
 // A paired Hugo shortcode (notice, alert, hint, callout, admonition) from the paragraph at nodes[i],
 // as { blocks: [callout], end }, else null. Its inline Markdown is read at the level it lands at.
 function shortcodeCalloutBlock(nodes, i, state) {
-  const readInline = (source) => inline(tree(parser.parseInline(source, {})), state.level + 1, state.past);
+  // Its <img> tags read as before, with no alt: this parse has no place in the page's (inline-html.js NO_IMG_ALT).
+  const readInline = (source) => inline(tree(parser.parseInline(source, { [NO_IMG_ALT]: true })), state.level + 1, state.past);
   return shortcodeCallout(nodes, i, state, convert, readInline, state.depth + 1 < MAX_DEPTH);
 }
 
@@ -847,10 +850,15 @@ export function readPlan(plan, limits, aligned = undefined) {
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
+  let noImgAlt = false; // a part before opened a <template>, <select>… (inline-html.js NO_IMG_ALT)
   for (const part of plan.parts) {
     state.base = part.line;
-    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments }), state.count), state, blocks, net);
-    else {
+    if (part.read !== undefined) {
+      const env = { net, base: part.line, comments, ...(noImgAlt ? { [NO_IMG_ALT]: true } : {}) };
+      convert(tree(parser.parse(part.read, env), state.count), state, blocks, net);
+      noImgAlt ||= env[NO_IMG_ALT] === true;
+    } else {
+      noImgAlt ||= opensUnlikeBody(part.plain);
       if (part.rule !== 'line' || lineStarts.has(part.line + 1)) paths[`${part.rule}:${part.line + 1}`] ??= `/blocks/${blocks.length}`;
       blocks.push({ type: 'paragraph', content: [text(part.plain)] });
     }
