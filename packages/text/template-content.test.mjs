@@ -315,12 +315,12 @@ function generateImgTemplateEarly(next) {
 // The words these shapes still leak or lose, pinned: a fix updates them. Each leak here main leaks
 // too, word for word or more, and none is a template's content or the text after an early comment
 // end: a <select> drops an image's alt, a comment or quote runs on through the blocks after <svg> or
-// <math> (where raw-text-blocks.js stops following the browser), or an RCDATA element's text holds
-// a mark.
+// <math> (where raw-text-blocks.js cannot tell the browser's tree), or an RCDATA element's text
+// holds a mark. Since #3109 L1 the pass follows a <math> in a table cell, and the comment after
+// it hides the blocks after it: that shape's leak is gone from the map.
 const templateLeaks = new Map([
   ['w0x [w1x](u)\n- <select>\n- ![w2x](/i.png)--!></TEMPLATE></template></div> </template x> w3x', ['w2x']],
   ['w0x <table><tr><td><template id=x>w1x     w2x </template/> w3x\n</template > 1. </script><b>w4x</b></style><select>w5x w6x\n   w7x w8x</style></svg><a href="u">w9x</a>[w10x](u)\n\n- `w11x`<br>![w12x](/i.png)\n- <template\n><textarea></template ></textarea></template > w13x', ['w12x']],
-  ['w0x [w1x </template/> w2x](u) w3x  | w4x | w5x |\n| --- | --- |\n| <math>w6x w7x | w8x |\n\n```\nw9x <TEMPLATE>\n```\n\n&amp;w10x\n\n<!-- </template > --></svg><!--\n<a href="u">w11x</a><div>[w12x </template\n> w13x](u)</script> </TEMPLATE> w14x', ['w11x', 'w12x', 'w13x', 'w14x']],
   ['w0x `w1x`-->w2x\n\n1. <select></template >\n\n</style>\n   <b title="<TEMPLATE>">\n<!--<title>w3x</title>\n\n[w4x <TEMPLATE> w5x](u)\n\n</select><b title="<template id=x>"> ## <svg><template id=x> w6x [w7x](u)![w8x](/i.png)', ['w4x', 'w5x', 'w6x', 'w7x', 'w8x']],
   ['w0x <textarea><template title="a>b"></textarea>\n\n> <style><template id=x></style>[w1x <TEMPLATE> w2x](u)<b>w3x</b>\n\n1. [w4x </TEMPLATE> w5x](u)w6x<select>[w7x](u)\n   ![w8x](/i.png)\n\n> </td></tr></table>&amp;w9x`<template/>`\n\n</template>\n\nw10x', ['w8x']],
 ]);
@@ -374,7 +374,8 @@ const imgTemplateLosses = new Map([
   ['w0x [<!-- w1x --!> <img alt="&amp;w2x">](u)<template title="a>b"> w3x\n<template/>\n<!-- a --!>`w4x`<select>\n\n<template>\n\n w5x </svg><svg>\n\n</TEMPLATE >\n</template>\n\n</template/>\n\nw6x <img alt="w7x">', ['w7x']],
   ['w0x <!-- <TEMPLATE id=x> -->[w1x <img src="javascript:x" alt="w2x">](u)<!----> <img alt="a>w3x"></div> w4x\nw5x <!-- w6x --!><svg>[w7x <img src="javascript:x" alt="w8x">](u)<img alt="w9x"/>*w10x*--!> w11x', ['w2x', 'w3x', 'w8x', 'w9x']],
   ['w0x <img alt=w1x>--> w2x\n\n> </div></template/><g a=b="><template title="a>b"><img alt="w3x" alt="w4x"></template>\n\n> <div><img>"><!-- <template> -->\n\n<!-- w5x --!>\n w6x <template><img alt="&amp;w7x"></template><b title="<template/>">-->[w8x <img alt="w9x"/>](u)\n\n</TEMPLATE >\n\nw10x <img src="/i.png" alt="w11x">', ['w6x', 'w9x', 'w11x']],
-  ['w0x </div>-->[w1x <img src="/i.png" alt="w2x">](u) w3x\n\n> <svg><svg></svg><img alt="">\n\n<div><!---> <img alt="">\n w4x  w5x \n\n> [w6x <img src="/i.png" alt="w7x">](u)\n<!---> <img alt="w8x"><TEMPLATE id=x><img alt="a>w9x"></TEMPLATE > w10x', ['w4x', 'w5x', 'w7x', 'w8x', 'w10x']],
+  // Since #3109 L1 the pass follows the <svg> in the quote: the blocks after it show w4x, w5x and w10x, as a browser does.
+  ['w0x </div>-->[w1x <img src="/i.png" alt="w2x">](u) w3x\n\n> <svg><svg></svg><img alt="">\n\n<div><!---> <img alt="">\n w4x  w5x \n\n> [w6x <img src="/i.png" alt="w7x">](u)\n<!---> <img alt="w8x"><TEMPLATE id=x><img alt="a>w9x"></TEMPLATE > w10x', ['w7x', 'w8x']],
   ["w0x </svg>w1x<template title=\"a>b\"></template>\n<template><img alt=\"w2x\"></TEMPLATE > w3x\n<div><!-- a --!-- w4x --> <img alt=\"w5x\" alt=\"w6x\">\n[<!--> <img>](u)*w7x*<img src=\"javascript:x\" alt=\"w8x\">[<!---> <img alt=\"w9x\">](u)</TEMPLATE >\n\n<template/>\n-->[w10x <img alt=\"a>w11x\">](u)\n\n</TEMPLATE >\n\nw12x <img alt='w13x w14x'>", ['w5x', 'w7x', 'w8x', 'w9x', 'w13x', 'w14x']],
   ["w0x <!-- <template/> --><img src=\"javascript:x\" alt=\"w1x\"><template/><img src=\"javascript:x\" alt=\"w2x\"></template/><template/><img\nalt=\"w3x\">`w4x` w5x\n<img alt='w6x w7x'>\n<!-- <template> -->`w8x`\n\nw9x", ['w1x']],
 ]);
