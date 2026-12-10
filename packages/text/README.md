@@ -1265,7 +1265,9 @@ Where it differs from Barkpark, on purpose:
   unlike a browser (a no-break-space close it recovers at, say), and the
   reading would show a word the tag read closed hides, the paragraph reads
   the tag closed instead. In `<svg>` or `<math>` the slash closes the tag,
-  and it hides nothing.
+  and it hides nothing. In an HTML block where a tag or comment may end
+  elsewhere than in a browser (`<g =">`, where the `=` starts a name and
+  the tag ends at the first `>`), the tag hides, as an HTML one does.
 
   - `a <style/> b` → `a `.
   - `<div>` + `<svg><style/> a</svg> b` + `</div>` → `a b`.

@@ -388,8 +388,9 @@ export function visibleText(html, foreignKnown = false) {
       continue;
     }
     const gt = tagEnd(s, lt, lastQuote, foreign ? fell : undefined);
-    // A bogus comment (<?x, <!x, </ x) ends at its first '>', quotes and all.
-    if (foreign && !/[a-z]/i.test(s[lt + 1] === '/' ? s[lt + 2] ?? '' : s[lt + 1]) && s.indexOf('>', lt) !== gt && diverged()) {
+    // Quotes skipped a '>' a browser may stop at: a bogus comment (<?x, <!x, </ x) ends at its first
+    // '>', and so does <g ="> (the '=' starts a name) or <g a=b="> (the quote is in an unquoted value).
+    if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
       return visibleText(html);
     }
     if (gt === -1) {
