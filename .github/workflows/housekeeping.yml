@@ -10,15 +10,12 @@
 # - push (contents: write) runs no code from the repo: no node, no npm. It downloads those files, refuses the
 #   artifact unless it holds exactly the files in FILES and nothing else, copies them onto main and pushes.
 #
-# Hourly at :23 and on demand, never on push. Run on every push, its refresh commit left every open pull request
-# behind main again (77 pushes to main in 10 hours). The blocks a pull request leaves to this job may lag main by up to
-# an hour, and their tests let them. The sync dispatches this workflow after it merges.
+# Refresh once a day at 05:10 UTC. The README timeline check reserves changes to the generated block for this job.
 # scripts/housekeeping-workflow.test.mjs holds this shape in place.
 name: housekeeping
 on:
   schedule:
-    - cron: '23 * * * *'
-  workflow_dispatch:
+    - cron: '10 5 * * *'
 permissions: {}
 concurrency:
   group: housekeeping

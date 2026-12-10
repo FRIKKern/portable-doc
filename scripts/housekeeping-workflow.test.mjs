@@ -2,8 +2,7 @@
 // they import) runs when the MCP tool table and the import formats table are generated, so it must never run
 // in a job that holds a write token: a job with any write permission runs no node, npm or npx and sets up no
 // Node; every generator runs in a contents: read job, and a failing one fails the run. The push job takes
-// exactly the files the generate job uploads, and every action is pinned to a commit. It runs hourly and on demand,
-// never on push: a refresh commit on every merge left every open pull request behind main again.
+// exactly the files the generate job uploads, and every action is pinned to a commit. It runs once a day.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -69,13 +68,13 @@ test('the push job takes exactly the files the generate job uploads', () => {
   assert.match(push, /git add -- \$FILES/);
 });
 
-test('it runs hourly at an off minute and on demand, never on push or for a pull request', () => {
+test('it runs only on the daily schedule', () => {
   const lines = text.split('\n');
   const start = lines.indexOf('on:');
   assert.ok(start >= 0, 'housekeeping.yml has a top-level on: line');
   const end = lines.findIndex((line, i) => i > start && /^\S/.test(line));
   const on = lines.slice(start + 1, end).filter((line) => line.trim() && !/^\s*#/.test(line));
-  assert.deepEqual(on, ['  schedule:', "    - cron: '23 * * * *'", '  workflow_dispatch:']);
+  assert.deepEqual(on, ['  schedule:', "    - cron: '10 5 * * *'"]);
   assert.equal(text.split('\n').filter((line) => line === 'on:').length, 1, 'one on: block');
 });
 
