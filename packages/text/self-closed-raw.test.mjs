@@ -237,7 +237,6 @@ function generateForeignBlocks(next) {
 const selfClosedLeaks = new Map([
   ['w0x <!-- w1x -->](u) w2x \n\n\\<script/>[w3x <script/> w4x](u) ~~~\nw5x \n~~~ </script/> w6x', ['w5x']],
   ["w0x\n\n>  w1x \nw2xw3x\n<svg>\n\n w4x </template>\nw5x\n<div>\n<svg a=x/>w6x\n\n<div>\n<i title=' w7x \n</div>\n\nw8x", ['w8x']],
-  ['w0x\n\n> w1xw2x<template>\n\n\n-  w3x  w4x <path d=M0=">\n\nw5x', ['w3x', 'w4x', 'w5x']],
   ['w0x </math> w1x w2x | w3x | w4x |\n| --- | --- |\n| w5x</svg> | w6x |\n- ![w7x <style /> w8x](/i.png)</svg>\n- `<textarea/>`</script/>*w9x <img src=x/><style/> w10x* w11x', ['w11x']],
   ['w0x *w1x <script/>/* w2x*`<xmp/>`w3x ~~~\nw4x <script>\n~~~ ```\nw5x </math>\n~~~\n    w6x <b title="</style>"> w7x <div>\nw8x <b title="<style/>"> w9x\n</div> w10x', ['w2x', 'w3x', 'w4x']],
   ['w0x [w1x](u)*w2x <SCRIPT /> w3x* w4x ', ['w4x']],
@@ -248,7 +247,6 @@ const selfClosedLeaks = new Map([
   ['w0x  w1x  w2x \n*w3x*\n[w4x](u)[w5x <script/>/* w6x](u) <svg><style/>     w7x </SCRIPT > w8x\n\nw9x', ['w7x']],
   ["w0x\n\n<p> w1x \nw2x\n> <i title='\n\nw3x  w4x  w5x \n\n<div>\nw6xw7x<span>]]>\n</div>\n\nw8x", ['w3x', 'w4x', 'w5x', 'w6x', 'w7x', 'w8x']],
   ['w0x\n\n<math>\n<style/>\n<svg/>\nw1x w2x  w3x \n\n\n<p><?xw4x\n\nw5x', ['w4x']],
-  ['w0x\n\nw1x </b><template><g title="x>y">\n\n<math>\n<svg><g ="><SCRIPT />\n\n\nw2x \n<g title="x>y">\n\nw3x', ['w2x', 'w3x']],
   ['w0x\n\n> <g>\n\n<p>`\n\n<div>\n--!><b title="<g/>\n<svg/>\nw1xw2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
   ["w0x\n\nw1x  w2x \n\n<b title=\"\n\n\n<svg/>\n</mi><i title=' w3x \n\n\n\n<svg/>\n\n w4x \n\nw5x", ['w3x', 'w4x', 'w5x']],
   ['w0x _w1x_ w2x \n\n| w3x | w4x |\n| --- | --- |\n| [w5x <svg><style/></svg><style/> w6x](u)w7x | w8x |\n| w9x | w10x |\n| --- | --- |\n| *w11x <textarea/> w12x*w13x w14x | w15x |\n\n<div>\nw16x </title> w17x\n</div>', ['w7x']],
@@ -260,11 +258,9 @@ const selfClosedLosses = new Map([
   ['w0x &amp;w1x![w2x](/i.png)w3x\n<svg>![w4x <style /> w5x](/i.png)<https://e.x/w6x>\n<br/><style/>\nw7x </script> w8x *w9x w10x<svg><script/><!--', ['w5x']],
   ['w0x ![w1x <textarea/> w2x](/i.png)</math> w3x \n<textarea/>**w4x**<style type=x/>w5x w6x\n\n| w7x | w8x |\n| --- | --- |\n| <svg><style/>![w9x <style type=x/> w10x](/i.png) | w11x |\n\n[<b>w12x</b>\\<script>\n\nw13x', ['w10x', 'w5x', 'w6x']],
   ['w0x *w1x <xmp/> w2x*\\<noscript/> w3x \n\n| w4x | w5x |\n| --- | --- |\n| ](u)[w6x <script/><!-- w7x](u) | w8x | `w9x`\n\n[\n<math><script/>\nw10x </textarea> w11x </style> w12x', ['w7x']],
-  ['w0x\n\n<svg>\n<!-->w1x\n\n\n-  w2x </g>\n\nw3x', ['w1x']],
   ['w0x\n\n<div>\n w1x <plaintext>\n\n\n\n</div>\n\n\n<div>\n<!-- w2x --> w3x \n</div>\n\n\n> w4x w5x  w6x w7x"</svg>\n\n- <textarea></title></title>\n\nw8x', ['w2x']],
   ['w0x <!-- w1x --></title> - `<STYLE/>`\n- ![w2x](/i.png)<title/>[w3x <title/> w4x](u)\n\n    w5x </svg> w6x\n\n- ![w7x <title/> w8x](/i.png)**w9x**\n- &amp;w10x<https://e.x/w11x><https://e.x/w12x></math>\n\n- &amp;w13x[w14x <script/><!-- w15x](u)</math>![w16x <svg/><style/> w17x](/i.png)\n- `<svg><style/>`<https://e.x/w18x> </xmp> w19x', ['w15x', 'w17x']],
   ['w0x  w1x  w2x  # [w3x <xmp/> w4x](u)<b>w5x</b><script src=x />w6x w7x\n\n> &amp;w8x**w9x* w10x \n## * w11x \n\nw12x', ['w6x', 'w7x']],
-  ['w0x\n\n<div>\n<!---> w1x \n\n\nw2x', ['w1x']],
   ['w0x ](u)[w1x <xmp/> w2x](u) *w3x <svg><style/></svg><style/> w4x*_w5x_[\n\n</svg>`<svg><style/>`[\nw6x w7x w8x', ['w4x']],
   ['w0x\n\n> <!x a=">w1x w2x \nw3x <svg><style><font color=x><br/>\nw4x\n\n> <br/>w5x<div>\n\nw6x', ['w4x']],
 ]);

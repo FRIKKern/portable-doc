@@ -173,23 +173,23 @@ function generateForeign(next) {
 // Main leaked every hidden word in these shapes past the first <svg> or <math>. The maps pin
 // what is left: a word a browser hides that a block still shows where the pass cannot tell the
 // browser's tree, and words main loses too (an HTML block's own reading). A fix updates them.
+// Since #3119 an <img> in a block the pass does not hide shows its alt, as a browser does: three
+// such losses are gone from the map.
 const foreignLosses = new Map([
   ["> <svg><g></b><br></svg>\n\nw0x <math><textarea>\n\n- w1x <img alt=\"w2x\">\n- w3x\n\nw4x --> w5x", ['w2x']],
   ["w0x <svg/><image alt=\"w1x\"><foreignObject></desc>]]></mi>\n# w2x </annotation-xml>\n<math><font></b></title></svg><desc></math>\nw3x <textarea>\n```\nw4x <style>\n```\n# w5x <script>", ['w1x']],
   ["- w0x <svg/></p><td><![CDATA[</svg>\n\n<math></div><a href=u><foreignObject><script></svg>\n\n<svg/><path/> w1x\n\nw2x <textarea> w3x\n\nw4x </mi></br> w5x\n\n***\n\nw6x <image alt=\"w7x\"></div> w8x\n\nw9x --> w10x", ['w7x']],
   ["w0x <math></td><math> w1x\n- w2x <image alt=\"w3x\">\n- w4x\nw5x <script> w6x\n> w7x <div> </style> w8x", ['w3x']],
-  ["w0x <svg><g><b></foreignObject><mtext><![CDATA[w1x]]><td> w2x\n<svg/><img alt=\"w3x\"></math>\nw4x <textarea> w5x\nw6x <font>*w7x* w8x\n\nw9x --> w10x", ['w3x']],
-  ["w0x <SVG><img alt=\"w1x\"> w2x\n\nw3x <style/> w4x\n\n# w5x </b>\n\n<p>\n<svg></foreignObject> w6x\n\n# w7x </br>\n\nw8x --> w9x", ['w1x']],
   ["w0x <math><image alt=\"w1x\"><desc>\nw2x <script>\n</svg>\n</style><font color=red> w3x </style> w4x", ['w3x', 'w4x']],
   ["> <svg></br><x-y></svg>\n<math><mrow><style></mi></p><font></svg>\nw0x <!-- w1x\n- w2x <b>\n- w3x\n# w4x <br>\n- w5x <mtext>\n- w6x\n\nw7x", ['w0x', 'w1x']],
-  ["> <math>[w0x](u)<annotation-xml><img alt=\"w1x\"></mi></b></math>\n<math><mrow><font></desc><title></style></math>\n<svg><font color=red></foreignObject> w2x\nw3x <script>/* w4x\n# w5x <br>\nw6x </annotation-xml></br> w7x\n***\n\nw8x --> w9x", ['w1x']],
   ["w0x <SVG>[w1x](u)</math>\n\n<svg><g></script><img alt=\"w2x\"><foreignObject><style/><br></math>\n\n<svg><g></annotation-xml><path/><p><table> w3x\n\nw4x <script>/*\n\nw5x </br><font> w6x\n\n*** </style> w7x", ['w2x']],
   ["> <svg></g><![CDATA[</mi><title><image alt=\"w0x\"> w1x\nw2x <style> w3x\n***\n<g>\n</div></title> w4x\n\nw5x --> w6x", ['w0x']],
   ["w0x <SVG><mi></math>\n\n<svg/><img alt=\"w1x\"><![CDATA[<img alt=\"w2x\"><math>\n\nw3x <script>/*\n\n> w4x <math>\n\nw5x </title></a> w6x\n\nw7x --> w8x", ['w1x', 'w2x']],
 ]);
 const foreignLeaks = new Map([
   ["- w0x <svg><g></td><td><title><mi></mi></svg>\n\n<SVG><![CDATA[</svg>\n\nw1x <style/> w2x\n\n> w3x w4x", ['w3x', 'w4x']],
-  ["> <math><mrow></b><desc>[w0x](u)<p><path/></svg>\nw1x <style/>\n<mi>\n<foreignObject><img alt=\"w2x\"> w3x\n- w4x <image alt=\"w5x\">\n- w6x", ['w3x']],
+  // In its own block past the <style/>: main leaks w3x too, and since #3119 the <img>'s alt w2x, as main does.
+  ["> <math><mrow></b><desc>[w0x](u)<p><path/></svg>\nw1x <style/>\n<mi>\n<foreignObject><img alt=\"w2x\"> w3x\n- w4x <image alt=\"w5x\">\n- w6x", ['w2x', 'w3x']],
   ["> <svg></g><![CDATA[</mi><title><image alt=\"w0x\"> w1x\nw2x <style> w3x\n***\n<g>\n</div></title> w4x\n\nw5x --> w6x", ['w4x', 'w5x', 'w6x']],
 ]);
 
