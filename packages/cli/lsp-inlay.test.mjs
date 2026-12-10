@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { inlayHints } from './lsp-inlay.js';
 
@@ -10,7 +10,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => waiting.get(m.id)?.(m)));
   const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
@@ -43,7 +43,7 @@ const text = rows.join('\n');
 const end = (line, value) => ({ line, character: rows[line].indexOf(`"${value}"`) + value.length + 2 });
 const range = (from, to) => ({ start: { line: from, character: 0 }, end: { line: to, character: rows[to].length } });
 
-test('lsp inlay hints name each #link target and count the links to each block id, inside the range asked', async () => {
+test('lsp inlay hints name each #link target and count the links to each block id, inside the range asked', { timeout: LSP_TIMEOUT_MS }, async () => {
   const uri = 'file:///tmp/portable-doc-inlay/guide.json';
   const lsp = client();
   const init = await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
@@ -75,7 +75,7 @@ test('lsp inlay hints name each #link target and count the links to each block i
   assert.equal(await lsp.exited, 0);
 });
 
-test('a #link to a block id that is not a heading shows its words, and bad JSON gets no hints', () => {
+test('a #link to a block id that is not a heading shows its words, and bad JSON gets no hints', { timeout: LSP_TIMEOUT_MS }, () => {
   const doc = JSON.stringify({ blocks: [{ type: 'paragraph', id: 'note', text: 'Keep the keys dry' }, { type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#note' }] }] }] });
   assert.deepEqual(
     inlayHints(doc).map((h) => h.label),
@@ -84,7 +84,7 @@ test('a #link to a block id that is not a heading shows its words, and bad JSON 
   assert.deepEqual(inlayHints('{ "blocks": [', undefined), []);
 });
 
-test('5,000 #links to one 200 kB paragraph are named once, under a CPU budget, each with the same label', () => {
+test('5,000 #links to one 200 kB paragraph are named once, under a CPU budget, each with the same label', { timeout: LSP_TIMEOUT_MS }, () => {
   const long = { type: 'paragraph', id: 'long', content: [{ type: 'text', value: 'word '.repeat(40_000) }] };
   const link = { type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#long' }] }] };
   const doc = JSON.stringify({ blocks: [long, ...Array.from({ length: 5000 }, () => link)] });

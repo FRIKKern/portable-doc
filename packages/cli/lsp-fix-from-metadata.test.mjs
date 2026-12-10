@@ -1,12 +1,12 @@
 // portable-doc lsp's quick fixes come from the rule table: every rule LINT_FIXABLE marks gets "Fix: <rule>"
 // on each of its diagnostics, its edit lint --fix's own fix, and a rule not marked gets none.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES } from './check-sarif.js';
 import { RULES } from './lint-core.js';
 import { frame, framer } from './lsp-core.js';
@@ -16,7 +16,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, the next message that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -51,12 +51,12 @@ function apply(text, edit, uri) {
 
 const codes = (list) => list.map((d) => d.code).sort();
 
-test('the rule table marks fixable exactly the rules whose fix says lint --fix does it', () => {
+test('the rule table marks fixable exactly the rules whose fix says lint --fix does it', { timeout: LSP_TIMEOUT_MS }, () => {
   assert.ok(LINT_FIXABLE.size > 0);
   for (const rule of RULES) assert.equal(LINT_FIXABLE.has(rule), LINT_RULES[rule][1].includes('lint --fix'), rule);
 });
 
-test('lsp offers Fix: <rule> on the diagnostic of every fixable rule, and applying it clears that diagnostic without adding another; other rules get none', async () => {
+test('lsp offers Fix: <rule> on the diagnostic of every fixable rule, and applying it clears that diagnostic without adding another; other rules get none', { timeout: LSP_TIMEOUT_MS }, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-fix-rules-'));
   const lsp = client();
   await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });

@@ -1,6 +1,9 @@
 // The test files the root test run collects: scripts/*.test.mjs and packages/<name>/*.test.mjs,
 // except packages/editor. That folder is Barkpark's editor, copied by the sync (decision 0012),
-// and its tests need its own install; Barkpark runs them.
+// and its tests need its own install; Barkpark runs them. A *.test.mjs any deeper would never run, and
+// nothing said so (a test put in packages/mcp/tools/ looked added and checked nothing): one there fails
+// the list before anything runs, naming where to move it, unless RUN_ELSEWHERE names the command that
+// runs it instead. node_modules, dist and dot folders are not looked in.
 // Prints the list, or with --run runs them with `node --test` and exits with its code. A run must
 // leave the tree as it found it: each path git reports (changed or untracked) is read before and
 // after, and a path the run added, changed or removed fails it by name. A tree with edits of its own
@@ -25,7 +28,41 @@ const tests = (dir) => (fs.existsSync(path.join(root, dir)) ? fs.readdirSync(pat
 const packages = fs.existsSync(path.join(root, 'packages'))
   ? fs.readdirSync(path.join(root, 'packages'), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'editor').map((e) => e.name).sort()
   : [];
-const files = [...tests('scripts'), ...packages.flatMap((p) => tests(`packages/${p}`))];
+const tops = ['scripts', ...packages.map((p) => `packages/${p}`)];
+const files = tops.flatMap(tests);
+
+// A *.test.mjs deeper than the list looks, and the command that runs it instead (check-workflow.test.mjs fails
+// on a row whose file is gone).
+const RUN_ELSEWHERE = {
+  // Copied from Barkpark's editor with the tokenizer (packages/code/SOURCE.json); plain scripts, not node:test.
+  'packages/code/src/__code_highlight.test.mjs': 'npm run test --workspace @portable-doc/code (npm run code:pack runs it)',
+  'packages/code/src/__reader_tabs.test.mjs': 'npm run test --workspace @portable-doc/code (npm run code:pack runs it)',
+};
+/** Every *.test.mjs in a subfolder of `top`, as a / separated path from the root. */
+function testsBelow(top) {
+  const out = [];
+  const walk = (rel) => {
+    for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const child = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!['node_modules', 'dist'].includes(entry.name) && !entry.name.startsWith('.')) walk(child);
+      } else if (rel !== top && entry.name.endsWith('.test.mjs')) out.push(child);
+    }
+  };
+  if (fs.existsSync(path.join(root, top))) walk(top);
+  return out.sort();
+}
+const deeper = tops.flatMap((top) => testsBelow(top).filter((f) => !Object.hasOwn(RUN_ELSEWHERE, f)).map((f) => [f, `${top}/${path.basename(f)}`]));
+if (deeper.length) {
+  for (const [file, to] of deeper) {
+    console.error(
+      `test-files: ${file} is deeper than the root test run looks, so npm run check and CI never run it. Move it to ${to} ` +
+        '(the run collects only scripts/*.test.mjs and packages/<name>/*.test.mjs), or, when another command runs it, ' +
+        'add it to RUN_ELSEWHERE in scripts/test-files.mjs with that command.',
+    );
+  }
+  process.exit(1);
+}
 
 const SMALL = 2;
 const SLOW = {

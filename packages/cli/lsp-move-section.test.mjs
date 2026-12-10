@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -13,7 +13,7 @@ const CREATES = { workspace: { workspaceEdit: { documentChanges: true, resourceO
 
 /** portable-doc lsp as a child over stdio: ask(method, params) gives the response. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const waiting = new Map();
   child.stdout.on('data', framer((m) => m.id !== undefined && waiting.has(m.id) && waiting.get(m.id)(m)));
   let id = 0;
@@ -60,7 +60,7 @@ function workspace() {
 
 const lineOf = (source, needle) => source.split('\n').findIndex((l) => l.includes(needle));
 
-test('Move section to new doc on the Install heading makes install.json, leaves a link and rewrites #install links', async () => {
+test('Move section to new doc on the Install heading makes install.json, leaves a link and rewrites #install links', { timeout: LSP_TIMEOUT_MS }, async () => {
   const { dir, guideText } = workspace();
   const lsp = client();
   try {

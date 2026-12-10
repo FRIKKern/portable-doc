@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { LINT_RULES } from './check-sarif.js';
 import { configSchema } from './config-schema.js';
 import { MAX_WORDS, RULES } from './lint-core.js';
@@ -14,7 +14,7 @@ const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: send, ask, the next message that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -55,7 +55,7 @@ const text = [
   '',
 ].join('\n');
 
-test('lsp hovers a portable-doc.json key with its meaning, default and effective value, completes keys and rule names, and hints at a value the profile already sets', { timeout: 60_000 }, async (t) => {
+test('lsp hovers a portable-doc.json key with its meaning, default and effective value, completes keys and rule names, and hints at a value the profile already sets', { timeout: LSP_TIMEOUT_MS }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-config-'));
   const file = path.join(dir, 'portable-doc.json');
   fs.writeFileSync(file, text);

@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 const root = new URL('..', import.meta.url);
@@ -142,4 +144,43 @@ test('every slow file test-files.mjs weighs is a test file it lists', () => {
   assert.ok(named.length > 0);
   const files = list().stdout.trim().split('\n');
   for (const f of named) assert.ok(files.includes(f), `${f} is weighed in test-files.mjs SLOW but is not a test file; rename or drop it there`);
+});
+
+test('a test file deeper than the run looks fails the list by name before anything runs, saying where to move it, unless run elsewhere', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-layout-'));
+  try {
+    const put = (file, text = '') => (fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }), fs.writeFileSync(path.join(dir, file), text));
+    put('scripts/test-files.mjs', fs.readFileSync(new URL('scripts/test-files.mjs', root), 'utf8'));
+    // A deeper test, and none the run should look at: the editor copy, installed modules, build output, dot folders,
+    // other endings, and a file RUN_ELSEWHERE names.
+    for (const file of ['scripts/a.test.mjs', 'packages/mcp/b.test.mjs', 'packages/editor/src/f.test.mjs', 'packages/mcp/node_modules/x/g.test.mjs', 'packages/mcp/dist/h.test.mjs', 'scripts/.cache/i.test.mjs', 'packages/react/tests/j.test.ts', 'packages/code/src/__reader_tabs.test.mjs']) put(file);
+    const run = (...args) => spawnSync(process.execPath, [path.join(dir, 'scripts', 'test-files.mjs'), ...args], { cwd: dir, encoding: 'utf8' });
+    const clean = run();
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.deepEqual(clean.stdout.trim().split('\n'), ['scripts/a.test.mjs', 'packages/mcp/b.test.mjs']);
+
+    put('packages/mcp/tools/c.test.mjs', "throw new Error('it ran');\n");
+    put('scripts/lib/d.test.mjs');
+    for (const args of [[], ['--run'], ['--shard=1/2']]) {
+      const r = run(...args);
+      assert.equal(r.status, 1, args.join(' ') || 'list');
+      assert.equal(r.stdout, '', args.join(' ') || 'list');
+      const lines = r.stderr.trim().split('\n');
+      assert.equal(lines.length, 2, r.stderr);
+      assert.match(lines[0], /^test-files: scripts\/lib\/d\.test\.mjs is deeper than the root test run looks, so npm run check and CI never run it\. Move it to scripts\/d\.test\.mjs /);
+      assert.match(lines[1], /^test-files: packages\/mcp\/tools\/c\.test\.mjs is deeper .* Move it to packages\/mcp\/c\.test\.mjs .*add it to RUN_ELSEWHERE in scripts\/test-files\.mjs/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every file RUN_ELSEWHERE names is there, and deeper than the run looks', () => {
+  const src = fs.readFileSync(new URL('scripts/test-files.mjs', root), 'utf8');
+  const named = [...src.slice(src.indexOf('const RUN_ELSEWHERE = {')).split('};')[0].matchAll(/^\s+'([^']+\.test\.mjs)':/gm)].map((m) => m[1]);
+  assert.ok(named.length > 0);
+  for (const f of named) {
+    assert.ok(fs.existsSync(new URL(f, root)), `Fix: ${f} is in RUN_ELSEWHERE in scripts/test-files.mjs but is gone; take its row off`);
+    assert.ok(f.split('/').length > (f.startsWith('packages/') ? 3 : 2), `Fix: ${f} is one the run collects; take its row off RUN_ELSEWHERE`);
+  }
 });

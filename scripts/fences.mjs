@@ -1,8 +1,8 @@
 // npm run fences: the repo-wide scans `npm run check` runs, alone, so a change meets them before
 // CI does. They read the whole repo's source and docs for a rule (no spread into a call, numbers
 // through numberText, depths from validate, the NOT_A_WRITER pin, no wall clock in tests, links
-// and doc rules, no import format writing a secret its fixture plants), so a change can break one
-// far from its own tests. Each names its fix when red.
+// and doc rules, no import format writing a secret its fixture plants, lsp tests that kill their
+// server), so a change can break one far from its own tests. Each names its fix when red.
 // It takes seconds and builds nothing; it needs the installed modules (npm ci) for the TypeScript
 // parser. writer-registry.test.mjs runs only its pin here: its other tests run the writers, which
 // need React's build. CI runs every one of these in `npm run check` too.
@@ -20,6 +20,7 @@ export const CHECKS = ['scripts/check-links.mjs', 'scripts/check-docs.mjs'];
 export const SCANS = [
   'scripts/depth-numbers.test.mjs',
   'scripts/import-secrets.test.mjs',
+  'scripts/lsp-child.test.mjs',
   'scripts/no-spread-into-call.test.mjs',
   'scripts/number-door-scan.test.mjs',
   'scripts/react-sources.test.mjs',
