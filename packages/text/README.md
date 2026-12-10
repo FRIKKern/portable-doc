@@ -962,7 +962,9 @@ is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
 only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `<center>` tags, and no text), is an `image` block, with the tag's `alt`,
 `width` and `height`; an image among words, a linked image or a row of badges
-stays inline. Such an image whose address is a base64 `data:image` (png, jpeg,
+stays inline. An image's alt is its label's words; an alt that holds HTML is
+the alt a browser shows, an attribute, so its HTML as written, a script's or a
+comment's text too. Such an image whose address is a base64 `data:image` (png, jpeg,
 gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with
 `[image1]: <data:image/png;base64,…>` at the end, keeps that address as its
 `src`; `portable-doc import -o` writes it out as a file. An HTML block that is one `<figure>` holding one picture (an

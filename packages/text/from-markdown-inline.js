@@ -9,7 +9,7 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { RAW_TAG, inlineRawTag, installRawHtmlScanner, looseCloses } from './raw-html-scanner.js';
+import { BROWSER_ALT, RAW_TAG, inlineRawTag, installRawHtmlScanner, looseCloses } from './raw-html-scanner.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
@@ -532,8 +532,9 @@ const IN_LINK = Object.freeze({ inLink: true });
 
 // An image's alt: its words only (CommonMark), never an address and never its Markdown source: a
 // label with no words gives none. Its kept shape is a link labelled by its alt, else by its address
-// when that is safe (inlineNode), and so is its text.
-const imageAlt = (node, count = undefined) => flattenText(node.children, count, WORDS_ONLY);
+// when that is safe (inlineNode), and so is its text. An alt that holds HTML is the alt a browser
+// shows (raw-html-scanner.js BROWSER_ALT): an attribute, so its HTML as written.
+export const imageAlt = (node, count = undefined) => node.tok?.[BROWSER_ALT] ?? flattenText(node.children, count, WORDS_ONLY);
 const imageSrc = (node) => (safeUrl(attr(node, 'src')) === null ? '' : attr(node, 'src'));
 
 function link(href, children, rawTitle = undefined) {
