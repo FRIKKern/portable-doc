@@ -1034,6 +1034,41 @@ test('raw closes inside marks opened in the raw body scale with the source lengt
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
 });
 
+test('labels over unclosed comments and repeated raw openers scale with the source length (#3109)', () => {
+  // Labels that start in the same raw text walk it to their end, and comments
+  // with a missing or distant end restart markdown-it's search at each opener.
+  const raw = '<script>/*[<!--<STYLE></script ><style><script>/*<script>/*<script>/*()<script>';
+  const comment = '</script>()<script>/* **<!-- ]';
+  // [source of n repetitions, its blocks, reads per measure]. A comment that
+  // ends is read fast, so it is read more often for a steady measure.
+  const shapes = [
+    [(n) => `[${raw.repeat(n)}](u)`, [], 1],
+    [(n) => `[${raw.repeat(n)}<style>]</style>](u)`, [], 1],
+    [(n) => `[${comment.repeat(n)}</script>`, [{ type: 'paragraph', content: [t('[()')] }], 1],
+    [(n) => `[${comment.repeat(n)}</script>-->`, [{ type: 'paragraph', content: [t('[()')] }], 8],
+  ];
+  for (const [shape, expected, reads] of shapes) {
+    const measure = (repetitions) => {
+      const source = shape(repetitions);
+      const start = process.cpuUsage();
+      const results = Array.from({ length: reads }, () => read(source));
+      const { user, system } = process.cpuUsage(start);
+      for (const result of results) assert.deepEqual(result, expected, shape(1));
+      return user + system;
+    };
+    measure(1000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 3; run++) {
+      small.push(measure(4000));
+      large.push(measure(16000));
+    }
+    const smallMedian = small.sort((a, b) => a - b)[1];
+    const largeMedian = large.sort((a, b) => a - b)[1];
+    assert.ok(largeMedian < 6 * smallMedian, `${shape(1)}: 4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  }
+});
+
 test('raw openers in repeated enclosing suffixes scale with the source length', () => {
   const piece = '[a [<style>][</style>]() w3x](<style>) ';
   const expected = [t('[a []() w3x](')];

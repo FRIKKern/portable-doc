@@ -36,8 +36,8 @@ const pinnedSources = [
   // The later close stays where the import reads the text between unlike a
   // browser: in image alt text, after a raw tag a link cut short or one that
   // ended at a recovered close or kept its later close, past a close in a link
-  // or another raw tag, across backtick text, past a recovered close, and
-  // where a raw tag the earlier close uncovers could hide more.
+  // or another raw tag, across backtick text that opens code, past a recovered
+  // close, and where a raw tag the earlier close uncovers could hide more.
   'w0x <script></script\u00a0>![<script type=x>/*</script >w1x[/*</script\u00a0>]]()',
   'w0x [<style>]()<script>/*</script>w1x*</script>',
   'w0x <script>/*/*</script\u00a0><style>/*</style>w1x*</STYLE>',
@@ -52,9 +52,20 @@ const pinnedSources = [
   'w0x <style>/*</style><script>/*`</script >w1x`</style>',
   'w0x [![<script>/*</script><style>*</script\u00a0>w1x]()]()</style>',
   'w0x <script>/*</script>[<style>]()w1x/*</script\u00a0>',
+  // #3109: a backtick run with no closing run opens no code, so it keeps no
+  // close from ending the raw text.
+  'w0x <style>`*x</style>w2x*</style> w4x',
+  'w0x <script>/*``</SCRIPT>w1x`*</script>',
+  // label-raw-tag.test.mjs's closes in a mark opened inside raw text, with words.
+  'w0x <style> *w1x</style>w2x* w3x </style> w4x',
+  'w0x <style> **w1x</style>w2x** w3x </style> w4x',
+  'w0x <style> ~~w1x</style>w2x~~ w3x </style> w4x',
 ];
 
 // A recovered word changes this exact-input list, just as a newly lost word does.
+// Both lists count against what a browser shows (markdown-it, then parse5), not
+// against an older import: a word an older import kept that a browser hides is
+// a leak fixed, not a loss.
 const expectedLosses = new Map([
   [commentLikeDestination, ['w3x']],
   [wrappedRawLabel, ['w7x']],

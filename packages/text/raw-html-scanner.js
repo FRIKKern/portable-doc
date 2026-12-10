@@ -161,17 +161,54 @@ export function installRawHtmlScanner(parser) {
 
   const parseLinkLabel = parser.helpers.parseLinkLabel;
 
+  // Labels that start inside the same raw text walk the same cached advances
+  // to their end. Remember where each run of cached tokens with no bracket
+  // leads, so each later walk crosses the run in one step.
+  const plainRuns = Symbol('plainRuns');
+
+  const labelStop = (src, at) => {
+    const marker = src.charCodeAt(at);
+    return marker === 91 || marker === 93 || (marker === 33 && src.charCodeAt(at + 1) === 91);
+  };
+
+  function plainRunEnd(src, cache, from) {
+    const runs = (cache[plainRuns] ??= new Map());
+    const visited = [];
+    let at = from;
+    while (at < src.length && !labelStop(src, at)) {
+      const known = runs.get(at);
+      const next = known ?? cache[at];
+      if (next === undefined) break;
+      if (known === undefined) visited.push(at);
+      at = next;
+    }
+    for (const pos of visited) runs.set(pos, at);
+    return at;
+  }
+
   // As in markdown-it's label scan, an actual nested link rules out a link
   // label. Reuse cached advances here so a walk over literal brackets can also
   // replay their rejection without running the inline rules again.
   function scanLinkLabel(state, start, disableNested, label) {
     const { src, cache, pos, posMax } = state;
     let depth = 1;
+    // Steps since the last bracket. Most walks are short, so look up a
+    // remembered run only once a walk has gone some way without one.
+    let plain = 0;
     state.pos = start + 1;
     while (state.pos < posMax) {
       const at = state.pos;
       const marker = src.charCodeAt(at);
       if (marker === 93 && --depth === 0) break;
+      if (marker === 91 || marker === 93 || marker === 33) plain = 0;
+      else if (++plain > 8) {
+        plain = 0;
+        const run = plainRunEnd(src, cache, at);
+        if (run !== at) {
+          state.pos = run;
+          continue;
+        }
+      }
       const end = cache[at];
       if (end === undefined) parser.inline.skipToken(state);
       else {
@@ -205,9 +242,12 @@ export function installRawHtmlScanner(parser) {
 
   parser.helpers.parseLinkLabel = (state, start, disableNested) => {
     if (probes.has(state)) return parseLinkLabel(state, start, disableNested);
-    // A long run of opening brackets with no closer has no labels to scan.
-    state.lastBracket ??= state.src.lastIndexOf(']');
-    if (state.lastBracket <= start) return -1;
+    // A long run of opening brackets with no closer has no labels to scan,
+    // nor has one in an enclosing label with no closer before that label's end.
+    const { posMax } = state;
+    state.lastBrackets ??= new Map();
+    if (!state.lastBrackets.has(posMax)) state.lastBrackets.set(posMax, state.src.lastIndexOf(']', posMax - 1));
+    if (state.lastBrackets.get(posMax) <= start) return -1;
     const previous = state.rawLabel;
     const image = disableNested === false;
     const label = { start: image ? start - 1 : start, rule: image ? markdownImage : markdownLink, previous, retry: previous?.retry };
@@ -276,6 +316,36 @@ export function installRawHtmlScanner(parser) {
     }
   };
 
+  // markdown-it's html_inline, with the end of a comment, instruction, CDATA
+  // section or declaration taken from an index. Its own search for that end
+  // runs from each opener, so walks that restart inside a run of openers with
+  // a distant or missing end would each search to it again.
+  function matchHtmlInline(state, silent) {
+    const { src, pos, posMax } = state;
+    const ch = src.charCodeAt(pos + 1);
+    if (src.charCodeAt(pos) !== 0x3c || (ch !== 0x21 && ch !== 0x3f) || pos + 2 >= posMax || !state.md.options.html) {
+      return htmlInline(state, silent);
+    }
+    const syntax = specialSyntax(src, pos);
+    if (!syntax) return false;
+    let { end } = syntax;
+    if (end === undefined) {
+      // As in markdown-it, a missing end rules out every later one in this state.
+      if (state.skipHtmlSpecial) return false;
+      if (!rawScans.has(state) && !probes.has(state)) rawScans.set(state, newRawScan());
+      const scan = probes.get(state)?.scan ?? rawScans.get(state);
+      const { positions, closes } = indexRawCloses(src, scan, syntax.pattern);
+      end = closes[positions[syntax.from]].end;
+      if (end === Infinity) {
+        state.skipHtmlSpecial = true;
+        return false;
+      }
+    }
+    if (!silent) return htmlInline(state, silent);
+    state.pos = end;
+    return true;
+  }
+
   // Find the first unmatched bracket. Record the answer at every visited boundary so
   // later labels starting inside the same raw text can reuse the scan, even at EOF.
   function bracketBeforeClose(state, scan, end, codeLimit) {
@@ -311,7 +381,7 @@ export function installRawHtmlScanner(parser) {
           depth--;
         } else if (part[0] === '<') {
           state.pos = part.index;
-          if (htmlInline(state, true) && state.pos <= end) parts.lastIndex = state.pos;
+          if (matchHtmlInline(state, true) && state.pos <= end) parts.lastIndex = state.pos;
         } else if (part[0] === '`') {
           state.pos = part.index;
           state.posMax = codeLimit;
@@ -808,7 +878,7 @@ export function installRawHtmlScanner(parser) {
   // their HTML boundaries so the delimiter pass can respect enclosing links and marks.
   parser.inline.ruler.at('html_inline', (state, silent) => {
     const { src, pos, posMax } = state;
-    if (!htmlInline(state, silent)) return false;
+    if (!matchHtmlInline(state, silent)) return false;
     const probe = probes.get(state);
     if (probe) {
       probe.htmlEnds.set(pos, state.pos);
@@ -893,12 +963,22 @@ export function installRawHtmlScanner(parser) {
     const max = state.posMax;
     const span = rawBackticks.get(state)?.get(max);
     if (!span || state.pos < span.start || state.pos >= span.end || span.end === max) return matchBackticks(state, silent);
+    const start = state.pos;
+    const pushed = state.tokens.length;
     state.posMax = span.end;
+    let matched;
     try {
-      return matchBackticks(state, silent);
+      matched = matchBackticks(state, silent);
     } finally {
       state.posMax = max;
     }
+    // Kept as text inside the raw span. Without the span's bound, as in a
+    // browser, a closing run before posMax makes it code past the raw close.
+    // Its text token is the one the pending text goes to next.
+    if (!silent && state.tokens.length === pushed && opensCodeBefore(state, start, max)) {
+      (state.rawCodeTicks ??= new Set()).add(state.tokens.length);
+    }
+    return matched;
   });
 
   // Find the Markdown containers as they stood before hiding raw text. A tag opened
@@ -956,11 +1036,14 @@ export function installRawHtmlScanner(parser) {
     const nextOpen = new Uint32Array(tokens.length);
     const ownerStarts = new Int32Array(tokens.length);
     const asciiOwnerStarts = new Int32Array(tokens.length);
-    // Text tokens with a backtick before each token. The scanner keeps a code
-    // span from crossing a raw close that markdown-it would have kept in code.
+    // Text tokens with a backtick before each token, and those whose backtick
+    // run a browser reads as code past a raw close. The scanner keeps such a
+    // code span from crossing the close. A run with no closing run opens none.
     const ticks = new Uint32Array(tokens.length + 1);
+    const codeTicks = new Uint32Array(tokens.length + 1);
     for (let i = 0; i < tokens.length; i++) {
       ticks[i + 1] = ticks[i] + Number(tokens[i].type === 'text' && tokens[i].content.includes('`'));
+      codeTicks[i + 1] = codeTicks[i] + Number(Boolean(state.rawCodeTicks?.has(i)));
     }
     // Closes the import recovers at (Unicode whitespace), and raw openers,
     // before each token.
@@ -1058,7 +1141,7 @@ export function installRawHtmlScanner(parser) {
       if (!state.imageAlt && !bounded) {
         let early = nextAsciiClose[i];
         while (early < before && asciiOwnerStarts[early] > i) early = nextAsciiClose[early];
-        const plain = opensBefore[early] === opensBefore[i + 1] && ticks[early] === ticks[i + 1] &&
+        const plain = opensBefore[early] === opensBefore[i + 1] && codeTicks[early] === codeTicks[i + 1] &&
           looseBefore[early] === looseBefore[end];
         if (early < before && plain && !hidesPast(early + 1, end)) {
           ascii = early;
@@ -1126,6 +1209,35 @@ function indexRawCloses(src, scan, pattern) {
     scan.closes.set(pattern, { positions, closes });
   }
   return scan.closes.get(pattern);
+}
+
+// Whether the backtick run at `start` has a closing run of the same length
+// before `max`, as markdown-it's backticks rule reads it without a raw bound.
+// Runs are indexed once per state by length, so each lookup is a binary search.
+function opensCodeBefore(state, start, max) {
+  const { src } = state;
+  let open = start;
+  while (open < max && src.charCodeAt(open) === 0x60) open++;
+  if (!state.tickRuns) {
+    state.tickRuns = new Map();
+    for (let at = src.indexOf('`'); at !== -1; at = src.indexOf('`', at)) {
+      const run = at;
+      while (src.charCodeAt(++at) === 0x60);
+      const starts = state.tickRuns.get(at - run);
+      if (starts) starts.push(run);
+      else state.tickRuns.set(at - run, [run]);
+    }
+  }
+  const starts = state.tickRuns.get(open - start);
+  if (!starts) return false;
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] < open) low = mid + 1;
+    else high = mid;
+  }
+  return low < starts.length && starts[low] + open - start <= max;
 }
 
 function inlineDestination(state, bracket) {
@@ -1235,30 +1347,30 @@ export function escapedTagEnd(scan, tail, start, htmlInline) {
     return end && end <= posMax ? end : -1;
   }
 
-  let from;
-  let pattern;
-  if (ch === 0x3f) {
-    from = p + 2;
-    pattern = instructionEnd;
-  } else if (ch !== 0x21) {
-    return -1;
-  } else if (src.startsWith('<!--', p)) {
-    if (src[p + 4] === '>') return p + 5 <= posMax ? p + 5 : -1;
-    if (src.startsWith('->', p + 4)) return p + 6 <= posMax ? p + 6 : -1;
-    from = p + 4;
-    pattern = commentEnd;
-  } else if (src.startsWith('<![CDATA[', p)) {
-    from = p + 9;
-    pattern = cdataEnd;
-  } else if (asciiLetter(src.charCodeAt(p + 2))) {
-    from = p + 3;
-    pattern = declarationEnd;
-  } else {
-    return -1;
+  if (ch !== 0x21 && ch !== 0x3f) return -1;
+  const syntax = specialSyntax(src, p);
+  if (!syntax) return -1;
+  let { end } = syntax;
+  if (end === undefined) {
+    const { positions, closes } = indexRawCloses(src, scan, syntax.pattern);
+    end = closes[positions[syntax.from]].end;
   }
-  const { positions, closes } = indexRawCloses(src, scan, pattern);
-  const end = closes[positions[from]]?.end;
   return end <= posMax ? end : -1;
+}
+
+// What ends the comment, processing instruction, CDATA section or declaration
+// that markdown-it's html_inline reads at `<` p: a fixed end, or the pattern
+// to search for from an offset. Undefined when p opens none of them.
+function specialSyntax(src, p) {
+  if (src.startsWith('<!--', p)) {
+    if (src[p + 4] === '>') return { end: p + 5 };
+    if (src.startsWith('->', p + 4)) return { end: p + 6 };
+    return { from: p + 4, pattern: commentEnd };
+  }
+  if (src.startsWith('<![CDATA[', p)) return { from: p + 9, pattern: cdataEnd };
+  if (src.charCodeAt(p + 1) === 0x3f) return { from: p + 2, pattern: instructionEnd };
+  if (src.charCodeAt(p + 1) === 0x21 && asciiLetter(src.charCodeAt(p + 2))) return { from: p + 3, pattern: declarationEnd };
+  return undefined;
 }
 
 const PLAIN = 0;
