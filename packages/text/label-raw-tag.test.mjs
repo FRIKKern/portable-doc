@@ -2,9 +2,10 @@
 // there skips to the container's end only: its kept shape reads each container's children on their
 // own. Kept as text, a link shows what its kept shape shows: its safe address when the label gave no
 // text, and the words after it. Raw text that is really skipped (opened and closed outside any
-// container) stays skipped, a link in it too, whole, even when a closing tag sits in it. A mark
+// container) stays skipped, a link in it too, whole, when the closing tag sits after it. A mark
 // opened in it loses its opening delimiter, so a closing tag in that mark ends the skip, as in a
-// browser.
+// browser. So does a closing tag in such a link's label, where a browser reads the rest the same
+// (#3107, #3109): a browser reads that link's anchor as raw text.
 // Where the words decide a shape (an image's alt, a cite, a diagram's caption), an address is still
 // no word.
 import assert from 'node:assert/strict';
@@ -38,10 +39,14 @@ const OPENED = [
   ...MARKS.map(([, m]) => [`${m}<style>${m} z </style> w`, 'z  w']),
   ...MARKS.map(([, m]) => [`${m}a<script>b${m} z`, 'a z']),
 ];
-// A closing tag in a container inside raw text that is skipped, as [markdown, the text kept as text].
+// A closing tag after a container inside raw text that is skipped, as [markdown, the text kept as text].
 const SKIPPED = [
   [`a <style>[](${U})</style> b`, 'a  b'],
-  [`x <style> [a</style>b](${U}) c </style> d`, 'x  d'],
+];
+// A closing tag in a link opened inside raw text, as [markdown, the text kept as text].
+const LINK_CLOSED = [
+  [`x <style> [a</style>b](${U}) c </style> d`, 'x b c  d'],
+  [`x <script> *[a</script>b*](${U}) c </script> d`, 'x b* c  d'],
 ];
 // A closing tag in a mark opened inside raw text, as [markdown, the text kept as text].
 const MARK_CLOSED = MARKS.map(([, m]) => [`x <style> ${m}a</style>b${m} c </style> d`, 'x b c  d']);
@@ -90,15 +95,30 @@ test('a raw tag opened in a mark ends with the mark, kept as text or not, as in 
   }
 });
 
-test('a link inside raw text that is really skipped is skipped whole, kept as text or not: a closing tag in it does not end the skip', () => {
+test('a link inside raw text that is really skipped is skipped whole, kept as text or not, when the closing tag is after it', () => {
   assert.deepEqual(read(`- > a <style>[](${U})</style> b`).blocks[0].items, [[t('a  b')]]);
-  // A closing tag in a skipped link's label does not end the skip, as in the kept shape.
-  for (const [inner, want] of SKIPPED.slice(1)) assert.deepEqual(read(inner).blocks, [{ type: 'paragraph', content: [t(want)] }], inner);
   for (const [place, md] of PLACES) {
     for (const [inner, want] of SKIPPED) {
       const label = `${inner} ${place}`;
       const doc = read(md(inner), label);
       assert.ok(json(doc).includes(want), `${label}: ${json(doc).slice(-120)}`);
+      assert.ok(!json(doc).includes(U), label);
+    }
+  }
+});
+
+test('a closing tag in a link opened inside raw text ends the skip, kept as text or not, as in a browser, though a later close follows (#3109)', () => {
+  // A browser reads `<style> <a href>a</style>b</a> c </style> d`: the anchor is style text, so
+  // the style ends in its label, and the later close is a stray tag.
+  for (const [inner, want] of LINK_CLOSED) assert.deepEqual(read(inner).blocks, [{ type: 'paragraph', content: [t(want)] }], inner);
+  for (const [place, md] of PLACES) {
+    for (const [inner, want] of LINK_CLOSED) {
+      const label = `${inner} ${place}`;
+      const doc = read(md(inner), label);
+      // Known loss: inside a mark the link is still skipped whole, as before. The import proves a
+      // browser's reading only for a raw tag outside any mark or link (#3107).
+      const kept = place.includes('mark') ? 'x  d' : want;
+      assert.ok(json(doc).includes(kept), `${label}: ${json(doc).slice(-120)}`);
       assert.ok(!json(doc).includes(U), label);
     }
   }
@@ -117,14 +137,15 @@ test('a mark opened inside raw text loses its opening delimiter, kept as text or
 });
 
 test('where the words decide a shape, a label\'s raw tag skips only to the label\'s end: alt, cite and caption read the words after it, never an address', () => {
-  // An image's alt is its words: the link's address is none.
-  assert.deepEqual(read(`![a [<style>](${U}) b](${I})`).blocks, [{ type: 'image', src: I, alt: 'a  b' }]);
+  // An image's alt is its words: the link's address is none. Its HTML shows as written, as a
+  // browser shows an alt (#3109).
+  assert.deepEqual(read(`![a [<style>](${U}) b](${I})`).blocks, [{ type: 'image', src: I, alt: 'a <style> b' }]);
   // The words after the link place the dash; the cite shows the address, as an empty link's does.
   assert.deepEqual(read(`> q\n>\n> — [<style>](${U}) Name`).blocks, [{ type: 'blockquote', content: [t('q')], cite: `${U} Name` }]);
   // The words after such a link are read whatever its label: a cite after a label with words, an alt
   // whose link's label opened a style.
   assert.equal(read(`> q\n>\n> — [x<script>y](${U}) z`).blocks[0].cite, 'x z');
-  assert.equal(read(`![[<style>](${U}) z </style> w](${I})`).blocks[0].alt, ' z  w');
+  assert.equal(read(`![[<style>](${U}) z </style> w](${I})`).blocks[0].alt, '<style> z </style> w');
   // "— " and such a link alone is no cite, as with an empty link.
   const alone = read(`> q\n>\n> — [<style>](${U})`).blocks;
   assert.deepEqual([alone.length, alone[0].cite], [1, undefined]);
@@ -140,7 +161,7 @@ test('every input above reads the same words kept as text as in its kept shape',
   // an empty link's text node is its address, as it shows), whitespace runs as one space.
   const texts = (v) => (Array.isArray(v) ? v.flatMap(texts) : v && typeof v === 'object' ? (v.type === 'text' ? [v.value] : Object.values(v).flatMap(texts)) : []);
   const words = (v) => (typeof v === 'string' ? v : texts(v).join('')).replace(/\s+/g, ' ').trim();
-  for (const [inner, want] of [...OPENED, ...SKIPPED, ...MARK_CLOSED]) {
+  for (const [inner, want] of [...OPENED, ...SKIPPED, ...LINK_CLOSED, ...MARK_CLOSED]) {
     const kept = words(read(inner).blocks);
     // The quote that is an item's text is read as text: the item's inline content.
     assert.equal(words(read(`- > ${inner}`).blocks[0].items[0]), kept, inner);
