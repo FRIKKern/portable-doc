@@ -16,7 +16,6 @@ const rawTags = [
 
 const wrappedRawLabel = '![[<script>![<style>]</style>](x)]()w7x';
 const commentLikeDestination = '[[<script>]</script>]("<!--)w3x-->';
-const rawLabelWithEmphasis = '[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>';
 const pinnedSources = [
   // #3099
   commentLikeDestination,
@@ -25,17 +24,40 @@ const pinnedSources = [
   // #3100
   '[[<STYLE>][</style>]()w4x](/<style>)<script></style>',
   '[![[<script>/*][</script>]()]()](<script>)w3x</script>',
-  rawLabelWithEmphasis,
+  '[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>',
   '[![[<script>][</script>]()]()](<script>)w7x',
   '[<script>]</script>](/<!--)w6x-->',
   '[<script>_</script>[<script>]</script\u00a0>](_)w2x</script\u00a0>',
+  // #3100: a raw close inside a mark opened in the raw body ends the raw text.
+  'w0x <script>*</script>w1x*</script>',
+  'w0x <STYLE>_</STYLE>w1x_</style >',
+  'w0x <script>/*</SCRIPT>w1x/*</script\u00a0>',
+  'w0x <style>~~</style>w1x~~</style>',
+  // The later close stays where the import reads the text between unlike a
+  // browser: in image alt text, after a raw tag a link cut short or one that
+  // ended at a recovered close or kept its later close, past a close in a link
+  // or another raw tag, across backtick text, past a recovered close, and
+  // where a raw tag the earlier close uncovers could hide more.
+  'w0x <script></script\u00a0>![<script type=x>/*</script >w1x[/*</script\u00a0>]]()',
+  'w0x [<style>]()<script>/*</script>w1x*</script>',
+  'w0x <script>/*/*</script\u00a0><style>/*</style>w1x*</STYLE>',
+  'w0x <script type=x>_</script ><style>_</script ><script>/*</script >w1x/*</script>',
+  'w0x <script>[</SCRIPT>]()<STYLE>_</script>w1x_</script>',
+  'w0x ![[<script>/*]</STYLE>]()<STYLE></script>w1x*</script >',
+  'w0x <script>/*`</SCRIPT><style>`*</script>w1x',
+  'w0x <script>/*`</SCRIPT>w1x`*</script>',
+  'w0x <STYLE>/*</style ><script>/*</script\u00a0>w1x</STYLE>',
+  'w0x <script type=x>*</script><style>/*[</STYLE>]()</script >w1x',
+  'w0x <script type=x>*</SCRIPT><style>[</STYLE>]()<script>/*`<style>`</style>w1x</script\u00a0>',
+  'w0x <style>/*</style><script>/*`</script >w1x`</style>',
+  'w0x [![<script>/*</script><style>*</script\u00a0>w1x]()]()</style>',
+  'w0x <script>/*</script>[<style>]()w1x/*</script\u00a0>',
 ];
 
 // A recovered word changes this exact-input list, just as a newly lost word does.
 const expectedLosses = new Map([
   [commentLikeDestination, ['w3x']],
   [wrappedRawLabel, ['w7x']],
-  [rawLabelWithEmphasis, ['w3x']],
   ['w0x [![**w1x**](/image.png) [w2x] <style>`[w3x</style> w4x](#tail) w5x', ['w4x', 'w5x']],
   ['w0x [![**w1x**](/image.png) `w2x` <style>[w3x</STYLE> w4x](/u) w5x', ['w4x', 'w5x']],
   ['w0x [![w1x](/image.png) [w2x] <style>`[w3x</style> w4x](/u) w5x', ['w4x', 'w5x']],

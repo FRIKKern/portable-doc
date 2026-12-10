@@ -2,7 +2,9 @@
 // there skips to the container's end only: its kept shape reads each container's children on their
 // own. Kept as text, a link shows what its kept shape shows: its safe address when the label gave no
 // text, and the words after it. Raw text that is really skipped (opened and closed outside any
-// container) stays skipped, a link or mark in it too, whole, even when a closing tag sits in it.
+// container) stays skipped, a link in it too, whole, even when a closing tag sits in it. A mark
+// opened in it loses its opening delimiter, so a closing tag in that mark ends the skip, as in a
+// browser.
 // Where the words decide a shape (an image's alt, a cite, a diagram's caption), an address is still
 // no word.
 import assert from 'node:assert/strict';
@@ -40,8 +42,9 @@ const OPENED = [
 const SKIPPED = [
   [`a <style>[](${U})</style> b`, 'a  b'],
   [`x <style> [a</style>b](${U}) c </style> d`, 'x  d'],
-  ...MARKS.map(([, m]) => [`x <style> ${m}a</style>b${m} c </style> d`, 'x  d']),
 ];
+// A closing tag in a mark opened inside raw text, as [markdown, the text kept as text].
+const MARK_CLOSED = MARKS.map(([, m]) => [`x <style> ${m}a</style>b${m} c </style> d`, 'x b c  d']);
 
 // Each place the import keeps inline content as text, as [name, markdown with `inner` in it,
 // whether its text is kept past a limit] (as in empty-link-text.test.mjs).
@@ -87,9 +90,9 @@ test('a raw tag opened in a mark ends with the mark, kept as text or not, as in 
   }
 });
 
-test('a link or mark inside raw text that is really skipped is skipped whole, kept as text or not: a closing tag in it does not end the skip', () => {
+test('a link inside raw text that is really skipped is skipped whole, kept as text or not: a closing tag in it does not end the skip', () => {
   assert.deepEqual(read(`- > a <style>[](${U})</style> b`).blocks[0].items, [[t('a  b')]]);
-  // A closing tag in a skipped link's label, or in a skipped mark, does not end the skip, as in the kept shape.
+  // A closing tag in a skipped link's label does not end the skip, as in the kept shape.
   for (const [inner, want] of SKIPPED.slice(1)) assert.deepEqual(read(inner).blocks, [{ type: 'paragraph', content: [t(want)] }], inner);
   for (const [place, md] of PLACES) {
     for (const [inner, want] of SKIPPED) {
@@ -97,6 +100,18 @@ test('a link or mark inside raw text that is really skipped is skipped whole, ke
       const doc = read(md(inner), label);
       assert.ok(json(doc).includes(want), `${label}: ${json(doc).slice(-120)}`);
       assert.ok(!json(doc).includes(U), label);
+    }
+  }
+});
+
+test('a mark opened inside raw text loses its opening delimiter, kept as text or not: a closing tag in it ends the skip, as in a browser', () => {
+  // A browser reads `<style> <em>a</style>b</em> c`: the style ends inside the mark, and its closing
+  // delimiter is a tag, no text.
+  for (const [inner, want] of MARK_CLOSED) assert.deepEqual(read(inner).blocks, [{ type: 'paragraph', content: [t(want)] }], inner);
+  for (const [place, md] of PLACES) {
+    for (const [inner, want] of MARK_CLOSED) {
+      const label = `${inner} ${place}`;
+      assert.ok(json(read(md(inner), label)).includes(want), label);
     }
   }
 });
@@ -125,7 +140,7 @@ test('every input above reads the same words kept as text as in its kept shape',
   // an empty link's text node is its address, as it shows), whitespace runs as one space.
   const texts = (v) => (Array.isArray(v) ? v.flatMap(texts) : v && typeof v === 'object' ? (v.type === 'text' ? [v.value] : Object.values(v).flatMap(texts)) : []);
   const words = (v) => (typeof v === 'string' ? v : texts(v).join('')).replace(/\s+/g, ' ').trim();
-  for (const [inner, want] of [...OPENED, ...SKIPPED]) {
+  for (const [inner, want] of [...OPENED, ...SKIPPED, ...MARK_CLOSED]) {
     const kept = words(read(inner).blocks);
     // The quote that is an item's text is read as text: the item's inline content.
     assert.equal(words(read(`- > ${inner}`).blocks[0].items[0]), kept, inner);
