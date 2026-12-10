@@ -18,6 +18,8 @@ const openTag = (name, attributes = '') => `<${name}${attributes}>`;
 const closeTag = (name, whitespace = '') => openTag(`/${name}`, whitespace);
 const htmlComment = (value) => openTag(`!-- ${value} --`);
 const htmlTags = ['script', 'style', 'textarea', 'title', 'pre'];
+// Whether a tag left open hides the blocks after it, as a browser's raw text does (#3109).
+const hidesNext = (tag) => tag === 'script' || tag === 'style';
 const read = (md) => {
   const blocks = fromMarkdown(md);
   assert.deepEqual(validate({ blocks }), { ok: true }, md);
@@ -817,8 +819,11 @@ test('later destinations and code spans keep their closing tags without extendin
         assert.deepEqual(content(`${label} \`${close}\` ](/y)${definitions}`), [
           ...first, code(close), t(' ](/y)'),
         ], label);
+        // A <script> or <style> left open in a link's label runs on through the next
+        // block, as a browser reads it; one in an image's alt is text (#3109).
+        const after = !marker && hidesNext(tag) ? [] : [{ type: 'paragraph', content: [code(close)] }];
         assert.deepEqual(read(`${label}\n\n\`${close}\`${definitions}`), [
-          { type: 'paragraph', content: first.slice(0, 2) }, { type: 'paragraph', content: [code(close)] },
+          { type: 'paragraph', content: first.slice(0, 2) }, ...after,
         ], label);
       }
     }
@@ -855,8 +860,10 @@ test('a completed label ends before a later NBSP closing tag', () => {
       const first = [t('see '), linked('/x', marker ? `a<${tag}>` : 'a')];
       assert.deepEqual(content(`${label} ${loose} \`${close}\` tail`), [...first, t('  '), code(close), t(' tail')], label);
       assert.deepEqual(content(`${label} ${loose} [b](/y${close})`), [...first, t('  '), linked(`/y${close}`, 'b')], label);
+      // An NBSP close ends no raw text in a browser: an open <script> or <style> hides the next block (#3109).
+      const after = !marker && hidesNext(tag) ? [] : [{ type: 'paragraph', content: [code(close)] }];
       assert.deepEqual(read(`${label} ${loose}\n\n\`${close}\``), [
-        { type: 'paragraph', content: [...first, t(' ')] }, { type: 'paragraph', content: [code(close)] },
+        { type: 'paragraph', content: [...first, t(' ')] }, ...after,
       ], label);
     }
   }
@@ -897,8 +904,9 @@ test('a closing tag inside Markdown leaves NBSP recovery and later code intact',
     assert.deepEqual(content(`[${raw} \`${close}\`](/x)`), [
       { type: 'link', href: '/x', children: [t(text), code(close)] },
     ], raw);
+    // The NBSP close ends no raw text in a browser, so an open <script> or <style> hides the next block (#3109).
     assert.deepEqual(read(`${raw}\n\n\`${close}\``), [
-      { type: 'paragraph', content: [t(hidesText ? 'a ' : 'a x')] }, { type: 'paragraph', content: [code(close)] },
+      { type: 'paragraph', content: [t(hidesText ? 'a ' : 'a x')] }, ...(hidesText ? [] : [{ type: 'paragraph', content: [code(close)] }]),
     ], raw);
   }
 });
