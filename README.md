@@ -47,6 +47,7 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
+- **Today** · 1 change · #3100: End raw text at a close inside a mark opened in the raw body ([#3108](https://github.com/FRIKKern/portable-doc/pull/3108))
 - **Yesterday** · 15 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
 - **This week** · 36 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
 - **Last week** · 1616 changes, 1 milestone closed
