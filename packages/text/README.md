@@ -1248,6 +1248,16 @@ Where it differs from Barkpark, on purpose:
   - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
     (the link still points to `/outer`).
+
+  A `<style>`, `<script>` or comment that a block leaves open runs on, as in
+  a browser, through the blocks after it: paragraphs, quotes, list items,
+  headings, code and tables go, to the block it closes in, or to the end of
+  the text. That block keeps its text from the close on, as the browser
+  shows it (plain text where the import's own reading would show other
+  words). A `<textarea>` or `<title>` left open hides nothing.
+  [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
+
+  - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
 - The parser is markdown-it, not Earmark. No visible word is ever left out,
   however deep it is nested. Blocks nest as deep as validate's `MAX_DEPTH`
   (100): one Markdown level is one format level, a list, a list in a list

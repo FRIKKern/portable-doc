@@ -10,6 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, inlineRawTag, installRawHtmlScanner, looseCloses } from './raw-html-scanner.js';
+import { installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
 
@@ -627,3 +628,6 @@ export function inline(nodes, level, past = undefined, inLink = false) {
   }
   return merge(out);
 }
+
+// After the inline parse: what a browser hides in a raw text or comment from an earlier block (raw-text-blocks.js).
+installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });

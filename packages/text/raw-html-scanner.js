@@ -1769,7 +1769,9 @@ export function rawTextEnds(name) {
     lt = -1;
     return -1;
   };
-  return { feed };
+  // Whether it reads plain raw text: no end tag begun, and no escaped comment open.
+  const idle = () => mode === RT_DATA;
+  return { feed, idle };
 }
 
 // #3109: whether every comment, instruction, CDATA section and declaration
