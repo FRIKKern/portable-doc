@@ -49,6 +49,13 @@ export const IMG_ALT = Symbol('imgAlt');
 export const NO_IMG_ALT = Symbol('noImgAlt');
 /** Whether HTML opens, anywhere in it, an element past which no <img> shows its alt (installImgAlt). */
 export const opensUnlikeBody = (html) => UNLIKE_BODY.test(str(html)) || FOREIGN.test(str(html));
+/** Where HTML first opens such an element (opensUnlikeBody), or -1. */
+export function unlikeBodyAt(html) {
+  const s = str(html);
+  const unlike = s.search(UNLIKE_BODY);
+  const foreign = s.search(FOREIGN);
+  return unlike < 0 || (foreign >= 0 && foreign < unlike) ? foreign : unlike;
+}
 
 /**
  * A core rule that marks, in page order, the HTML tokens an <img> may show its alt in: those before

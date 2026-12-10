@@ -38,16 +38,262 @@ const COMMENT_END = 23;
 const COMMENT_END_BANG = 24;
 const RAW = 25; // a <script>'s or <style>'s text, or another element's raw text or RCDATA
 const PLAINTEXT = 26;
-const UNKNOWN = 27; // foreign content, a <select>, or a tag left open across blocks: no longer followed, so nothing hidden
+const UNKNOWN = 27; // a <select>, a <template>, a tag left open across blocks, or a tree the pass cannot tell: no longer followed, so nothing hidden
+const CDATA = 28; // a CDATA section in <svg> or <math>: shown text to its ]]>
 
 // The raw text an element's start tag opens in the body (13.2.6.4.4, with parse5's
 // scripting on): hidden for <script> and <style>, shown for the rest.
 const RAW_HIDDEN = new Set(['script', 'style']);
 const RAW_SHOWN = new Set(['textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript']);
-// Where the tree builder stops reading raw tags as the body does: <style> in <svg>
-// or <math> is no raw text, <select> drops it, and a <template> keeps its text out
-// of the page. Past one, nothing more is hidden.
-const NOT_FOLLOWED = new Set(['svg', 'math', 'select', 'template']);
+// Where the tree builder stops reading raw tags as the body does: <select> drops it, and a
+// <template> keeps its text out of the page. Past one, nothing more is hidden.
+const NOT_FOLLOWED = new Set(['select', 'template']);
+
+// ── <svg> and <math> (HTML spec 13.2.6.5, as parse5 builds it) ──────────
+// In foreign content a <style> or <script> is an element, not raw text, and <![CDATA[ opens
+// text. The stream follows the elements a browser holds open there, as stacks: each entry an
+// <svg> or <math> element ({ name, ns, ip, special, mute }), or above an integration point an
+// HTML element ({ html, name }), or H, HTML elements the stream cannot name. Where a browser's
+// reading depends on what the stream cannot see (the HTML elements open around the <svg>, the
+// formatting elements a browser reopens, a table's insertion modes), it keeps every stack the
+// browser may hold. The tokenizer goes on only where all of them read a tag alike; where they
+// part, or grow past MAX_STACKS or MAX_ENTRIES, the pass stops, as it did at any <svg> or <math> before.
+const SVG = 1;
+const MATH = 2;
+const HTML_IP = 1; // an HTML integration point: <foreignObject>, <desc> or <title> in <svg>; <annotation-xml> for HTML
+const TEXT_IP = 2; // a MathML text integration point: <mi>, <mo>, <mn>, <ms>, <mtext>
+const H = Object.freeze({ html: true, name: null });
+const MAX_STACKS = 8;
+const MAX_ENTRIES = 128;
+// The start tags that leave foreign content for HTML (parse5's EXITS_FOREIGN_CONTENT; <font> with color, face or size).
+const BREAKOUT = new Set(['b', 'big', 'blockquote', 'body', 'br', 'center', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'embed',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta', 'nobr', 'ol', 'p', 'pre',
+  'ruby', 's', 'small', 'span', 'strong', 'strike', 'sub', 'sup', 'table', 'tt', 'u', 'ul', 'var']);
+const TEXT_IPS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
+// A table's insertion modes clear the stack back to a table, a row or a cell, past any <svg>.
+const TABLE_TAGS = new Set(['caption', 'col', 'colgroup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr']);
+
+const muteOf = (h) => {
+  for (let i = h.length - 1; i >= 0; i--) if (!h[i].html) return h[i].mute;
+  return false;
+};
+function element(name, ns, below, encoding) {
+  let ip = 0;
+  if (ns === SVG) {
+    if (name === 'foreignobject' || name === 'desc' || name === 'title') ip = HTML_IP;
+  } else if (TEXT_IPS.has(name)) ip = TEXT_IP;
+  else if (name === 'annotation-xml' && (encoding === 'text/html' || encoding === 'application/xhtml+xml')) ip = HTML_IP;
+  // An integration point is special (13.2.4.2), and bounds a scope; so is every <annotation-xml>.
+  const special = ip !== 0 || (ns === MATH && name === 'annotation-xml');
+  // Text under a <style> or <script> in foreign content is in no page's text (the oracle's reading too).
+  return { name, ns, ip, special, mute: muteOf(below) || name === 'style' || name === 'script' };
+}
+const root = (name, below, encoding) => element(name, name === 'svg' ? SVG : MATH, below, encoding);
+const foreignMode = (h) => h.length > 0 && !h.at(-1).html && !h.at(-1).ip;
+const sameEntry = (a, b) => a === b || (a !== H && b !== H && a.name === b.name && a.html === b.html && a.ns === b.ns && a.ip === b.ip);
+const sameStack = (a, b) => a === b || (a.length === b.length && a.every((e, i) => sameEntry(e, b[i])));
+const headingLike = (a, b) => a === b || (HEADINGS.has(a) && HEADINGS.has(b));
+// Where the HTML elements on top of a stack start (its length when there are none).
+const regionOf = (h) => {
+  let k = h.length;
+  while (k > 0 && h[k - 1].html) k--;
+  return k;
+};
+// The stack with the HTML elements on its top (or, on an integration point, none yet) as H. A
+// formatting element among those it can no longer name may be popped without closing.
+function unknownRegion(h, ctx) {
+  const k = regionOf(h);
+  if (k === h.length) return [...h, H];
+  for (let i = k; i < h.length; i++) if (FORMATTING.has(h[i].name)) ctx.reopen = true;
+  return k === h.length - 1 && h[k] === H ? h : [...h.slice(0, k), H];
+}
+// The stacks a pop through the HTML elements around or inside an <svg> may leave: at each HTML
+// element, in each H, or below the root.
+function cuts(h, next, ctx) {
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i] === H) next.push(h.slice(0, i + 1));
+    if (h[i].html) next.push(h.slice(0, i));
+  }
+  next.push([]);
+  ctx.below = true;
+}
+// The formatting elements a browser keeps a list of, and reopens where one was popped (13.2.4.3).
+const FORMATTING = new Set(['a', 'b', 'big', 'code', 'em', 'font', 'i', 'nobr', 's', 'small', 'strike', 'strong', 'tt', 'u']);
+// Start tags the body reads with no element left open: void, ignored there, or raw text it closes again.
+const NO_ELEMENT = new Set(['area', 'br', 'embed', 'img', 'image', 'keygen', 'wbr', 'input', 'param', 'source', 'track', 'hr', 'base',
+  'basefont', 'bgsound', 'link', 'meta', 'caption', 'col', 'colgroup', 'frame', 'head', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr',
+  'body', 'html', 'frameset', 'script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
+// A start tag the HTML rules read, on a stack whose top is an integration point, HTML or empty.
+function htmlStart(h, tag, next, ctx) {
+  const name = tag.name;
+  if (h.length === 0) {
+    ctx.plain = true;
+    next.push((name === 'svg' || name === 'math') && !tag.selfClosed ? [root(name, h, tag.encoding)] : h);
+    return;
+  }
+  const top = h.at(-1);
+  // Before most tags a browser may reopen formatting elements: then the HTML on top is unknown.
+  const bases = ctx.reopen && top !== H ? [h, unknownRegion(h, ctx)] : [h];
+  for (const b of bases) {
+    const at = b.at(-1);
+    if (name === 'svg' || name === 'math') next.push(tag.selfClosed ? b : [...b, root(name, b, tag.encoding)]);
+    else if (at === H) {
+      // In HTML it cannot name, a formatting element may be popped unclosed.
+      if (FORMATTING.has(name)) ctx.reopen = true;
+      next.push(b);
+    }
+    // On HTML, a tag the body reads with more than an insert may close some of it (a <div>
+    // closes a <p>); on either, a <table> changes the insertion mode.
+    else if (name === 'table' || (at.html && !QUIET.has(name) && (SPECIAL.has(name) || FORMATTING_SIDE.has(name)))) next.push(unknownRegion(b, ctx));
+    else if (NO_ELEMENT.has(name)) next.push(b);
+    else if (name === 'form') next.push(b, [...b, { html: true, name }]);
+    else next.push([...b, { html: true, name }]);
+  }
+  if (ctx.page.tables && TABLE_TAGS.has(name)) cuts(h, next, ctx);
+}
+/** A start tag on one stack: pushes the stacks it may leave onto `next`; returns whether HTML's rules read it. */
+function startTag(h, tag, next, ctx) {
+  if (h.length === 0) return (htmlStart(h, tag, next, ctx), true);
+  const top = h.at(-1);
+  const foreign = !top.html && (top.ip === 0
+    ? !(tag.name === 'svg' && top.ns === MATH && top.name === 'annotation-xml')
+    : top.ip === TEXT_IP && (tag.name === 'mglyph' || tag.name === 'malignmark'));
+  if (foreign) {
+    if (!BREAKOUT.has(tag.name) && !(tag.name === 'font' && tag.font)) {
+      next.push(tag.selfClosed ? h : [...h, element(tag.name, top.ns, h, tag.encoding)]);
+      return false;
+    }
+    // Out to the nearest integration point or HTML element.
+    let k = h.length;
+    while (k > 0 && !h[k - 1].html && !h[k - 1].ip) k--;
+    h = h.slice(0, k);
+  }
+  htmlStart(h, tag, next, ctx);
+  return true;
+}
+// The end tags the body reads in a scope of HTML elements (parse5's endTagInBody), and the
+// elements that bound each scope; the rest read as any other end tag (genericEndTagInBody),
+// a formatting element's too where none of its name is listed.
+const SCOPE = new Set(['applet', 'caption', 'html', 'table', 'td', 'th', 'marquee', 'object', 'template']);
+const LIST_SCOPE = new Set([...SCOPE, 'ol', 'ul']);
+const BUTTON_SCOPE = new Set([...SCOPE, 'button']);
+const SCOPED_END = new Set(['p', 'dl', 'ul', 'ol', 'dir', 'div', 'nav', 'pre', 'main', 'menu', 'aside', 'button', 'center', 'figure',
+  'footer', 'header', 'hgroup', 'dialog', 'address', 'article', 'details', 'search', 'section', 'summary', 'listing', 'fieldset',
+  'blockquote', 'figcaption', 'li', 'dd', 'dt', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'body', 'html', 'form', 'applet', 'object', 'marquee']);
+// <svg> elements whose name a browser writes in camel case: any other end tag never names them.
+const SVG_CAMEL = new Set(['altglyph', 'altglyphdef', 'altglyphitem', 'animatecolor', 'animatemotion', 'animatetransform', 'clippath',
+  'feblend', 'fecolormatrix', 'fecomponenttransfer', 'fecomposite', 'feconvolvematrix', 'fediffuselighting', 'fedisplacementmap',
+  'fedistantlight', 'feflood', 'fefunca', 'fefuncb', 'fefuncg', 'fefuncr', 'fegaussianblur', 'feimage', 'femerge', 'femergenode',
+  'femorphology', 'feoffset', 'fepointlight', 'fespecularlighting', 'fespotlight', 'fetile', 'feturbulence', 'foreignobject', 'glyphref',
+  'lineargradient', 'radialgradient', 'textpath']);
+/**
+ * An end tag the HTML rules read with `h` on top of the HTML elements around the <svg>, as parse5
+ * reads it: any other end tag closes the nearest element of its name, an <svg> or <math> one too
+ * (parse5 matches tag ids, not namespaces), up to an element that is special; one read in a scope
+ * closes the nearest HTML element of its name in it, an integration point bounding the scope. A
+ * table's end tags in a table's insertion modes, and </template>, reach past both. Pushes the
+ * stacks it may leave; a pop below the root sets `ctx.below`.
+ */
+function htmlEnd(h, name, next, ctx) {
+  if (h.length === 0) {
+    ctx.plain = true;
+    return void next.push(h);
+  }
+  if (name === 'br') {
+    // Read as <br>: formatting elements may reopen.
+    next.push(h);
+    if (ctx.reopen && h.at(-1) !== H) next.push(unknownRegion(h, ctx));
+    return;
+  }
+  const deep = (ctx.page.tables && TABLE_TAGS.has(name)) || name === 'template';
+  const formatting = FORMATTING.has(name);
+  const generic = deep || formatting || !SCOPED_END.has(name);
+  const scoped = deep || !generic || formatting;
+  const bound = name === 'li' ? LIST_SCOPE : name === 'p' ? BUTTON_SCOPE : SCOPE;
+  // Closed with what is above it: a formatting element among that stays listed, so it may be reopened.
+  const pop = (i) => {
+    for (let k = i + 1; k < h.length; k++) if (h[k].html && FORMATTING.has(h[k].name)) ctx.reopen = true;
+    next.push(h.slice(0, i));
+  };
+  // In a table's insertion modes the tag may also be read as nothing.
+  if (deep) next.push(h);
+  for (let i = h.length - 1; i >= 0; i--) {
+    const e = h[i];
+    if (e === H) {
+      // Stopped in it, closed in it, or past it.
+      next.push(h, h.slice(0, i + 1), h.slice(0, i));
+      continue;
+    }
+    if (e.html) {
+      if (headingLike(e.name, name)) {
+        // A formatting element with a special one above it: the adoption agency moves elements, past telling.
+        if (formatting && h.slice(i + 1).some((x) => x.html && SPECIAL.has(x.name))) ctx.lost = true;
+        else pop(i);
+        if (!deep) return;
+      } else if (!deep && ((generic && SPECIAL.has(e.name)) || (scoped && bound.has(e.name)))) return void next.push(h);
+      continue;
+    }
+    if (generic && e.name === name && !(e.ns === SVG && SVG_CAMEL.has(name))) {
+      pop(i);
+      if (!deep) return;
+    } else if (e.special && !deep) return void next.push(h);
+  }
+  next.push(h);
+  if (ctx.page.mayHold(name) || deep) {
+    next.push([]);
+    ctx.below = true;
+  }
+}
+/** An end tag on one stack: pushes the stacks it may leave onto `next`. */
+function endTag(h, name, next, ctx) {
+  if (h.length === 0 || h.at(-1).html) return htmlEnd(h, name, next, ctx);
+  if (name === 'p' || name === 'br') {
+    let k = h.length;
+    while (k > 0 && !h[k - 1].html && !h[k - 1].ip) k--;
+    return htmlEnd(h.slice(0, k), name, next, ctx);
+  }
+  for (let i = h.length - 1; i >= 0 && !h[i].html; i--) {
+    if (h[i].name === name) return void next.push(h.slice(0, i));
+  }
+  htmlEnd(h, name, next, ctx);
+}
+
+// The HTML elements markdown-it writes, or a browser makes with no start tag of its own.
+const MARKDOWN_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'pre', 'code', 'hr', 'table', 'thead',
+  'tbody', 'tr', 'th', 'td', 'em', 'strong', 's', 'a', 'img', 'br', 'html', 'head', 'body', 'colgroup'];
+const HEADINGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const START_TAG = /<([A-Za-z][^\t\n\f\r />]*)/g;
+const TABLE_START = /<(?:table|caption|colgroup|col|tbody|thead|tfoot|tr|td|th)(?=[\t\n\f\r />])/i;
+/**
+ * What a page's source tells of the HTML elements a browser may hold open: `mayHold(name)`, one of
+ * that name (a heading for any heading), which needs a start tag in the source or one markdown-it
+ * or a browser writes; `tables`, whether a table's insertion modes may be in force; `known`, that
+ * the stream is fed every block's HTML, so it can tell when a formatting element may be reopened.
+ */
+export function pageOf(src, markdownTable = false) {
+  const names = new Set(MARKDOWN_TAGS);
+  for (const m of src.matchAll(START_TAG)) names.add(m[1].replace(/[A-Z]/g, (c) => c.toLowerCase()));
+  const headings = [...HEADINGS].some((h) => names.has(h));
+  return { mayHold: (name) => names.has(name) || (headings && HEADINGS.has(name)), tables: markdownTable || TABLE_START.test(src), known: true };
+}
+// With no source: any element may be open, any insertion mode in force, any formatting element reopened.
+const ANY_PAGE = { mayHold: () => true, tables: true, known: false };
+
+// In plain HTML, the elements a block's HTML opens and leaves open, as far as they may hold a
+// formatting element a browser could pop without closing (and so reopen later): a start tag
+// that may pop one (it closes a <p>, a list item...) or an end tag not of the last one opened.
+const SPECIAL = new Set(['address', 'applet', 'area', 'article', 'aside', 'base', 'basefont', 'bgsound', 'blockquote', 'body', 'br',
+  'button', 'caption', 'center', 'col', 'colgroup', 'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt', 'embed', 'fieldset', 'figcaption', 'figure',
+  'footer', 'form', 'frame', 'frameset', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hgroup', 'hr', 'html', 'iframe', 'img',
+  'input', 'keygen', 'li', 'link', 'listing', 'main', 'marquee', 'menu', 'meta', 'nav', 'noembed', 'noframes', 'noscript', 'object', 'ol', 'p',
+  'param', 'plaintext', 'pre', 'script', 'search', 'section', 'select', 'source', 'style', 'summary', 'table', 'tbody', 'td', 'template',
+  'textarea', 'tfoot', 'th', 'thead', 'title', 'tr', 'track', 'ul', 'wbr', 'xmp']);
+// Not special, but read with more than an insert: a nested <a> or <nobr>, ruby, options, <image>.
+const FORMATTING_SIDE = new Set(['a', 'nobr', 'rb', 'rp', 'rt', 'rtc', 'option', 'optgroup']);
+// Start tags read in the body with no HTML element left open, and none popped (an <svg>'s or
+// <math>'s own elements are the stacks').
+const QUIET = new Set(['svg', 'math', 'br', 'img', 'image', 'input', 'wbr', 'area', 'embed', 'keygen', 'param', 'source', 'track', 'base', 'basefont',
+  'bgsound', 'link', 'meta', 'script', 'style', 'textarea', 'title', 'iframe', 'noembed', 'noframes', 'noscript']);
 
 const space = (c) => c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d || c === 0x20;
 const alpha = (c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
@@ -59,51 +305,174 @@ const alpha = (c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
  * and never closes, or undefined when nothing is hidden at its start. Given `shown`,
  * a list, it pushes the text a browser shows in the piece onto it, as { text, decode }
  * runs: decode when character references in it are read. `hidden()` whether a raw
- * text or comment that hides is open now; `plain()` whether it is a <style>'s, or a
- * <script>'s with no escaped comment open: an inline source read from `opener()` on
- * hides the same. `between()` crosses the tags between two blocks, which close no
- * raw text, and stops following where a block leaves a tag open. Linear in what it is fed.
+ * text or comment that hides is open now, or the text is under a <style> or <script>
+ * in <svg> or <math> (`muted()`); `plain()` whether it is a <style>'s, or a <script>'s
+ * with no escaped comment open: an inline source read from `opener()` on hides the
+ * same. `between()` crosses the tags between two blocks, which close no raw text, and
+ * stops following where a block leaves a tag open. In <svg> and <math> the tree decides
+ * what the tokenizer does: `inTree()` says the tags between two blocks matter, and the
+ * caller feeds them (or `stop()`s where it cannot tell them). Given a `page` (pageOf), the
+ * stream is fed every block's HTML and tells when a formatting element may be reopened:
+ * `boundary(wrapped)` crosses tags between two blocks in plain HTML, `unsure()` marks HTML
+ * it is not fed. Linear in what it is fed; a stack holds at most MAX_ENTRIES entries.
  */
-export function browserStream() {
+export function browserStream(page = ANY_PAGE) {
   let state = DATA;
   let name = ''; // the tag being read
   let end = false; // whether it is an end tag
   let raw = null; // { name, ends, shown }
   let closing = false; // reading the end tag of a hidden raw text
+  let rawEnd = false; // reading the end tag of any raw text: the tree has it already
   let markupSkip = 0;
+  let brackets = 0; // the ']' read at a CDATA section's end, up to 2
   // With a `shown` list: the attribute being read, and the tag's first alt.
   let out = null;
   let attr = null;
   let value = null;
   let alt = null;
+  // In <svg> or <math>: the tag's first encoding, and whether it has a color, face or size.
+  let encoding = null;
+  let font = false;
+  // null in plain HTML (no <svg> or <math> open); else the stacks a browser may hold.
+  let stacks = null;
+  let mutedAll = false;
+  let mutedAny = false;
+  let entered = false; // whether an <svg> or <math> start tag was read: main's pass stops at the first
+  // `reopen`: a formatting element a browser could reopen may be off its stack.
+  // `below` and `plain`: a tag may pop HTML elements below an <svg>, or is read in plain HTML.
+  // `lost`: a tag past telling what it leaves.
+  const ctx = { page, reopen: !page.known, below: false, plain: false, lost: false };
+  let inline = []; // the elements this block's HTML left open in plain HTML, last opened last
+  const formattingOpen = () => inline.some((n) => FORMATTING.has(n));
+  // A tag the body reads in plain HTML (or that may pop below an <svg>): what it leaves open.
+  const track = (start, tag) => {
+    if (ctx.reopen) return;
+    if (start && FORMATTING.has(tag) && !((tag === 'a' || tag === 'nobr') && inline.includes(tag))) inline.push(tag);
+    else if (start && QUIET.has(tag)) return;
+    else if (start && !SPECIAL.has(tag) && !FORMATTING_SIDE.has(tag)) inline.push(tag);
+    else if (!start && inline.at(-1) === tag) inline.pop();
+    else if (!start && tag === 'br') return;
+    else {
+      // It may pop what is open, or (a nested <a>) run the adoption agency.
+      if (formattingOpen() || FORMATTING.has(tag)) ctx.reopen = true;
+      inline = [];
+    }
+  };
 
-  const hidden = () => closing || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
-  const plain = () => state === RAW && !raw.shown && (raw.name === 'style' || raw.ends.idle());
+  const hidden = () => closing || mutedAll || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
+  const plain = () => state === RAW && !raw.shown && !mutedAny && (raw.name === 'style' || raw.ends.idle());
+  let lost = false; // the tree parted from the browser's in this feed
+  const stop = () => {
+    lost = true;
+    state = UNKNOWN;
+    stacks = null;
+    mutedAll = mutedAny = false;
+  };
+  const setStacks = (next) => {
+    const kept = [];
+    for (const h of next) if (!kept.some((k) => sameStack(k, h))) kept.push(h);
+    if (ctx.lost || kept.length > MAX_STACKS || kept.some((h) => h.length > MAX_ENTRIES)) return stop();
+    stacks = kept.every((h) => h.length === 0) ? null : kept;
+    mutedAll = stacks !== null && stacks.every(muteOf);
+    mutedAny = stacks !== null && stacks.some(muteOf);
+  };
+  // Text in the tree: a browser may reopen formatting elements over an integration point.
+  const chars = () => {
+    if (!ctx.reopen) return;
+    let more = null;
+    for (const h of stacks) {
+      const top = h.at(-1);
+      if (top !== undefined && top !== H && (top.html || top.ip)) (more ??= []).push(unknownRegion(h, ctx));
+    }
+    if (more) setStacks(stacks.concat(more));
+  };
+  // Text a browser shows, but not where some stacks hide it and others do not.
+  const show = (text, decode) => {
+    if (!out || text === '' || mutedAll) return;
+    if (mutedAny) return stop();
+    out.push({ text, decode });
+  };
 
+  const wanted = () => out !== null || (stacks !== null && (name === 'font' || name === 'annotation-xml'));
   const newAttr = (first) => {
-    if (out && attr === 'alt' && alt === null) alt = value ?? '';
+    if (attr !== null) {
+      if (out && attr === 'alt' && alt === null) alt = value ?? '';
+      else if (attr === 'encoding' && encoding === null) encoding = (value ?? '').toLowerCase();
+      else if (attr === 'color' || attr === 'face' || attr === 'size') font = true;
+    }
     attr = first;
     value = null;
   };
-  // A tag is read whole: a start tag may open raw text, and an image shows its alt.
-  const emit = () => {
-    newAttr(null);
-    closing = false;
-    if (end) return DATA;
-    if (out && alt !== null && (name === 'img' || name === 'image')) out.push({ text: alt, decode: true });
-    if (NOT_FOLLOWED.has(name)) return UNKNOWN;
-    if (name === 'plaintext') return PLAINTEXT;
-    if (RAW_HIDDEN.has(name) || RAW_SHOWN.has(name)) {
-      raw = { name, ends: rawTextEnds(name), shown: RAW_SHOWN.has(name) };
+  const opensRaw = (tag) => NOT_FOLLOWED.has(tag) || tag === 'plaintext' || RAW_HIDDEN.has(tag) || RAW_SHOWN.has(tag);
+  const opens = (tag) => {
+    if (NOT_FOLLOWED.has(tag)) return UNKNOWN;
+    if (tag === 'plaintext') return PLAINTEXT;
+    if (RAW_HIDDEN.has(tag) || RAW_SHOWN.has(tag)) {
+      raw = { name: tag, ends: rawTextEnds(tag), shown: RAW_SHOWN.has(tag) };
       return RAW;
     }
     return DATA;
+  };
+  // A tag is read whole: a start tag may open raw text or an <svg>, and an image shows its alt.
+  const emit = (selfClosed = false) => {
+    newAttr(null);
+    closing = false;
+    if (end) {
+      if (rawEnd) rawEnd = false;
+      else if (stacks !== null) {
+        const next = [];
+        ctx.below = ctx.plain = false;
+        for (const h of stacks) endTag(h, name, next, ctx);
+        // Where some stacks read it in plain HTML and others not, what it closes there is not known.
+        if ((ctx.below || ctx.plain) && formattingOpen()) ctx.reopen = true;
+        setStacks(next);
+      } else track(false, name);
+      return state === UNKNOWN ? UNKNOWN : DATA;
+    }
+    const image = name === 'img' || name === 'image';
+    if (stacks === null) {
+      if (out && alt !== null && image) out.push({ text: alt, decode: true });
+      track(true, name);
+      if (name === 'svg' || name === 'math') {
+        entered = true;
+        if (!selfClosed) setStacks([[root(name, [], encoding)]]);
+        return DATA;
+      }
+      return opens(name);
+    }
+    // Each stack reads the tag; the tokenizer goes on only where they read it alike.
+    const tag = { name, selfClosed, font, encoding };
+    const next = [];
+    let html = 0;
+    let alts = 0;
+    ctx.below = ctx.plain = false;
+    for (const h of stacks) {
+      const at = next.length;
+      if (!startTag(h, tag, next, ctx)) continue;
+      html++;
+      // An <img>, or an <image> read as one: its alt shows, where no <style> or <script> holds it.
+      if (image && !muteOf(next[at])) alts++;
+    }
+    if (html !== 0 && html !== stacks.length && opensRaw(name)) return (stop(), UNKNOWN);
+    // Read in plain HTML by some stack: what it leaves open there. A table's tag may pop below the <svg>.
+    if (ctx.plain) track(true, name);
+    if (ctx.below && formattingOpen()) ctx.reopen = true;
+    if (out && alt !== null && image) {
+      if (alts === stacks.length) out.push({ text: alt, decode: true });
+      else if (alts !== 0) return (stop(), UNKNOWN);
+    }
+    setStacks(next);
+    if (state === UNKNOWN) return UNKNOWN;
+    return html === 0 ? DATA : opens(name);
   };
   const tagName = (closes) => {
     name = '';
     end = closes;
     alt = null;
     attr = null;
+    encoding = null;
+    font = false;
+    rawEnd = false;
     return (state = TAG_NAME, true);
   };
 
@@ -117,7 +486,10 @@ export function browserStream() {
         else if (alpha(c)) return tagName(false);
         else if (c === 0x3f) return (state = BOGUS, true);
         else {
-          out?.push({ text: '<', decode: false }); // '1 < 2': the '<' is text
+          // '1 < 2': the '<' is text
+          if (stacks !== null) chars();
+          show('<', false);
+          if (state === UNKNOWN) return false;
           return (state = DATA, true);
         }
         return false;
@@ -132,6 +504,17 @@ export function browserStream() {
           state = COMMENT_START;
           markupSkip = 1;
           return false;
+        }
+        // In foreign content, '<![CDATA[' opens a CDATA section; in HTML, a bogus comment.
+        if (stacks !== null && s.startsWith('[CDATA[', k)) {
+          const foreign = stacks.filter(foreignMode).length;
+          if (foreign === stacks.length) {
+            state = CDATA;
+            brackets = 0;
+            markupSkip = 6;
+            return false;
+          }
+          if (foreign !== 0) return (stop(), false);
         }
         return (state = BOGUS, true);
       case TAG_NAME:
@@ -150,7 +533,7 @@ export function browserStream() {
       case ATTR_NAME:
         if (space(c) || c === 0x2f || c === 0x3e) return (state = AFTER_ATTR_NAME, true);
         if (c === 0x3d) state = BEFORE_ATTR_VALUE;
-        else if (out) attr += String.fromCharCode(alpha(c) ? c | 0x20 : c);
+        else if (wanted()) attr += String.fromCharCode(alpha(c) ? c | 0x20 : c);
         return false;
       case AFTER_ATTR_NAME:
         if (space(c)) return false;
@@ -170,12 +553,12 @@ export function browserStream() {
       case ATTR_DOUBLE:
       case ATTR_SINGLE:
         if (c === (state === ATTR_DOUBLE ? 0x22 : 0x27)) state = AFTER_ATTR_QUOTED;
-        else if (out) value += s[k];
+        else if (wanted()) value += s[k];
         return false;
       case ATTR_UNQUOTED:
         if (space(c)) state = BEFORE_ATTR_NAME;
         else if (c === 0x3e) state = emit();
-        else if (out) value += s[k];
+        else if (wanted()) value += s[k];
         return false;
       case AFTER_ATTR_QUOTED:
         if (space(c)) state = BEFORE_ATTR_NAME;
@@ -184,7 +567,7 @@ export function browserStream() {
         else return (state = BEFORE_ATTR_NAME, true);
         return false;
       case SELF_CLOSING:
-        if (c === 0x3e) state = emit();
+        if (c === 0x3e) state = emit(true);
         else return (state = BEFORE_ATTR_NAME, true);
         return false;
       case BOGUS:
@@ -238,22 +621,54 @@ export function browserStream() {
 
   const feed = (s, shown = undefined) => {
     out = shown ?? null;
+    lost = false;
     let resumed = hidden() ? -1 : undefined;
+    // Where the tag read now starts, when it was read from text: a tag that ends a <style> or
+    // <script> in <svg> or <math> (a breakout, or an end tag) is part of the tree, so what is
+    // shown resumes at it. After a raw text's end tag or a comment, it resumes past them.
+    let tagFrom = -1;
     let k = 0;
     while (k < s.length) {
       if (state === UNKNOWN) break;
       if (state === PLAINTEXT) {
-        out?.push({ text: s.slice(k), decode: false });
+        show(s.slice(k), false);
         break;
       }
       if (state === DATA) {
         // Text to the next '<', in one run.
         const lt = s.indexOf('<', k);
         const to = lt < 0 ? s.length : lt;
-        if (to > k) out?.push({ text: s.slice(k, to), decode: true });
+        if (to > k) {
+          if (stacks !== null) chars();
+          show(s.slice(k, to), true);
+          if (state === UNKNOWN) break;
+        }
         if (lt < 0) break;
         state = TAG_OPEN;
+        tagFrom = lt;
         k = lt + 1;
+        continue;
+      }
+      if (state === CDATA) {
+        // Shown text to ']]>', the ']' before it read across pieces too.
+        let close = -1;
+        if (brackets === 2 && s[k] === '>') close = k;
+        else if (brackets === 1 && s.startsWith(']>', k)) close = k + 1;
+        else {
+          const at = s.indexOf(']]>', k);
+          if (at >= 0) close = at + 2;
+        }
+        const to = close < 0 ? s.length : Math.max(k, close - 2);
+        show(s.slice(k, to), false);
+        if (state === UNKNOWN) break;
+        if (close < 0) {
+          let n = 0;
+          while (n < 2 && s.length - 1 - n >= k && s[s.length - 1 - n] === ']') n++;
+          brackets = n === s.length - k ? Math.min(2, brackets + n) : n;
+          break;
+        }
+        state = DATA;
+        k = close + 1;
         continue;
       }
       const before = hidden();
@@ -261,10 +676,13 @@ export function browserStream() {
         // The raw text's own tokenizer finds its end tag; the tag is read on from the
         // char after its name, and what it hid stays hidden to just past its '>'.
         const lt = raw.ends.feed(k === 0 ? s : s.slice(k));
-        if (raw.shown) out?.push({ text: lt < 0 ? s.slice(k) : s.slice(k, k + lt), decode: raw.name === 'textarea' || raw.name === 'title' });
+        if (raw.shown) show(lt < 0 ? s.slice(k) : s.slice(k, k + lt), raw.name === 'textarea' || raw.name === 'title');
+        if (state === UNKNOWN) break;
         if (lt < 0) break;
         k += lt + 2 + raw.name.length;
+        tagFrom = -1;
         closing = !raw.shown;
+        rawEnd = true;
         end = true;
         name = raw.name;
         raw = null;
@@ -276,10 +694,11 @@ export function browserStream() {
       while (again && state !== DATA) again = step(s, k);
       if (!again) k += 1 + markupSkip;
       markupSkip = 0;
-      if (before && resumed === -1 && !hidden()) resumed = k;
+      if (before && resumed === -1 && !hidden()) resumed = tagFrom >= 0 && state === DATA ? tagFrom : k;
     }
     out = null;
-    return resumed;
+    // Where the tree was lost in a piece hidden at its start, the piece reads as on its own.
+    return lost && resumed !== undefined ? undefined : resumed;
   };
 
   // Between two blocks come only the block tags, closed: a raw text or comment runs on
@@ -288,19 +707,34 @@ export function browserStream() {
   // the blocks after, to a '>' or quote the import does not see: the pass stops there,
   // and the blocks after read as each block does on its own.
   const between = () => {
-    if (state === DATA || state === RAW || state === PLAINTEXT || state === UNKNOWN) return;
+    if (state === DATA || state === RAW || state === PLAINTEXT || state === UNKNOWN || state === CDATA) return;
     if (state >= COMMENT_START && state <= COMMENT_END_BANG) return;
     state = UNKNOWN;
     closing = false;
   };
 
-  return { feed, hidden, plain, between, opener: () => `<${raw.name}>`, idle: () => state === DATA, followed: () => state !== UNKNOWN };
+  // Between two blocks: the tags around them close what the last block's HTML left open.
+  const boundary = (wrapped) => {
+    if (!wrapped) return;
+    if (formattingOpen()) ctx.reopen = true;
+    inline = [];
+  };
+  return {
+    feed, hidden, plain, between, stop, boundary,
+    unsure: () => void (ctx.reopen = true),
+    reopened: () => ctx.reopen,
+    opener: () => `<${raw.name}>`,
+    idle: () => state === DATA && stacks === null,
+    followed: () => state !== UNKNOWN,
+    entered: () => entered,
+    muted: () => mutedAll,
+    inTree: () => stacks !== null && (state === DATA || state === CDATA),
+  };
 }
 
 /**
- * On an HTML block a browser reads from plain HTML: no raw text, comment or tag open, and no
- * <svg> or <math> (where the pass stops following) or <template> (whose content a page does not
- * show) before it. In it, an <svg> or <math> the block opens is foreign content: a self-closed
+ * On an HTML block a browser reads from plain HTML: no raw text, comment or tag open, no <svg>
+ * or <math> open around it, and no <template> (whose content a page does not show) before it. In it, an <svg> or <math> the block opens is foreign content: a self-closed
  * <style/> or <script/> there hides nothing (from-markdown-inline.js htmlBlockText).
  */
 export const PLAIN_HTML_START = Symbol('plainHtmlStart');
@@ -308,6 +742,9 @@ const TEMPLATE = /<template(?=[\t\n\f\r />])/i;
 
 // A page can hide text past its block only with a raw text or comment.
 const MAY_HIDE = /<(?:(?:script|style)(?=[\t\n\f\r />])|!--)/i;
+const FOREIGN = /<(?:svg|math)(?=[\t\n\f\r />])/i;
+// The tokens markdown-it's renderer writes as tags around a block (renderToken).
+const WRAPPER = /^(?:paragraph|heading|blockquote|bullet_list|ordered_list|list_item|table|thead|tbody|tr|th|td)_(?:open|close)$/;
 // An inline source can leave the browser in raw text only with one of these tags.
 const MAY_OPEN = /<(?:script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|svg|math|select)(?=[\t\n\f\r />])/i;
 
@@ -325,13 +762,29 @@ const MAY_OPEN = /<(?:script|style|textarea|title|xmp|iframe|noembed|noframes|no
 export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode }) {
   const browser = new parser.constructor('default', { html: true });
   const squash = (text) => text.replace(/\s+/g, '');
+  // In <svg> or <math> the tags between two blocks decide what the browser reads next: the
+  // tags its renderer writes around them, and a code block's or rule's own first tag, or null
+  // where the import's tokens may not be the browser's (an admonition, a tab, a comment block).
+  const tagsBetween = (tokens, from, leaf) => {
+    let html = '\n';
+    for (let j = from; j < leaf; j++) {
+      if (!WRAPPER.test(tokens[j].type)) return null;
+      html += browser.renderer.renderToken(tokens, j, browser.options);
+    }
+    const tok = tokens[leaf];
+    if (tok.type === 'fence' ? !/^(?:`{3,}|~{3,})$/.test(tok.markup) : tok.type !== 'code_block' && tok.type !== 'hr' && tok.type !== 'inline' && tok.type !== 'html_block') return null;
+    return html + (tok.type === 'hr' ? '<hr>' : tok.type === 'fence' || tok.type === 'code_block' ? '<pre>' : '');
+  };
   parser.core.ruler.after('inline', 'raw_text_across_blocks', (state) => {
     if (state.inlineMode || !MAY_HIDE.test(state.src)) return;
     const env = { references: state.env?.references };
-    const stream = browserStream();
+    // With an <svg> or <math> in the page, every block's HTML is read, so the stream knows what it leaves open.
+    let watch = FOREIGN.test(state.src);
+    let stream = browserStream(watch ? pageOf(state.src, state.tokens.some((t) => t.type === 'table_open')) : undefined);
     const hide = new Set();
     const { tokens } = state;
     let template = false;
+    let after = 0; // the first token past the last block read
     // What the last block leaves open hides nothing after it.
     let last = tokens.length - 1;
     while (last >= 0 && (tokens[last].nesting !== 0 || tokens[last].type === 'comment')) last--;
@@ -339,6 +792,13 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       const tok = tokens[i];
       if (tok.nesting !== 0 || tok.type === 'comment') continue;
       stream.between();
+      const tags = watch ? tagsBetween(tokens, after, i) : '';
+      if (tags === null) stream.unsure();
+      if (stream.inTree()) {
+        if (tags === null) stream.stop();
+        else stream.feed(tags);
+      } else stream.boundary(i > after || tok.type !== 'html_block');
+      after = i + 1;
       if (!stream.followed()) break;
       if (tok.type === 'html_block' && stream.idle() && !template) tok[PLAIN_HTML_START] = true;
       template ||= (tok.type === 'inline' || tok.type === 'html_block') && TEMPLATE.test(tok.content);
@@ -346,15 +806,29 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       if (i === last && !hidden) break;
       const opener = hidden && stream.plain() ? stream.opener() : '';
       let piece = '';
+      // Read only to follow the tree: a source the pass reads in a page with no <svg> or <math>.
+      let eager = false;
       if (tok.type === 'html_block') piece = tok.content;
-      else if (tok.type === 'inline' && (hidden ? tok.content.includes('<') : MAY_OPEN.test(tok.content) || !stream.idle())) {
-        piece = browser.renderInline(tok.content, env);
+      else if (tok.type === 'inline') {
+        const read = hidden && !stream.muted() ? tok.content.includes('<') : MAY_OPEN.test(tok.content) || !stream.idle();
+        eager = !read && watch && !stream.reopened() && tok.content.includes('<');
+        if (read || eager) piece = browser.renderInline(tok.content, env);
       }
       const shown = hidden ? [] : undefined;
       const at = stream.feed(piece, shown);
+      if (eager && !stream.followed() && !stream.entered()) {
+        // A <template> read only to follow the tree, before any <svg> or <math>: the pass with no
+        // <svg> or <math> would not read it, and goes on, so this one goes on as that one does.
+        watch = false;
+        stream = browserStream();
+        continue;
+      }
       if (at === undefined) continue;
       const text = at < 0 ? '' : shown.map((run) => (run.decode ? decode(run.text) : run.text)).join('');
-      if (at < 0 || squash(text) === '') hide.add(tok);
+      if (at >= 0 && tok.type === 'html_block' && !stream.followed()) {
+        // The browser's reading is lost past the close: the rest reads as a block on its own does.
+        tok.content = tok.content.slice(at);
+      } else if (at < 0 || squash(text) === '') hide.add(tok);
       else if (tok.type === 'html_block') {
         // Its HTML from the close on, where the import reads it as the browser does; else the browser's text.
         const rest = tok.content.slice(at);
