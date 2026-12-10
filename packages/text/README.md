@@ -1241,9 +1241,9 @@ Where it differs from Barkpark, on purpose:
   comment is opaque. Its text never becomes visible, and any `*`, `_`,
   backticks or `]` inside the body cannot pair with Markdown outside it.
   A nested tag has the same result as its escaped form (`<span>` or `\<span>`).
-  A closing tag with a no-break space (`</style >`) closes the body only when
-  no plain closing tag for that element follows. This deliberately departs
-  from CommonMark. [#3076](https://github.com/FRIKKern/portable-doc/pull/3076)
+  Only HTML whitespace (tab, line feed, form feed, carriage return and space)
+  can separate the closing tag name from `>`. A no-break space in `</style >`
+  leaves the raw body open, as in a browser.
 
   - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`

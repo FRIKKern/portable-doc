@@ -9,7 +9,7 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, looseCloses, selfClosing } from './raw-html-scanner.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
 import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
@@ -355,7 +355,6 @@ export function visibleText(html, foreignKnown = false) {
     out += chunk;
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
-  const noPlainClose = new Set();
   let foreign = foreignKnown ? foreignStart() : null;
   const fell = { back: false };
   let owed = false; // a <style/> or <script/> read closed
@@ -409,21 +408,11 @@ export function visibleText(html, foreignKnown = false) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
       if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html);
       const name = hidden[2].toLowerCase();
-      let end = -1;
-      if (!noPlainClose.has(name)) {
-        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
-        close.lastIndex = gt + 1;
-        const match = close.exec(s);
-        if (match) end = tagEnd(s, match.index, lastQuote);
-        if (end === -1) noPlainClose.add(name);
-      }
-      if (end === -1) {
-        // With no plain close left, recover at a Unicode-whitespace close.
-        const close = looseCloses[name];
-        close.lastIndex = gt + 1;
-        if (close.exec(s)) end = close.lastIndex - 1;
-        if (diverged()) return visibleText(html);
-      }
+      const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+      close.lastIndex = gt + 1;
+      const match = close.exec(s);
+      if (!match) break;
+      const end = tagEnd(s, match.index, lastQuote);
       if (end === -1) break;
       i = end + 1;
       continue;
@@ -468,8 +457,7 @@ export const langOf = (node) => (node.type === 'fence' ? str(node.tok.info).trim
  */
 function rawTag(node, skipping) {
   if (node.type !== 'html_inline') return skipping;
-  const tag = str(node.tok.content).trim();
-  const m = inlineRawTag(tag);
+  const m = inlineRawTag(node.tok);
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;
