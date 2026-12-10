@@ -7,7 +7,7 @@
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
-import { pairTags } from './inline-html.js';
+import { IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
 import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
@@ -249,7 +249,7 @@ const piecesWithin = (open, shut) => {
  * hides the text after it; main read the tag closed and showed that text. An inline source that
  * holds one is read both ways. The open reading is kept where every piece of text it shows, the
  * closed reading shows too, in order. Where the import reads the open tag unlike a browser (a
- * no-break-space close it recovers at, say), the open reading could show a word the closed one
+ * close inside a Markdown construct, say), the open reading could show a word the closed one
  * hid: then the source reads closed, as on main.
  */
 function installSelfClosedRawTags(md) {
@@ -331,7 +331,7 @@ function tagEnd(s, lt, lastQuote, fell = undefined) {
 }
 
 /** An HTML block's visible text, on one line: its line wraps are soft. */
-export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true).replace(/\s+/g, ' ').trim();
+export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
@@ -339,11 +339,13 @@ export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_ST
  * or a block tag leaves a space between the words on each side, so they never glue. Linear.
  * `foreignKnown`: the HTML starts in plain HTML, so a <style/> or <script/> in an <svg> or <math>
  * it opens is closed (foreignStep); else such a tag hides, as an HTML one does. Where this reads
- * unlike a browser (a <script>'s end, a close it recovers at, a tag or quote left open, an element
- * whose text is raw, a <select> or <template>), the rest reads as if not known; and once such a
- * tag was read closed, the whole of it, so that it shows no text a browser may hide there.
+ * unlike a browser (a <script>'s end, a tag or quote left open, an element whose text is raw, a
+ * <select> or <template>), the rest reads as if not known; and once such a tag was read closed,
+ * the whole of it, so that it shows no text a browser may hide there.
+ * `imgAlt`: an <img> shows its alt, as in a browser (inline-html.js IMG_ALT), until an UNTRACKED
+ * element opens; else an <img> shows nothing, as before.
  */
-export function visibleText(html, foreignKnown = false) {
+export function visibleText(html, foreignKnown = false, imgAlt = false) {
   const s = str(html);
   let out = '';
   let gap = false; // a <br> or block tag since the last text
@@ -358,6 +360,7 @@ export function visibleText(html, foreignKnown = false) {
   let foreign = foreignKnown ? foreignStart() : null;
   const fell = { back: false };
   let owed = false; // a <style/> or <script/> read closed
+  let unlike = false; // a <textarea>, <template>… (UNTRACKED) opened: no <img> alt shows past it
   // Where the reading parts from a browser's: stop following <svg> and <math>.
   const diverged = () => {
     foreign = null;
@@ -380,7 +383,7 @@ export function visibleText(html, foreignKnown = false) {
       const end = s.indexOf('-->', lt + 4);
       // A browser ends a comment at <!--> or <!---> too, and at --!>.
       if (foreign && (end === -1 || /^<!---?>/.test(s.slice(lt, lt + 6)) || s.slice(lt + 4, end).includes('--!>')) && diverged()) {
-        return visibleText(html);
+        return visibleText(html, false, imgAlt);
       }
       if (end === -1) break;
       i = end + 3;
@@ -390,23 +393,23 @@ export function visibleText(html, foreignKnown = false) {
     // Quotes skipped a '>' a browser may stop at: a bogus comment (<?x, <!x, </ x) ends at its first
     // '>', and so does <g ="> (the '=' starts a name) or <g a=b="> (the quote is in an unquoted value).
     if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
-      return visibleText(html);
+      return visibleText(html, false, imgAlt);
     }
     if (gt === -1) {
-      if (diverged()) return visibleText(html);
+      if (diverged()) return visibleText(html, false, imgAlt);
       put(s.slice(lt));
       break;
     }
     const start = s.slice(lt, lt + 14);
     const hidden = RAW_TAG.exec(start);
-    if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html);
+    if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html, false, imgAlt);
     // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
     const closed = foreign?.open.length > 0 && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
     owed ||= closed;
     if (foreign && !hidden) foreignStep(foreign, s.slice(lt, gt + 1));
     if (hidden && !hidden[1] && !closed) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
-      if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html);
+      if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html, false, imgAlt);
       const name = hidden[2].toLowerCase();
       const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
       close.lastIndex = gt + 1;
@@ -418,6 +421,10 @@ export function visibleText(html, foreignKnown = false) {
       continue;
     }
     if (GAP.test(start)) gap = true;
+    // An <img> shows its alt, as a browser does, unless an element it reads unlike the body opened.
+    unlike ||= UNTRACKED.test(start);
+    const alt = !imgAlt || unlike ? undefined : imgAttrs(s.slice(lt, gt + 1))?.alt;
+    if (alt) put(alt);
     i = gt + 1;
   }
   return out;
@@ -584,6 +591,12 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
     else if (node.type === 'html_inline') {
       if (!skipping && isBr(node)) out += '\n';
       else if (!skipping && isGap(node)) gap = true;
+      else if (!skipping) {
+        // An <img> shows its alt where a browser does (inline-html.js IMG_ALT), as in its kept shape.
+        const alt = imgAltShown(node, decodeEntities);
+        glue(alt);
+        out += alt;
+      }
       skipping = rawTag(node, skipping);
     } else if (!skipping) {
       const leaf = leafText(node);
@@ -715,3 +728,5 @@ export function inline(nodes, level, past = undefined, inLink = false) {
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);
+// Last: which HTML tokens an <img> may show its alt in (inline-html.js).
+installImgAlt(parser);
