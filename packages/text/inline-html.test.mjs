@@ -300,6 +300,17 @@ test('raw label suffix punctuation preserves words after the enclosing raw close
   assert.deepEqual(content(looseClose), [t('[ kept')]);
 });
 
+test('a raw close inside a mark opened in the raw body ends the raw text, as in a browser (#3100)', () => {
+  // markdown-it renders `<script><em></SCRIPT>w3x…</em>`: a browser hides only the opening tag.
+  assert.deepEqual(content('[<script>*</SCRIPT>w3x[<style>]</style>](*)</script>'), [t('[w3x[]()')]);
+  for (const tag of ['script', 'style']) {
+    for (const mark of ['*', '**', '_', '~~']) {
+      const source = `w0x <${tag}>${mark}</${tag}>w1x${mark} w2x</${tag}>`;
+      assert.deepEqual(content(source), [t('w0x w1x w2x')], source);
+    }
+  }
+});
+
 test('a rejected raw label leaves its closing bracket available to an enclosing label', () => {
   const cases = [
     ['[<script>*</SCRIPT>w3x[<script>]</script>]([)](*)</SCRIPT>', '[w3x[]()'],
@@ -674,12 +685,14 @@ test('NBSP recovery skips owned ASCII closes without passing another raw opener'
     const close = closeTag(tag);
     const before = `a${open}${closeTag(tag, '\u00a0')}`;
     const after = `${open}${close}z`;
-    for (const [inner, node] of [
-      [`[b${close}](/b)`, linked('/b', 'b')],
-      [`*b${close}*`, { type: 'em', children: [t('b')] }],
+    // A mark opened in the raw body loses its opening delimiter, so a browser
+    // ends the raw text at the close inside it. A link opened there is skipped whole.
+    for (const [inner, node, later] of [
+      [`[b${close}](/b)`, linked('/b', 'b'), 'az'],
+      [`*b${close}*`, { type: 'em', children: [t('b')] }, 'a hidden z'],
     ]) {
       assert.deepEqual(content(before + inner + after), [t('a'), node, t('z')]);
-      assert.deepEqual(content(before + inner + ' hidden ' + close + after), [t('az')]);
+      assert.deepEqual(content(before + inner + ' hidden ' + close + after), [t(later)]);
     }
     assert.deepEqual(content(before + 'hidden' + close + after), [t('az')]);
     assert.deepEqual(content(`a*${open}*hidden${close}z`), [t('a*z')]);
@@ -989,6 +1002,36 @@ test('nested empty links with rejected raw labels scale with the source length',
   assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
+});
+
+test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
+  // One mark across many raw spans that the earlier close uncovers, and many short marks.
+  const pieces = (repetitions) => [
+    `w0x <script>*</script>${'<style>x</style> w1x '.repeat(repetitions)}w2x*</script> w3x`,
+    `w0x ${'<script>*</script>w1x*</script> '.repeat(repetitions)}`.trimEnd(),
+  ];
+  const expected = (repetitions) => [
+    [t(`w0x ${' w1x '.repeat(repetitions)}w2x w3x`)],
+    [t(`w0x ${'w1x '.repeat(repetitions).trimEnd()}`)],
+  ];
+  const measure = (repetitions) => {
+    const sources = pieces(repetitions);
+    const start = process.cpuUsage();
+    const results = sources.map(content);
+    const { user, system } = process.cpuUsage(start);
+    assert.deepEqual(results, expected(repetitions));
+    return user + system;
+  };
+  measure(2000);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(8000));
+    large.push(measure(32000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
 });
 
 test('raw openers in repeated enclosing suffixes scale with the source length', () => {

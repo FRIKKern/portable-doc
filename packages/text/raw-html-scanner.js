@@ -49,7 +49,9 @@ export function installRawHtmlScanner(parser) {
   parser.inline.parse = function (src, md, env, tokens) {
     const first = tokens.length;
     let state = new this.State(src, md, env, tokens);
-    if (activeLabel?.image) {
+    const alt = Boolean(activeLabel?.image);
+    state.imageAlt = alt;
+    if (alt) {
       const offset = activeLabel.start + 2;
       const fallback = activeLabel.state.rawLabelFallback;
       // A completed image keeps the raw scope of its independently parsed alt.
@@ -87,6 +89,7 @@ export function installRawHtmlScanner(parser) {
       if (activeLabel?.contentState === initial) activeLabel.contentState = state;
       state.rawLabelFallback = fallback;
       state.rawRetryLabels = new Map();
+      state.imageAlt = alt;
       this.tokenize(state);
       const retry = rawBackticks.get(state)?.get(src.length);
       const hidesEarlier = retry?.end === src.length && (span?.end !== src.length || retry.open <= span.open);
@@ -952,6 +955,22 @@ export function installRawHtmlScanner(parser) {
     const nextUnownedClose = new Uint32Array(tokens.length);
     const nextOpen = new Uint32Array(tokens.length);
     const ownerStarts = new Int32Array(tokens.length);
+    const asciiOwnerStarts = new Int32Array(tokens.length);
+    // Text tokens with a backtick before each token. The scanner keeps a code
+    // span from crossing a raw close that markdown-it would have kept in code.
+    const ticks = new Uint32Array(tokens.length + 1);
+    for (let i = 0; i < tokens.length; i++) {
+      ticks[i + 1] = ticks[i] + Number(tokens[i].type === 'text' && tokens[i].content.includes('`'));
+    }
+    // Closes the import recovers at (Unicode whitespace), and raw openers,
+    // before each token.
+    const looseBefore = new Uint32Array(tokens.length + 1);
+    const opensBefore = new Uint32Array(tokens.length + 1);
+    for (let i = 0; i < tokens.length; i++) {
+      const loose = tags[i]?.[1] && !ASCII_RAW_CLOSE.test(tokens[i].content);
+      looseBefore[i + 1] = looseBefore[i] + Number(Boolean(loose));
+      opensBefore[i + 1] = opensBefore[i] + Number(Boolean(tags[i] && !tags[i][1]));
+    }
     for (let i = tokens.length - 1; i >= 0; i--) {
       const tag = tags[i];
       if (!tag) continue;
@@ -963,6 +982,7 @@ export function installRawHtmlScanner(parser) {
       if (tag[1]) {
         const { mark, link } = scopes[i];
         ownerStarts[i] = Math.max(mark?.start ?? -1, link?.start ?? -1, rawLabelOwners.get(tokens[i]) ?? -1);
+        asciiOwnerStarts[i] = Math.max(link?.start ?? -1, rawLabelOwners.get(tokens[i]) ?? -1);
         pending.push(i);
         closes[name] = i;
         if (ASCII_RAW_CLOSE.test(tokens[i].content)) asciiCloses[name] = i;
@@ -975,15 +995,20 @@ export function installRawHtmlScanner(parser) {
       }
     }
 
-    const hidden = new Uint8Array(tokens.length);
-    for (let i = 0; i < tokens.length; i++) {
-      if (!tags[i] || tags[i][1] || tokens[i].content.endsWith('/>')) continue;
-      const { mark, link } = scopes[i];
-      const limit = link?.end ?? tokens.length;
-      const asciiLimit = Math.min(limit, nextOpen[i]);
+    const isOpen = (i) => tags[i] && !tags[i][1] && !tokens[i].content.endsWith('/>');
+    // The first ASCII close no later mark, link or literal label owns, before
+    // the next opener of the same name.
+    const ownedAscii = (i) => {
+      const asciiLimit = Math.min(scopes[i].link?.end ?? tokens.length, nextOpen[i]);
       let ascii = nextAsciiClose[i];
       while (ascii < asciiLimit && ownerStarts[ascii] > i) ascii = nextAsciiClose[ascii];
-      const promote = ascii < asciiLimit;
+      return ascii;
+    };
+    // The token that ends the raw text opened at i, given its ASCII close.
+    const rawEnd = (i, ascii) => {
+      const { mark, link } = scopes[i];
+      const limit = link?.end ?? tokens.length;
+      const promote = ascii < Math.min(limit, nextOpen[i]);
       const first = promote ? ascii : nextClose[i];
       let end = Math.min(first, limit);
       // A mark can bound an unclosed tag. A mark whose sole token is the opening
@@ -994,8 +1019,67 @@ export function installRawHtmlScanner(parser) {
         end = nextUnownedClose[i];
       }
       const labelClose = state.rawLinkCloses?.get(i);
-      if (labelClose !== undefined && labelClose <= end && scopes[labelClose].link?.start > i) {
-        end = labelClose;
+      if (labelClose !== undefined && labelClose <= end && scopes[labelClose].link?.start > i) end = labelClose;
+      return end;
+    };
+    const closedBy = (end, i) => tags[end]?.[1] && tags[end][2].toLowerCase() === tags[i][2].toLowerCase();
+    // Whether a raw tag opened from `from` on can hide text past `to`: it ends
+    // after it, at a container, at a close in a link it opened (skipped with
+    // that link), past another close, or past backtick text.
+    const hidesPast = (from, to) => {
+      for (let j = from; j < to; j++) {
+        if (!isOpen(j)) continue;
+        const end = rawEnd(j, ownedAscii(j));
+        const skips = end !== nextClose[j] || asciiOwnerStarts[end] > j || ticks[end] !== ticks[j + 1];
+        if (end > to || skips) return true;
+        j = Math.max(j, end - 1);
+      }
+      return false;
+    };
+
+    const hidden = new Uint8Array(tokens.length);
+    // Closing delimiters of marks an earlier close leaves without their opening.
+    const closers = new Set();
+    // Whether an earlier raw tag ended where a browser's does not: at a
+    // container, at a close it recovers at, or past a close in a mark.
+    let bounded = false;
+    for (let i = 0; i < tokens.length; i++) {
+      if (!isOpen(i)) continue;
+      let ascii = ownedAscii(i);
+      let end = rawEnd(i, ascii);
+      // A mark that opens inside the raw body loses its opening delimiter (see
+      // mask below), so a browser ends the raw text at an ASCII close inside it.
+      // Keep the later close where the import reads the text between unlike a
+      // browser: in image alt text, after a raw tag that ended unlike a
+      // browser's, past another raw tag, across backtick text, past a close it
+      // recovers at, or where a raw tag the earlier close uncovers could hide
+      // more.
+      const before = Math.min(ascii, end, nextOpen[i]);
+      if (!state.imageAlt && !bounded) {
+        let early = nextAsciiClose[i];
+        while (early < before && asciiOwnerStarts[early] > i) early = nextAsciiClose[early];
+        const plain = opensBefore[early] === opensBefore[i + 1] && ticks[early] === ticks[i + 1] &&
+          looseBefore[early] === looseBefore[end];
+        if (early < before && plain && !hidesPast(early + 1, end)) {
+          ascii = early;
+          end = rawEnd(i, ascii);
+          // Such a mark closes with a tag a browser does not show, as when
+          // the later close hid all of it. Its closing delimiter is no text.
+          for (let k = i + 1; k < end; k++) {
+            const closer = markEnds.get(k);
+            if (closer > end) {
+              closers.add(closer);
+              tokens[closer].content = '';
+            }
+          }
+        } else if (early < before) {
+          // The later close hides a close a browser sees. Read the rest as
+          // before.
+          bounded = true;
+        }
+      }
+      const labelClose = state.rawLinkCloses?.get(i);
+      if (labelClose === end && scopes[end].link?.start > i) {
         const { start, end: linkEnd } = scopes[end].link;
         // The anchor was opened inside raw text. Keep its label tokens in
         // this scope so the closing tag and the text after it can be read.
@@ -1004,12 +1088,13 @@ export function installRawHtmlScanner(parser) {
         }
       }
       for (let close = nextClose[i]; close < end; close = nextClose[close]) tokens[close].content = '';
+      if (!closedBy(end, i) || !ASCII_RAW_CLOSE.test(tokens[end].content)) bounded = true;
       hidden.fill(1, i + 1, end);
       i = end - 1;
     }
 
     const mask = (delimiters) => {
-      for (const d of delimiters) if (hidden[d.token]) d.open = d.close = false;
+      for (const d of delimiters) if (hidden[d.token] || closers.has(d.token)) d.open = d.close = false;
     };
     mask(state.delimiters);
     for (const meta of state.tokens_meta) if (meta?.delimiters) mask(meta.delimiters);
