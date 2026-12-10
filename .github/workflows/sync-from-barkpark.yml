@@ -101,8 +101,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      merged: ${{ steps.merge.outputs.merged }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -123,7 +121,6 @@ jobs:
           name: sync-patch
           path: ${{ runner.temp }}/sync
       - name: Check the patch against Barkpark, then push and merge the sync PR
-        id: merge
         env:
           ART: ${{ runner.temp }}/sync
           BASE: ${{ needs.sync.outputs.base }}
@@ -246,21 +243,8 @@ jobs:
             gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$head" || true
             if [ "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state --jq .state)" = MERGED ]; then
               echo "merged #$n at $head"
-              echo merged=true >> "$GITHUB_OUTPUT"
               exit 0
             fi
             [ "$try" = 5 ] || sleep $((try * 5))
           done
           fail "#$n is not merged after 5 tries"
-  # A merge made with GITHUB_TOKEN fires no push event, so housekeeping has to be asked.
-  # Its own job, so nothing else holds actions: write.
-  housekeeping:
-    needs: merge
-    if: needs.merge.outputs.merged == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run housekeeping.yml --ref main --repo "$GITHUB_REPOSITORY"
