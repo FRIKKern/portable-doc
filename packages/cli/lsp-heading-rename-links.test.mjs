@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 
 /** portable-doc lsp as a child: request(method, params) for its reply, notify(method, params), shown(uri) the diagnostics last published. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = new Map();
   const published = new Map();
   let id = 0;
@@ -56,7 +56,7 @@ const guide = doc(
 const other = doc(link('Install it', './guide.json#install'), link('Not this', './guide.json#installer'), link('Its own', '#install'));
 const hrefs = (text) => JSON.parse(text).blocks.flatMap((b) => (b.content ?? []).map((n) => n.marks[0].href));
 
-test('lsp: rewording a heading with no id names the links to its old anchor and offers to update them or keep the anchor as its id; one with an id gets neither', async () => {
+test('lsp: rewording a heading with no id names the links to its old anchor and offers to update them or keep the anchor as its id; one with an id gets neither', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-heading-rename-')));
   const lsp = client();
   try {

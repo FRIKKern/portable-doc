@@ -3,12 +3,12 @@
 // with no row fails, so a new feature adds one. The checkers below are small on purpose: they hold what
 // an editor reads (ranges with line and character, WorkspaceEdits with changes or documentChanges, ...).
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -184,7 +184,7 @@ async function audit(capabilities, rows, lsp, uris) {
 
 /** portable-doc lsp as a child: ask(method, params) for its reply, notify(method, params, match) for the next message matching. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -214,7 +214,7 @@ function client() {
   };
 }
 
-test('every capability portable-doc lsp advertises answers its sample request with a reply of the LSP shape', async () => {
+test('every capability portable-doc lsp advertises answers its sample request with a reply of the LSP shape', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-caps-')));
   const lsp = client();
   try {
@@ -238,7 +238,7 @@ test('every capability portable-doc lsp advertises answers its sample request wi
   }
 });
 
-test('a capability with no row, or a reply whose range lacks character, fails naming the capability', async () => {
+test('a capability with no row, or a reply whose range lacks character, fails naming the capability', { timeout: LSP_TIMEOUT_MS }, async () => {
   const replies = {
     'textDocument/hover': { result: { contents: { kind: 'markdown', value: 'heading' }, range: { start: { line: 3 }, end: { line: 3, character: 9 } } } },
     'textDocument/foldingRange': { result: [{ startLine: 3, endLine: 5 }] },

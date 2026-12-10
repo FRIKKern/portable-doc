@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { diagnostics, frame, framer, lintOptions } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
@@ -12,7 +12,7 @@ const URI = 'file:///tmp/portable-doc-lsp/notes.json';
 
 /** portable-doc lsp as a child: send(message), next(predicate) for the next message it sends that matches, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -44,7 +44,7 @@ const broken = lines(
 const fixed = broken.replace('"level": 4', '"level": 3').replace('{ "text": "A block with no type" }', '{ "type": "paragraph", "text": "Boats leave at noon." }');
 const diagnosticsFor = (m) => m.method === 'textDocument/publishDiagnostics' && m.params.uri === URI;
 
-test('lsp publishes validate errors and lint warnings at their blocks\' lines, clears them when fixed, hovers a type and exits 0 after shutdown', async () => {
+test('lsp publishes validate errors and lint warnings at their blocks\' lines, clears them when fixed, hovers a type and exits 0 after shutdown', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   lsp.send({ id: 1, method: 'initialize', params: { processId: null, rootUri: null, capabilities: {} } });
   const init = await lsp.next((m) => m.id === 1);
@@ -78,7 +78,7 @@ test('lsp publishes validate errors and lint warnings at their blocks\' lines, c
   assert.equal(await lsp.exited, 0);
 });
 
-test('lsp diagnostics: bad JSON at its line and column, none for a file that is not a doc, a bare blocks array placed too', () => {
+test('lsp diagnostics: bad JSON at its line and column, none for a file that is not a doc, a bare blocks array placed too', { timeout: LSP_TIMEOUT_MS }, () => {
   const bad = diagnostics('{\n  "blocks": [\n    { "type": "paragraph", }\n  ]\n}', null);
   assert.deepEqual(bad.map((d) => [d.code, d.severity, d.range.start]), [['json', 1, { line: 2, character: 27 }]]);
   assert.deepEqual(diagnostics('{ "name": "not-a-doc", "version": "1.0.0" }', null), []);
@@ -86,7 +86,7 @@ test('lsp diagnostics: bad JSON at its line and column, none for a file that is 
   assert.deepEqual(bare.map((d) => [d.code, d.range.start.line]), [['heading-jump', 2]]);
 });
 
-test('lsp exits 1 on exit without shutdown, and a stray request gets method not found', async () => {
+test('lsp exits 1 on exit without shutdown, and a stray request gets method not found', { timeout: LSP_TIMEOUT_MS }, async () => {
   const lsp = client();
   lsp.send({ id: 1, method: 'workspace/executeCommand', params: { command: 'nothing' } });
   assert.equal((await lsp.next((m) => m.id === 1)).error.code, -32601);
@@ -94,7 +94,7 @@ test('lsp exits 1 on exit without shutdown, and a stray request gets method not 
   assert.equal(await lsp.exited, 1);
 });
 
-test('lsp warns on heading-case when portable-doc.json sets lint.headingCase', () => {
+test('lsp warns on heading-case when portable-doc.json sets lint.headingCase', { timeout: LSP_TIMEOUT_MS }, () => {
   const text = '{\n  "blocks": [\n    { "type": "heading", "level": 1, "text": "Install The Tool" }\n  ]\n}';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-case-'));
   try {

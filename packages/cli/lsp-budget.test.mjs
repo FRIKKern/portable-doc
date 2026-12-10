@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LSP_TIMEOUT_MS, lspChild } from '../../scripts/lib/lsp-child.mjs';
 import { frame, framer } from './lsp-core.js';
 import { configChanged } from './lsp-budget.js';
 
@@ -13,7 +13,7 @@ const BUDGET_CODES = ['doc-words', 'doc-minutes', 'section-words', 'section-minu
 
 /** portable-doc lsp as a child: send, ask, the next diagnostics it publishes for a uri, and its exit. */
 function client() {
-  const child = spawn(process.execPath, [BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = lspChild([BIN, 'lsp', '--stdio'], { stdio: ['pipe', 'pipe', 'inherit'] });
   const seen = [];
   const waiting = [];
   const settle = () => {
@@ -46,7 +46,7 @@ const docOf = (words) => {
   return ['{', '  "blocks": [', '    { "type": "heading", "level": 2, "text": "Harbour notes" },', `    { "type": "paragraph", "text": ${JSON.stringify(text)} }`, '  ]', '}'].join('\n');
 };
 
-test('lsp warns at a section heading over portable-doc.json\'s sectionWords, and follows edits to the doc and the config', async () => {
+test('lsp warns at a section heading over portable-doc.json\'s sectionWords, and follows edits to the doc and the config', { timeout: LSP_TIMEOUT_MS }, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-budget-')));
   const config = path.join(dir, 'portable-doc.json');
   const configUri = pathToFileURL(config).href;
@@ -86,7 +86,7 @@ test('lsp warns at a section heading over portable-doc.json\'s sectionWords, and
   }
 });
 
-test('only a change naming portable-doc.json counts as a config change', () => {
+test('only a change naming portable-doc.json counts as a config change', { timeout: LSP_TIMEOUT_MS }, () => {
   assert.equal(configChanged({ changes: [{ uri: 'file:///w/portable-doc.json', type: 2 }] }), true);
   assert.equal(configChanged({ changes: [{ uri: 'file:///w/guide.json', type: 2 }] }), false);
   assert.equal(configChanged({}), false);
