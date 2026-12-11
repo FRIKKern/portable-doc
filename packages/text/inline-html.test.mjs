@@ -1409,7 +1409,11 @@ test('an <img> past a closed <svg>, <math>, <template>, <select> or <textarea> s
     '<template><svg></svg>\n\n<img alt="w1x">', '<template></template><template>\n\nw2x <img alt="w1x">',
     // A <select> a table cell's end closes, then one left open; a <select> in a <template> in one; a quote left open.
     '| a |\n|---|\n| <select><option> w0x |\n\n<p><select><option>\n</p>\n\n<div>\n<img alt="w1x">\n</div>',
-    'w0x <select><template/>\n\n<select>\n\n</template>\n\nw2x <img alt="w1x">', '<svg></svg>\n\n<div>\n<b title="<template>\n<img alt=w1x>\n</div>'])
+    'w0x <select><template/>\n\n<select>\n\n</template>\n\nw2x <img alt="w1x">', '<svg></svg>\n\n<div>\n<b title="<template>\n<img alt=w1x>\n</div>',
+    // An HTML block whose comment a browser ends early (<!-->, <!--->, --!>), then a <select> it opens and closes
+    // again: past a <template> as written, the import reads that comment on to its --> (census, week 50).
+    '<b title="<template>">w0x\n<!--><select><!--><img alt="w1x"><select>', '<template></template>\n\n<div>\n<!---><select><!---><img alt="w1x"></select>\n</div>',
+    '<template></template>\n\n<!-- a --!><select> --><img alt="w1x"><select>'])
     assert.doesNotMatch(JSON.stringify(read(md)), /w1x/, md);
 });
 

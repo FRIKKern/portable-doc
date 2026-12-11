@@ -7,7 +7,7 @@
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
-import { IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
+import { BODY_START, IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
 import { PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
@@ -416,8 +416,14 @@ function plainCommentEnd(s, lt, next) {
   return next.close === -1 ? -1 : next.close + 3;
 }
 
-/** An HTML block's visible text, on one line: its line wraps are soft. */
-export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
+/**
+ * An HTML block's visible text, on one line: its line wraps are soft. Read as from plain HTML
+ * (visibleText foreignKnown) where the page's tags show a browser starts it there: PLAIN_HTML_START,
+ * or BODY_START past a <template> or <select> that pass no longer follows. Else a comment a browser
+ * ends early (<!-->) reads on to its -->, past a <select> the browser opens, and an <img> in that
+ * <select> showed its alt (census, week 50).
+ */
+export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true || tok[BODY_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
