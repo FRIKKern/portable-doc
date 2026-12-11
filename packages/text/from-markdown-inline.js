@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
-import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
+import { PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
@@ -827,6 +827,9 @@ export function inline(nodes, level, past = undefined, inLink = false) {
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);
+// Between those two, on the tokens as parsed: which HTML tokens a browser starts to read in the
+// plain body, so an <img> there shows its alt past a closed <svg>, <template>… (installImgAlt).
+installBodyStart(parser);
 // Next: which HTML tokens an <img> may show its alt in (inline-html.js), marked on the source as
 // written, so that any <template> stops the alts after it, as on main.
 installImgAlt(parser);
