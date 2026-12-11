@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { BODY_START, IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inForeignContent, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
-import { BLOCK_AFTER, PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
+import { BLOCK_AFTER, PLAIN_HTML_START, REREAD, browserStream, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
@@ -50,6 +50,8 @@ parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
     const tok = state.push('wikilink', '', 0);
     tok.meta = { target: m[1].trim() };
     tok.content = (m[2] ?? m[1]).trim();
+    // Its source, which a browser reads as text and tags (installRawPastContainer).
+    tok.markup = m[0];
   }
   state.pos += m[0].length;
   return true;
@@ -857,22 +859,45 @@ const NOT_BODY = /<(?:svg|math|template|select|textarea|title|xmp|iframe|noembed
 
 /**
  * A <script> or <style> opened in a link's label or a mark, or a wikilink a browser reads as text
- * and a raw tag ([[<style>]]), with no close of it anywhere after it in the page: a browser's raw
- * text runs to the end of the page, so the rest of its block is hidden, and the pass across blocks
- * hides the blocks after it. The import's walk ends a raw text with its container (inline), and
- * shows a wikilink's words, so the words after them would show: they are dropped here, the
- * containers' closing tokens kept. Only where a browser's markdown-it gives the same HTML tokens,
- * in the same order, and the page opens nothing a browser reads a raw tag in unlike the body. Where
- * a close follows, where the raw text ends depends on the browser's tokens: read as before.
- * Linear: each block is read once, and the page searched once for each name's close.
+ * and a raw tag ([[<style>]]): a browser's raw text runs on past the container, through its
+ * closing tags, to the first close of it in the HTML the browser's markdown-it writes. The
+ * import's walk ends a raw text with its container (inline), and shows a wikilink's words, so the
+ * words between would show. Here each such block is read as a browser reads it: its tokens, as
+ * the browser's markdown-it makes them, are fed to the browser's tokenizer (browserStream), which
+ * tells where the raw text ends. What lies between is dropped, the closing tokens of containers
+ * opened before it kept, and a container opened in it shows what it holds past the close as
+ * plain text, as in a browser. With no close in the block, the rest of it is dropped, and the
+ * pass across blocks (raw-text-blocks.js) hides the blocks after it, to the close. Only where a
+ * browser's markdown-it gives the same HTML tokens, in the same order, up to the raw tag; and
+ * where the close is not one of those, the rest of the block is dropped too (a loss, never a
+ * leak). Where the browser does not open raw text there, or the raw text closes in the
+ * wikilink itself, the import's reading stands. Where a browser opens such a raw text in a label
+ * the import reads otherwise (an image, say), and the import would show a word the browser hides,
+ * the block is the browser's text. Only in blocks that end before the first line that opens
+ * something a browser reads a raw tag in unlike the body (NOT_BODY). A block the pass across
+ * blocks read anew (REREAD) is not the source a browser reads: there, as in week 51, only where no
+ * close of the tag follows in the page is the rest of the block dropped. Linear: each block is
+ * parsed once more, its tokens fed to the browser's tokenizer at most three times, and the page
+ * searched once for each name's close.
  */
 function installRawPastContainer(md) {
   const browser = new md.constructor('default', { html: true });
+  const { renderer } = browser;
   const htmlOf = (src, env) => (browser.parseInline(src, env)[0]?.children ?? []).filter((t) => t.type === 'html_inline').map((t) => t.content);
+  const parse = (src, env) => browser.parseInline(src, env)[0]?.children ?? [];
+  const render = (list, j, env) => {
+    const rule = renderer.rules[list[j].type];
+    return rule ? rule(list, j, browser.options, env, renderer) : renderer.renderToken(list, j, browser.options);
+  };
   md.core.ruler.after('raw_text_across_blocks', 'raw_past_container', (state) => {
     const { src } = state;
-    if (state.inlineMode || !RAW_ANYWHERE.test(src) || NOT_BODY.test(src)) return;
+    if (state.inlineMode || !RAW_ANYWHERE.test(src)) return;
     const env = { references: state.env?.references };
+    // Only blocks that end before the first line that opens something a browser reads unlike the
+    // body: later passes read a <template> or <select> from the import's HTML tokens as written.
+    const unlike = NOT_BODY.exec(src)?.index ?? -1;
+    let limit = Infinity;
+    if (unlike !== -1) for (let at = src.indexOf('\n'), n = 0; ; at = src.indexOf('\n', at + 1), n++) if (at === -1 || at >= unlike) { limit = n; break; }
     let lineStarts = null;
     const lineAt = (line) => {
       if (!lineStarts) {
@@ -881,9 +906,12 @@ function installRawPastContainer(md) {
       }
       return lineStarts[line] ?? src.length;
     };
-    // The first close of each name at or past a block's start: blocks come in source order.
+    // Whether a close of `name` is in the page at or past the block's start: the first such close
+    // is kept per name, as blocks come in source order.
+    let start = 0; // the first line of the block an inline source is in (a table cell's is its row's)
     const closes = { script: { from: -1, at: -1 }, style: { from: -1, at: -1 } };
-    const closeAfter = (name, from) => {
+    const closeAfter = (name) => {
+      const from = lineAt(start);
       const c = closes[name];
       if (!(c.from !== -1 && c.at === -1) && c.at < from) {
         const re = name === 'script' ? /<\/script(?=[\t\n\f\r />]|$)/gi : /<\/style(?=[\t\n\f\r />]|$)/gi;
@@ -893,80 +921,272 @@ function installRawPastContainer(md) {
       c.from = from;
       return c.at !== -1;
     };
-    let line = 0; // the first line of the block an inline source is in (a table cell's is its row's)
+    let end = 0; // the line past that block
     for (const tok of state.tokens) {
-      if (tok.map) line = tok.map[0];
-      if (tok.type !== 'inline' || !tok.children || !RAW_ANYWHERE.test(tok.content)) continue;
-      const list = tok.children;
-      // The import's walk: a raw text skips to its close, or its container's end; a container
-      // opened in a raw text goes with it, whole. `own`: the HTML tokens a browser gets, in order.
-      const skip = [null];
-      let dead = 0;
-      let at = -1;
-      let name = null;
-      let mine = -1; // the candidate's place in `own`
-      const own = [];
-      let known = true;
-      let before = ''; // a wikilink's words before its raw tag
-      for (let j = 0; j < list.length && at === -1 && known; j++) {
-        const t = list[j];
-        if (dead) dead += t.nesting;
-        else if (t.nesting === 1) {
-          if (skip.at(-1)) dead = 1;
-          else skip.push(null);
-        } else if (t.nesting === -1) {
-          if (skip.length > 1) skip.pop();
-        } else if (t.type === 'html_inline') {
-          const m = inlineRawTag(t);
-          if (m && !m[1] && !skip.at(-1) && skip.length > 1 && !t[SELF_CLOSED_SHUT]) {
-            at = j;
-            name = m[2].toLowerCase();
-            mine = own.length;
-          } else skip[skip.length - 1] = rawTag({ type: 'html_inline', tok: t }, skip.at(-1));
-          own.push(t.content);
-        } else if (t.type === 'wikilink' && t.content.includes('<')) {
-          // [[Target]] only: its source is known. A browser reads its tags.
-          if (t.meta?.embed || t.meta?.target !== t.content) known = false;
-          else {
-            // Words before the tag, with nothing Markdown reads in them, show as text.
-            const lt = t.content.indexOf('<');
-            const m = skip.at(-1) || !/^[^&\\`*_~!]*$/.test(t.content.slice(0, lt)) ? null : RAW_TAG.exec(t.content.slice(lt));
-            if (m && !m[1]) {
-              before = t.content.slice(0, lt);
-              at = j;
-              name = m[2].toLowerCase();
-              mine = own.length;
-            }
-            for (const tag of htmlOf(`[[${t.content}]]`, env)) own.push(tag);
-          }
-        }
+      if (tok.map) [start, end] = tok.map;
+      if (end > limit) break;
+      if (tok.type === 'inline' && tok.children && RAW_ANYWHERE.test(tok.content)) {
+        const children = pastContainer(tok, state, { env, htmlOf, parse, render, reread: tok[REREAD] === true, closeAfter });
+        if (children) tok.children = children;
       }
-      if (at === -1 || !known || closeAfter(name, lineAt(line))) continue;
-      // The same HTML tokens in a browser's reading of the whole source, up to the raw tag.
-      const theirs = htmlOf(tok.content, env);
-      if (theirs.length < own.length || !own.every((c, k) => c === theirs[k]) || !RAW_TAG.test(theirs[mine])) continue;
-      const kept = list.slice(0, list[at].type === 'wikilink' ? at : at + 1);
-      if (before.trim()) {
-        const words = new state.Token('text', '', 0);
-        words.content = before;
-        kept.push(words);
-      }
-      let depth = 0;
-      for (let j = at + 1; j < list.length; j++) {
-        const t = list[j];
-        if (t.nesting === 1) depth++;
-        else if (t.nesting === -1 && depth > 0) depth--;
-        else if (t.nesting === -1) kept.push(t);
-      }
-      tok.children = kept;
     }
   });
 }
 const RAW_ANYWHERE = /<(?:script|style)(?=[\t\n\f\r />])/i;
+// Text a browser shows that holds no word (`">`, a tag's rest past the close in it).
+const NO_WORD = /^[^\p{L}\p{N}]*$/u;
+
+// The source text of tokens [from, to), after `lead`: the same in the import's tokens and the
+// browser's where both read that stretch of the source alike (not, say, a code span one of them
+// reads over a tag).
+function sourceOf(list, from, to, lead) {
+  let out = lead;
+  for (let j = from; j < to; j++) {
+    const t = list[j];
+    if (t.type === 'wikilink') out += t.markup ?? '\u0000';
+    else if (t.type === 'softbreak' || t.type === 'hardbreak') out += '\n';
+    else if (t.type === 'text' || t.type === 'text_special' || t.type === 'html_inline') out += t.content;
+    else if (t.type === 'code_inline') out += `\u0001${t.content}\u0001`;
+    else if (t.type === 'tag') out += `#${t.meta?.name ?? '\u0000'}`;
+    else if (t.nesting === 0 && t.type !== 'image') out += '\u0000';
+  }
+  return out;
+}
+
+// Whether tokens [from, to) close a container opened before them.
+function crosses(list, from, to) {
+  let depth = 0;
+  for (let j = from; j < to; j++) if ((depth += list[j].nesting) < 0) return true;
+  return false;
+}
+
+// Whether tokens [from, to) close each container they open, and no other.
+function balanced(list, from, to) {
+  let depth = 0;
+  for (let j = from; j < to; j++) if ((depth += list[j].nesting) < 0) return false;
+  return depth === 0;
+}
+
+// A wikilink whose source is known, as a browser reads it: not an embed.
+const wikiKnown = (t) => !t.meta?.embed && typeof t.markup === 'string' && t.markup.startsWith('[[');
+
+/**
+ * One inline source's children with what a browser hides past a container dropped
+ * (installRawPastContainer), or null where nothing changes.
+ */
+function pastContainer(tok, state, { env, htmlOf, parse, render, reread, closeAfter }) {
+  const list = tok.children;
+  // The HTML tokens the import has, in order, and where each is: { content, j, wiki }. A wikilink
+  // whose source is not known has null, which no browser token matches.
+  let own = null;
+  let theirs = null;
+  let theirHtml = null; // where each of the browser's HTML tokens is in `theirs`
+  let agree = 0; // how many of the first HTML tokens are the same in both
+  let first = null; // the first own entry of each token, by index
+  let stream = null;
+  let fed = 0; // the browser's tokens fed to the stream
+  const setUp = () => {
+    own = [];
+    first = new Int32Array(list.length).fill(-1);
+    for (let j = 0; j < list.length; j++) {
+      const t = list[j];
+      if (t.type === 'html_inline') {
+        first[j] = own.length;
+        own.push({ content: t.content, j, wiki: false });
+      } else if (t.type === 'wikilink' && (t.markup || t.content).includes('<')) {
+        first[j] = own.length;
+        if (!wikiKnown(t)) own.push({ content: null, j, wiki: true });
+        else for (const content of htmlOf(t.markup, env)) own.push({ content, j, wiki: true });
+      }
+    }
+    theirs = parse(tok.content, env);
+    theirHtml = [];
+    for (let j = 0; j < theirs.length; j++) if (theirs[j].type === 'html_inline') theirHtml.push(j);
+    while (agree < own.length && agree < theirHtml.length && own[agree].content === theirs[theirHtml[agree]].content) agree++;
+    stream = browserStream();
+  };
+  // Feed the browser's tokens before `to`, or, with `end`, to the first that ends a raw text or
+  // comment open at its start, which it returns ({ at, j }; else null). `shown` gets the text shown.
+  const feedTo = (to, shown = undefined, end = false) => {
+    for (; fed < to; fed++) {
+      const at = stream.feed(render(theirs, fed, env), shown);
+      if (end && at !== undefined && at >= 0) return { at, j: fed++ };
+    }
+    return null;
+  };
+
+  const out = [];
+  const opens = []; // per open container: whether its open token is kept
+  const skip = [null]; // the import's walk: the raw text skipped in each container
+  let dead = 0; // depth in a container the walk skips whole
+  let hiding = false; // dropping the rest of the block
+  let changed = false;
+  const pass = (t) => {
+    if (t.nesting === 1) {
+      opens.push(!hiding);
+      if (hiding) return;
+      if (dead) dead++;
+      else if (skip.at(-1)) dead = 1;
+      else skip.push(null);
+      out.push(t);
+    } else if (t.nesting === -1) {
+      if (!opens.pop()) return;
+      if (dead) dead--;
+      else if (skip.length > 1) skip.pop();
+      out.push(t);
+    } else if (!hiding) {
+      if (!dead && t.type === 'html_inline') skip[skip.length - 1] = rawTag({ type: 'html_inline', tok: t }, skip.at(-1));
+      out.push(t);
+    }
+  };
+  for (let j = 0; j < list.length; j++) {
+    const t = list[j];
+    let name = null;
+    let before = null; // a wikilink's words before its raw tag
+    if (!hiding && !dead && !skip.at(-1)) {
+      if (t.type === 'html_inline' && skip.length > 1 && !t[SELF_CLOSED_SHUT]) {
+        const m = inlineRawTag(t);
+        if (m && !m[1]) name = m[2].toLowerCase();
+      } else if (t.type === 'wikilink' && wikiKnown(t) && t.markup.includes('<')) {
+        // Its source's words before the tag (a target and its |, too), with nothing Markdown reads
+        // in them, show as text.
+        const lt = t.markup.indexOf('<');
+        const m = /^[^&\\`*_~!]*$/.test(t.markup.slice(2, lt)) ? RAW_TAG.exec(t.markup.slice(lt)) : null;
+        if (m && !m[1]) {
+          name = m[2].toLowerCase();
+          before = t.markup.slice(2, lt);
+        }
+      }
+    }
+    if (name === null) {
+      pass(t);
+      continue;
+    }
+    if (!own) setUp();
+    const mine = first[j];
+    if (reread) {
+      // A block the pass across blocks read anew (REREAD) is no longer the source a browser reads
+      // there: with no close of the tag from its start to the end of the page, the raw text still
+      // runs to the end, and the rest of the block is dropped; else the import's reading stands.
+      if (!(mine < agree && RAW_TAG.test(own[mine].content)) || closeAfter(name)) {
+        pass(t);
+        continue;
+      }
+      changed = true;
+      if (t.type === 'wikilink') {
+        if (before.trim()) out.push(Object.assign(new state.Token('text', '', 0), { content: before }));
+      } else out.push(t);
+      hiding = true;
+      for (j++; j < list.length; j++) pass(list[j]);
+      break;
+    }
+    // The browser opens the same raw text here: the same HTML tokens up to it, read in plain HTML;
+    // or it is in a raw text or comment already, which hides from here to its end as well.
+    let opened = mine < agree && RAW_TAG.test(own[mine].content);
+    if (opened) {
+      feedTo(theirHtml[mine]);
+      opened = fed === theirHtml[mine] && stream.followed() && (stream.hidden() || stream.idle());
+      if (opened && !stream.hidden()) {
+        stream.feed(render(theirs, fed++, env));
+        opened = stream.plain();
+      }
+    }
+    if (!opened) {
+      pass(t);
+      continue;
+    }
+    const shown = [];
+    const end = feedTo(theirs.length, shown, true);
+    const kc = end ? theirHtml.indexOf(end.j, mine) : -1;
+    const close = kc === -1 ? null : own[kc];
+    // The raw text closes in the wikilink itself: the import's reading stands.
+    if (close && close.j === j) {
+      pass(t);
+      continue;
+    }
+    // Where the close is one the import has too, the import reads on from there, past what the
+    // browser shows in the rest of its tag (`<b title="</style> a">`).
+    const known = end && close && kc < agree && !close.wiki && !stream.hidden() &&
+      sourceOf(list, j + 1, close.j, t.type === 'wikilink' ? t.markup.slice(t.markup.indexOf('<') + own[mine].content.length) : '') ===
+      sourceOf(theirs, theirHtml[mine] + 1, end.j, '');
+    // It closes in the container it is opened in, in both readings, and no container the import
+    // opens in it is still open there (its walk would skip that one whole): the walk ends it there.
+    if (known && t.type !== 'wikilink' && !crosses(theirs, theirHtml[mine] + 1, end.j) && balanced(list, j + 1, close.j)) {
+      pass(t);
+      continue;
+    }
+    changed = true;
+    if (t.type === 'wikilink') {
+      if (before.trim()) out.push(Object.assign(new state.Token('text', '', 0), { content: before }));
+    } else out.push(t);
+    const words = (runs) => Object.assign(new state.Token('text', '', 0), { content: runs.map((run) => (run.decode ? decodeEntities(run.text) : run.text)).join('') });
+    hiding = true;
+    const stop = known ? close.j : list.length;
+    for (j++; j < stop; j++) pass(list[j]);
+    if (!known) {
+      // Else, from the close, the block is the text the browser shows, as plain text; with no
+      // close in it, or where the stream stops following, nothing.
+      if (end) {
+        feedTo(theirs.length, shown, false);
+        if (stream.followed() && !NO_WORD.test(words(shown).content)) out.push(words(shown));
+      }
+      break;
+    }
+    hiding = false;
+    // The walk reads the close: the raw text ends there, if the container is still open.
+    const c = list[stop];
+    const m = inlineRawTag(c);
+    out.push(m && m[1] && m[2].toLowerCase() === name ? c : Object.assign(new state.Token('html_inline', '', 0), { content: `</${name}>` }));
+    if (!NO_WORD.test(words(shown).content)) out.push(words(shown));
+  }
+  if (changed || reread) return changed ? out : null;
+  // The browser's tokens open such a raw text where the import's HTML tokens are no longer theirs
+  // (the import reads a label as an image, say, where a browser reads a link), and it runs past its
+  // container: where the import shows a word the browser does not, the block is the text the
+  // browser shows, as plain text.
+  if (!own) setUp();
+  if (!opensUnseen(theirs, agree, render, env)) return null;
+  const all = browserStream();
+  const shown = [];
+  for (let j = 0; j < theirs.length; j++) all.feed(render(theirs, j, env), shown);
+  if (!all.followed()) return null;
+  const text = shown.map((run) => (run.decode ? decodeEntities(run.text) : run.text)).join('');
+  const seen = new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
+  if ((flattenText(tree(list)).match(/[\p{L}\p{N}]+/gu) ?? []).every((w) => seen.has(w))) return null;
+  tok.content = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return NO_WORD.test(text) ? [] : [Object.assign(new state.Token('text', '', 0), { content: text })];
+}
+
+// Whether the browser's tokens open a <script> or <style> in a link's label or a mark, read in plain
+// HTML, at or past the first HTML token (`agree`) where the import's are not the same, whose raw
+// text runs past that container: to its end unclosed, or closed past the container's end.
+function opensUnseen(theirs, agree, render, env) {
+  const stream = browserStream();
+  let depth = 0;
+  let k = 0; // HTML tokens so far
+  let open = -1; // the depth of the container a raw text the browser reads is opened in
+  for (let j = 0; j < theirs.length; j++) {
+    const t = theirs[j];
+    depth += t.nesting;
+    if (open !== -1 && depth < open) return true;
+    if (t.type === 'html_inline') {
+      const m = open === -1 && depth > 0 && k >= agree ? RAW_TAG.exec(t.content) : null;
+      k++;
+      if (m && !m[1] && !stream.hidden() && stream.idle()) {
+        stream.feed(render(theirs, j, env));
+        if (stream.plain()) open = depth;
+        continue;
+      }
+    }
+    const at = stream.feed(render(theirs, j, env));
+    if (open !== -1 && at !== undefined && at >= 0) open = -1;
+  }
+  return open !== -1;
+}
 
 // After the inline parse: what a browser hides in a raw text or comment from an earlier block (raw-text-blocks.js).
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
-// After it: a <script> or <style> opened in a link's label or a mark, with no close after it, hides the rest of its block.
+// After it: a <script> or <style> opened in a link's label or a mark hides what a browser hides past it, to its close.
 installRawPastContainer(parser);
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);

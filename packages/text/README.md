@@ -1241,18 +1241,30 @@ Where it differs from Barkpark, on purpose:
   and block tags (`div`, `p`, `li`, `td`, ...) leave a space between the
   words on each side, so `<div>foo</div><div>bar</div>` reads `foo bar`. An
   inline `<script>` or `<style>` opened in a link's label or in a mark
-  (emphasis, strong, strikethrough) and not closed there ends with it, where
-  a close of it follows later in the text; a link or mark inside a script or
-  style goes with it, whole. With no close after it, a browser's raw text
-  runs to the end of the text: the rest of its block is hidden, and the
-  blocks after it, as for a wikilink a browser reads as text and a tag
-  (`[[<style>]]`). Text kept as text reads them the same way.
+  (emphasis, strong, strikethrough), or in a wikilink a browser reads as
+  text and a tag (`[[<style>]]`), and not closed there, runs on as a
+  browser's raw text does: past the label or mark, to the first close of it
+  in the HTML the browser gets. A close in a code span, a link's address or
+  an image's alt is none. The words up to the close are hidden, in later
+  blocks too, and the words after it show. With no close after it, the rest
+  of the text is hidden. Where the import cannot tell which of its own
+  tokens holds that close, the rest of the block is the browser's text, as
+  plain text. So is the whole block where a browser opens such a raw text in
+  a label the import reads otherwise (an image where a browser reads a
+  link, say) and the import would show a word the browser hides. A link or
+  mark inside a script or style goes with it, whole. Text kept as text
+  reads them the same way. This holds in blocks that end
+  before the first line that opens an `<svg>`, `<math>`, `<template>`,
+  `<select>` or an element whose text is raw or RCDATA; past that, such a
+  raw text ends with its label or mark, as before.
 
   - `a [<script>](/x) b` → `a ` and the link (`b` is hidden).
+  - `a [<script>](/x) b </script> c` → `a `, the link and ` c`.
 
   During Markdown import, the body of a closed `<style>`, `<script>` or HTML
-  comment is opaque. Its text never becomes visible, and any `*`, `_`,
-  backticks or `]` inside the body cannot pair with Markdown outside it.
+  comment is opaque, but for one a link's label or a mark opens (above).
+  Its text never becomes visible, and any `*`, `_`, backticks or `]` inside
+  the body cannot pair with Markdown outside it.
   A nested tag has the same result as its escaped form (`<span>` or `\<span>`).
   Only HTML whitespace (tab, line feed, form feed, carriage return and space)
   can separate the closing tag name from `>`. A no-break space in `</style >`

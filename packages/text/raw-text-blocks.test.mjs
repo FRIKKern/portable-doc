@@ -249,12 +249,77 @@ test('a <script> or <style> opened in a link\'s label, a mark or a wikilink, wit
     assert.ok(shown.length && shown.every((w) => source.indexOf(w) < source.search(/<(?:script|style)/)), source);
     assert.deepEqual(importedWords(source), shown, source);
   }
-  // A close later in the page, even one a browser reads as text (in a code block), leaves the raw
-  // text to end with the container, as before: where a browser ends it depends on its tokens.
-  assert.deepEqual(importedWords('w0x [<style>](u) w1x\n\n```\n</style>\n```\n\nw2x'), ['w0x', 'w1x']);
-  assert.deepEqual(importedWords('w0x [<style>](u) w1x </style> w2x'), ['w0x', 'w1x', 'w2x']);
+  // A close later in the page: the raw text runs to it, as in a browser, and one a browser reads as
+  // text (in a code block) is none.
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x\n\n```\n</style>\n```\n\nw2x'), ['w0x']);
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x </style> w2x'), ['w0x', 'w2x']);
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x\n\nw2x </style> w3x'), ['w0x', 'w3x']);
   // Nor on a page with <svg> or <math>, where a browser may read the tag as foreign content.
   assert.deepEqual(importedWords('w0x [<style>](u) w1x <svg></svg>'), ['w0x', 'w1x']);
+});
+
+test('a raw tag a label, mark or wikilink opens runs past it to its close, as in a browser (census v2 H)', () => {
+  for (const source of [
+    // The close in the same block: plain, in a mark, in another link's label, in a wikilink.
+    'w0x [<script>](u) w1x </script> w2x',
+    'w0x *<style>* w1x [a](u) </style> w2x *w3x*',
+    'w0x [<script>](u) *w1x </script> w2x*',
+    'w0x [<style>](u) w1x [w2x </style> w3x](v) w4x',
+    'w0x [<style>](u) w1x [[w2x </style> w3x]] w4x',
+    '[[<style>]] w1x </style> w2x',
+    'w0x [[w1x|w2x <style>]] w3x </style> w4x',
+    // The close in a tag's attribute or a comment: what follows the close in it shows.
+    'w0x [<script>](u) w1x <b title="</script>">w2x</b>',
+    'w0x [<script>](u) w1x <b title="</script> w2x">w3x</b>',
+    'w0x [<script>](u) w1x <!-- </script> --> w2x',
+    // A close in a code span, an address or an escaped one is none.
+    'w0x [<script>](u) `</script>` w1x </script> w2x',
+    'w0x [<script>](u) [w1x](</script>) w2x </script> w3x',
+    'w0x [<script>](u) \\</script> w1x </script> w2x',
+    // A later block, a list item, a table cell; a second opener after the close.
+    'w0x [<style>](u) w1x\n\nw2x </style> w3x',
+    '- w0x [<style>](u) w1x\n- w2x </style> w3x\n- w4x',
+    '| w0x [<style>](u) w1x | w2x |\n| --- | --- |\n| w3x </style> w4x | w5x |',
+    'w0x [<script>](u) w1x </script> w2x *<style>* w3x </style> w4x',
+    // Where the import reads the label otherwise than a browser: the rest is the browser's text.
+    '[w0x<script>x](/inner) w1x</script> w2x](/outer) w3x',
+    'w0x [a<style>p{--x:`;}</style>`w1x` w2x](/x) w3x',
+    // An image the import reads where a browser reads a link: the block is the browser's text.
+    'w0x <script>w1x</script>![<style>[</style>w2x[<script>](u)](/i.png "t")w3x w4x',
+    // A block the pass across blocks reads anew (found by the gate): as week 51 read it.
+    'w0x w1x <b><style>`w2x w3x</b> <!-- </script> --> w4x\n\n***<style>` w5x_ `</style>` w6x\nUse the **w7x [<style>`w8x](u) w9x*\n\n1. w10x `</style>` w11x',
+    '1. w0x w1x\n\n[ w2x<SCRIPT><!-- w3x][r] [w4x](u)\n| w5x | - w6x\n- w7x\n\n| w8x | [r]: /x\n\nw9x </SCRIPT > w10x\nUse the [* w11x<Style><!--*](u) <img alt="w12x">',
+  ]) {
+    const shown = visibleWords(source);
+    assert.deepEqual(importedWords(source), shown, source);
+  }
+  // The shape past the close is kept: a link and a mark there are the import's own.
+  assert.deepEqual(fromMarkdown('w0x [<script>](/u) w1x </script> [w2x](/v) *w3x*'), [{ type: 'paragraph', content: [
+    { type: 'text', value: 'w0x ' }, { type: 'link', href: '/u', children: [{ type: 'text', value: '/u' }] }, { type: 'text', value: ' ' },
+    { type: 'link', href: '/v', children: [{ type: 'text', value: 'w2x' }] }, { type: 'text', value: ' ' }, { type: 'em', children: [{ type: 'text', value: 'w3x' }] },
+  ] }]);
+});
+
+test('a raw tag a label, mark or wikilink opens, with a close after it, scales with the source length (census v2 H)', () => {
+  const shapes = [
+    (n) => 'w0x [<script>](u) w1x </script> w2x '.repeat(n),
+    (n) => '[<style>](u) w1x\n\nw2x </style> w3x\n\n'.repeat(n),
+    (n) => '*<style>* w1x [a](u) </style> *w2x* '.repeat(n),
+    (n) => '[[a|<style>]] w1x </style> w2x '.repeat(n),
+    (n) => '[a<script>x](/inner) y</script> z](/outer) '.repeat(n),
+    (n) => '[a<style>p{--x:`;}</style>`keep` z](/x) w1x\n\n'.repeat(n),
+    (n) => `${'[<script>](u) w1x `</script>` '.repeat(n)}</script> w2x`,
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    // Linear is 4x; quadratic would be 16x. Each size's fastest of 7 runs, by this thread's CPU.
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
 });
 
 test('text a browser shows after a raw tag stays shown (#3109)', () => {

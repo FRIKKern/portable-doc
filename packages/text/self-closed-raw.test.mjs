@@ -68,9 +68,10 @@ test('a self-closed raw tag in a link label, a mark or before an image hides as 
     ['[w0x <style/> w1x](u)', ['w0x']],
     ['[w0x <script/> w1x](u) w2x', ['w0x']],
     ['*w0x <style/> w1x* w2x', ['w0x']],
-    // A close in a later block: the import ends the raw tag with the link it opened in (README).
-    ['[w0x <script/> w1x](u) w2x\n\n</script>', ['w0x', 'w2x']],
-    ['*w0x <style/> w1x* w2x\n\n</style>', ['w0x', 'w2x']],
+    // A close in a later block: the raw text runs to it, as in a browser (README).
+    ['[w0x <script/> w1x](u) w2x\n\n</script>', ['w0x']],
+    ['*w0x <style/> w1x* w2x\n\n</style>', ['w0x']],
+    ['*w0x <style/> w1x* w2x\n\n</style> w3x', ['w0x', 'w3x']],
     // An image after it: its alt is in the raw text.
     ['w0x <style/> ![w1x](i.png) w2x', ['w0x']],
     ['w0x <script/> [w1x](u) ![w2x](i.png)', ['w0x']],
@@ -264,7 +265,6 @@ function generateForeignBlocks(next) {
 // the import loses for the same source with <style> or <script> for the self-closed tag (the test
 // below checks that), or one main loses too. A fix updates them.
 const selfClosedLeaks = new Map([
-  ['w0x <!-- w1x -->](u) w2x \n\n\\<script/>[w3x <script/> w4x](u) ~~~\nw5x \n~~~ </script/> w6x', ['w5x']],
   ['w0x </math> w1x w2x | w3x | w4x |\n| --- | --- |\n| w5x</svg> | w6x |\n- ![w7x <style /> w8x](/i.png)</svg>\n- `<textarea/>`</script/>*w9x <img src=x/><style/> w10x* w11x', ['w11x']],
   ['w0x *w1x <script/>/* w2x*`<xmp/>`w3x ~~~\nw4x <script>\n~~~ ```\nw5x </math>\n~~~\n    w6x <b title="</style>"> w7x <div>\nw8x <b title="<style/>"> w9x\n</div> w10x', ['w2x', 'w3x', 'w4x']],
   ['w0x w1x w2xw3x\n*w4x <style> w5x*w6x w7x\\<svg><style/></svg><style/>[ </script/> w8x', ['w6x', 'w7x']],

@@ -785,6 +785,12 @@ export const PLAIN_HTML_START = Symbol('plainHtmlStart');
  * in that quote ends there (markdown-it escapes `"` outside HTML, and never `'`).
  */
 export const BLOCK_AFTER = Symbol('blockAfter');
+/**
+ * On an inline token this pass reads anew (a raw text or a tag from an earlier block is open at its
+ * start, or text is shown before or after it): its content is no longer the source a browser reads
+ * there, so a later pass that reads the source as a browser does leaves it be.
+ */
+export const REREAD = Symbol('reread');
 const TEMPLATE = /<template(?=[\t\n\f\r />])/i;
 
 // The tokens a browser's markdown-it makes for blocks: containers, whose tags render
@@ -956,6 +962,7 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
             } else tok.content = literal(text);
           } else if (tok.type === 'hr') continue;
           else if (tok.type === 'inline') {
+            tok[REREAD] = true;
             if (alone) {
               tok.content = rest;
               tok.children = [];
@@ -1036,6 +1043,7 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
         }
         tok.content = children.length === 1 && children[0].type === 'text' ? text : opener + tok.content;
         tok.children = children;
+        tok[REREAD] = true;
       }
     }
     // A tag left open past the last block ends, if at all, in the tags that close the page's blocks.
@@ -1081,6 +1089,7 @@ function withShown(state, leads, trails, hide) {
       const own = was ? [] : (tok.children ?? []);
       tok.children = [...(before ? [run(`${before} `)] : []), ...own, ...(after ? [run(` ${after}`)] : [])];
       tok.content = [before && literal(before), was ? '' : tok.content, after && literal(after)].filter(Boolean).join(' ');
+      tok[REREAD] = true;
     } else {
       const lit = (text) => (tok.type === 'html_block' ? literal(text) : text);
       tok.content = [before && lit(before), was ? '' : tok.content, after && lit(after)].filter(Boolean).join('\n');

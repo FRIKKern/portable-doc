@@ -223,7 +223,6 @@ const expectedLosses = new Map([
   // a browser never opens.
   ['w0x <b title="-->"><!-- </script> --></style>![w1x<script>w2x](i)![a<b title="w3x">](i)</script>![w4x<script>w5x](i)<style><!-- </script> -->w6x</script ></style>--> w7x', ['w5x']],
   ['w0x [[w1x<!-- w2x -->](u)[-->--><!-- </script> -->![w3x<script>w4x](i)</style>![w5x<script>w6x](i)<style>]</script><script><b title="</script>"> w7x', ['w4x', 'w5x', 'w6x']],
-  ['w0x *![a<b title="w1x">](i)[[<script>](u)<b title="<!--<script>">[x</script>w2x](u)![a<b title="w3x">](i)<script><b title="-->">-->[x</script>w4x](u) w5x', ['w4x', 'w5x']],
   ['w0x ![w1x<script>w2x](i)<script>[x</script>w3x](u)<script><b title="<!--">] w4x <b title="-->">![w5x<script>w6x](i)[<b title="<!--<script>">[x</script>w7x](u) w8x', ['w2x', 'w3x']],
   ['w0x <script>*[x</script>w1x](u)<script>![w2x<script>w3x](i)<b title="<!--<script>">![a<b title="w4x">](i)</style>-->[</style>[x</script>w5x](u)[</style> w6x', ['w1x']],
   ['w0x <script>[x</script>w1x](u)<script><script>[<script>](u)<script><script>[w2x<!-- w3x -->](u)<b title="<!--<script>">[x</script>w4x](u) w5x', ['w1x']],
@@ -234,64 +233,11 @@ const expectedLosses = new Map([
 
 // A browser-hidden word carried into PortableDoc is also an exact-input exception.
 const expectedLeaks = new Map([
-  ['w0x [[[<script>][</script >]()]w2x](#tail "<style>") w5x', ['w5x']],
-  ['w0x [[[<script>][</SCRIPT>]()]w2x](/<style>)w5x', ['w5x']],
-  ['w0x [[[<script>/*][</script>]()]w2x](/<script>)w5x', ['w5x']],
-  ['w0x [[[<style>][</style >]()]w2x](/<script>) w5x', ['w5x']],
-  ['w0x [[[<style>][</style >]()]w2x](#tail \'<style>\')w5x', ['w5x']],
-  ['w0x [[[<STYLE>][</style>]()]w2x](/u \'<script>\')w5x', ['w5x']],
-  ['w0x [[<script type=x>/* ` */w3x</script >] w2x ![`w1x`](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] w2x ![`w1x`](/image.png)](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script type=x>/* ` */w3x</SCRIPT>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script>/* ` */w3x</script>] ![`w1x`](/image.png) [w2x]](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script>/* ` */w3x</script>] [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script>/* ` */w3x</SCRIPT>] [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script>/*/* ` */w3x</SCRIPT>] ![w1x](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<script>/*/* ` */w3x</script>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<STYLE>][</style >]()w2x](/<script>)w5x', ['w5x']],
-  ['w0x [[<style>][</STYLE>]()w2x](/u "<script>") w5x', ['w5x']],
-  ['w0x [[<STYLE>/* ` */w3x</STYLE>] w2x ![`w1x`](/image.png)](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [[<style>`[ ]w3x</style>] ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
-  ['w0x [[<style>`[ ]w3x</style>] ![`w1x`](/image.png) `w2x`](x) w5x', ['w5x']],
-  ['w0x [[<style>`[x]w3x</style>] ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [[<style>`][</style>]()w2x](/u \'<style>\') w5x', ['w5x']],
-  ['w0x [<script type=x>/* ` */w3x</script > ![`w1x`](/image.png) [w2x]](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<script type=x>/* ` */w3x</script > ![`w1x`](/image.png) `w2x`](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<script>/* ` */w3x</script> ![**w1x**](/image.png) `w2x`](x) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<script>/* ` */w3x</SCRIPT> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<script>/*/* ` */w3x</script > ![w1x](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<STYLE>/* ` */w3x</style > [w2x] ![`w1x`](/image.png)](/u) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<STYLE>/* ` */w3x</STYLE> ![**w1x**](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<style>/* ` */w3x</style> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w1x', 'w2x', 'w5x']],
-  ['w0x [<style>`[ ]w3x</STYLE> [w2x] ![`w1x`](/image.png)](#tail) w5x', ['w5x']],
-  ['w0x [<style>`[w3x</STYLE> ![**w1x**](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [<style>`[w3x</STYLE> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w2x', 'w5x']],
-  ['w0x [<style>`[w3x</style> ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [<style>`[x]w3x</style > ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
-  ['w0x [<style>`[x]w3x</style > w2x ![`w1x`](/image.png)](#tail) w5x', ['w5x']],
-  ['w0x [<style>`[x]w3x</STYLE> ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
-  ['w0x [<style>`[x]w3x</style> ![`w1x`](/image.png) [w2x]](#tail) w5x', ['w2x', 'w5x']],
-  ['w0x [<style>`[x]w3x</STYLE> ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [<style>`]w3x</STYLE> ![`w1x`](/image.png) [w2x]](/u) w5x', ['w2x', 'w5x']],
-  ['w0x [<style>`]w3x</style> ![`w1x`](/image.png) `w2x`](/u) w5x', ['w5x']],
-  ['w0x [<style>`{}w3x</STYLE> ![**w1x**](/image.png) `w2x`](x) w5x', ['w5x']],
-  ['w0x [<style>`w3x</style > ![`w1x`](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [<style>`w3x</style> ![w1x](/image.png) `w2x`](#tail) w5x', ['w5x']],
-  ['w0x [<style>`xw3x</style > ![`w1x`](/image.png) [w2x]](x) w5x', ['w2x', 'w5x']],
-  ['w0x [<style>`xw3x</style > w2x ![`w1x`](/image.png)](/u) w5x', ['w5x']],
   // As on main: the import ends the script at a close a browser reads past.
   ['w0x <Script><b title="<!--<script>">[w1x](javascript:x "</scr\nipt>") w2x w3x w4x ]<b title=</Script>>**[w5x](javascript:x \'<!--\') w6x --> w7x', ['w5x', 'w7x']],
   // As on main.
-  ['w0x *![a<b title="w1x">](i)[[<script>](u)<b title="<!--<script>">[x</script>w2x](u)![a<b title="w3x">](i)<script><b title="-->">-->[x</script>w4x](u) w5x', ['w2x']],
   // #3109, as on main: label-raw-tag.test.mjs's kept shape ends a raw tag
   // opened in a link's label or a mark with it, where a browser's runs on.
-  ['w0x [<style>](/u) w1x </style> w2x', ['w1x']],
-  ['w0x [*<style>* w1x](/u) w2x </style> w3x', ['w1x', 'w2x']],
-  ['w0x *<style>* w1x </style> w2x', ['w1x']],
-  ['w0x **<style>** w1x </style> w2x', ['w1x']],
-  ['w0x ~~<style>~~ w1x </style> w2x', ['w1x']],
 ]);
 
 // Vary raw-element boundaries, suffixes and bracket placement independently,
@@ -444,8 +390,6 @@ const destinationCloseLosses = new Map([
   ['w0x <style>/* ~~`x</style >w2x[<script>](</script >)w3x~~</style\u00a0> w4x</style\u00a0>', ['w2x']],
   ['w0x <script>**``w1x</SCRIPT>w2x![[<style>]](</style>)w3x** `</script > w4x w5x </script > w6x', ['w2x', 'w3x']],
   ['w0x <style>/*~~``</style >w2x[[<STYLE>](u "</style>")w3x~~</style > w4x w5x </style\u00a0> w6x', ['w2x']],
-  ['w0x <SCRIPT> **```w1x</SCRIPT>w2x[[<style>/*][x]](u "</style>")w3x**</SCRIPT> w4x `', ['w2x']],
-  ['w0x <STYLE> ~~```</style >w2x[[<SCRIPT>][x]](</script >)w3x~~`</STYLE> w4x', ['w2x']],
   ['w0x <style>~~x`</STYLE>[[<script>/*](/</script >)w3x~~</style\u00a0> w4x</style >', ['w3x', 'w4x']],
   ['w0x <style> *`x</STYLE>w2x[[<style>/*]](u "</style\u00a0>")w3x*</STYLE> w4x w5x </STYLE> w6x', ['w2x']],
   ['w0x <script> *`</script >w2x![[<style>/*]](/</STYLE>)w3x*</script > w4x w5x </script > w6x', ['w2x', 'w3x']],
@@ -456,16 +400,9 @@ const destinationCloseLosses = new Map([
 const destinationCloseLeaks = new Map([
   ['w0x <style> *</style>w2x[[<SCRIPT>][x]](</script >)w3x*`</style > w4x `', ['w3x', 'w4x']],
   ['w0x <style>/*~~x`w1x</STYLE>[[<style>/*])](u "</STYLE>")w3x~~``</style\u00a0> w4x`', ['w3x', 'w4x']],
-  ['w0x <style>**\\`</style >[<script>/*](</script\u00a0>)w3x**</style> w4x</style\u00a0>', ['w4x']],
-  ['w0x <SCRIPT>~~```</script>w2x[[<script>](</SCRIPT>)w3x~~`</script\u00a0> w4x `', ['w3x', 'w4x']],
-  ['w0x <style>/* _```w1x</style >[<script>](/</script>)w3x_</style > w4x</style >', ['w4x']],
   ['w0x <style> *\\`</STYLE>[[<script>][x]](</script>)w3x*</style> w4x</style>', ['w3x', 'w4x']],
   ['w0x <script>~~\\`w1x</SCRIPT>[[<style>/*])](</style >)w3x~~ `</script> w4x`', ['w3x', 'w4x']],
-  ['w0x <script>~~```</script >[[<style>])](/</style>)w3x~~ `</SCRIPT> w4x w5x </script> w6x', ['w4x', 'w5x', 'w6x']],
   ['w0x <style>/* ~~\\`w1x</style >w2x[[<script>/*][x]](</SCRIPT>)w3x~~`</style> w4x', ['w3x', 'w4x']],
-  ['w0x <SCRIPT> **```w1x</SCRIPT>w2x[[<style>/*][x]](u "</style>")w3x**</SCRIPT> w4x `', ['w4x']],
-  ['w0x <STYLE> ~~```</style >w2x[[<SCRIPT>][x]](</script >)w3x~~`</STYLE> w4x', ['w4x']],
-  ['w0x <script>/* **```</SCRIPT>w2x![[<style>/*]](<</style\u00a0>>)w3x** `</script\u00a0> w4x `', ['w3x', 'w4x']],
   ['w0x <style>/***```w1x</style >[[<STYLE>])](</style >)w3x**`</style\u00a0> w4x `', ['w3x', 'w4x']],
 ]);
 
@@ -590,14 +527,7 @@ const closesAndAltLosses = new Map([
 const closesAndAltLeaks = new Map([
   ['w0x <script>/*<?x </style\t> ?>`<b title="<!--<script>"><script>/**</script\t> w1x', ['w1x']],
   ['w0x <style>/*`**[[x]</style >w1x ![w2x](/i.png)**](javascript:x) *w3x* </style> `w4x` w5x w6x\n\n[r]: /r', ['w4x', 'w5x', 'w6x']],
-  ['w0x <script>/*[`x`</script > <style>w1x]() *w2x* </script> `w3x` w4x w5x\n\n[r]: /r', ['w3x', 'w4x', 'w5x']],
-  ['w0x <script>x*[*w1x*</SCRIPT> <style>w2x*][r] w3x </script> w4x </SCRIPT> w5x w6x\n\n[r]: /r', ['w4x', 'w5x', 'w6x']],
-  ['w0x <script>w1x</script>![](x)<script>`</script>`</script>[<script>](u)](/i.png "t")w2x w3x', ['w2x', 'w3x']],
-  ['w0x *![<b>w1x</b><style>[</style>[<script>](u)](/i.png "t")* w2x w3x', ['w2x', 'w3x']],
-  ['w0x <b title="</script>">****_<!--<script><!--<script></script></style></script\u00a0>~~<b title="</style>"><span title="<!--<script>">_<!--<script>[w1x](u)* w2x w3x', ['w2x', 'w3x']],
   ['w0x ~~<script><span title="<!--<script>">](u)<span title="<!--<script>"><b title="</style>"><!--<script>~~</script>*** w1x w2x', ['w1x', 'w2x']],
-  ['w0x ](u)~~<!-- </script> --> w1x <b title="</style>"><style>*<!-- </script> -->~~[w2x](u)<b title="</style>">`[w3x](u)** w4x w5x', ['w2x']],
-  ['w0x </style>](u)<!-- </script> -->***<!--<script><i><script>]<b title="</script>">*[<i></script\u00a0><!--<script>* w1x w2x', ['w1x', 'w2x']],
   ['w0x <script><span title="<!--<script>"></script>[w1x](u)</script\u00a0>](u)</script\u00a0><b title="</script>">** w2x w3x', ['w1x']],
 ]);
 
@@ -655,7 +585,6 @@ function generateSplits(next) {
 // Main loses 86 of these 96 sources' words. The one left: an end tag whose quoted
 // attribute runs past markdown-it's tag, so the browser's end is not in one token.
 const splitLosses = new Map([
-  ['~~w0x w1x <script>[w2x<i title=\'</script\ta=\'>\'>\'>*w3x*](/u "t") w4x </script> w5x </SCRIPT> w6x w7x w8x~~\n\n[r]: /r', ['w3x', 'w4x']],
 ]);
 
 test('closes in a link opened in raw text, end tags with attributes, tags after a close and closes in marks match their fixed-seed baselines (#3109)', () => {
