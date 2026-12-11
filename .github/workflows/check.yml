@@ -6,12 +6,14 @@
 # Read-only: it installs, builds and tests in the runner, and never writes, pushes or publishes.
 # workflow_dispatch is for the Barkpark sync: its token can start a run only that way, so it dispatches this
 # workflow on sync/barkpark and merges on green (sync-from-barkpark.yml). A dispatched run checks out the branch
-# head, so the check named check lands on the commit the sync PR merges; it runs on ubuntu-latest.
+# head, so the check named check lands on the commit the sync PR merges. It runs where main's check runs (decision 0018):
+# on GitHub's runners its CPU-budget tests failed every sync from 2026-12-09 to 2026-12-11, and none of them reads a synced file.
 # The housekeeping job opens a PR into the day's routine/<date> batch; the batch's own run checks it.
 #
 # Runner choice: every job runs on the owner's Mac Studio (self-hosted runners labelled studio-pd) only when the
-# repository variable USE_STUDIO_RUNNER is 'true' AND the run is a push to main or a pull request whose head branch
-# lives in this repository; a fork's pull request runs on ubuntu-latest. This file alone cannot keep forks off the
+# repository variable USE_STUDIO_RUNNER is 'true' AND the run is a push to main, a pull request whose head branch
+# lives in this repository, or a workflow_dispatch on sync/barkpark (only a writer can push that branch or dispatch);
+# a fork's pull request, and any other dispatch, runs on ubuntu-latest. This file alone cannot keep forks off the
 # Studio, because a fork's pull request runs the workflow as the fork edited it. Two guards outside the repository
 # do: every fork run waits for the owner's approval (policy all_external_contributors; never approve one whose diff
 # touches .github/), and the Studio runners' job-started hook fails any job whose pull request head is not this
@@ -33,7 +35,7 @@ jobs:
   test:
     name: test ${{ matrix.shard }}/2
     # Studio when the variable is on and the code is this repository's own (see the header); otherwise GitHub's.
-    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/barkpark'))) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     # A shard takes about 5 min on the Studio (9 at most in recent runs) and longer on ubuntu-latest. 30 min ends a
     # hung run, such as a test that leaves a server waiting on stdin, long before GitHub's 6 h default.
     timeout-minutes: 30
@@ -69,7 +71,7 @@ jobs:
     if: always()
     needs: [test]
     # Same choice as the shards, so it does not wait for a GitHub runner when the Studio is on (jq ships with macOS).
-    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/barkpark'))) && fromJSON('["self-hosted","studio-pd"]') || 'ubuntu-latest' }}
     # It reads the shards' results in seconds.
     timeout-minutes: 5
     steps:

@@ -29,10 +29,11 @@ function jobs() {
 // Each job is pinned whole (comment lines aside): a step-level if:, an `|| true` or an `exit 0` could make a
 // job report success without running what it should. A deliberate change to the workflow updates these too.
 // Where each job runs: the owner's Studio only when the repository variable USE_STUDIO_RUNNER is 'true' and the
-// code is this repository's own (a push, or a pull request whose head branch lives here); everything else,
-// a fork's pull request above all, runs on ubuntu-latest. Pinned whole so the fork guard cannot quietly go.
+// code is this repository's own (a push, a pull request whose head branch lives here, or the Barkpark sync's
+// workflow_dispatch on sync/barkpark, decision 0018); everything else, a fork's pull request above all, runs on
+// ubuntu-latest. Pinned whole so the fork guard cannot quietly go.
 const RUNS_ON =
-  "    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('[\"self-hosted\",\"studio-pd\"]') || 'ubuntu-latest' }}";
+  "    runs-on: ${{ (vars.USE_STUDIO_RUNNER == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/barkpark'))) && fromJSON('[\"self-hosted\",\"studio-pd\"]') || 'ubuntu-latest' }}";
 
 const STEPS = [
   '    steps:',
