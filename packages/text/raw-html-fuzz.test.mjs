@@ -758,6 +758,12 @@ test('splitting raw text at closes in tags, labels and marks scales with the sou
     (n) => 'w0x <script><b title="</script><i></b><br>">w1x</script> w2x '.repeat(n),
     (n) => `w0x <script><b title="</script>${'<i>x</i>'.repeat(n)}">w1x</script> w2x`,
     (n) => `*m ${'x <style> [a</style>w1x](https://a.example) w2x </style> w3x '.repeat(n)}m*`,
+    // A self-closed raw tag split in a tag, read open, then with each raw text whole.
+    (n) => '<style/>w0x<b title="</style>"> w1x '.repeat(n),
+    (n) => 'w0x <script/>w1x <textarea/> <script> <!-- </script> --> w2x '.repeat(n),
+    // Unicode-space closes past a split, and one past a long run of raw texts the browser opens.
+    (n) => 'w0x <style><b title="</style>"><style>w1x</style\u00a0> w2x '.repeat(n),
+    (n) => `w0x <style><b title="</style>">${'<style>x<b title="</style>">'.repeat(n)}</style\u00a0> w1x`,
   ];
   for (const shape of shapes) {
     const measure = (n) => {
@@ -839,6 +845,31 @@ test('a raw text recovered at a Unicode-space close leaks no words a later raw t
   ]) {
     assert.deepEqual(visibleWords(source), shown, source);
     assert.deepEqual(words(importedText(fromMarkdown(source))), imported, source);
+  }
+});
+
+// From a census of 520,000 inputs on main fe7343229: the words this branch loses that main
+// showed. Each is lost to keep a leak out (#3109):
+// - the first three: the browser ends the raw text early, then opens a raw text that runs past
+//   the Unicode-space close the import would recover at; recovering there could show the words
+//   between, so the import keeps the body hidden. Main showed these only because that stretch held
+//   none (and leaked w3x in the first).
+// - the last two: a self-closed raw tag whose open reading, split, shows more than the closed
+//   reading; it reads open with each raw text whole, which hides from the tag on.
+const censusLosses = new Map([
+  ['w0x <i>w1x_<script>[w2x](u)</style><!-- </script> --><script></script\u00a0>[w3x](u)</style></script\u00a0>_<!-- </script> --> w4x ** w5x w6x', ['w4x', 'w5x', 'w6x']],
+  ['w0x ](u)<!--<script><b title="</script>"><style>`~~</script\u00a0>_]*<b title="</style>">_ w1x w2x', ['w1x', 'w2x']],
+  ['w0x `~~<script><!-- </script> -->[_<b title="</script>"><span title="<!--<script>"><!--<script><!--<script>~~</script\u00a0><b title="</script>">[*<b title="</script>">* w1x w2x', ['w1x', 'w2x']],
+  ['w0x <b title="<style/>"><xmp/> \\<svg><style/></svg><style/>*w1x* <b title="</style>"> w2x', ['w1x']],
+  ['w0x <xmp/>[w1x](u) w2x  <script/>/*\nw3x  w4x <!-- </script> --> w5x', ['w3x', 'w4x']],
+]);
+
+test('the census losses that keep a leak out stay pinned, and leak nothing (#3109)', () => {
+  for (const [source, expected] of censusLosses) {
+    const visible = visibleWords(source);
+    const imported = new Set(words(importedText(fromMarkdown(source))));
+    assert.deepEqual(visible.filter((word) => !imported.has(word)).sort(), expected, source);
+    assert.deepEqual([...imported].filter((word) => !visible.includes(word)), [], source);
   }
 });
 
