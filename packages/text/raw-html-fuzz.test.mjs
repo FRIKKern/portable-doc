@@ -524,7 +524,6 @@ const destinationCloseLosses = new Map([
 ]);
 
 const destinationCloseLeaks = new Map([
-  ['w0x <style>/***</style >w2x[<style>/*](u "</style\u00a0>")w3x**``</style\u00a0> w4x `', ['w4x']],
   ['w0x <style> *</style>w2x[[<SCRIPT>][x]](</script >)w3x*`</style > w4x `', ['w3x', 'w4x']],
   ['w0x <style>/*~~x`w1x</STYLE>[[<style>/*])](u "</STYLE>")w3x~~``</style\u00a0> w4x`', ['w3x', 'w4x']],
   ['w0x <style>**\\`</style >[<script>/*](</script\u00a0>)w3x**</style> w4x</style\u00a0>', ['w4x']],
@@ -535,8 +534,6 @@ const destinationCloseLeaks = new Map([
   ['w0x <script>~~```</script >[[<style>])](/</style>)w3x~~ `</SCRIPT> w4x w5x </script> w6x', ['w4x', 'w5x', 'w6x']],
   ['w0x <style>/* ~~\\`w1x</style >w2x[[<script>/*][x]](</SCRIPT>)w3x~~`</style> w4x', ['w3x', 'w4x']],
   ['w0x <script>/*_``w1x</SCRIPT>w2x[<STYLE>](u "</style\u00a0>")w3x_ `</SCRIPT> w4x`', ['w3x', 'w4x']],
-  ['w0x <style>/* ~~`x</style >w2x[<script>](</script >)w3x~~</style\u00a0> w4x</style\u00a0>', ['w4x']],
-  ['w0x <script>*x`</script >[[<script>]](/</script>)w3x*</script\u00a0> w4x', ['w4x']],
   ['w0x <SCRIPT> **```w1x</SCRIPT>w2x[[<style>/*][x]](u "</style>")w3x**</SCRIPT> w4x `', ['w4x']],
   ['w0x <STYLE> ~~```</style >w2x[[<SCRIPT>][x]](</script >)w3x~~`</STYLE> w4x', ['w4x']],
   ['w0x <script>/* **```</SCRIPT>w2x![[<style>/*]](<</style\u00a0>>)w3x** `</script\u00a0> w4x `', ['w3x', 'w4x']],
@@ -663,7 +660,6 @@ const closesAndAltLosses = new Map([
 
 const closesAndAltLeaks = new Map([
   ['w0x <script>/*<?x </style\t> ?>`<b title="<!--<script>"><script>/**</script\t> w1x', ['w1x']],
-  ['w0x <STYLE>x**[w1x</STYLE> <script>w2x**](u) w3x</style\u00a0> w4x w5x\n\n[r]: /r', ['w4x', 'w5x']],
   ['w0x <style>/*`**[[x]</style >w1x ![w2x](/i.png)**](javascript:x) *w3x* </style> `w4x` w5x w6x\n\n[r]: /r', ['w4x', 'w5x', 'w6x']],
   ['w0x <script>/*[`x`</script > <style>w1x]() *w2x* </script> `w3x` w4x w5x\n\n[r]: /r', ['w3x', 'w4x', 'w5x']],
   ['w0x <script>x*[*w1x*</SCRIPT> <style>w2x*][r] w3x </script> w4x </SCRIPT> w5x w6x\n\n[r]: /r', ['w4x', 'w5x', 'w6x']],
@@ -830,6 +826,21 @@ const unicodeCloseLosses = new Map([
   ['w0x\n\n</math>\n<math><script/>--!><!--><b title="</script\ufeff>"></template><img alt="w1x\u3000">\n\n<div>\nw2x\n</div>', ['w1x']],
   ['w0x\n\n<div>\n<svg><style/>--!></style\u2003><div></math><b title="</math\ufeff>"><math>--\ufeff>![w1x](/i.png)</template>\n\n<div>\nw2x\n</div>', ['w1x']],
 ]);
+
+// Checked by hand: the import ends a raw text at a Unicode-space close (</style >) where
+// the browser ended it earlier, unless a raw text the browser opens after that end runs past the
+// close and hides the words after it. Main leaked w2x in the first. [source, browser, import]
+test('a raw text recovered at a Unicode-space close leaks no words a later raw text hides (#3109)', () => {
+  for (const [source, shown, imported] of [
+    ['w0x <style><b title="</style>"><style>w1x</style > w2x', ['w0x'], ['w0x']],
+    ['w0x <style>/*<b title="</style><i>">*<style>/*[w1x](u)</style >** w2x', ['w0x'], ['w0x']],
+    // The second <script> ends at the ASCII close in the destination: w4x shows, as on main.
+    ['w0x <script>/***```w1x</SCRIPT>w2x[[<script>/*])](<</script>>)w3x** `</script > w4x', ['w0x', 'w2x', 'w3x', 'w4x'], ['w0x', 'w4x']],
+  ]) {
+    assert.deepEqual(visibleWords(source), shown, source);
+    assert.deepEqual(words(importedText(fromMarkdown(source))), imported, source);
+  }
+});
 
 test('losses at ambiguous raw boundaries with Unicode space stay pinned, and leak nothing', () => {
   for (const [source, expected] of unicodeCloseLosses) {
