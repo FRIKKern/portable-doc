@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { threadCpu, threadMicrosSince } from './thread-cpu.mjs';
 
 // A budget here guards against a square or a missing cut: a quadratic walk, or a hostile input read to its end,
-// takes tens to thousands of times its budget. It is not a benchmark. CPU time on a shared runner still moves
-// (the collector's and compiler's threads count, and a busy neighbour slows every instruction), and a budget set
+// takes tens to thousands of times its budget. It is not a benchmark. Time is this thread's CPU (thread-cpu.mjs),
+// so V8's compiler and collector threads do not count. It still moves on a shared runner (a busy neighbour slows
+// every instruction), and a budget set
 // at the edge of a fast runner's time failed main on a slow one by 1 to 35 percent. So a run passes under its
 // budget times HEADROOM. Past that, the runner's speed is measured on the spot, on REFERENCE (fixed work of the
 // same kind: objects, strings, JSON), and the budget is scaled by how much slower than REFERENCE_MS the runner is
@@ -10,7 +12,8 @@ import assert from 'node:assert/strict';
 // its budget, still far short of what a square costs.
 export const HEADROOM = 1.5;
 export const MAX_SLOWDOWN = 3;
-// REFERENCE's CPU time on a GitHub-hosted ubuntu runner at its usual speed, the median of REFERENCE_RUNS.
+// REFERENCE's CPU time on a GitHub-hosted ubuntu runner at its usual speed, the median of REFERENCE_RUNS. It was
+// read by the whole process's clock; this thread's reads a little less, so the slowdown measured now is no larger.
 export const REFERENCE_MS = 20;
 const REFERENCE_RUNS = 5;
 
@@ -28,10 +31,9 @@ export function referenceMs() {
   reference();
   const times = [];
   for (let i = 0; i < REFERENCE_RUNS; i++) {
-    const started = process.cpuUsage();
+    const started = threadCpu();
     reference();
-    const { user, system } = process.cpuUsage(started);
-    times.push((user + system) / 1000);
+    times.push(threadMicrosSince(started) / 1000);
   }
   return times.sort((a, b) => a - b)[REFERENCE_RUNS >> 1];
 }
@@ -42,15 +44,14 @@ export function runnerSlowdown() {
 }
 
 /**
- * Run `work` and fail when it used more CPU time (user + system) than `limitMs` allows (withinBudget).
+ * Run `work` and fail when this thread used more CPU time (user + system) in it than `limitMs` allows (withinBudget).
  * CPU time, not wall time: the gate runs test files side by side, and on a loaded machine wall time measures the queue.
  * Returns what `work` returns.
  */
 export function underBudget(limitMs, work) {
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const result = work();
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(limitMs, user + system);
+  withinBudget(limitMs, threadMicrosSince(started));
   return result;
 }
 

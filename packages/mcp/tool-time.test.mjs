@@ -11,6 +11,7 @@ import { toMarkdown } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MAX_ARGS_DEPTH, measure } from './limits.js';
 import { MAX_PATTERN } from './time-limit.js';
 import { TOOLS, callTool } from './tools.js';
@@ -227,13 +228,13 @@ function calls() {
 
 /** Call `run` and fail, naming `name`, when it used `limitMs` or more of CPU, threw other than an McpError, or is excused but fits. Gives the CPU ms. */
 async function timeCall(name, limitMs, run, excused) {
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const outcome = await run().then(() => null, (error) => error);
-  const { user, system } = process.cpuUsage(started);
+  const used = threadMicrosSince(started);
   if (outcome && !(outcome instanceof McpError)) assert.fail(`${name}: a raw ${outcome?.constructor?.name}, not a reply: ${outcome?.message}`);
-  if (excused) assert.ok((user + system) / 1000 >= limitMs, `${name} fits its ${limitMs} ms now; take its row off EXCUSED`);
-  else withinBudget(limitMs, user + system, name);
-  return Math.round((user + system) / 1000);
+  if (excused) assert.ok(used / 1000 >= limitMs, `${name} fits its ${limitMs} ms now; take its row off EXCUSED`);
+  else withinBudget(limitMs, used, name);
+  return Math.round(used / 1000);
 }
 
 test('the inputs: 2 MiB under MAX_NODES values, and the longest list of small docs under it too', () => {
