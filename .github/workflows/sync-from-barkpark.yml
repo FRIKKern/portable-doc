@@ -1,15 +1,21 @@
 # Copies Barkpark's pack (api/priv/portable_doc) and paper editor (api/assets/paper-editor) here, then opens or
-# updates the sync PR and merges it. Why and how: docs/decisions/0003-pull-sync.md, 0011, 0012.
+# updates the sync PR, starts check.yml on it and merges it once that check is green. Why and how:
+# docs/decisions/0003-pull-sync.md, 0011, 0012, 0017.
 #
-# No code from this repo runs while a token can write. Three jobs:
+# No code from this repo runs while a token can write. Two jobs:
 # - sync (contents: read) runs check-pack and the sync script, and uploads the change as one binary patch,
 #   built before anything is installed.
-# - check (contents: read) applies that patch to the same commit and runs npm ci and npm run check, the
-#   suite, builder code included. It hands nothing on: it passes or fails.
-# - merge (contents: write, pull-requests: write) runs no node and no npm. It applies the patch, refuses it
-#   unless the Barkpark files match their original blobs, SOURCE.json matches them, and the example schema
-#   matches the checked block schema. It writes the title and body itself, and pushes and merges
-#   with git and gh. The token is passed per command and never stored in .git/config.
+# - merge (contents: write, pull-requests: write, actions: write) runs no node and no npm. It applies the patch,
+#   refuses it unless the Barkpark files match their original blobs, SOURCE.json matches them, and the example
+#   schema matches the checked block schema. It writes the title and body itself, and pushes with git. Then it
+#   starts check.yml on sync/barkpark with workflow_dispatch, waits for it, and merges by number at the head it
+#   pushed only when that run succeeded. The token is passed per command and never stored in .git/config.
+#
+# Why workflow_dispatch: a push or PR made with this job's token starts no workflow, so the sync PR would never
+# get the check main requires. A workflow_dispatch is the one event this token may start a run with. The run
+# checks out the branch head, so the required check named check lands on the very commit the PR merges, and runs
+# in check.yml's own read-only jobs, as on any PR. A red or unfinished check merges nothing: the PR stays open
+# with a note, and the run fails, which is the alert (0009, 0013).
 # scripts/workflow-write-jobs.test.mjs holds this shape in place.
 name: sync-from-barkpark
 on:
@@ -71,36 +77,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  check:
+  merge:
     needs: sync
     if: needs.sync.outputs.same == 'false'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.sync.outputs.base }}
-          # Full history: check-docs compares the README timeline block with origin/main, as check.yml does.
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: sync-patch
-          path: ${{ runner.temp }}/sync
-      - run: git apply --index "$RUNNER_TEMP/sync/sync.patch"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run check
-
-  merge:
-    needs: [sync, check]
-    if: needs.sync.outputs.same == 'false'
-    runs-on: ubuntu-latest
+    # check.yml takes about 10 min on the Studio and up to 30 per shard on GitHub's runners; the wait below gives up
+    # at 45, and the next hourly run picks the same check up again.
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -120,7 +107,7 @@ jobs:
         with:
           name: sync-patch
           path: ${{ runner.temp }}/sync
-      - name: Check the patch against Barkpark, then push and merge the sync PR
+      - name: Check the patch against Barkpark, push it, run check.yml on it and merge the sync PR on green
         env:
           ART: ${{ runner.temp }}/sync
           BASE: ${{ needs.sync.outputs.base }}
@@ -221,11 +208,20 @@ jobs:
           git switch -q -C "$BRANCH"
           git commit -q -m "$title"
           head=$(git rev-parse HEAD)
-          # The token goes to this one push through the environment; .git/config never holds it.
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-            git push -q --force origin "HEAD:refs/heads/$BRANCH"
+          # The same tree on the same base as the branch already holds: keep that commit, so its check, run or
+          # running, still counts and is not started again for nothing.
+          old=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null || true)
+          if [[ "$old" =~ ^[0-9a-f]{40}$ ]] \
+            && [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$old" --jq '[.tree.sha, (.parents | map(.sha) | join(" "))] | join(" ")')" = "$(git rev-parse 'HEAD^{tree}') $BASE" ]; then
+            head=$old
+            echo "$BRANCH already holds this tree on $BASE at $head"
+          else
+            # The token goes to this one push through the environment; .git/config never holds it.
+            auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+            echo "::add-mask::$auth"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+              git push -q --force origin "HEAD:refs/heads/$BRANCH"
+          fi
 
           # Open PRs from this repo only: a fork can open a PR from a branch of the same name (decision 0011).
           open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number')
@@ -238,11 +234,49 @@ jobs:
           fi
           [[ "$n" =~ ^[0-9]+$ ]] || fail "no PR number"
           echo "PR #$n at $head: $title"
-          # By number at the head pushed, then asked again: gh can exit 0 on a PR that stayed open.
+
+          # check.yml on the branch, started here with workflow_dispatch: the push above starts no workflow. Only a
+          # run at exactly $head counts; one already there (run or running) is waited for, not started again.
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?event=workflow_dispatch&head_sha=$head&per_page=1"
+          run=$(gh api "$runs" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then
+            gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+            for try in $(seq 1 30); do
+              sleep 10
+              run=$(gh api "$runs" --jq '.workflow_runs[0].id // empty')
+              [ -n "$run" ] && break
+            done
+          fi
+          [[ "$run" =~ ^[0-9]+$ ]] || fail "check.yml did not start on $BRANCH at $head"
+          echo "check.yml run $run at $head"
+          for try in $(seq 1 90); do
+            got=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.status) \(.conclusion // "none")"' || echo 'unread none')
+            status=${got% *}
+            conclusion=${got#* }
+            [ "$status" = completed ] && break
+            sleep 30
+          done
+          link="https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+          if [ "$status" != completed ] || [ "$conclusion" != success ]; then
+            # Never merged on red: the PR stays open, with one note per head, and this run fails.
+            if [ "$status" != completed ]; then why="is still running after 45 min"; else why="ended $conclusion"; fi
+            if [ "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json comments --jq "[.comments[].body | select(contains(\"$head\"))] | length")" = 0 ]; then
+              {
+                echo "Not merged: [check]($link) on \`$head\` $why."
+                echo
+                echo "The sync merges this PR only when check.yml passes on its head. A flaky test: rerun the failed jobs of that run,"
+                echo "and the next hourly sync merges it once it is green. A real failure: fix it in Barkpark, or here as one careful PR (decision 0013)."
+              } > "$RUNNER_TEMP/note.md"
+              gh pr comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/note.md" > /dev/null
+            fi
+            fail "check.yml run $run on #$n at $head $why; the PR stays open, not merged"
+          fi
+
+          # By number at the head checked, then asked again: gh can exit 0 on a PR that stayed open.
           for try in 1 2 3 4 5; do
             gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$head" || true
             if [ "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state --jq .state)" = MERGED ]; then
-              echo "merged #$n at $head"
+              echo "merged #$n at $head after check.yml run $run"
               exit 0
             fi
             [ "$try" = 5 ] || sleep $((try * 5))

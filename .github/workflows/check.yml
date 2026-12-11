@@ -4,7 +4,10 @@
 # costs the whole fleet runner time. The job named check is the one branch protection and the merge queue
 # require; it is green only when every other job succeeded, so a failed, cancelled or skipped shard turns it red.
 # Read-only: it installs, builds and tests in the runner, and never writes, pushes or publishes.
-# The housekeeping job commits with [skip ci] and GITHUB_TOKEN, so its refresh commits start no run here.
+# workflow_dispatch is for the Barkpark sync: its token can start a run only that way, so it dispatches this
+# workflow on sync/barkpark and merges on green (sync-from-barkpark.yml). A dispatched run checks out the branch
+# head, so the check named check lands on the commit the sync PR merges; it runs on ubuntu-latest.
+# The housekeeping job opens a PR into the day's routine/<date> batch; the batch's own run checks it.
 #
 # Runner choice: every job runs on the owner's Mac Studio (self-hosted runners labelled studio-pd) only when the
 # repository variable USE_STUDIO_RUNNER is 'true' AND the run is a push to main or a pull request whose head branch
@@ -19,6 +22,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
