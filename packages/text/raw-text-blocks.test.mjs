@@ -295,6 +295,42 @@ test('a <textarea>, <iframe>… read to its close scales with the source length 
   }
 });
 
+test('a <script> in an HTML block read from plain HTML ends where a browser\'s script data ends it, and the rules past it hold (census v2, J, I, week 52)', () => {
+  // A closed <script> made the block read as not known past it: a <textarea> after it then turned the
+  // "left open hides the rest" rule off. With no <!-- in it, its first close ends it; with one, its
+  // escaped and double-escaped comments are followed.
+  for (const source of [
+    // The census's last random-Markdown leak (generateRandomMarkdown|1022|4840), minimised.
+    '<div>\n<script>w17x</script><textarea>w19x</textarea>\n<w23x  \nw24x',
+    '<div>\n<script>a</script >w5x<script>b</script x="a">w6x<w7x',
+    // Class I: a <script> in its escaped comment is double-escaped; its first close does not end it.
+    '<script><!--<script></script>w0x',
+    '<SCRIPT type=x><!--<script></SCRIPT >w0x',
+    '<div>\n<script><!--<script></script>w2x--></script>w3x\n<w23x\nw24x',
+    '<div>\n<script><!-- document.write("<script></script>") //--></script> w1x <p title="w2x\nw3x',
+  ]) {
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
+});
+
+test('a <script> read to its browser end scales with the source length (week 52)', () => {
+  const shapes = [
+    (n) => '<div>\n' + '<script>w0x</script><textarea>w1x</textarea>'.repeat(n) + '<w2x',
+    (n) => '<div>\n' + '<script><!--<script></script>w0x--></script>w1x '.repeat(n) + '<w2x',
+    (n) => '<div>\n<script>' + '<!--<script></script>w1x '.repeat(n),
+    (n) => '<div>\n<script>a</script>w1x<textarea>b</textarea>\n\n'.repeat(n) + '<div><!--',
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});
+
 test('a <select> closed in its block with only options in it does not stop the pass across blocks (week 52)', () => {
   // A browser's "in select" mode reads text and <option>, <optgroup> and <hr> tags as the body does.
   for (const source of [

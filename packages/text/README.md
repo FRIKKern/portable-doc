@@ -1307,8 +1307,10 @@ Where it differs from Barkpark, on purpose:
   `<template>`, a comment, `<style>` or `<script>` that a later block leaves
   open still hides the blocks after it, to its close, where the import can
   tell the page's elements there (no `<svg>` or `<math>` it cannot place, no
-  tag left open across blocks); else the blocks after it read as each does
-  on its own. A bogus
+  tag left open across blocks). So does a quoted value a later block leaves
+  open (`<a title="`), to where its tag ends, where no `<svg>`, `<math>` or
+  `<select>` is open around the tag. Else the blocks after it read as each
+  does on its own. A bogus
   comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
   or, where none comes between, in the next block's text. In an HTML block
   read from plain HTML, on any page, a tag, quoted value or bogus comment
@@ -1317,7 +1319,10 @@ Where it differs from Barkpark, on purpose:
   instead). Past a `<textarea>`, `<title>`, `<xmp>`, `<iframe>`,
   `<noembed>`, `<noframes>` or `<noscript>` the block closes, too: its text
   up to its first close shows as text (a comment or a quote in it too), and
-  a close whose quote is left open hides the rest. It runs on through the
+  a close whose quote is left open hides the rest. Past a `<script>`, too:
+  it ends where a browser ends it, at its first close, or, where an escaped
+  comment in it holds a `<script>` (`<script><!--<script></script>`), later
+  or not at all. It runs on through the
   blocks after it, as a browser's markdown-it writes them, to the `>` or
   quote that ends it: a `"` from a link, an image, a fence's language, a
   list's start or a column's align, a `'` from any text, a `>` from any tag

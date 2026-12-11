@@ -419,6 +419,57 @@ test('a comment or raw text a block leaves open past a <template> or <select> hi
   assert.deepEqual(importedWords(cell), ['w0x', 'w2x', 'w3x']);
 });
 
+test('a quoted value a block leaves open past a <template> or <select> hides the blocks after it, to where its tag ends (week 52)', () => {
+  // This pass carried a comment or raw text only: a tag left open made it unsure, and the blocks after
+  // it showed. A quote runs on through the tags between and every block whose HTML, as markdown-it
+  // renders it, holds no such quote (its text escapes '"', never "'").
+  for (const [source, shown] of [
+    ['<div>\n<template></template><a b="\n\nw1x', []],
+    ['<div>\n<template></template><a b="\n\nw1x\n\nw2x">w3x', []],
+    ['<div>\n<select><b>x</b></select><a b="\n\nw1x\n\nw2x">w3x', []],
+    ['<div>\n<template></template><a b="\n\n- w1x\n- w2x\n\n<p>w3x</p>\n\nw4x "> w5x\n', []],
+    // Closed in a later HTML block, a link's address or an image's: the text past the tag shows (an
+    // alt read after the quote is the open tag's attribute).
+    ['<div>\n<template></template><a b="\n\nw1x\n\n<p x="y">w2x">w3x', ['w2x', 'w3x']],
+    ['<div>\n<template></template><a b="\n\nw1x [w4x](u) w5x\n\nw2x">w3x', ['w2x', 'w3x', 'w4x', 'w5x']],
+    ['<div>\n<template></template><a b="\n\nw1x ![w4x](i.png) w5x\n\nw2x">w3x', ['w2x', 'w3x', 'w5x']],
+    ["<div>\n<template></template><a b='\n\nw1x\n\nw2x's w3x\n\nw4x", ['w4x']],
+    // A <script> its tag opens hides on to its close.
+    ['<div>\n<template></template><script b="\n\nw1x\n\n<p x=">w2x</script> w3x\n\nw4x', ['w3x', 'w4x']],
+    // Past a comment carried to its close in an HTML block, the block reads from plain HTML: a tag it
+    // leaves open hides the rest of it.
+    ['<div>\n<template></template><!--\n\n<p>--><b w6x\n\n`w7x` w8x', ['w7x', 'w8x']],
+  ]) {
+    assert.deepEqual(visibleWords(source), shown, source);
+    assert.deepEqual(importedWords(source), shown, source);
+  }
+  // With a <select> open around the tag, past its end an <img> shows no alt: read as before here
+  // (week 52's smoke, generateSEL|555|1003). w9x stays hidden, and no word a browser hides is new.
+  const select = '*w0x* w1x\n\n<div><select multiple><option title=\'w2x\'>w3x</option> w4x\n\n<div title="w5x\n\n\n- <select multiple><select>\n<option selected>w6x</option>\n</p>w7x</selectx>\n\n\n<template>w8x\n\n\n[![w9x](i.png)](u)';
+  assert.ok(!importedWords(select).includes('w9x'));
+  // Past a table's tags with a <select> open, nothing is carried, a quote neither: w9x, which the
+  // comment hides, stays hidden (week 52's gate, generateSEL|4242|2062).
+  const table = 'w0x  \nw1x\n\n> <select>w2x<optgroup label=w3x><option>w4x</optgroup></select\n> <div title="w5x\n\n| a |\n| - |\n| <div>\n<!-- w6x\n\n<template>w7x\n\n</select> w8x\n\n--> w9x';
+  assert.ok(!importedWords(table).includes('w9x'));
+});
+
+test('a quoted value carried past a <template> scales with the source length (week 52)', () => {
+  const shapes = [
+    (n) => '<div>\n<template></template><a b="\n\n' + 'w1x *w2x* `w3x`\n\n'.repeat(n),
+    (n) => '<div>\n<template></template>\n\n' + '<div><a b="\n\nw1x [w2x](u) w3x\n\n'.repeat(n),
+    (n) => '<div>\n<template></template>\n\n' + '<div><a b="\n\n- w1x\n- w2x\n\n<p x=">w3x</p>\n\n'.repeat(n),
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});
+
 test('a comment or raw text carried past a <template> scales with the source length (week 52)', () => {
   const shapes = [
     (n) => '<div>\n<template></template>\n\n' + '<div> <!--\n\nw1x *w2x*\n\n<p>--> w3x</p>\n\n'.repeat(n),

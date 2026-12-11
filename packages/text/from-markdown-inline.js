@@ -9,7 +9,7 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { BODY_START, IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inForeignContent, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inForeignContent, inlineRawTag, installRawHtmlScanner, rawTextEnds, selfClosing } from './raw-html-scanner.js';
 import { BLOCK_AFTER, PLAIN_HTML_START, REREAD, browserStream, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
@@ -494,6 +494,22 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
   // Where the reading parts from a browser's: stop following <svg> and <math>.
   let jumped = false; // a raw-shown element's text was read to its close (rawJumps)
   const again = () => visibleText(html, foreignKnown, imgAlt, after, false);
+  // Where a <script> whose start tag ends at gt ends, as a browser's script data ends it: the '<' of
+  // its end tag, or -1 (none in the block). With no <!-- before its first </script, there; else its
+  // escape states are followed (rawTextEnds). The finds are kept and asked with gt rising: linear.
+  const scriptFinds = { open: -2, close: -2 };
+  const scriptClose = /<\/script(?=[\t\n\f\r />])/gi;
+  const scriptEnd = (gt) => {
+    const from = gt + 1;
+    if (scriptFinds.open !== -1 && scriptFinds.open < from) scriptFinds.open = s.indexOf('<!--', from);
+    if (scriptFinds.close !== -1 && scriptFinds.close < from) {
+      scriptClose.lastIndex = from;
+      scriptFinds.close = scriptClose.exec(s)?.index ?? -1;
+    }
+    if (scriptFinds.open === -1 || (scriptFinds.close !== -1 && scriptFinds.open > scriptFinds.close)) return scriptFinds.close;
+    const at = rawTextEnds('script').feed(s.slice(from));
+    return at === -1 ? -1 : from + at;
+  };
   const diverged = () => {
     foreign = null;
     return owed;
@@ -570,11 +586,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
       }
     }
     const hidden = RAW_TAG.exec(start);
+    // A <script> in plain HTML ends where a browser's script data ends it (scriptEnd): the reading
+    // stays known past it.
+    const plainScript = hidden && !hidden[1] && hidden[2].toLowerCase() === 'script' && foreign !== null && !foreign.open.length && !foreign.unsure && !fell.back;
     if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html, false, imgAlt);
     // Past a raw-shown element's close, where the reading below is not known (it reads on, unlike a
     // browser may), read the block as before, with no such element read to its close.
     const quoteHides = fell.back && foreignKnown && !rawShown && !imgEnds(lt);
-    if (jumped && ((fell.back && !quoteHides) || UNTRACKED.test(start) || (hidden && !hidden[1] && hidden[2].toLowerCase() === 'script'))) return again();
+    if (jumped && ((fell.back && !quoteHides) || UNTRACKED.test(start) || (hidden && !hidden[1] && hidden[2].toLowerCase() === 'script' && !plainScript))) return again();
     // A quote left open runs on, in a browser, to the end of the block and past it: the rest is
     // the tag's, and hidden, where the block is known to start in plain HTML and no element whose
     // text is raw (a <textarea>, say) came before; else read on from the first '>', as main did.
@@ -585,14 +604,18 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
     if (foreign && !hidden) foreignStep(foreign, s.slice(lt, gt + 1));
     if (hidden && !hidden[1] && !closed) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
-      if ((hidden[2].toLowerCase() === 'script' || (foreign !== null && inForeignContent(foreign))) && diverged()) return visibleText(html, false, imgAlt);
+      if (((hidden[2].toLowerCase() === 'script' && !plainScript) || (foreign !== null && inForeignContent(foreign))) && diverged()) return visibleText(html, false, imgAlt);
       const name = hidden[2].toLowerCase();
-      const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
-      close.lastIndex = gt + 1;
-      const match = close.exec(s);
-      if (!match) break;
+      let closeAt;
+      if (plainScript) closeAt = scriptEnd(gt);
+      else {
+        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+        close.lastIndex = gt + 1;
+        closeAt = close.exec(s)?.index ?? -1;
+      }
+      if (closeAt === -1) break;
       const shut = { back: false, quote: '' };
-      const end = tagEnd(s, match.index, lastQuote, shut);
+      const end = tagEnd(s, closeAt, lastQuote, shut);
       if (end === -1) break;
       // Its end tag's quote left open hides the rest, as a start tag's does.
       if (shut.back && foreignKnown && !rawShown) break;

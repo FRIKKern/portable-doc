@@ -3,7 +3,7 @@
 // </template> or the end, across Markdown blocks; and the text it shows after a comment or bogus
 // comment it ends before markdown-it's token does (<!-- a --!> b -->, <? a > b ?>).
 
-import { IMG_ALT, unlikeBodyAt } from './inline-html.js';
+import { BODY_START, IMG_ALT, unlikeBodyAt } from './inline-html.js';
 import { rawTextEnds } from './raw-html-scanner.js';
 
 // The browser's tokenizer states (HTML spec 13.2.5), as far as they decide where a tag, comment or
@@ -99,12 +99,16 @@ export function templateStream() {
   let seen = false; // whether a tag raw-text-blocks.js stops at was read: past it, the blocks carry state
   let out = null;
   let hideFrom = -1; // where, in the piece, the template content now open starts
+  // Whether a quoted value left open out of any template hides what follows (carryQuotes): read so
+  // only while the caller carries what is left open (from the block raw-text-blocks.js stopped at on).
+  let quoteCarry = false;
 
   const inTemplate = () => sticky || depth > 0;
   const hidden = () =>
     inTemplate() || closing || (state === RAW ? !raw.shown : state !== DATA && state !== PLAINTEXT && state !== CDATA);
   // Out of any template, a comment or a <script>'s or <style>'s raw text is open: it hides what follows.
-  const hiding = () => !inTemplate() && (closing || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG));
+  const quoting = () => quoteCarry && (state === ATTR_DOUBLE || state === ATTR_SINGLE);
+  const hiding = () => !inTemplate() && (closing || quoting() || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG));
 
   // Everything from `at` on is kept out.
   const stick = (at) => {
@@ -448,6 +452,8 @@ export function templateStream() {
     if (foreign.length && tags !== 'nothing') leaveForeign(tags !== 'breakout');
     if (state === DATA || state === RAW || state === PLAINTEXT || state === CDATA) return;
     if (state >= COMMENT_START && state <= COMMENT_END_BANG) return;
+    // A quoted value runs on through tags with no such quote (the caller checks them: lose()).
+    if (quoting() && !inTemplate()) return;
     if (inTemplate()) sticky = true;
     else unsure = true;
     seen = true;
@@ -479,7 +485,21 @@ export function templateStream() {
   // Whether every state so far was read as a browser reads it: no tag left open across blocks,
   // and no foreign content or <select> left in doubt.
   const sure = () => !unsure && !doubt;
-  return { feed, between, reset, keepOut, sawTable, sure, selectKnown, selectOpen, hidden, hiding, inTemplate, plain, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
+  // The quote of a value left open out of any template, carried (carryQuotes), or ''.
+  const quote = () => (!inTemplate() && quoting() ? (state === ATTR_DOUBLE ? '"' : "'") : '');
+  // Whether the tag being read is in plain HTML: no <svg>, <math> or <select> open around it.
+  const tagPlain = () => !foreign.length && select < 0;
+  const carryQuotes = (on) => {
+    quoteCarry = on;
+  };
+  // Where it ends is not known: read on as plain HTML, no longer sure.
+  const lose = () => {
+    unsure = true;
+    seen = true;
+    state = DATA;
+    closing = false;
+  };
+  return { feed, between, reset, keepOut, sawTable, sure, selectKnown, selectOpen, hidden, hiding, inTemplate, plain, quote, tagPlain, carryQuotes, lose, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
 }
 
 // What makes a piece of inline source worth reading here: a <template> start tag as written, or a
@@ -499,6 +519,18 @@ export const UNFOLLOWED = Symbol('unfollowed');
 const NOT_PLAIN = /<(?:svg|math|select|plaintext|template)[\t\n\f\r />]/i;
 const TABLE_TOKEN = /^t(?:able|head|body|r|h|d)_/;
 const LEAVES_CARRIED = new Set(['html_block', 'inline', 'fence', 'code_block', 'hr']);
+// The block tokens a browser's markdown-it renders as a tag of their own, with attributes only as the token has them.
+const WRAPPER = /^(?:paragraph|heading|blockquote|bullet_list|ordered_list|list_item|table|thead|tbody|tr|th|td)_(?:open|close)$/;
+/**
+ * Whether a fence's, code block's or rule's HTML, as a browser's markdown-it renders it, may hold
+ * `quote` as written: its text escapes '"' and never "'"; a fence's class writes '"'.
+ */
+function mayHoldQuote(tok, quote) {
+  if (tok.type === 'hr') return false;
+  if (quote === "'") return tok.content.includes("'");
+  if (tok.type === 'fence') return tok.info.trim() !== '';
+  return tok.type !== 'code_block';
+}
 
 /** Markdown blocks whose HTML opens with a tag that leaves <svg> or <math> (13.2.6.5). */
 export const BREAKS_OUT = new Set(['paragraph_open', 'heading_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open', 'blockquote_open', 'table_open']);
@@ -529,26 +561,50 @@ export function installTemplateContent(parser, { decode }) {
     // that pass leaves them (else the stream read a block that pass cut, from inside it).
     let carry = false;
     let trusted = true;
+    // The quotes the tags since the last block may hold, as a browser's markdown-it renders them: '"'
+    // in an attribute, and either where the token is not one it renders alike.
+    let quotes = '';
     for (const tok of tokens) {
       if (tok.nesting !== 0) {
+        if (!tok.hidden) {
+          if (!WRAPPER.test(tok.type)) quotes = '"\'';
+          else if (tok.attrs?.length && !quotes) quotes = '"';
+        }
         if (tok.type === 'table_open') stream.sawTable();
         // A table's tags between two blocks may close a <select> the stream holds open, unseen by it:
         // past that, what it reads in the <select> is not known, so nothing more is carried.
-        if (TABLE_TOKEN.test(tok.type) && stream.selectOpen()) trusted = carry = false;
+        if (TABLE_TOKEN.test(tok.type) && stream.selectOpen()) {
+          trusted = carry = false;
+          stream.carryQuotes(false);
+        }
         if (BREAKS_OUT.has(tok.type) && !tok.hidden) between = 'breakout';
         else if (between === 'nothing' && !tok.hidden) between = 'tags';
         continue;
       }
       if (tok.type === 'fence' || tok.type === 'code_block' || tok.type === 'hr') between = 'breakout';
-      if (tok[UNFOLLOWED] === true) carry = trusted;
+      if (tok[UNFOLLOWED] === true) {
+        carry = trusted;
+        stream.carryQuotes(carry);
+      }
       if (!stream.seen()) stream.reset();
       else if (!carry && stream.hiding()) trusted = false;
+      // A quoted value left open runs on through the tags between and the blocks with no such quote as
+      // a browser gets them: they hide. Where one may hold it, where it ends is not known.
+      const quote = carry ? stream.quote() : '';
+      if (quote && (quotes.includes(quote) || !stream.sure() || !stream.selectKnown() || !stream.tagPlain() || !LEAVES_CARRIED.has(tok.type) ||
+        (tok.type !== 'html_block' && tok.type !== 'inline' && mayHoldQuote(tok, quote)) || (tok.type === 'inline' && !tok.children))) stream.lose();
+      quotes = '';
       // In a comment the tags between are text: they leave no <svg> or <math>.
       const carried = carry && stream.hiding();
       stream.between(carried ? 'nothing' : between);
       between = 'nothing';
       if (stream.sticky()) {
         hide.add(tok);
+        continue;
+      }
+      if (carried && stream.quote() && tok.type !== 'html_block') {
+        if (tok.type === 'inline') quotedInline(tok, stream, hide, browser, env, decode);
+        else hide.add(tok);
         continue;
       }
       if (carried && stream.sure() && stream.selectKnown() && LEAVES_CARRIED.has(tok.type)) {
@@ -591,7 +647,11 @@ function carryHidden(tok, stream, hide, browser, env, decode) {
     if (!ranges.length) return;
     const kept = cut(tok.content, ranges);
     if (kept.trim() === '') hide.add(tok);
-    else tok.content = kept;
+    else {
+      tok.content = kept;
+      // It now starts where a browser reads plain HTML: a tag or quote it leaves open hides the rest.
+      if (out.freePlain) tok[BODY_START] = true;
+    }
     return;
   }
   if (tok.type !== 'inline' || !tok.children) {
@@ -600,6 +660,21 @@ function carryHidden(tok, stream, hide, browser, env, decode) {
     return;
   }
   inlineSource(tok, stream, browser, env, decode, true);
+  if (!tok.children.length) hide.add(tok);
+}
+
+/**
+ * An inline source that starts in a quoted value an earlier block left open: the browser's HTML for
+ * it is read; hidden to where the tag ends, and past that, the text and images a browser shows, where
+ * its HTML opens nothing the stream's text is not the page's in (else read as before).
+ */
+function quotedInline(tok, stream, hide, browser, env, decode) {
+  const html = browser.renderInline(tok.content, env);
+  const out = { hidden: [], shown: [], images: [], free: -1 };
+  stream.feed(html, out);
+  if (out.free < 0) tok.children = [];
+  else if (out.freePlain && !NOT_PLAIN.test(html.slice(out.free))) tok.children = shownPast(tok, html, out, decode);
+  else if (out.hidden.length) tok.children = [];
   if (!tok.children.length) hide.add(tok);
 }
 
