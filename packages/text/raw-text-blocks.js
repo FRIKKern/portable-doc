@@ -56,6 +56,24 @@ const RAW_SHOWN = new Set(['textarea', 'title', 'xmp', 'iframe', 'noembed', 'nof
 // Where the tree builder stops reading raw tags as the body does: <select> drops it, and a
 // <template> keeps its text out of the page. Past one, nothing more is hidden.
 const NOT_FOLLOWED = new Set(['select', 'template']);
+// Whether a <select>'s content, from `from` (just past its '>') in s, runs to its close with only
+// what a browser's "in select" mode reads as the body's tokenizer does: text, <option>, <optgroup>
+// and <hr> tags with no quote in them, then </select>. It stops at the first other '<', so the
+// scans of two <select>s never overlap: linear.
+const SELECT_INNER = /<\/?(?:option|optgroup)(?=[\t\n\f\r />])|<hr(?=[\t\n\f\r />])/iy;
+const SELECT_CLOSE = /<\/select[\t\n\f\r ]*>/iy;
+function plainSelect(s, from) {
+  for (let at = s.indexOf('<', from); at >= 0; at = s.indexOf('<', at + 1)) {
+    SELECT_CLOSE.lastIndex = at;
+    if (SELECT_CLOSE.test(s)) return true;
+    SELECT_INNER.lastIndex = at;
+    if (!SELECT_INNER.test(s)) return false;
+    const gt = s.indexOf('>', SELECT_INNER.lastIndex);
+    if (gt < 0 || /[<"'`]/.test(s.slice(SELECT_INNER.lastIndex, gt))) return false;
+    at = gt;
+  }
+  return false;
+}
 
 // ── <svg> and <math> (HTML spec 13.2.6.5, as parse5 builds it) ──────────
 // In foreign content a <style> or <script> is an element, not raw text, and <![CDATA[ opens
@@ -423,7 +441,13 @@ export function browserStream(page = ANY_PAGE) {
     value = null;
   };
   const opensRaw = (tag) => NOT_FOLLOWED.has(tag) || tag === 'plaintext' || RAW_HIDDEN.has(tag) || RAW_SHOWN.has(tag);
+  let stepAt = -1; // the '>' that ends the tag read now (step)
+  let stepIn = '';
   const opens = (tag) => {
+    // A <select> closed in the same piece with only options in it: as plain HTML to its close.
+    if (tag === 'select' && stepAt >= 0) {
+      if (plainSelect(stepIn, stepAt + 1)) return DATA;
+    }
     if (NOT_FOLLOWED.has(tag)) {
       unfollowed = tag;
       return UNKNOWN;
@@ -501,6 +525,8 @@ export function browserStream(page = ANY_PAGE) {
   // One char in state; returns whether it is read again in the new state.
   const step = (s, k) => {
     const c = s.charCodeAt(k);
+    stepIn = s;
+    stepAt = k;
     switch (state) {
       case TAG_OPEN:
         if (c === 0x21) state = MARKUP;

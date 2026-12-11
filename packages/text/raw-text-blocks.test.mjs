@@ -280,6 +280,42 @@ test('a <textarea>, <iframe>… read to its close scales with the source length 
   }
 });
 
+test('a <select> closed in its block with only options in it does not stop the pass across blocks (week 52)', () => {
+  // A browser's "in select" mode reads text and <option>, <optgroup> and <hr> tags as the body does.
+  for (const source of [
+    '<select><option>w0x</option></select>\n\n<div>\n<!-- w1x\n\nw2x',
+    'w0x <select name=a><option value=b>w1x<option>w2x</option></select>\n\n<div title="w3x\n\nw4x',
+    '- <select><optgroup label=a><option>w0x</option></optgroup><hr></select> [w1x](u)\n- w2x\n\n<style>w3x\n\nw4x',
+    '<select>\n<option>w0x</option>\n</SELECT >\n\n<?x w1x\n\nw2x >w3x',
+  ]) {
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
+  // Anything else in it (a tag it ignores, a comment, a quote), or no close: the pass stops there, as
+  // before. A <style> it ignores is not raw text there, so the comment after it hides w2x in a browser;
+  // the import still shows it (left out).
+  const ignored = '<select><option>w0x<style></option></select>\n\n<div>\n<!-- w1x\n\nw2x';
+  assert.deepEqual(visibleWords(ignored), ['w0x']);
+  assert.deepEqual(importedWords(ignored), ['w0x', 'w2x']);
+});
+
+test('a <select> read as plain HTML scales with the source length (week 52)', () => {
+  const shapes = [
+    (n) => '<select><option>a</option></select> w1x\n\n<div>\n<!-- w2x -->\n\n'.repeat(n),
+    (n) => `<div>${'<select><option>a</option></select> w1x '.repeat(n)}`,
+    (n) => `<div>${'<select><option>a</option>'.repeat(n)}`,
+    (n) => `<div><select>${'<option>a</option>w1x '.repeat(n)}`,
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});
+
 test('a <script> or <style> opened in a link\'s label, a mark or a wikilink, with no close after it, hides the rest of the page (census v2, H)', () => {
   for (const source of [
     'w0x [<script>](https://developer.mozilla.org/x) w1x',

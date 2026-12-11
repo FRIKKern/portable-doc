@@ -1301,7 +1301,10 @@ Where it differs from Barkpark, on purpose:
   headings, code and tables go, to the block it closes in, or to the end of
   the text. That block keeps its text from the close on, as the browser
   shows it (plain text where the import's own reading would show other
-  words). A `<textarea>` or `<title>` left open hides nothing. A bogus
+  words). A `<textarea>` or `<title>` left open hides nothing. A `<select>`
+  the block closes, with only text and `<option>`, `<optgroup>` and `<hr>`
+  tags in it, is read through as well; past any other `<select>` or a
+  `<template>`, the blocks after it read as each does on its own. A bogus
   comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
   or, where none comes between, in the next block's text. In an HTML block
   read from plain HTML, on any page, a tag, quoted value or bogus comment
