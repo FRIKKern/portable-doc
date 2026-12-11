@@ -968,7 +968,9 @@ alt; with an address the import refuses, or none, the alt stays as words and
 the address goes, as a browser shows the alt of a picture it cannot load. An
 `<img>` with an empty or no alt shows nothing; past a `<template>`, `<select>`,
 `<textarea>` or the like, or in a block after an `<svg>` or `<math>`, an
-`<img>` reads as before, with no alt. An image's alt is its label's words; an alt that holds HTML is
+`<img>` reads as before, with no alt, unless the page's tags, read as a browser
+reads them, show that element closed again before it (in a later block, or among
+a paragraph's tags): then its alt shows. An image's alt is its label's words; an alt that holds HTML is
 the alt a browser shows, an attribute, so its HTML as written, a script's or a
 comment's text too. Such an image whose address is a base64 `data:image` (png, jpeg,
 gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with
@@ -1255,12 +1257,25 @@ Where it differs from Barkpark, on purpose:
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
     (the link still points to `/outer`).
 
+  As in a browser, a close inside a tag's attribute or a comment ends the
+  raw text, and the rest of that tag shows: its text, and bare tags (`<i>`)
+  as tags. So does a close in the label of a link opened in the raw body (a
+  browser reads the anchor as raw text), and an end tag with attributes
+  (`</style a=b>`). Where the import cannot show that the rest reads as a
+  browser reads it, the later close still ends the raw text.
+
+  - `a <script><b title="</script x>">b</script> c` → `a ">b c`.
+
   A `<style>`, `<script>` or comment that a block leaves open runs on, as in
   a browser, through the blocks after it: paragraphs, quotes, list items,
   headings, code and tables go, to the block it closes in, or to the end of
   the text. That block keeps its text from the close on, as the browser
   shows it (plain text where the import's own reading would show other
-  words). A `<textarea>` or `<title>` left open hides nothing.
+  words). A `<textarea>` or `<title>` left open hides nothing. A bogus
+  comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
+  or, where none comes between, in the next block's text. In an HTML block
+  read from plain HTML, a tag or bogus comment left open (`</1 b`) hides the
+  rest of the block, as it does in a browser.
   [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
 
   - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
@@ -1295,7 +1310,13 @@ Where it differs from Barkpark, on purpose:
   of only `<th>` cells, is the head; `<tfoot>` rows come last. Each cell's
   inline HTML (`<a>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>`, `<del>`,
   `<br>`) is read as its Markdown form is; its words are HTML text, so
-  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
+  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. Its tags and
+  comments are read as a browser's tokenizer reads them: `<https://e.x>` in a
+  cell is a tag, not a link, and shows nothing; a tag markdown-it would show as
+  text is dropped; and a comment, tag or quoted value left open ends the table
+  there, since a browser hides the rest. A table after an HTML block that
+  leaves a tag or quoted value open, which a browser may read from inside that
+  tag, is read as before. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
   over empty cells, and one in the body is kept as the table's `spans`

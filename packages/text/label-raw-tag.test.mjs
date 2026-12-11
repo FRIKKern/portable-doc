@@ -115,9 +115,11 @@ test('a closing tag in a link opened inside raw text ends the skip, kept as text
     for (const [inner, want] of LINK_CLOSED) {
       const label = `${inner} ${place}`;
       const doc = read(md(inner), label);
-      // Known loss: inside a mark the link is still skipped whole, as before. The import proves a
-      // browser's reading only for a raw tag outside any mark or link (#3107).
-      const kept = place.includes('mark') ? 'x  d' : want;
+      // Inside a mark too, where the close is in the same mark: the import reads a mark's children on
+      // their own, as a browser reads the raw text in it (#3109). Known loss: a mark opened in the
+      // raw body before the link pairs, before the raw text is hidden, with the outer mark's closing
+      // delimiter, so which mark holds the close is not known; the link is still skipped whole.
+      const kept = place.includes('mark') && inner.includes('*[') ? 'x  d' : want;
       assert.ok(json(doc).includes(kept), `${label}: ${json(doc).slice(-120)}`);
       assert.ok(!json(doc).includes(U), label);
     }

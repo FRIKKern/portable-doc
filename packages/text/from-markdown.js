@@ -20,7 +20,7 @@ import { fenceTypeBlock } from './fence-types-import.js';
 import { aside } from './aside-import.js';
 import { notionLead, notionToggles } from './notion-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
-import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
+import { AFTER_OPEN, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable, markAfterOpen } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
@@ -556,8 +556,8 @@ function tabs(node, state) {
 // words adds an HTML_TABLE_KEPT_AS_TEXT notice naming why; one whose spans were spread, one
 // HTML_TABLE_SPANS_SPREAD. A notice only names a block that is there.
 function htmlTableBlock(node, i, state) {
-  // A cell's <img> shows its alt where the block may, and no cell opens a <template>, <select>… (inline-html.js).
-  const read = htmlTable(node.tok.content, state.level, state.past, node.tok[IMG_ALT] === true && !opensUnlikeBody(node.tok.content));
+  // A cell's <img> shows its alt where the block may, and no cell opens a <template>, <select>… (table-import.js).
+  const read = htmlTable(node.tok.content, state.level, state.past, node.tok[IMG_ALT] === true, node.tok[AFTER_OPEN] === true);
   if (!read) return null;
   const blocks = read.why ? block(node, state) : [read.table];
   const where = whereOf(node, state);
@@ -851,11 +851,14 @@ export function readPlan(plan, limits, aligned = undefined) {
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
   let noImgAlt = false; // a part before opened a <template>, <select>… (inline-html.js NO_IMG_ALT)
+  let open = false; // a part before left a tag open (table-import.js AFTER_OPEN)
   for (const part of plan.parts) {
     state.base = part.line;
     if (part.read !== undefined) {
       const env = { net, base: part.line, comments, ...(noImgAlt ? { [NO_IMG_ALT]: true } : {}) };
-      convert(tree(parser.parse(part.read, env), state.count), state, blocks, net);
+      const tokens = parser.parse(part.read, env);
+      open = markAfterOpen(tokens, open);
+      convert(tree(tokens, state.count), state, blocks, net);
       noImgAlt ||= env[NO_IMG_ALT] === true;
     } else {
       noImgAlt ||= opensUnlikeBody(part.plain);

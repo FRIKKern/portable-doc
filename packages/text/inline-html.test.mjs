@@ -1234,12 +1234,21 @@ test('a close inside a tag\'s attribute or a comment ends raw text, as in a brow
   assert.deepEqual(content('w0x <script>*w1x<!-- </script> -->w2x* w3x</script> w4x'), [t('w0x  -->w2x w3x w4x')]);
   // In a double-escaped comment (<!--<script>) a close does not end the script; the attribute's does.
   assert.deepEqual(content('w0x <script><!--<script></script>--><b title="</script>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  // In the label of a link opened in the raw body, which a browser reads as raw text: the rest of
+  // the label shows, and the anchor's end tag is a stray one.
+  assert.deepEqual(content('w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x'), [t('w0x  -->w2x w3x w4x')]);
+  // The rest of the tag holds a bare tag, read as one; an end tag's attributes are read to its '>'.
+  assert.deepEqual(content('w0x <script><b title="</script><i>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  assert.deepEqual(content('w0x <script><b title="</script x>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  assert.deepEqual(content('w0x <style><b title=\'</style a="b>" c>\'>w1x</style> w2x'), [t("w0x '>w1x w2x")]);
   // Known losses: the later close stays where the import cannot read the rest as a browser does.
-  // The close is in a link opened in the raw body, which the import skips whole.
-  assert.deepEqual(content('w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x'), [t('w0x  w4x')]);
-  // The rest of the tag holds a tag, or the end tag an attribute.
-  assert.deepEqual(content('w0x <script><b title="</script><i>">w1x</script> w2x'), [t('w0x  w2x')]);
-  assert.deepEqual(content('w0x <script><b title="</script x>">w1x</script> w2x'), [t('w0x  w2x')]);
+  // A link a browser does not form, whose anchor is no raw text; a '/' in the end tag; a rest
+  // holding a tag with attributes.
+  assert.deepEqual(content('w0x <script>[w1x<b title="</script>">w2x](javascript:x) w3x</script> w4x'), [t('w0x  w4x')]);
+  assert.deepEqual(content('w0x <script><b title="</script/>">w1x</script> w2x'), [t('w0x  w2x')]);
+  assert.deepEqual(content('w0x <script><b title="</script><i x>">w1x</script> w2x'), [t('w0x  w2x')]);
+  // Known leak, as on main: a rest that opens raw text, where a browser hides w2x too.
+  assert.deepEqual(content('w0x <script><b title="</script><style>">w1x</script> w2x'), [t('w0x  w2x')]);
   // Nor where the text after it reads unlike the import (#3109 review): a link a browser does not
   // form, whose title opens a comment that hides what follows; a comment parse5 ends at --!>.
   assert.deepEqual(content('Note <style>*<!-- </style> -->[a](javascript:x "<!--") private salary 90000 --> end'), [t('Note ')]);
@@ -1308,12 +1317,15 @@ test('an <img> a browser does not show, or shows as text, keeps no alt (as befor
   assert.deepEqual(content('a <script><img alt="w1x"></script> b'), [t('a  b')]);
   assert.deepEqual(content('a <!-- <img alt="w1x"> --> b'), [t('a  b')]);
   assert.deepEqual(read('<div><style><img alt="w1x"></style></div>'), []);
-  // Past a <template>, <select> or <textarea>, in its block or a later one, a browser may show none or the tag
-  // as text; past an <svg> or <math> a later block is no longer followed (raw-text-blocks.js): no alt shows.
+  // In a <template>, <select> or <textarea> left open, in its block or a later one, a browser shows none or the
+  // tag as text: no alt shows.
   assert.deepEqual(content('a <template><img alt="w1x"></template> b'), [t('a  b')]);
   assert.deepEqual(read('<div><select><img alt="w1x"></div>'), []);
-  for (const open of ['<template>', '<select>', '<textarea>', '<noscript>', '<svg>', '<math>'])
+  for (const open of ['<template>', '<select>', '<textarea>', '<noscript>'])
     assert.doesNotMatch(JSON.stringify(read(`${open}\n\na <img alt="w1x"> b\n\n<p><img alt="w2x"></p>`)), /w1x|w2x/, open);
+  // An <svg> or <math> left open: the paragraph's <p> takes the browser out of it, so both alts show.
+  for (const open of ['<svg>', '<math>']) assert.deepEqual(read(`${open}\n\na <img alt="w1x"> b\n\n<p><img alt="w2x"></p>`).length, 2, open);
+  for (const open of ['<svg>', '<math>']) assert.match(JSON.stringify(read(`${open}\n\na <img alt="w1x"> b\n\n<p><img alt="w2x"></p>`)), /w1x[^]*w2x/, open);
   // An <img> a browser takes out of <svg> or <math> shows its alt in that block.
   assert.deepEqual(content('a <svg><img alt="w1x"></svg> b'), [t('a w1x b')]);
 });
@@ -1373,6 +1385,90 @@ test('an <img> alt shows no word a browser hides and no refused address, and is 
       if (lost.length) assert.match(md, guard, `lost ${lost}: ${md}`);
     }
   });
+});
+
+test('an <img> past a closed <svg>, <math>, <template>, <select> or <textarea> shows its alt, as a browser does', () => {
+  const same = (md) => assert.deepEqual(importedWords(read(md)).sort(), [...new Set(shownWords(md))].sort(), md);
+  // An inline icon, then a linked badge in a later block (census v2, class A).
+  same('w0x <svg width="12" height="12"><path d="M0 0h12v12H0z"/></svg> w1x\n\n<a href="https://e.x"><img src="b.svg" alt="w2x"></a>');
+  same('<p align="center">\n  <svg width="400" height="80"><rect width="400" height="80"/><text x="10" y="40">w0x</text></svg>\n</p>\n\nw1x <img src="i.svg" alt="w2x" height="14"> w3x');
+  same('<svg viewBox="0 0 100 20">\n  <style>\n    .t { font: 12px sans-serif; }\n  </style>\n  <text class="t" x="0" y="15">w0x</text>\n</svg>\n\nw1x <img alt="w2x">');
+  // KaTeX-style <math>, its <mi> an integration point.
+  same('<math display="block"><mrow><mi>w0x</mi><mo>=</mo><mn>2</mn></mrow></math>\n\nw1x <img alt="w2x">');
+  same('w0x <math><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math>\n\n- w1x <img alt="w2x">');
+  // A closed <template>, <select> or <textarea>, and the tag's name in an attribute or a comment.
+  same('a <template>w0x</template> w1x\n\n<img alt="w2x">');
+  same('<select><option>w0x</option></select>\n\n<p><img alt="w1x"></p>');
+  same('w0x <textarea>w1x</textarea> w2x\n\n> w3x <img alt="w4x">');
+  same('<b title="<template>">w0x</b>\n\n<img alt="w1x">');
+  same('w0x <!-- <svg> -->\n\n# w1x <img alt="w2x">');
+  same('| a |\n|---|\n| <svg></svg> w0x |\n\nw1x <img alt="w2x">');
+  // Still none where the browser is in a <template> or <select>, or a raw text, a later block too.
+  for (const md of ['<template>\n\n<img alt="w1x">', 'a <template>\n\nb <img alt="w1x">', '<select>\n\n<p><img alt="w1x"></p>',
+    '<svg><template>\n\n</svg> <template>\n\n<img alt="w1x">', '<b title="<template>\n\n<img alt="w1x">', '<style>\n\n<img alt="w1x">',
+    '<template><svg></svg>\n\n<img alt="w1x">', '<template></template><template>\n\nw2x <img alt="w1x">',
+    // A <select> a table cell's end closes, then one left open; a <select> in a <template> in one; a quote left open.
+    '| a |\n|---|\n| <select><option> w0x |\n\n<p><select><option>\n</p>\n\n<div>\n<img alt="w1x">\n</div>',
+    'w0x <select><template/>\n\n<select>\n\n</template>\n\nw2x <img alt="w1x">', '<svg></svg>\n\n<div>\n<b title="<template>\n<img alt=w1x>\n</div>',
+    // An HTML block whose comment a browser ends early (<!-->, <!--->, --!>), then a <select> it opens and closes
+    // again: past a <template> as written, the import reads that comment on to its --> (census, week 50).
+    '<b title="<template>">w0x\n<!--><select><!--><img alt="w1x"><select>', '<template></template>\n\n<div>\n<!---><select><!---><img alt="w1x"></select>\n</div>',
+    '<template></template>\n\n<!-- a --!><select> --><img alt="w1x"><select>'])
+    assert.doesNotMatch(JSON.stringify(read(md)), /w1x/, md);
+});
+
+test('an <img> alt after svg, math, template or select, in a block or past it, shows no word a browser hides', () => {
+  let next;
+  const pick = (choices) => choices[next(choices.length)];
+  let n = 0;
+  const w = () => `w${n++}x`;
+  const img = () => pick([`<img alt="${w()}">`, `<img src="i.png" alt='${w()} ${w()}'>`, `<IMG ALT=${w()}>`, `<a href="u"><img alt="${w()}"></a>`, `<img alt="a>${w()}"/>`]);
+  const before = () => pick(['<svg><path d="M0 0"/></svg>', '<svg><title>t</title></svg>', '<svg><style>.a{}</style></svg>', '<math><mi>x</mi></math>',
+    '<template>t</template>', '<select><option>o</option></select>', '<textarea>t</textarea>', '<b title="<template>">b</b>', '<!-- <svg> -->',
+    '<svg>', '<math><mi>', '<template>', '<select>', '<textarea>', '<svg><style>', '<svg><title>', '<b title="<template>', '<!--', '<style>',
+    '<svg></p>', '<svg><b>', '<template><svg>', '<svg><template>', '</template>', '</svg>', '<svg/>', '<math/>']);
+  const block = () => pick([() => `${w()} ${before()} ${w()}`, () => `${w()} ${img()} ${w()}`, () => `${before()} ${img()}`, () => `${before()}\n${img()}`,
+    () => `<div>\n${before()} ${img()}\n</div>`, () => `<p>${img()}</p>`, () => `- ${w()} ${img()}`, () => `> ${before()}`, () => `| a |\n|---|\n| ${before()} ${img()} |`]);
+  underBudget(1500, () => {
+    for (const seed of [3109, 9101, 4242, 1234]) {
+      next = seeded(seed);
+      for (let i = 0; i < 100; i++) {
+        n = 0;
+        const md = Array.from({ length: 2 + next(4) }, () => block()()).join(pick(['\n\n', '\n']));
+        const shown = new Set(shownWords(md));
+        const alts = new Set([...md.matchAll(/<img\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].flatMap((m) => m[1].match(/w\d+x/g) ?? []));
+        const leaked = importedWords(read(md)).filter((word) => alts.has(word) && !shown.has(word));
+        assert.deepEqual(leaked, [], `leak: ${md}`);
+      }
+    }
+  });
+});
+
+test('an <img> past many closed <svg>s and <template>s reads in linear time', () => {
+  const shapes = [
+    (k) => 'w <svg><path d="M0 0"/></svg> w\n\nw <img alt="a"> w\n\n'.repeat(k),
+    (k) => `w <template>t</template> ${'w <math><mi>x</mi></math> <img alt="a"> *e* [a](u) '.repeat(k)}`,
+    (k) => '<div>\n<svg><title>t</title></svg>\n</div>\n\n- <select><option>o</option></select> <img alt="a">\n'.repeat(k),
+  ];
+  for (const shape of shapes) {
+    const measure = (k) => {
+      const source = shape(k);
+      const start = process.cpuUsage();
+      fromMarkdown(source);
+      const { user, system } = process.cpuUsage(start);
+      return user + system;
+    };
+    measure(100);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(250));
+      large.push(measure(1000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
 });
 
 test('many <img> tags read in linear time', () => {

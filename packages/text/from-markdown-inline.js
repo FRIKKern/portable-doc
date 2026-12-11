@@ -7,10 +7,10 @@
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
-import { IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
+import { BODY_START, IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
-import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
+import { PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
@@ -257,13 +257,16 @@ function installSelfClosedRawTags(md) {
   // The text a reading shows, in pieces: its words, cut at each text token's ends too, so text
   // the closed reading glues across a tag (a<style/>b) is two pieces. A NUL marks the ends: the
   // parser reads none from the source (it reads U+FFFD).
-  const piecesOf = (tokens) => {
+  // `rest`: keep the rest of a tag a raw text ended in (SPLIT_REST). The open reading leaves it
+  // out: the closed reading reads that tag whole, so never shows it, and the scanner splits there
+  // only where a browser's raw text ends at the same close (#3109).
+  const piecesOf = (tokens, rest = true) => {
     const marked = [];
     const mark = (list) => {
       for (const t of list) {
         if (t.type === 'text' || t.type === 'text_special' || t.type === 'code_inline') {
           marked.push([t, t.content]);
-          t.content = `\0${t.content}\0`;
+          t.content = rest || !t[SPLIT_REST] ? `\0${t.content}\0` : '\0';
         }
         if (t.children) mark(t.children);
       }
@@ -280,7 +283,14 @@ function installSelfClosedRawTags(md) {
       if (tok.type !== 'inline' || !tok.children || !tok.content.includes('/>') || !holdsSelfClosed(tok.children)) continue;
       const shut = [];
       shutSelfClosed(() => md.inline.parse(tok.content, md, state.env, shut));
-      if (!piecesWithin(piecesOf(tok.children), piecesOf(shut))) tok.children = shut;
+      const shown = piecesOf(shut);
+      if (piecesWithin(piecesOf(tok.children, false), shown)) continue;
+      // A split can show text the closed reading hid, as a browser does (`<script/>a <script> <!--
+      // </script> --> b` shows b): then read the tag open with each raw text whole, as before #3109's
+      // splits, which shows no more than that. Else read it closed.
+      const whole = [];
+      keepRawWhole(() => md.inline.parse(tok.content, md, state.env, whole));
+      tok.children = piecesWithin(piecesOf(whole), shown) ? whole : shut;
     }
   });
 }
@@ -301,7 +311,7 @@ const RAW_SHOWN_START = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscrip
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
-const { shutSelfClosed } = installRawHtmlScanner(parser);
+const { shutSelfClosed, keepRawWhole } = installRawHtmlScanner(parser);
 
 const tagSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 // The tag states of a browser's tokenizer (HTML spec 13.2.5.8-13.2.5.40), as tagEnd follows them.
@@ -406,8 +416,14 @@ function plainCommentEnd(s, lt, next) {
   return next.close === -1 ? -1 : next.close + 3;
 }
 
-/** An HTML block's visible text, on one line: its line wraps are soft. */
-export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
+/**
+ * An HTML block's visible text, on one line: its line wraps are soft. Read as from plain HTML
+ * (visibleText foreignKnown) where the page's tags show a browser starts it there: PLAIN_HTML_START,
+ * or BODY_START past a <template> or <select> that pass no longer follows. Else a comment a browser
+ * ends early (<!-->) reads on to its -->, past a <select> the browser opens, and an <img> in that
+ * <select> showed its alt (census, week 50).
+ */
+export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true || tok[BODY_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
@@ -473,7 +489,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
       return visibleText(html, false, imgAlt);
     }
     if (gt === -1) {
+      // Plain HTML here, as far as the reading can tell: no <svg> or <math> open, or one that may be.
+      const plainHere = foreign !== null && !foreign.open.length && !foreign.unsure;
       if (diverged()) return visibleText(html, false, imgAlt);
+      // A tag or bogus comment left open (</1, <?x, <a b) runs on, in a browser, past the block's
+      // end to a later '>': the rest is hidden, where the block is known to start in plain HTML, is
+      // in it here (in <svg>, <![CDATA[ is text) and no element whose text is raw came before, as
+      // for a quote left open (#3109).
+      if (plainHere && !rawShown) break;
       put(s.slice(lt));
       break;
     }
@@ -810,6 +833,9 @@ export function inline(nodes, level, past = undefined, inLink = false) {
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);
+// Between those two, on the tokens as parsed: which HTML tokens a browser starts to read in the
+// plain body, so an <img> there shows its alt past a closed <svg>, <template>… (installImgAlt).
+installBodyStart(parser);
 // Next: which HTML tokens an <img> may show its alt in (inline-html.js), marked on the source as
 // written, so that any <template> stops the alts after it, as on main.
 installImgAlt(parser);

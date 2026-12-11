@@ -179,7 +179,9 @@ test('an <img> after a comment a browser ends early shows its alt there (S2, S1)
   // Past a <template>, <select>, <svg> or the like as written, an alt may hide: it shows none, as
   // on main, though here a browser shows it.
   assert.deepEqual(importedWords('w0x <!-- a --!> <svg><img alt="w1x"> w2x -->'), ['w0x', 'w2x']);
-  assert.deepEqual(importedWords('<template>x</template> w0x <!-- a --!> <img alt="w1x"> w2x -->'), ['w0x', 'w2x']);
+  // Past a <template> closed before it, a browser shows it: so does the import.
+  assert.deepEqual(importedWords('<template>x</template> w0x <!-- a --!> <img alt="w1x"> w2x -->'), ['w0x', 'w1x', 'w2x']);
+  assert.deepEqual(importedWords('<template>x w0x <!-- a --!> <img alt="w1x"> w2x -->'), []);
 });
 
 test('the stream counts templates as a browser does, and keeps out what it cannot place', () => {
@@ -339,45 +341,23 @@ const templateLosses = new Map([
 ]);
 
 // An <img> with its alt among templates and early ends: no leak (main leaks 54 words here). Each
-// loss main loses too, word for word or more, but one word, marked below; most are alts past a
-// <template>, <select>, <svg> or the like as written (inline-html.js installImgAlt).
+// loss main loses too, word for word or more; most are alts past a <template>, <select>, <svg> or
+// the like left open, or where the pass that follows the page cannot tell (inline-html.js
+// installImgAlt). Since an <img> past a closed one shows its alt (raw-text-blocks.js
+// installBodyStart), 37 words are gone from the map, the one main showed as text (w8x) among them.
+// Since an HTML block the browser starts in the plain body is read as one (comments ending where a
+// browser ends them, <!--> say), 11 more are, in six entries.
 const imgTemplateLeaks = new Map();
 const imgTemplateLosses = new Map([
-  ['w0x <TEMPLATE id=x>w1x</div> w2x\n<!---->\n w3x w4x\n\n</TEMPLATE >\n\nw5x <img src="/i.png" alt="w6x">', ['w6x']],
-  ['w0x w1x<img alt=""><template title="a>b"> w2x  w3x *w4x* w5x\n\n</template>\n\n</template/>\n\nw6x <img\nalt="w7x">', ['w7x']],
-  ['w0x <TEMPLATE id=x><img src="javascript:x" alt="w1x"></TEMPLATE > w2x\n\n<img src="javascript:x" alt="w3x">\n[w4x <img alt="w5x"/>](u)[w6x <img src="/i.png" alt="w7x">](u) w8x', ['w3x', 'w5x', 'w7x']],
-  ['w0x <img alt="&amp;w1x"><b title="<template title="a>b">"><div> w2x\n</template>\n\nw3x *w4x**w5x*<template><img alt=""></TEMPLATE ><?x w6x > <img alt="a>w7x"><svg><?x w8x >\n\n<img>\n<template><img alt="a>w9x"></template> w10x', ['w7x']],
   ['w0x <img alt=""><!-- <template title="a>b"> --> w1x\n<div>\n<!---> <img\nalt="w2x"><!-- <TEMPLATE id=x> -->[w3x <img alt="&amp;w4x">](u)<template>\n</div>\n\n<template/>\n<!-- <template> -->\n<div><!---> <img src="javascript:x" alt="w5x">\n[<? a > <img alt="w6x">](u)</div>">\n</svg><b title="<TEMPLATE id=x>"> w7x', ['w2x', 'w4x']],
-  ['w0x </svg>[w1x <img alt=w2x/>](u)<!-- <template/> --> w3x\n- --!>\n\n</TEMPLATE >\n\nw4x <img alt=w5x/>', ['w5x']],
-  ['w0x <b title="<TEMPLATE id=x>">*w1x*">--!><?x w2x > w3x\n\n</template/>\n\n</template>\n\n</TEMPLATE >\n\nw4x <img alt="&amp;w5x">', ['w5x']],
-  ['w0x </svg>--><!-- <template> --></svg> w1x\n\n<div>\n\n`w2x`\n</div>\n\n> <div><!--><img alt=w3x/> -->\n\n<div><!-- a --!-- w4x --> <img alt="a>w5x">\n<svg><div ="> <img>">', ['w3x', 'w5x']],
-  ['w0x <template><IMG ALT="w1x"></TEMPLATE >*w2x*`w3x`[w4x <img alt="&amp;w5x">](u) w6x w7x', ['w5x']],
-  // The one word main shows: main cuts <img alt="a>w8x"> at the > in its alt and shows w8x"> as text;
-  // a browser reads the tag whole, as this does, but its block is read through raw-text-blocks.js,
-  // where an <img> shows no alt. The branch before the merge lost it too.
-  ['w0x </div>"><b title="<TEMPLATE id=x>"><!-->[<!-- a --!> <img alt="a>w1x">](u)[<g a=b="> <img alt="w2x"/>](u) w3x\n<!-- a --!>\n<template title="a>b"><img\nalt="w4x">w5x"></template>\n\nw6x "><!x a ><img/alt="w7x"> --><img alt=""><g a=b="> <img alt="a>w8x"></div>\n\n<template/>\n\n*w9x*\n\n</template> w10x', ['w1x', 'w2x', 'w6x', 'w7x', 'w8x']],
-  ['w0x <template/><img alt=w1x></TEMPLATE >`w2x`<!--><IMG ALT="w3x"> --><TEMPLATE id=x><img/alt="w4x"></TEMPLATE >*w5x*</template> w6x\n\nw7x', ['w3x']],
   ["w0x  w1x <svg></template><div>--><select> w2x\n<!---><b title=\"<template title=\"a>b\">\">w3x*w4x*<template><img alt='w5x w6x'></TEMPLATE >\n\n</TEMPLATE >\n\nw7x <img/alt=\"w8x\">", ['w3x', 'w4x']],
-  ['w0x <?x w1x ><img src="/i.png" alt="w2x"> --><template> w3x\n\n</TEMPLATE >\n\nw4x <IMG ALT="w5x">', ['w5x']],
   ['w0x <svg> w1x\n\n<div><div ="> <img src="javascript:x" alt="w2x">\n<!-- <template title="a>b"> -->\n<div>\n<template>\n</div>\n\n<template/>\n\n<b title="<template title="a>b">"> w3x \n\n</TEMPLATE > w4x', ['w2x']],
-  ['w0x <!-- <template/> -->`w1x`<!-- <template> -->--!>[w2x <img alt=w3x>](u)<b title="<template/>"> w4x\n\n<!-- w5x --><!-- <template> --></svg>\n\nw6x', ['w3x']],
   ['w0x <svg><!-- <template/> --> w1x\n\n<template title="a>b">\n\n<img src="javascript:x" alt="w2x"><!---->-->`w3x`--></svg>\n\n</template/>\n\n</TEMPLATE >\n\nw4x <img src="javascript:x" alt="w5x">', ['w5x']],
   ["w0x `w1x`<img alt='w2x w3x'><img alt=\"\"> w4x\n\n<template title=\"a>b\">\n\n<!-- <template> --><img alt=\"a>w5x\">\n\n</TEMPLATE >\n- </div><!-- a --!><div>`w6x` w7x", ['w6x', 'w7x']],
   ['w0x  w1x <svg><? a ><?x w2x ><img alt="w3x"/> --><select><template/><img/alt="w4x"></TEMPLATE > w5x\n> </svg><template><img alt="a>w6x"></template> w7x ">\n\n<img alt="w8x">\n<!-- a --!><img alt=""> -->[<div ="> <img/alt="w9x">](u)">--!>w10x<div>\n\n<!-- w11x --!>\n<img><select> w12x', ['w12x']],
-  ['w0x *w1x*<template><img></template/>*w2x* w3x\n\n</TEMPLATE >\n\n</template/>\n\nw4x <img alt="&amp;w5x">', ['w5x']],
-  ["w0x </TEMPLATE ><div><img\nalt=\"w1x\"><div> w2x\n\n<img src=\"javascript:x\" alt=\"w3x\">\n<b title=\"<template/>\"><b title=\"<template title=\"a>b\">\">[</ a > <img alt=w4x/>](u)</svg>\n\n<div><!--> <img alt='w5x w6x'>\n<div><img alt=\"w7x\"><!x a ></div>\n\n- w8x\n\n</template/> w9x", ['w5x', 'w6x', 'w7x']],
-  ['w0x <svg>--><TEMPLATE id=x><? a > <img><template/><img></template></template/> w1x\n</ a >\n</svg>\n\n</template/>\n\nw2x <img src="javascript:x" alt="w3x">', ['w3x']],
-  ['w0x *w1x*<!--></TEMPLATE ></svg>[<!----> <img alt=w2x>](u) w3x\n\nw4x <div><b title="<TEMPLATE id=x>"><!----> <img/alt="w5x"><svg>\n\n</template/>\n\n<!-- w6x -->[w7x <img alt="a>w8x">](u)\n\n</template>\n\nw9x <img alt="w10x"/>', ['w8x', 'w10x']],
-  ['w0x [w1x <img\nalt="w2x">](u)<template title="a>b"><img\nalt="w3x"></TEMPLATE > w4x\n\n<IMG ALT="w5x">\n<![CDATA[ a > <img src="/i.png" alt="w6x"><!---><img/alt="w7x"> -->-->-->`w8x`\n\n<template>\n\n\nw9x*w10x*<img alt=w11x/><div>\n\n</template> w12x', ['w5x', 'w6x', 'w7x']],
-  ['w0x  w1x </svg> w2x <b title="<TEMPLATE id=x>">--> w3x\n<img>\n<svg><img alt="&amp;w4x">\n<img alt=w5x/>\n\nw6x \n<!x a > <img alt="&amp;w7x"><svg>--!>\n<template title="a>b">\n<select>[<!-- a --!> <img alt=w8x/>](u)<template><img/alt="w9x"></template>\n\nw10x', ['w4x', 'w5x', 'w7x', 'w8x']],
-  ['w0x --><b title="<template/>">[w1x <img src="javascript:x" alt="w2x">](u)\n<img alt="w3x"/></div> w4x\n\n<template title="a>b">\n\n</div>\n\n\n</template/> w5x', ['w2x', 'w3x']],
+  ['w0x  w1x </svg> w2x <b title="<TEMPLATE id=x>">--> w3x\n<img>\n<svg><img alt="&amp;w4x">\n<img alt=w5x/>\n\nw6x \n<!x a > <img alt="&amp;w7x"><svg>--!>\n<template title="a>b">\n<select>[<!-- a --!> <img alt=w8x/>](u)<template><img/alt="w9x"></template>\n\nw10x', ['w4x', 'w7x', 'w8x']],
   ['w0x [<!-- w1x --!> <img alt="&amp;w2x">](u)<template title="a>b"> w3x\n<template/>\n<!-- a --!>`w4x`<select>\n\n<template>\n\n w5x </svg><svg>\n\n</TEMPLATE >\n</template>\n\n</template/>\n\nw6x <img alt="w7x">', ['w7x']],
-  ['w0x <!-- <TEMPLATE id=x> -->[w1x <img src="javascript:x" alt="w2x">](u)<!----> <img alt="a>w3x"></div> w4x\nw5x <!-- w6x --!><svg>[w7x <img src="javascript:x" alt="w8x">](u)<img alt="w9x"/>*w10x*--!> w11x', ['w2x', 'w3x', 'w8x', 'w9x']],
-  ['w0x <img alt=w1x>--> w2x\n\n> </div></template/><g a=b="><template title="a>b"><img alt="w3x" alt="w4x"></template>\n\n> <div><img>"><!-- <template> -->\n\n<!-- w5x --!>\n w6x <template><img alt="&amp;w7x"></template><b title="<template/>">-->[w8x <img alt="w9x"/>](u)\n\n</TEMPLATE >\n\nw10x <img src="/i.png" alt="w11x">', ['w6x', 'w9x', 'w11x']],
-  // Since #3109 L1 the pass follows the <svg> in the quote: the blocks after it show w4x, w5x and w10x, as a browser does.
-  ['w0x </div>-->[w1x <img src="/i.png" alt="w2x">](u) w3x\n\n> <svg><svg></svg><img alt="">\n\n<div><!---> <img alt="">\n w4x  w5x \n\n> [w6x <img src="/i.png" alt="w7x">](u)\n<!---> <img alt="w8x"><TEMPLATE id=x><img alt="a>w9x"></TEMPLATE > w10x', ['w7x', 'w8x']],
-  ["w0x </svg>w1x<template title=\"a>b\"></template>\n<template><img alt=\"w2x\"></TEMPLATE > w3x\n<div><!-- a --!-- w4x --> <img alt=\"w5x\" alt=\"w6x\">\n[<!--> <img>](u)*w7x*<img src=\"javascript:x\" alt=\"w8x\">[<!---> <img alt=\"w9x\">](u)</TEMPLATE >\n\n<template/>\n-->[w10x <img alt=\"a>w11x\">](u)\n\n</TEMPLATE >\n\nw12x <img alt='w13x w14x'>", ['w5x', 'w7x', 'w8x', 'w9x', 'w13x', 'w14x']],
-  ["w0x <!-- <template/> --><img src=\"javascript:x\" alt=\"w1x\"><template/><img src=\"javascript:x\" alt=\"w2x\"></template/><template/><img\nalt=\"w3x\">`w4x` w5x\n<img alt='w6x w7x'>\n<!-- <template> -->`w8x`\n\nw9x", ['w1x']],
+  ['w0x <!-- <TEMPLATE id=x> -->[w1x <img src="javascript:x" alt="w2x">](u)<!----> <img alt="a>w3x"></div> w4x\nw5x <!-- w6x --!><svg>[w7x <img src="javascript:x" alt="w8x">](u)<img alt="w9x"/>*w10x*--!> w11x', ['w8x']],
 ]);
 
 test('templates and early ends match their fixed-seed baselines (L2, S2)', () => {
@@ -422,7 +402,11 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
     [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
     [(n) => 'w0x <svg><desc></desc><style>x</style> <template> y </template>\n\n'.repeat(n), 1],
-    [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 4],
+    // One long paragraph: its CPU per repetition steps up about 1.5x between some 4000 and 16000
+    // repetitions, on main too, as its tokens outgrow the young heap (a larger one moves the step),
+    // and is near flat past it. 2000 to 8000 straddled the step and read 6.8x on a loaded runner, so
+    // it is measured at 16000 to 64000: the same 4x input and 6x bar; a quadratic still reads 16x.
+    [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 32],
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 1],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
