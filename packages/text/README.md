@@ -968,7 +968,9 @@ alt; with an address the import refuses, or none, the alt stays as words and
 the address goes, as a browser shows the alt of a picture it cannot load. An
 `<img>` with an empty or no alt shows nothing; past a `<template>`, `<select>`,
 `<textarea>` or the like, or in a block after an `<svg>` or `<math>`, an
-`<img>` reads as before, with no alt. An image's alt is its label's words; an alt that holds HTML is
+`<img>` reads as before, with no alt, unless the page's tags, read as a browser
+reads them, show that element closed again before it (in a later block, or among
+a paragraph's tags): then its alt shows. An image's alt is its label's words; an alt that holds HTML is
 the alt a browser shows, an attribute, so its HTML as written, a script's or a
 comment's text too. Such an image whose address is a base64 `data:image` (png, jpeg,
 gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with

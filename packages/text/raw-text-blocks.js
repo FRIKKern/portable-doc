@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // A raw text a browser keeps open across Markdown blocks (#3109 R3).
 
+import { BODY_START, NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
 import { rawTextEnds } from './raw-html-scanner.js';
+import { BREAKS_OUT, templateStream } from './template-content.js';
 
 // A browser reads the whole page as one HTML stream: a <style>, <script> or comment
 // left open in one block runs on through the blocks after it, their tags and all,
@@ -748,6 +750,20 @@ const WRAPPER = /^(?:paragraph|heading|blockquote|bullet_list|ordered_list|list_
 // An inline source can leave the browser in raw text only with one of these tags.
 const MAY_OPEN = /<(?:script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|svg|math|select)(?=[\t\n\f\r />])/i;
 
+// In <svg> or <math> the tags between two blocks decide what the browser reads next: the tags
+// its renderer (`browser`) writes around them, and a code block's or rule's own first tag, or
+// null where the import's tokens may not be the browser's (an admonition, a tab, a comment block).
+function tagsBefore(browser, tokens, from, leaf) {
+  let html = '\n';
+  for (let j = from; j < leaf; j++) {
+    if (!WRAPPER.test(tokens[j].type)) return null;
+    html += browser.renderer.renderToken(tokens, j, browser.options);
+  }
+  const tok = tokens[leaf];
+  if (tok.type === 'fence' ? !/^(?:`{3,}|~{3,})$/.test(tok.markup) : tok.type !== 'code_block' && tok.type !== 'hr' && tok.type !== 'inline' && tok.type !== 'html_block') return null;
+  return html + (tok.type === 'hr' ? '<hr>' : tok.type === 'fence' || tok.type === 'code_block' ? '<pre>' : '');
+}
+
 /**
  * Install the pass on the Markdown importer's parser, after its inline parse: each
  * block a browser hides in a raw text or comment opened before it is dropped, and
@@ -762,19 +778,7 @@ const MAY_OPEN = /<(?:script|style|textarea|title|xmp|iframe|noembed|noframes|no
 export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode }) {
   const browser = new parser.constructor('default', { html: true });
   const squash = (text) => text.replace(/\s+/g, '');
-  // In <svg> or <math> the tags between two blocks decide what the browser reads next: the
-  // tags its renderer writes around them, and a code block's or rule's own first tag, or null
-  // where the import's tokens may not be the browser's (an admonition, a tab, a comment block).
-  const tagsBetween = (tokens, from, leaf) => {
-    let html = '\n';
-    for (let j = from; j < leaf; j++) {
-      if (!WRAPPER.test(tokens[j].type)) return null;
-      html += browser.renderer.renderToken(tokens, j, browser.options);
-    }
-    const tok = tokens[leaf];
-    if (tok.type === 'fence' ? !/^(?:`{3,}|~{3,})$/.test(tok.markup) : tok.type !== 'code_block' && tok.type !== 'hr' && tok.type !== 'inline' && tok.type !== 'html_block') return null;
-    return html + (tok.type === 'hr' ? '<hr>' : tok.type === 'fence' || tok.type === 'code_block' ? '<pre>' : '');
-  };
+  const tagsBetween = (tokens, from, leaf) => tagsBefore(browser, tokens, from, leaf);
   parser.core.ruler.after('inline', 'raw_text_across_blocks', (state) => {
     if (state.inlineMode || !MAY_HIDE.test(state.src)) return;
     const env = { references: state.env?.references };
@@ -847,6 +851,93 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       }
     }
     if (hide.size) state.tokens = prune(tokens, hide);
+  });
+}
+
+// Set on a parse's env once a page's parse read it: a deep source's parse shares the env, and
+// starts where this pass cannot say what the browser holds open.
+const PAGE_READ = Symbol('pageRead');
+
+/**
+ * Install, before any pass changes a token, the pass that marks BODY_START (inline-html.js) on
+ * each HTML token a browser starts to read in the plain body: an html_block, or an inline
+ * source's html_inline. It follows the page's HTML as the browser gets it, block by block, with
+ * two tokenizers in step: browserStream, which follows <svg> and <math> as parse5 builds them up
+ * to the first <template> or <select> (or a tag left open across blocks), and templateStream
+ * (template-content.js), which counts the <template>s and <select>s open past those. A token is
+ * marked where both read plain HTML at its start, and where browserStream no longer follows, only
+ * while templateStream is sure, and of its <select>s too (none open past a table's tags it does
+ * not see, and no <template> opened in one); an html_block, read whole by the import, only where
+ * they read plain HTML at its end as well. An inline source's tags are marked only where
+ * markdown-it gives the browser the same HTML tokens in the same order. The pass runs only where
+ * a page opens an element installImgAlt stops at, on a page's own parse (not a deep source's, nor
+ * one whose env says the page before it opened one), and stops for good at a block the browser
+ * may read unlike the import (tagsBefore null). Linear: each block is parsed and read once.
+ */
+export function installBodyStart(parser) {
+  const browser = new parser.constructor('default', { html: true });
+  const { renderer } = browser;
+  parser.core.ruler.before('raw_text_across_blocks', 'body_start', (state) => {
+    const pageEnv = state.env;
+    if (state.inlineMode || !pageEnv || pageEnv[NO_IMG_ALT] === true || pageEnv[PAGE_READ] === true) return;
+    pageEnv[PAGE_READ] = true;
+    if (!opensUnlikeBody(state.src)) return;
+    const env = { references: pageEnv.references };
+    const { tokens } = state;
+    const page = browserStream(pageOf(state.src, tokens.some((t) => t.type === 'table_open')));
+    const held = templateStream();
+    // A table's tags between two blocks may close a <select> templateStream holds open, unseen by it.
+    let tableCut = false;
+    const plain = () => !tableCut && (page.followed() ? page.idle() : held.sure()) && held.plain() && held.selectKnown();
+    const feed = (html) => {
+      if (page.followed()) page.feed(html);
+      held.feed(html);
+    };
+    const rendered = (list, j) => {
+      const rule = renderer.rules[list[j].type];
+      return rule ? rule(list, j, browser.options, env, renderer) : renderer.renderToken(list, j, browser.options);
+    };
+    let after = 0; // the first token past the last block read
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.nesting !== 0) continue;
+      const tags = tagsBefore(browser, tokens, after, i);
+      if (tags === null) return;
+      // The tags between, as templateStream reads them (template-content.js installTemplateContent).
+      let between = tok.type === 'fence' || tok.type === 'code_block' || tok.type === 'hr' ? 'breakout' : 'nothing';
+      for (let j = after; j < i; j++) {
+        if (tokens[j].type === 'table_open') held.sawTable();
+        if (/^t(?:able|head|body|r|h|d)_/.test(tokens[j].type) && !held.plain()) tableCut = true;
+        if (tokens[j].hidden) continue;
+        if (BREAKS_OUT.has(tokens[j].type)) between = 'breakout';
+        else if (between === 'nothing') between = 'tags';
+      }
+      page.between();
+      if (page.inTree()) page.feed(tags);
+      else page.boundary(i > after || tok.type !== 'html_block');
+      held.between(between);
+      after = i + 1;
+      if (tok.type === 'html_block') {
+        // Read whole by the import (from-markdown-inline.js visibleText): marked only where it
+        // also leaves the browser in plain HTML, no tag, quote, raw text or element left open.
+        const start = plain();
+        feed(tok.content);
+        if (start && plain()) tok[BODY_START] = true;
+        continue;
+      }
+      // A source with no '<' read in plain HTML writes only Markdown's tags, which open nothing there.
+      if (tok.type !== 'inline' || (!tok.content.includes('<') && plain() && !page.inTree())) continue;
+      const theirs = browser.parseInline(tok.content, env)[0]?.children ?? [];
+      const own = (tok.children ?? []).filter((c) => c.type === 'html_inline');
+      const their = theirs.filter((c) => c.type === 'html_inline');
+      const same = own.length === their.length && own.every((c, k) => c.content === their[k].content);
+      let k = 0;
+      for (let j = 0; j < theirs.length; j++) {
+        if (theirs[j].type === 'html_inline' && plain() && same) own[k][BODY_START] = true;
+        if (theirs[j].type === 'html_inline') k++;
+        feed(rendered(theirs, j));
+      }
+    }
   });
 }
 
