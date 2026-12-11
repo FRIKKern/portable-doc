@@ -40,6 +40,9 @@ export const BROWSER_ALT = Symbol('browserAlt');
  * from-markdown-inline.js).
  */
 export const SELF_CLOSED_SHUT = Symbol('selfClosedShut');
+// A piece of a tag or comment after the close a browser ends raw text at
+// (split_raw_closes): text, or a bare tag, that sat in a tag.
+export const SPLIT_REST = Symbol('splitRest');
 
 // The start tags that break out of <svg> or <math> to HTML (HTML spec 13.2.6.5), and the
 // elements in them whose content is HTML (integration points).
@@ -102,7 +105,7 @@ export function foreignStep(at, tag) {
 // The tokens a browser gets as a tag that breaks out of <svg> or <math>, other than inline HTML.
 const BREAKOUT_TOKENS = { code_inline: '<code>', image: '<img>', hardbreak: '<br>' };
 
-/** Install the raw HTML rules on the Markdown importer’s parser. Returns `shutSelfClosed`. */
+/** Install the raw HTML rules on the Markdown importer’s parser. Returns `shutSelfClosed` and `keepRawWhole`. */
 export function installRawHtmlScanner(parser) {
   const inlineRules = parser.inline.ruler.__rules__;
   const htmlInline = inlineRules.find((rule) => rule.name === 'html_inline').fn;
@@ -153,6 +156,8 @@ export function installRawHtmlScanner(parser) {
   let activeLabel;
   // Whether the parse reads every self-closed raw tag closed, as main did.
   let shutAll = false;
+  // Whether the parse leaves each raw text whole, with no split at a close in a tag or comment.
+  let wholeAll = false;
   // Per inline state: where its tokens leave a browser in <svg> and <math> (foreignStep), read to
   // `seen`. Where it may be in one, a self-closed raw tag reads closed, as on main.
   const foreignAt = new WeakMap();
@@ -1166,6 +1171,8 @@ export function installRawHtmlScanner(parser) {
     const images = new Map();
     const splits = new Map();
     const rawComments = new Map();
+    // Where each raw text opens, in source order.
+    const rawStarts = [];
     let diverged = Infinity;
     let raw;
     const visit = (from, to, top) => {
@@ -1209,7 +1216,10 @@ export function installRawHtmlScanner(parser) {
             const open = /^<(script|style)[\t\n\f\r />]/i.exec(tag);
             const name = open?.[1].toLowerCase();
             // parse5 also ends a comment at --!>.
-            if (open) raw = { at, name, ends: rawTextEnds(name) };
+            if (open) {
+              raw = { at, name, ends: rawTextEnds(name) };
+              rawStarts.push(at);
+            }
             else if (tag.startsWith('<!--')) {
               if (tag.includes('--!>')) diverged = at;
               else comments.set(at, end);
@@ -1232,7 +1242,7 @@ export function installRawHtmlScanner(parser) {
     };
     visit(0, src.length, true);
     if (raw) regions.set(raw.at, Infinity);
-    const read = { tops, regions, comments, rawComments, images, splits, diverged };
+    const read = { tops, regions, comments, rawComments, images, splits, rawStarts, diverged };
     browserReads.set(state, read);
     return read;
   }
@@ -1331,7 +1341,8 @@ export function installRawHtmlScanner(parser) {
     if (!rawBackticks.has(state)) return;
     const { tokens } = state;
     const hasDelimiters = state.delimiters.length > 0 || state.tokens_meta.some((meta) => meta?.delimiters?.length);
-    if (!hasDelimiters && !tokens.some((token) => token.type === 'html_inline' && token.content[1] === '/')) return;
+    // A close is an end tag, or one in a tag's attribute or a comment (#3109).
+    if (!hasDelimiters && !tokens.some((token) => token.type === 'html_inline' && token.content.includes('</'))) return;
     const tags = tokens.map((tok) => tok.type === 'html_inline' ? markdownRawTag(tok.content) : null);
     const { markEnds, linkEnds } = delimiterScopes(state);
     const marks = [];
@@ -1463,8 +1474,12 @@ export function installRawHtmlScanner(parser) {
     // Where the raw text opened at token j ends, and its source end, if a
     // browser's raw text opened there ends there too.
     // `end`, when given, is the close the raw text is to end at instead.
-    const browserEnd = (j, read, end = undefined) => {
-      if (scopes[j].link || scopes[j].mark) return undefined;
+    // `own`: j is the raw tag being read, which may sit in a mark (#3109): the
+    // import reads that mark's children on their own, so its close must be in
+    // the same mark. A later raw tag in a mark may end at the mark's end.
+    const browserEnd = (j, read, end = undefined, own = false) => {
+      const owner = scopes[j].mark;
+      if (scopes[j].link || (owner && !own)) return undefined;
       const at = tokenAt(tokens[j]);
       const close = read.regions.get(at);
       if (close === undefined) return undefined;
@@ -1472,7 +1487,7 @@ export function installRawHtmlScanner(parser) {
       end ??= rawEnd(j, ownedAscii(j));
       if (end !== nextClose[j] || end >= tokens.length || !closedBy(end, j) || tokenAt(tokens[end]) !== close) return undefined;
       const { mark, link } = scopes[end];
-      if ((mark?.start ?? -1) > j) return undefined;
+      if ((mark?.start ?? -1) > j || mark !== owner) return undefined;
       const after = close + tokens[end].content.length;
       if (!link) return read.tops.get(close) === after ? { end, after } : undefined;
       const span = sameLink(link, read);
@@ -1542,7 +1557,7 @@ export function installRawHtmlScanner(parser) {
       if (read.diverged !== Infinity || read.splits.size) return false;
       walkLabel ??= new browser.inline.State(state.src, browser, state.env, []);
       alikeFrom ??= new Map();
-      const found = browserEnd(i, read, first ? end : undefined);
+      const found = browserEnd(i, read, first ? end : undefined, true);
       if (!found?.link || found.end !== end) return false;
       return restReadsAlike(end + 1, found.after, { ...found.link, span: found.span }, read);
     };
@@ -1606,6 +1621,21 @@ export function installRawHtmlScanner(parser) {
       }
       return lastRejected < k && lastUnlikeComment < pos;
     };
+    // #3109: the link a close at token k sits in, where the raw text opened
+    // at token i (in no link) holds that link's start, and a browser's
+    // markdown-it forms the same link with the same label: the close ends
+    // the raw text in that label, as a close in a tag or comment there does.
+    const splitsLink = (i, k, labelClose) => {
+      const link = scopes[k].link;
+      if (labelClose !== undefined || scopes[i].link || !(link?.start > i) || tokens[link.start].type !== 'link_open') return undefined;
+      const span = sameLink(link, read);
+      if (!span) return undefined;
+      walkLabel ??= new browser.inline.State(state.src, browser, state.env, []);
+      walkLabel.pos = span.start;
+      walkLabel.posMax = state.src.length;
+      const labelEnd = browser.helpers.parseLinkLabel(walkLabel, span.start, true);
+      return labelEnd > span.start && /^\][[(]/.test(state.src.slice(labelEnd, labelEnd + 2)) ? link : undefined;
+    };
     // Whether the tokens from `from` to the later close `to`, shown once the
     // raw text ends earlier, read as a browser reads them: no link or mark
     // opened there reaches `to`, and each raw tag opened there ends where
@@ -1665,12 +1695,17 @@ export function installRawHtmlScanner(parser) {
       let reach = end;
       if (tracked && labelClose === undefined && owner?.start > i) while (reach < tokens.length && reach <= owner.end) reach = nextClose[reach];
       const found = tracked ? browserClose(i, reach) : undefined;
-      const after = found && found.at < reach && !atClose(found, found.at, i) ? tagCloseEnd(found, i) : undefined;
-      // A link opened in the raw body is left whole, as the import skips it.
-      // A mark opened there closes with a tag, as with an earlier close.
-      if (after !== undefined && scopes[found.at].link === scopes[i].link &&
+      const after = !wholeAll && found && found.at < reach && !atClose(found, found.at, i) ? tagCloseEnd(found, i) : undefined;
+      // A link opened in the raw body is left whole, as the import skips it,
+      // unless the close is in its label (splitsLink). A mark opened there
+      // closes with a tag, as with an earlier close.
+      const inLink = after !== undefined && scopes[found.at].link !== scopes[i].link ? splitsLink(i, found.at, labelClose) : undefined;
+      if (after !== undefined && (scopes[found.at].link === scopes[i].link || inLink) &&
           ticks[found.at] === ticks[i + 1] && looseBefore[found.at] === looseBefore[reach] && readsAlike(found.at + 1, reach)) {
         const { at } = found;
+        // A browser reads the anchor as raw text: its label from the close on
+        // is text, and its end tag a stray one. Read the label in this scope.
+        if (inLink) for (const boundary of [inLink.start, inLink.end]) Object.assign(tokens[boundary], { type: 'text', tag: '', nesting: 0, attrs: null });
         for (let k = i + 1; k < at; k++) {
           const closer = markEnds.get(k);
           if (closer > at) {
@@ -1679,7 +1714,7 @@ export function installRawHtmlScanner(parser) {
           }
         }
         for (let close = nextClose[i]; close < at; close = nextClose[close]) tokens[close].content = '';
-        tokens[at][SPLIT_CLOSE] = after;
+        tokens[at][SPLIT_CLOSE] = { after, name: tags[i][2].toLowerCase() };
         hidden.fill(1, i + 1, at);
         i = at;
         continue;
@@ -1732,12 +1767,17 @@ export function installRawHtmlScanner(parser) {
       else if (!ASCII_RAW_CLOSE.test(tokens[end].content)) {
         bounded = true;
         // Keep the existing recovery boundary only when the browser already
-        // ended this same raw element at an earlier HTML end tag.
+        // ended this same raw element at an earlier HTML end tag, and no raw
+        // text it opens from there runs past the boundary, hiding the words
+        // after it (#3109). Past where its reading stops, one may.
         if (!state.imageAlt) {
           read ??= browserReading(state);
           const at = tokenAt(tokens[i]);
           const close = read.regions.get(at) ?? read.splits.get(at);
-          if (close < tokenAt(tokens[end])) tokens[end][RECOVERED_RAW_BOUNDARY] = tags[end];
+          const boundary = tokenAt(tokens[end]);
+          if (close < boundary && boundary < read.diverged && !rawTextPast(read, close, boundary)) {
+            tokens[end][RECOVERED_RAW_BOUNDARY] = tags[end];
+          }
         }
       }
       // The browser ends this raw text at the same close, or reads it to the end too.
@@ -1755,19 +1795,30 @@ export function installRawHtmlScanner(parser) {
 
   // #3109: once marks are paired, a tag or comment parse5 ends a raw text in
   // becomes that close, then the rest of its source as text.
+  // One pass, in place: the caller holds this array.
   parser.inline.ruler2.push('split_raw_closes', (state) => {
     const { tokens } = state;
-    for (let k = tokens.length - 1; k >= 0; k--) {
-      const after = tokens[k][SPLIT_CLOSE];
-      if (after === undefined) continue;
-      const { content } = tokens[k];
-      const name = /<\/(script|style)[\t\n\f\r ]*>$/i.exec(content.slice(0, after))[1].toLowerCase();
+    if (!tokens.some((token) => token[SPLIT_CLOSE] !== undefined)) return;
+    const out = [];
+    for (const token of tokens) {
+      const split = token[SPLIT_CLOSE];
+      if (split === undefined) {
+        out.push(token);
+        continue;
+      }
       const close = new state.Token('html_inline', '', 0);
-      close.content = `</${name}>`;
-      const rest = new state.Token('text', '', 0);
-      rest.content = content.slice(after);
-      tokens.splice(k, 1, close, rest);
+      close.content = `</${split.name}>`;
+      out.push(close);
+      // The rest: its text, and the bare tags in it (closeRest).
+      for (const { tag, text } of closeRest(token.content.slice(split.after))) {
+        const piece = new state.Token(tag ? 'html_inline' : 'text', '', 0);
+        piece.content = text;
+        piece[SPLIT_REST] = true;
+        out.push(piece);
+      }
     }
+    for (let k = 0; k < out.length; k++) tokens[k] = out[k];
+    tokens.length = out.length;
   });
 
   return {
@@ -1779,6 +1830,16 @@ export function installRawHtmlScanner(parser) {
         return parse();
       } finally {
         shutAll = was;
+      }
+    },
+    /** Run `parse` with no raw text split at a close in a tag or comment (split_raw_closes). */
+    keepRawWhole(parse) {
+      const was = wholeAll;
+      wholeAll = true;
+      try {
+        return parse();
+      } finally {
+        wholeAll = was;
       }
     },
   };
@@ -1923,13 +1984,91 @@ export function specialsEnd(src) {
   return true;
 }
 
+// Whether a raw text the browser's reading `read` opens past `from` runs to
+// `boundary` or past it. Each raw text it walks ends before the next opens, so
+// the walk visits each opener once; the callers' ranges do not overlap.
+function rawTextPast(read, from, boundary) {
+  for (let at = rawStartAfter(read.rawStarts, from); at < boundary;) {
+    const end = read.regions.get(at) ?? read.splits.get(at);
+    if (!(end < boundary)) return true;
+    at = rawStartAfter(read.rawStarts, end);
+  }
+  return false;
+}
+
+// The first of the sorted offsets `starts` past `at`, or Infinity. Binary search.
+function rawStartAfter(starts, at) {
+  let lo = 0;
+  let hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < starts.length ? starts[lo] : Infinity;
+}
+
 // #3109: where the end tag at `lt` in a tag or comment's source ends, if it is
-// a plain one (`</name>`, with whitespace before '>') and the rest of the tag
-// is text as written: no tag, entity or line break.
+// a plain one, and the import reads the rest of the tag as a browser does: text
+// as written (no entity or line break) and bare tags (closeRest). A browser reads
+// an end tag's attributes to its '>' (`</style a=b>`, endTagEnd); one with a '/'
+// is left as before.
 function plainCloseEnd(content, lt, name) {
-  const close = new RegExp(`</${name}[\\t\\n\\f\\r ]*>`, 'iy');
+  const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r >])`, 'iy');
   close.lastIndex = lt;
-  return close.test(content) && !/[<&\n\r]/.test(content.slice(close.lastIndex)) ? close.lastIndex : undefined;
+  if (!close.test(content)) return undefined;
+  const after = endTagEnd(content, close.lastIndex);
+  return after !== undefined && closeRest(content.slice(after)) ? after : undefined;
+}
+
+const TAG_SPACE = /[\t\n\f\r ]/;
+// The end of the end tag whose name ends at k: its attributes as a browser's
+// tokenizer reads them (HTML spec 13.2.5.32-38), to its '>'. Undefined where
+// it holds a '/' or runs past `s`. Linear.
+function endTagEnd(s, k) {
+  for (;;) {
+    while (k < s.length && TAG_SPACE.test(s[k])) k++;
+    if (k >= s.length || s[k] === '/') return undefined;
+    if (s[k] === '>') return k + 1;
+    // A name, whose first char may be '='; then '=' and a value, or the next name.
+    for (k++; k < s.length && !/[\t\n\f\r />=]/.test(s[k]); k++);
+    while (k < s.length && TAG_SPACE.test(s[k])) k++;
+    if (s[k] !== '=') continue;
+    for (k++; k < s.length && TAG_SPACE.test(s[k]); k++);
+    if (s[k] === '"' || s[k] === "'") {
+      const quote = s.indexOf(s[k], k + 1);
+      if (quote < 0) return undefined;
+      k = quote + 1;
+    } else for (; k < s.length && !/[\t\n\f\r >]/.test(s[k]); k++);
+  }
+}
+
+// A start tag that opens raw text, RCDATA, PLAINTEXT, foreign content, a
+// <select> or a <template>, or the end tag of one.
+const NOT_BARE = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext',
+  'svg', 'math', 'select', 'template']);
+const BARE_TAG = /<\/?([A-Za-z][A-Za-z0-9]*)>/y;
+// #3109: the rest of a tag after the close a browser ends raw text at, as the
+// tokens the import reads it in: { tag, text } pieces, each tag a bare one
+// (`<i>`, `</b>`) that opens nothing, each text with no entity or line break.
+// Undefined where the rest holds anything else. Linear.
+function closeRest(rest) {
+  const pieces = [];
+  for (let k = 0; k < rest.length;) {
+    const lt = rest.indexOf('<', k);
+    const to = lt < 0 ? rest.length : lt;
+    if (to > k) {
+      if (/[&\n\r]/.test(rest.slice(k, to))) return undefined;
+      pieces.push({ tag: false, text: rest.slice(k, to) });
+    }
+    if (lt < 0) break;
+    BARE_TAG.lastIndex = lt;
+    const m = BARE_TAG.exec(rest);
+    if (!m || NOT_BARE.has(m[1].toLowerCase())) return undefined;
+    pieces.push({ tag: true, text: m[0] });
+    k = BARE_TAG.lastIndex;
+  }
+  return pieces;
 }
 
 function newRawScan(closes = new Map()) {

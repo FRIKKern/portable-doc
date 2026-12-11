@@ -1234,12 +1234,21 @@ test('a close inside a tag\'s attribute or a comment ends raw text, as in a brow
   assert.deepEqual(content('w0x <script>*w1x<!-- </script> -->w2x* w3x</script> w4x'), [t('w0x  -->w2x w3x w4x')]);
   // In a double-escaped comment (<!--<script>) a close does not end the script; the attribute's does.
   assert.deepEqual(content('w0x <script><!--<script></script>--><b title="</script>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  // In the label of a link opened in the raw body, which a browser reads as raw text: the rest of
+  // the label shows, and the anchor's end tag is a stray one.
+  assert.deepEqual(content('w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x'), [t('w0x  -->w2x w3x w4x')]);
+  // The rest of the tag holds a bare tag, read as one; an end tag's attributes are read to its '>'.
+  assert.deepEqual(content('w0x <script><b title="</script><i>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  assert.deepEqual(content('w0x <script><b title="</script x>">w1x</script> w2x'), [t('w0x ">w1x w2x')]);
+  assert.deepEqual(content('w0x <style><b title=\'</style a="b>" c>\'>w1x</style> w2x'), [t("w0x '>w1x w2x")]);
   // Known losses: the later close stays where the import cannot read the rest as a browser does.
-  // The close is in a link opened in the raw body, which the import skips whole.
-  assert.deepEqual(content('w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x'), [t('w0x  w4x')]);
-  // The rest of the tag holds a tag, or the end tag an attribute.
-  assert.deepEqual(content('w0x <script><b title="</script><i>">w1x</script> w2x'), [t('w0x  w2x')]);
-  assert.deepEqual(content('w0x <script><b title="</script x>">w1x</script> w2x'), [t('w0x  w2x')]);
+  // A link a browser does not form, whose anchor is no raw text; a '/' in the end tag; a rest
+  // holding a tag with attributes.
+  assert.deepEqual(content('w0x <script>[w1x<b title="</script>">w2x](javascript:x) w3x</script> w4x'), [t('w0x  w4x')]);
+  assert.deepEqual(content('w0x <script><b title="</script/>">w1x</script> w2x'), [t('w0x  w2x')]);
+  assert.deepEqual(content('w0x <script><b title="</script><i x>">w1x</script> w2x'), [t('w0x  w2x')]);
+  // Known leak, as on main: a rest that opens raw text, where a browser hides w2x too.
+  assert.deepEqual(content('w0x <script><b title="</script><style>">w1x</script> w2x'), [t('w0x  w2x')]);
   // Nor where the text after it reads unlike the import (#3109 review): a link a browser does not
   // form, whose title opens a comment that hides what follows; a comment parse5 ends at --!>.
   assert.deepEqual(content('Note <style>*<!-- </style> -->[a](javascript:x "<!--") private salary 90000 --> end'), [t('Note ')]);

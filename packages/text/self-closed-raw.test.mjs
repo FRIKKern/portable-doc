@@ -304,15 +304,37 @@ test('a self-closed raw tag loses only words its open tag loses (#3109)', () => 
   }
 });
 
+// Checked by hand against the HTML tokenizer: a <style/> or <script/> opens raw text, which ends
+// at a close in a tag's attribute or a comment; the rest of that tag shows. A census found the
+// import read these closed, as main did, and showed the raw body (w0x). [source, browser, import]
+test('a self-closed raw tag whose raw text ends in a tag or comment hides its body (#3109)', () => {
+  for (const [source, shown, imported] of [
+    ['<style/>w0x<b title="</style>"> w1x', ['w1x'], ['w1x']],
+    ['a <style/>w0x<b title="</style> w2x"> w1x', ['w2x', 'w1x'], ['w2x', 'w1x']],
+    ['w0x <script/>w1x <!-- </script> --> w2x', ['w0x', 'w2x'], ['w0x', 'w2x']],
+    ['w0x\n\n<img src=x/><style/>\nw1x <b title="</style>"> w2x', ['w0x', 'w2x'], ['w0x', 'w2x']],
+    // The split shows w2x, which the closed reading hides: the tag reads open with the raw text
+    // whole, as before the split. It loses w2x, as main does, and shows no w1x.
+    ['w0x <script/>w1x <textarea/> <script> <!-- </script> --> w2x', ['w0x', 'w2x'], ['w0x']],
+  ]) {
+    assert.deepEqual(visibleWords(source), shown, source);
+    assert.deepEqual(importedWords(source), imported, source);
+  }
+});
+
 test('self-closed raw tags scale with the source length (#3109)', () => {
+  // [shape, its smaller size]. One long paragraph costs about 1.5x more per
+  // repetition past some 1500 repetitions, on main too, as its tokens outgrow
+  // the young heap: 500 to 2000 straddles that step and read near 6x on a
+  // loaded runner. It is measured past the step; quadratic is still 16x.
   const shapes = [
-    (n) => `w0x ${'<style/> x </style> y [a](u) *e* '.repeat(n)}`,
-    (n) => `w0x <style/>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`,
-    (n) => `${'x <style/> </style\u00a0> y <script> '.repeat(n)}`,
-    (n) => `<div>\n${'<svg><style/> x </svg> <b>y</b> '.repeat(n)}\n</div>`,
-    (n) => `${'- <svg><style/> x </svg> <style/> y </style>\n'.repeat(n)}`,
+    [(n) => `w0x ${'<style/> x </style> y [a](u) *e* '.repeat(n)}`, 2000],
+    [(n) => `w0x <style/>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 500],
+    [(n) => `${'x <style/> </style\u00a0> y <script> '.repeat(n)}`, 500],
+    [(n) => `<div>\n${'<svg><style/> x </svg> <b>y</b> '.repeat(n)}\n</div>`, 500],
+    [(n) => `${'- <svg><style/> x </svg> <style/> y </style>\n'.repeat(n)}`, 500],
   ];
-  for (const shape of shapes) {
+  for (const [shape, size] of shapes) {
     const measure = (n) => {
       const source = shape(n);
       const start = process.cpuUsage();
@@ -320,12 +342,12 @@ test('self-closed raw tags scale with the source length (#3109)', () => {
       const { user, system } = process.cpuUsage(start);
       return user + system;
     };
-    measure(250);
+    measure(size / 2);
     const small = [];
     const large = [];
     for (let run = 0; run < 5; run++) {
-      small.push(measure(500));
-      large.push(measure(2000));
+      small.push(measure(size));
+      large.push(measure(4 * size));
     }
     // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
     const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
