@@ -3,13 +3,15 @@
 // HTML block must be one <table>, with or without <thead>, <tbody> and <tfoot>. The first <thead>
 // row, else a first row of only <th> cells, is the head; <tfoot> rows come last, as a browser shows
 // them. Each cell's inline HTML (<a>, <b>, <code>, <br>, ...) is read as inline nodes as any inline
-// HTML is (inline-html.js). A column's first align (align="…" or style text-align) sets it, on each
-// of its cells as { content, align }. A colspan or rowspan cell is spread over empty cells, and one in
-// the body is kept as the table's spans too. A table with a nested table, a list, a block element in
-// a cell, or words outside its cells is not read.
+// HTML is (inline-html.js), its tags and text as a browser's tokenizer reads them: Markdown in a
+// cell is its words, and markup left open ends the table. A column's first align (align="…" or
+// style text-align) sets it, on each of its cells as { content, align }. A colspan or rowspan cell
+// is spread over empty cells, and one in the body is kept as the table's spans too. A table with a
+// nested table, a list, a block element in a cell, or words outside its cells is not read.
 
 import { BLOCK_TAGS, inline, merge, parser, text, tree } from './from-markdown-inline.js';
-import { NO_IMG_ALT } from './inline-html.js';
+import { NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
+import { foreignStart, foreignStep } from './raw-html-scanner.js';
 import { str } from './util.js';
 
 /** The code of the notice that a raw HTML table is kept as its words, and `why`. */
@@ -17,8 +19,11 @@ export const HTML_TABLE_KEPT_AS_TEXT = 'html_table_kept_as_text';
 /** The code of the notice that a raw HTML table's colspan or rowspan cells were spread over empty cells, not kept as spans. */
 export const HTML_TABLE_SPANS_SPREAD = 'html_table_spans_spread';
 
-// A comment, or a tag with its attributes, quoted values skipped (title="a>b").
+// Main's reading, kept for a table a browser may read from inside a tag an earlier block left open
+// (AFTER_OPEN): a comment, or a tag with its attributes, quoted values skipped (title="a>b"); in a
+// cell, tags, comments and bare addresses kept and the rest escaped as literal() does.
 const TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const LITERAL = /(<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:[^>"']|"[^"]*"|'[^']*')*>|(?:https?:\/\/|www\.)[^\s<]*)|[\\`*_[\]~!]/gi;
 const ATTR = /([^\s"'=<>`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const LIST = /^(?:ul|ol|li|dl|dt|dd|menu|dir)$/;
 // Block tags, and the tags whose text is not HTML, hold no inline run.
@@ -62,14 +67,141 @@ function alignOf(attrs) {
   return ALIGNS.has(value) ? value : null;
 }
 
+// The table's HTML as a browser's tokenizer reads it (HTML Standard 13.2.5): text, comments and
+// tags, a tag ending at its first '>' outside a quoted value. Each is { at, end } with `tag`
+// ({ name, close, attrs }) for a tag, or `text` ([from, to]) for a <![CDATA[…]]> in <svg> or <math>
+// (foreignStep: where it is sure), whose words a browser shows; elsewhere one is a comment. As
+// { toks, open }: `open` is where a comment, tag or quoted value is left open (else -1). A browser
+// reads all the rest of the block into it, and on past its end, so none of the rest shows.
+const WS = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+const ALPHA = /[a-z]/i;
+
+/** The index of the '>' that ends the tag whose name starts at j, or -1 if it is left open. */
+function tagEnd(s, j) {
+  while (j < s.length && !WS(s[j]) && s[j] !== '/' && s[j] !== '>') j++;
+  for (;;) {
+    // Before an attribute's name: a '/' not before '>' is skipped, as a browser does.
+    while (j < s.length && (WS(s[j]) || s[j] === '/')) j++;
+    if (j >= s.length) return -1;
+    if (s[j] === '>') return j;
+    // Its name: the first character may be anything else ('=' or a quote too), the rest up to
+    // space, '/', '>' or '='.
+    j++;
+    while (j < s.length && !WS(s[j]) && s[j] !== '/' && s[j] !== '>' && s[j] !== '=') j++;
+    while (j < s.length && WS(s[j])) j++;
+    if (s[j] !== '=') continue;
+    j++;
+    while (j < s.length && WS(s[j])) j++;
+    const q = s[j];
+    if (q === '"' || q === "'") {
+      const close = s.indexOf(q, j + 1);
+      if (close === -1) return -1;
+      j = close + 1;
+    } else {
+      while (j < s.length && !WS(s[j]) && s[j] !== '>') j++;
+    }
+  }
+}
+
+function htmlTokens(s) {
+  const out = [];
+  const next = { '-->': -2, '--!>': -2 }; // the last finds of each comment end, so the scan stays linear
+  const find = (what, from) => {
+    if (next[what] !== -1 && next[what] < from) next[what] = s.indexOf(what, from);
+    return next[what];
+  };
+  const foreign = foreignStart();
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf('<', i);
+    if (lt === -1) break;
+    const c = s[lt + 1] ?? '';
+    let end;
+    let tag = null;
+    let text = null;
+    if (foreign.open.length && s.startsWith('<![CDATA[', lt)) {
+      const close = s.indexOf(']]>', lt + 9);
+      if (close === -1) return { toks: out, open: lt }; // its text runs on: read as hidden, a loss
+      text = [lt + 9, close];
+      end = close + 3;
+    } else if (s.startsWith('<!--', lt)) {
+      // <!--> and <!---> end at once; else the first --> or --!>.
+      if (s[lt + 4] === '>') end = lt + 5;
+      else if (s.startsWith('->', lt + 4)) end = lt + 6;
+      else {
+        const a = find('-->', lt + 4);
+        const b = find('--!>', lt + 4);
+        if (a === -1 && b === -1) return { toks: out, open: lt };
+        end = a === -1 || (b !== -1 && b < a) ? b + 4 : a + 3;
+      }
+    } else if (c === '!' || c === '?' || (c === '/' && s[lt + 2] !== undefined && !ALPHA.test(s[lt + 2]))) {
+      // A bogus comment (<!x>, <![CDATA[…]]>, <?x>, </ x>) or </>: to the first '>'.
+      end = s.indexOf('>', lt + 2) + 1;
+      if (end === 0) return { toks: out, open: lt };
+    } else if (ALPHA.test(c) || (c === '/' && ALPHA.test(s[lt + 2] ?? ''))) {
+      const close = c === '/';
+      const from = lt + (close ? 2 : 1);
+      const gt = tagEnd(s, from);
+      if (gt === -1) return { toks: out, open: lt };
+      let k = from;
+      while (k < gt && !WS(s[k]) && s[k] !== '/') k++;
+      tag = { name: s.slice(from, k).toLowerCase(), close, attrs: s.slice(k, gt) };
+      end = gt + 1;
+      foreignStep(foreign, s.slice(lt, end));
+    } else {
+      i = lt + 1; // '1 < 2': a '<' that opens nothing is text
+      continue;
+    }
+    out.push({ at: lt, end, tag, text });
+    i = end;
+  }
+  return { toks: out, open: -1 };
+}
+
 // A cell's HTML is read by the Markdown inline parser for its tags and entities, but its words are
 // HTML text, not Markdown: each character that would start Markdown markup is backslash-escaped,
-// so *a*, `c` and [d](e) in a cell stay those words. Tags, comments and bare addresses (which
-// linkify reads as written) are left as they are, and so is an underscore inside a word.
-const LITERAL = /(<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:[^>"']|"[^"]*"|'[^']*')*>|(?:https?:\/\/|www\.)[^\s<]*)|[\\`*_[\]~!]/gi;
+// so *a*, `c` and [d](e) in a cell stay those words. Bare addresses (which linkify reads as
+// written) are left as they are, and so is an underscore inside a word. A '<' in text opens nothing
+// (htmlTokens); one that ends the text is escaped too, so that a tag dropped after it (kept) never
+// joins it to the next text as a tag.
+const MARKUP = /((?:https?:\/\/|www\.)[^\s<]*)|[\\`*_[\]~!]|<$/gi;
 const wordChar = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-const literal = (html) =>
-  html.replace(LITERAL, (m, keep, at, s) => (keep !== undefined ? keep : m === '_' && wordChar(s[at - 1]) && wordChar(s[at + 1]) ? m : `\\${m}`));
+const escaper = (keep, at, s, m) => (keep !== undefined ? keep : m === '_' && wordChar(s[at - 1]) && wordChar(s[at + 1]) ? m : `\\${m}`);
+const literal = (text) => text.replace(MARKUP, (m, keep, at, s) => escaper(keep, at, s, m));
+const literalAsBefore = (html) => html.replace(LITERAL, (m, keep, at, s) => escaper(keep, at, s, m));
+// A tag in a cell is kept only where markdown-it reads it as that one tag (its html_inline open or
+// close tag, markdown-it 15), with no space but HTML's in it: else it would show as text, or a link
+// (<https://e.x> is an autolink to markdown-it and a tag to a browser), or as a tag a browser does
+// not see (<img\u00a0alt="a">). Dropped, it shows nothing, as in a browser. Comments show nothing.
+const MD_TAG = new RegExp(
+  '^(?:<[A-Za-z][A-Za-z0-9\\-]*(?:\\s+[a-zA-Z_:][a-zA-Z0-9:._-]*(?:\\s*=\\s*(?:[^"\'=<>`\\x00-\\x20]+|\'[^\']*\'|"[^"]*"))?)*\\s*\\/?>|<\\/[A-Za-z][A-Za-z0-9\\-]*\\s*>)',
+);
+const NOT_HTML_SPACE = /(?![\t\n\f\r ])\s/;
+function kept(raw) {
+  const m = MD_TAG.exec(raw);
+  return m !== null && m[0].length === raw.length && !NOT_HTML_SPACE.test(raw) ? raw : '';
+}
+
+/**
+ * Set on an HTML block token that comes after one leaving a tag, quoted value or bogus comment
+ * open (htmlTokens): a browser may read the block from inside that tag, so a table there is read
+ * as main read it, its words neither more nor fewer. A comment or raw text left open is the
+ * cross-block pass's (raw-text-blocks.js): it drops or cuts the blocks a browser hides.
+ */
+export const AFTER_OPEN = Symbol('afterOpen');
+/** Mark each html_block of `tokens` (in source order) AFTER_OPEN past one left open; `open` says an earlier part left one. Returns whether one is open at the end. */
+export function markAfterOpen(tokens, open = false) {
+  for (const tok of tokens) {
+    if (tok.type !== 'html_block') continue;
+    if (open) tok[AFTER_OPEN] = true;
+    else {
+      const html = str(tok.content);
+      const at = htmlTokens(html).open;
+      open = at !== -1 && !html.startsWith('<!--', at);
+    }
+  }
+  return open;
+}
 
 // A cell's words with the space at its two edges dropped, as a browser shows them.
 function trimmed(nodes) {
@@ -80,14 +212,20 @@ function trimmed(nodes) {
 }
 
 /**
- * The rows of one HTML <table> as [{ section, group, cells: [{ th, html, attrs }] }], or { why }
+ * The rows of one HTML <table> as { rows: [{ section, group, cells: [{ th, md, attrs }] }], seen },
+ * `seen` its source up to any markup left open, or { why }
  * when it holds what a table block cannot ('nested_table', 'list', 'block', 'text_outside_cells'),
- * or null when the HTML is not one table. Empty <tr> rows are kept here so a row fully covered by
- * a rowspan above survives into grid resolution.
+ * or null when the HTML is not one table, as a browser's tokenizer reads it (htmlTokens); where
+ * markup is left open, the table ends there. A cell's `md` is its HTML as Markdown the inline
+ * parser reads as a browser shows it: text escaped (literal), tags kept or dropped (kept),
+ * comments dropped. `asBefore`: read as main read it (TAG, literalAsBefore). Empty <tr> rows are
+ * kept here so a row fully covered by a rowspan above survives into grid resolution.
  */
-function rowsOf(html) {
+function rowsOf(html, asBefore) {
   const src = str(html).trim();
   if (!/^<table(?=[\s>])/i.test(src) || !/<\/table\s*>$/i.test(src)) return null;
+  const { toks, open } = asBefore ? tagsAsBefore(src) : htmlTokens(src);
+  if (!asBefore && (toks[0]?.at !== 0 || toks[0].tag?.name !== 'table' || (open === -1 && toks.at(-1).end !== src.length))) return null;
   const rows = [];
   let section = 'body';
   let group = 0;
@@ -96,18 +234,19 @@ function rowsOf(html) {
   let opened = false;
   let closed = false;
   let last = 0;
-  for (const m of src.matchAll(TAG)) {
-    const between = src.slice(last, m.index);
-    last = m.index + m[0].length;
+  // Markup left open ends the table there: a browser shows the cells before it, as if it closed.
+  const ends = open === -1 ? [] : [{ at: open, end: src.length, tag: { name: 'table', close: true }, text: null }];
+  for (const { at, end, tag, text } of [...toks, ...ends]) {
+    const between = text ? src.slice(last, at) + src.slice(text[0], text[1]) : src.slice(last, at);
+    last = end;
     if (closed) return null; // more after the table's end: not one table
-    if (cell) cell.html += between;
+    if (cell) cell.md += asBefore ? between : literal(between);
     else if (between.trim()) return { why: 'text_outside_cells' };
-    if (m[2] === undefined) {
-      if (cell) cell.html += m[0]; // a comment
-      continue;
+    if (!tag) {
+      if (asBefore && cell) cell.md += src.slice(at, end); // a comment, as main kept it
+      continue; // a comment shows nothing; CDATA's text is read
     }
-    const close = m[1] === '/';
-    const name = m[2].toLowerCase();
+    const { close, name } = tag;
     if (name === 'table') {
       if (close) closed = true;
       else if (opened) return { why: 'nested_table' };
@@ -120,7 +259,7 @@ function rowsOf(html) {
       if (name !== 'td' && name !== 'th' && name !== 'tr' && !SECTIONS.has(name)) {
         if (LIST.test(name)) return { why: 'list' };
         if (BLOCK.test(name)) return { why: 'block' };
-        cell.html += m[0];
+        cell.md += asBefore ? src.slice(at, end) : kept(src.slice(at, end));
         continue;
       }
       cell = null;
@@ -135,14 +274,25 @@ function rowsOf(html) {
     } else if (name === 'td' || name === 'th') {
       if (close) continue;
       if (!row) rows.push((row = { section, group, cells: [] }));
-      cell = { th: name === 'th', html: '', attrs: attrsOf(m[3]) };
+      cell = { th: name === 'th', md: '', attrs: attrsOf(tag.attrs) };
       row.cells.push(cell);
     } else if (name !== 'col' && name !== 'colgroup') {
       return { why: LIST.test(name) ? 'list' : BLOCK.test(name) ? 'block' : 'text_outside_cells' };
     }
   }
   if (!closed) return null;
-  return rows.some((r) => r.cells.length) ? rows : null;
+  if (asBefore) for (const r of rows) for (const c of r.cells) c.md = literalAsBefore(c.md);
+  return rows.some((r) => r.cells.length) ? { rows, seen: open === -1 ? src : src.slice(0, open) } : null;
+}
+
+/** The table's comments and tags as main read them (TAG), in htmlTokens' shape. */
+function tagsAsBefore(src) {
+  const toks = [];
+  for (const m of src.matchAll(TAG)) {
+    const tag = m[2] === undefined ? null : { name: m[2].toLowerCase(), close: m[1] === '/', attrs: m[3] };
+    toks.push({ at: m.index, end: m.index + m[0].length, tag, text: null });
+  }
+  return { toks, open: -1 };
 }
 
 // The merged cells kept as the table's spans: [{ row, col, rowspan?, colspan? }], row and col from 0
@@ -188,13 +338,18 @@ function spansOf(merged, grid, width, top, groupEnd, groupSrcEnd) {
  * pass MAX_CELLS), or null when it is no table.
  * `level` is the table's value level (as from-markdown.js table() counts it) and `past` gets
  * `past: true` when marks past MAX_VALUE_DEPTH are kept as text. `imgAlt`: an <img> in a cell may
- * show its alt (inline-html.js IMG_ALT); else it reads as before.
+ * show its alt (inline-html.js IMG_ALT), where no cell opens a <template>, <select>…; else it
+ * reads as before. `asBefore`: the block is
+ * AFTER_OPEN, and its table is read as main read it.
  */
-export function htmlTable(html, level, past = undefined, imgAlt = false) {
-  const read = rowsOf(html);
+export function htmlTable(html, level, past = undefined, imgAlt = false, asBefore = false) {
+  const read = rowsOf(html, asBefore);
   if (!read || read.why) return read;
+  // A cell's <img> shows its alt unless the table opens a <template>, <select>… before markup left
+  // open: past that, a browser reads no element.
+  const alts = imgAlt && !opensUnlikeBody(read.seen);
   // thead first and tfoot last, as a browser shows them; source order within each.
-  const ordered = read.map((r, i) => ({ r, i })).sort((a, b) => RANK[a.r.section] - RANK[b.r.section] || a.i - b.i).map((x) => x.r);
+  const ordered = read.rows.map((r, i) => ({ r, i })).sort((a, b) => RANK[a.r.section] - RANK[b.r.section] || a.i - b.i).map((x) => x.r);
   // The grid: each row's cells by column, null where a span spreads. Each row group confines its
   // own rowspans; an empty <tr> is kept only when a rowspan in the same group covers it.
   const grid = [];
@@ -256,7 +411,7 @@ export function htmlTable(html, level, past = undefined, imgAlt = false) {
   // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
   const cellOf = (cell, j, at) => {
     const align = aligns[j] === 'left' ? null : aligns[j];
-    const content = cell ? trimmed(inline(tree(parser.parseInline(literal(cell.html), imgAlt ? {} : { [NO_IMG_ALT]: true })), at + (align ? 1 : 0), past)) : [];
+    const content = cell ? trimmed(inline(tree(parser.parseInline(cell.md, alts ? {} : { [NO_IMG_ALT]: true })), at + (align ? 1 : 0), past)) : [];
     return align ? { content, align } : content;
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
