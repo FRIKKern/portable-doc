@@ -11,6 +11,7 @@ import { parser } from './from-markdown-inline.js';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown, readMarkdown } from './index.js';
 import { escapedTagEnd } from './raw-html-scanner.js';
+import { fastestRatio, threadCpu, threadMicros, underThreadBudget } from './test/thread-cpu.mjs';
 
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
@@ -958,7 +959,7 @@ test('a raw closing tag with NBSP inside a comment or quote keeps the raw body h
 test('unclosed raw label lookahead scales across repeated opening brackets', () => {
   for (const repetitions of [800, 1600, 3200, 6400]) {
     const source = 'prefix ' + '[a<script>'.repeat(repetitions);
-    const [line] = underBudget(repetitions / 32, () => parser.parseInline(source, {}));
+    const [line] = underThreadBudget(repetitions / 32, () => parser.parseInline(source, {}));
     assert.equal(line.children[0].content, 'prefix [a');
     assert.equal(line.children.filter((token) => token.type === 'html_inline').length, repetitions);
     assert.equal(line.children.some((token) => token.type === 'link_open'), false);
@@ -977,7 +978,7 @@ test('repeated raw openers reuse the lexical walk and closer search', () => {
     const source = 'a' + (openTag(tag) + syntax).repeat(n) + suffix + (' ' + closer).repeat(many ? n : 1);
     for (const labeled of [false, true]) {
       const markdown = labeled ? `[${source}](/x)` : source;
-      const { blocks, notices } = underBudget(300, () => readMarkdown(markdown));
+      const { blocks, notices } = underThreadBudget(300, () => readMarkdown(markdown));
       assert.deepEqual(notices, [], `${tag} ${syntax} ${labeled}`);
       const [first] = blocks[0].content;
       if (labeled) {
@@ -1005,7 +1006,7 @@ test('escaped tags and repeated raw openers scale with the source length', () =>
   ]) {
     for (const repetitions of [1000, 2000, 4000, 8000]) {
       const source = 'a' + open + piece.repeat(repetitions) + end + close;
-      const { blocks, notices } = underBudget(repetitions / 24, () => readMarkdown(source));
+      const { blocks, notices } = underThreadBudget(repetitions / 24, () => readMarkdown(source));
       assert.deepEqual(notices, [], piece);
       assert.deepEqual(blocks[0].content, [t('a'), code('keep'), t(' z')], piece);
     }
@@ -1015,7 +1016,7 @@ test('escaped tags and repeated raw openers scale with the source length', () =>
 test('repeated raw labels reuse the scan for a close in trailing code', () => {
   const repetitions = 3200;
   const source = 'prefix ' + '[a<script>hidden](/x) '.repeat(repetitions) + 'prefix `</script>`';
-  const [line] = underBudget(250, () => parser.parseInline(source, {}));
+  const [line] = underThreadBudget(250, () => parser.parseInline(source, {}));
   assert.equal(line.children.filter((token) => token.type === 'link_open').length, repetitions);
   assert.equal(line.children.at(-1).type, 'code_inline');
   assert.equal(line.children.at(-1).content, '</script>');
@@ -1024,7 +1025,7 @@ test('repeated raw labels reuse the scan for a close in trailing code', () => {
 test('repeated closed raw labels reuse the backtick index', () => {
   const repetitions = 6400;
   const source = '[a <style>a = "`";</style>`keep` z](/outer) '.repeat(repetitions);
-  const [line] = underBudget(350, () => parser.parseInline(source, {}));
+  const [line] = underThreadBudget(350, () => parser.parseInline(source, {}));
   assert.equal(line.children.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/outer').length, repetitions);
   assert.equal(line.children.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
 });
@@ -1037,7 +1038,7 @@ test('repeated apparent labels inside raw HTML scale with the source length', ()
       // Allow startup and collection at small sizes, then grow the CPU budget linearly.
       const budget = Math.max(230, repetitions / 72);
       const source = 'a ' + label.repeat(repetitions) + 'tail';
-      underBudget(budget, () => parser.parseInline(source, {}));
+      underThreadBudget(budget, () => parser.parseInline(source, {}));
     }
   }
 });
@@ -1047,24 +1048,18 @@ test('nested empty links with rejected raw labels scale with the source length',
   const expected = (repetitions) => [t('[[>[](x)]() '.repeat(repetitions).trimEnd())];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const result = content(source);
-    const { user, system } = process.cpuUsage(start);
+    const { user, system } = threadCpu(start);
     assert.deepEqual(result, expected(repetitions));
     return user + system;
   };
   measure(1000);
-  const small = [];
-  const large = [];
-  for (let run = 0; run < 3; run++) {
-    small.push(measure(4000));
-    large.push(measure(16000));
-  }
-  const smallMedian = small.sort((a, b) => a - b)[1];
-  const largeMedian = large.sort((a, b) => a - b)[1];
-  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
+  const ratio = fastestRatio(measure, 4000, 16000, 3);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
+  assert.deepEqual(underThreadBudget(600, () => content(source)), expected(16000));
 });
 
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
@@ -1079,22 +1074,16 @@ test('raw closes inside marks opened in the raw body scale with the source lengt
   ];
   const measure = (repetitions) => {
     const sources = pieces(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const results = sources.map(content);
-    const { user, system } = process.cpuUsage(start);
+    const { user, system } = threadCpu(start);
     assert.deepEqual(results, expected(repetitions));
     return user + system;
   };
   measure(2000);
-  const small = [];
-  const large = [];
-  for (let run = 0; run < 3; run++) {
-    small.push(measure(8000));
-    large.push(measure(32000));
-  }
-  const smallMedian = small.sort((a, b) => a - b)[1];
-  const largeMedian = large.sort((a, b) => a - b)[1];
-  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
+  const ratio = fastestRatio(measure, 8000, 32000, 3);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
 });
 
 test('labels over unclosed comments and repeated raw openers scale with the source length (#3109)', () => {
@@ -1113,22 +1102,16 @@ test('labels over unclosed comments and repeated raw openers scale with the sour
   for (const [shape, expected, reads] of shapes) {
     const measure = (repetitions) => {
       const source = shape(repetitions);
-      const start = process.cpuUsage();
+      const start = threadCpu();
       const results = Array.from({ length: reads }, () => read(source));
-      const { user, system } = process.cpuUsage(start);
+      const { user, system } = threadCpu(start);
       for (const result of results) assert.deepEqual(result, expected, shape(1));
       return user + system;
     };
     measure(1000);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 3; run++) {
-      small.push(measure(4000));
-      large.push(measure(16000));
-    }
-    const smallMedian = small.sort((a, b) => a - b)[1];
-    const largeMedian = large.sort((a, b) => a - b)[1];
-    assert.ok(largeMedian < 6 * smallMedian, `${shape(1)}: 4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+    // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
+    const ratio = fastestRatio(measure, 4000, 16000, 3);
+    assert.ok(ratio < 6, `${shape(1)}: 4× input used ${ratio.toFixed(2)}× CPU`);
   }
 });
 
@@ -1138,24 +1121,18 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
   const expected = (repetitions) => [t('[a []() w3x](' + ' w3x]('.repeat(repetitions - 1))];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const result = content(source);
-    const { user, system } = process.cpuUsage(start);
+    const { user, system } = threadCpu(start);
     assert.deepEqual(result, expected(repetitions));
     return user + system;
   };
   measure(2000);
-  const small = [];
-  const large = [];
-  for (let run = 0; run < 3; run++) {
-    small.push(measure(8000));
-    large.push(measure(32000));
-  }
-  const smallMedian = small.sort((a, b) => a - b)[1];
-  const largeMedian = large.sort((a, b) => a - b)[1];
-  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
+  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
+  const ratio = fastestRatio(measure, 8000, 32000, 3);
+  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(2000, () => content(source)), expected(16000));
+  assert.deepEqual(underThreadBudget(2000, () => content(source)), expected(16000));
 });
 
 test('recovery for later raw closes scales across repeated labels', () => {
@@ -1167,7 +1144,7 @@ test('recovery for later raw closes scales across repeated labels', () => {
       for (const repetitions of [1000, 2000, 4000, 8000]) {
         // Allow startup and collection at small sizes without loosening the large-input budget.
         const budget = Math.max(200, repetitions / 16);
-        const [line] = underBudget(budget, () => parser.parseInline(label.repeat(repetitions), {}));
+        const [line] = underThreadBudget(budget, () => parser.parseInline(label.repeat(repetitions), {}));
         const tokens = line.children;
         assert.equal(tokens.filter((token) => token.type === 'link_open' && token.attrGet('href') === '/x').length, repetitions);
         assert.equal(tokens.filter((token) => token.type === 'code_inline' && token.content === 'keep').length, repetitions);
@@ -1461,27 +1438,19 @@ test('an <img> past many closed <svg>s and <template>s reads in linear time', ()
   for (const shape of shapes) {
     const measure = (k) => {
       const source = shape(k);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(100);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(250));
-      large.push(measure(1000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 250, 1000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
 
 test('many <img> tags read in linear time', () => {
   const run = Array.from({ length: 4000 }, (_, i) => `w <img src="/a${i}.png" alt="a${i} &amp; b">`).join(' ');
-  assert.equal(underBudget(500, () => content(run)).length, 8000);
+  assert.equal(underThreadBudget(500, () => content(run)).length, 8000);
   const block = `<div>\n${Array.from({ length: 4000 }, (_, i) => `w <img alt="a${i}" src="javascript:x">`).join('\n')}\n</div>`;
-  assert.match(underBudget(300, () => read(block))[0].content[0].value, /a3999$/);
+  assert.match(underThreadBudget(300, () => read(block))[0].content[0].value, /a3999$/);
 });

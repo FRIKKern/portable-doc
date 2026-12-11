@@ -7,6 +7,7 @@ import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream, pageOf } from './raw-text-blocks.js';
+import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
 
 // #3109 L1: after an <svg> or <math>, a raw text left open across blocks hides the blocks
 // after it, as in a browser. The pass follows the browser's tree in foreign content
@@ -251,20 +252,12 @@ test('following <svg> and <math> across blocks scales with the source length (#3
   for (const shape of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(300);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(500));
-      large.push(measure(2000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 500, 2000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 60)}`);
   }
 });

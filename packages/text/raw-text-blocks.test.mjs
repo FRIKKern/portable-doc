@@ -6,6 +6,7 @@ import { parseFragment } from 'parse5';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream } from './raw-text-blocks.js';
+import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
 
 // #3109: a <style>, <script> or comment a block leaves open runs on, in a browser,
 // through the blocks after it, to its close or to the end of the page.
@@ -518,20 +519,12 @@ test('the census v2 paths (J, H, L) scale with the source length', () => {
   for (const shape of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(1000));
-      large.push(measure(4000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 1000, 4000);
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -550,20 +543,12 @@ test('raw text across blocks scales with the source length (#3109)', () => {
   for (const shape of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(1000));
-      large.push(measure(4000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 1000, 4000);
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
