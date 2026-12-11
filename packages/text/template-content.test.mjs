@@ -406,7 +406,11 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
     [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
     [(n) => 'w0x <svg><desc></desc><style>x</style> <template> y </template>\n\n'.repeat(n), 1],
-    [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 4],
+    // One long paragraph: its CPU per repetition steps up about 1.5x between some 4000 and 16000
+    // repetitions, on main too, as its tokens outgrow the young heap (a larger one moves the step),
+    // and is near flat past it. 2000 to 8000 straddled the step and read 6.8x on a loaded runner, so
+    // it is measured at 16000 to 64000: the same 4x input and 6x bar; a quadratic still reads 16x.
+    [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 32],
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 1],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
