@@ -107,6 +107,71 @@ test('a nested table, or a block element in a cell, stays as its words with its 
   assert.deepEqual(para.notices.map((n) => n.why), ['block']);
 });
 
+test("a cell's Markdown stays its words, and an address in angle brackets is a tag there, as a browser reads it", () => {
+  const { blocks, notices } = read('<table><tr><td>See <https://e.x/docs> or <me@e.x> *now* [d](e) `c`</td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('See  or  *now* [d](e) `c`')]]] }]);
+  assert.deepEqual(notices, []);
+});
+
+test('a tag markdown-it would show as text, or read with a space a browser does not see, shows nothing; its contents show', () => {
+  const { blocks } = read('<table><tr><td><b x"y>bold</b> and <span\u00a0title=x>a</span> <a href=u>link</a> <b:x>c</b:x></td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('bold and a link c')]]] }]);
+});
+
+test('a bogus comment, CDATA and </ x> show nothing, but CDATA in an <svg> shows its words', () => {
+  const { blocks } = read('<table><tr><td><![CDATA[gone]]> <?pi?> </ x> </> kept <svg><![CDATA[shown]]></svg></td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('kept shown')]]] }]);
+});
+
+test('a tag ends at its first > outside a quoted value, as in a browser, even past a cell close', () => {
+  const { blocks } = read('<table><tr><td>one <wx two</td><td>three</td><td title="a>b">four</td></tr></table>');
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('one')], [t('three')], [t('four')]]] }]);
+});
+
+test('a comment, tag or quoted value left open in a cell ends the table there: a browser hides the rest', () => {
+  for (const open of ['<!-- note', '<b title="x', "<b title='x"]) {
+    const { blocks, notices } = read(`<table><tr><td>a ${open}</td><td>b</td></tr></table>`);
+    assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('a')]]] }], open);
+    assert.deepEqual(notices, [], open);
+  }
+  // A bogus comment ends at the first '>', the cell close's: the next cell shows.
+  for (const bogus of ['<!x', '<?x', '</ x']) {
+    assert.deepEqual(read(`<table><tr><td>a ${bogus}</td><td>b</td></tr></table>`).blocks, [{ type: 'table', rows: [[[t('a')], [t('b')]]] }], bogus);
+  }
+  // A cell's own tag left open: the cells before it are the table.
+  assert.deepEqual(read('<table><tr><td>a</td><td title="x>b</td></tr></table>').blocks, [{ type: 'table', rows: [[[t('a')]]] }]);
+  // Open past the table's close: no table.
+  assert.deepEqual(read('<table><tr><td>a</td></tr></table><!-- x</table>').blocks, [{ type: 'paragraph', content: [t('a')] }]);
+});
+
+test('a table after a block that leaves a tag or quote open is read as before; one after a closed comment as a browser reads it', () => {
+  // A browser may read it from inside the tag left open: the import keeps main's reading there.
+  const { blocks } = read("<div title='x>\n\n<table><tr><td>a <https://e.x/b> *c*</td></tr></table>");
+  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('a '), { type: 'link', href: 'https://e.x/b', children: [t('https://e.x/b')] }, t(' *c*')]]] }]);
+  // A comment across blocks is the cross-block pass's: the table past its close is read as a browser reads it.
+  const after = read('<!-- open\n\n<table><tr><td>a</td></tr></table>\n\n-->\n\n<table><tr><td><https://e.x/b> c</td></tr></table>');
+  assert.deepEqual(after.blocks, [{ type: 'table', rows: [[[t('c')]]] }]);
+});
+
+test('a Markdown pipe table still reads its cells as Markdown', () => {
+  const { blocks } = read('| a | b |\n| - | - |\n| *x* | <https://e.x/y> |');
+  assert.deepEqual(blocks[0].rows, [[[{ type: 'em', children: [t('x')] }], [{ type: 'link', href: 'https://e.x/y', children: [t('https://e.x/y')] }]]]);
+});
+
+test('reading a table is linear: 4x the cells, malformed tags and comments cost under 6x the CPU', () => {
+  const cells = (n) => `<table>\n${'<tr><td>See <https://e.x/a> *b* <b title="c>d">e</b> <!-- f --> <![CDATA[g]]> <h i"j>k</td></tr>\n'.repeat(n)}</table>`;
+  const cpu = (md) => {
+    readMarkdown(md);
+    const started = process.cpuUsage();
+    for (let k = 0; k < 3; k++) readMarkdown(md);
+    const { user, system } = process.cpuUsage(started);
+    return user + system;
+  };
+  const small = cpu(cells(2000));
+  const big = cpu(cells(8000));
+  assert.ok(big < 6 * small, `4x the input cost ${(big / small).toFixed(2)}x`);
+});
+
 test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second of CPU', () => {
   const head = `<tr>${'<td colspan="100">h'.repeat(3000)}</tr>`;
   const md = `<table>\n${head}\n${'<tr><td>x\n'.repeat(3000)}</table>`;

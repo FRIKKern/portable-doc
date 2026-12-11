@@ -1310,7 +1310,13 @@ Where it differs from Barkpark, on purpose:
   of only `<th>` cells, is the head; `<tfoot>` rows come last. Each cell's
   inline HTML (`<a>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>`, `<del>`,
   `<br>`) is read as its Markdown form is; its words are HTML text, so
-  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
+  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. Its tags and
+  comments are read as a browser's tokenizer reads them: `<https://e.x>` in a
+  cell is a tag, not a link, and shows nothing; a tag markdown-it would show as
+  text is dropped; and a comment, tag or quoted value left open ends the table
+  there, since a browser hides the rest. A table after an HTML block that
+  leaves a tag or quoted value open, which a browser may read from inside that
+  tag, is read as before. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
   over empty cells, and one in the body is kept as the table's `spans`
