@@ -310,6 +310,27 @@ export const BLOCK_TAGS = [
 const UNTRACKED = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|select|template)(?=[\t\n\f\r />])/i;
 // A start tag after which a browser reads text raw and shows it (RCDATA, RAWTEXT, PLAINTEXT).
 const RAW_SHOWN_START = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)(?=[\t\n\f\r />])/i;
+// Those of them that a close ends (not <plaintext>), with the name.
+const RAW_SHOWN_NAME = /^<(textarea|title|xmp|iframe|noembed|noframes|noscript)(?=[\t\n\f\r />])/i;
+
+/**
+ * The '<' of the first close of the raw-shown element `name` in s from `from` on, as a browser's
+ * tokenizer ends RCDATA or RAWTEXT (`</name` then a space, '/' or '>'), or -1; and just past its
+ * '>' (tagEnd), or -1 where it has none or a quote left open (`open`). `seen` keeps the last answer per name:
+ * callers ask with `from` rising, so it holds while `from` is not past it, and the scans stay linear.
+ */
+function rawShownClose(s, name, from, lastQuote, seen) {
+  const last = seen.get(name);
+  if (last && (last.at === -1 || last.at >= from)) return last;
+  const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+  close.lastIndex = from;
+  const at = close.exec(s)?.index ?? -1;
+  const shut = { back: false, quote: '' };
+  const gt = at === -1 ? -1 : tagEnd(s, at, lastQuote, shut);
+  const answer = { at, end: gt === -1 || shut.back ? -1 : gt + 1, open: shut.back };
+  seen.set(name, answer);
+  return answer;
+}
 // An <img> start tag (an <image> a browser reads as one): its alt shows wherever its tag ends.
 const IMG_START = /^<im(?:g|age)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
@@ -446,16 +467,18 @@ export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_ST
  * `after`: what the blocks after it give a browser (BLOCK_AFTER): an <img> left open whose quote and
  * tag they end reads as main read it, and shows its alt.
  */
-export function visibleText(html, foreignKnown = false, imgAlt = false, after = undefined) {
+export function visibleText(html, foreignKnown = false, imgAlt = false, after = undefined, rawJumps = true) {
   const s = str(html);
   let out = '';
   let gap = false; // a <br> or block tag since the last text
-  const put = (raw) => {
-    const chunk = decodeEntities(raw);
+  let last = ''; // out's last char: out.at(-1) would flatten the growing string each time (quadratic)
+  const put = (raw, decode = true) => {
+    const chunk = decode ? decodeEntities(raw) : raw;
     if (chunk === '') return;
-    if (gap && out !== '' && !/\s/.test(out.at(-1)) && !/\s/.test(chunk[0])) out += ' ';
+    if (gap && last !== '' && !/\s/.test(last) && !/\s/.test(chunk[0])) out += ' ';
     gap = false;
     out += chunk;
+    last = chunk.at(-1);
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const closes = { close: -2, bang: -2 }; // commentEnd's last finds
@@ -467,7 +490,10 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
   let owed = false; // a <style/> or <script/> read closed
   let rawShown = false; // an element whose text a browser reads raw, and shows, was read
   let unlike = false; // a <textarea>, <template>… (UNTRACKED) opened: no <img> alt shows past it
+  const closesSeen = new Map(); // rawShownClose's last answer per name
   // Where the reading parts from a browser's: stop following <svg> and <math>.
+  let jumped = false; // a raw-shown element's text was read to its close (rawJumps)
+  const again = () => visibleText(html, foreignKnown, imgAlt, after, false);
   const diverged = () => {
     foreign = null;
     return owed;
@@ -518,16 +544,41 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
       // no element whose text is raw came before, as for a quote left open (#3109). In <svg> or
       // <math> too, but for <![CDATA[, which is text there.
       if ((plainHere || (foreignKnown && !s.startsWith('<![CDATA[', lt))) && !rawShown && !imgEnds(lt)) break;
+      if (jumped) return again();
       put(s.slice(lt));
       break;
     }
     const start = s.slice(lt, lt + 14);
+    // A <textarea>, <iframe>… opened in plain HTML, with its close in the block: a browser reads its
+    // text raw to the first close (RCDATA, RAWTEXT), shows it, and reads plain HTML again past it.
+    // Read so, and a tag or quote left open later in the block hides the rest, as it does with no
+    // such element (raw-text-blocks.js shows the same text).
+    const shownRaw = rawJumps && foreign !== null && !foreign.open.length && !foreign.unsure && !fell.back ? RAW_SHOWN_NAME.exec(start) : null;
+    if (shownRaw) {
+      const name = shownRaw[1].toLowerCase();
+      const { at, end, open } = rawShownClose(s, name, gt + 1, lastQuote, closesSeen);
+      // Its end tag's quote left open hides the rest, as a <script>'s does.
+      if (end !== -1 || (open && !rawShown)) {
+        if (GAP.test(start)) gap = true;
+        put(s.slice(gt + 1, at), name === 'textarea' || name === 'title');
+        jumped = true;
+        if (end === -1) break;
+        if (GAP.test(s.slice(at, at + 14))) gap = true;
+        unlike = true;
+        i = end;
+        continue;
+      }
+    }
     const hidden = RAW_TAG.exec(start);
     if ((fell.back || (foreign && UNTRACKED.test(start))) && diverged()) return visibleText(html, false, imgAlt);
+    // Past a raw-shown element's close, where the reading below is not known (it reads on, unlike a
+    // browser may), read the block as before, with no such element read to its close.
+    const quoteHides = fell.back && foreignKnown && !rawShown && !imgEnds(lt);
+    if (jumped && ((fell.back && !quoteHides) || UNTRACKED.test(start) || (hidden && !hidden[1] && hidden[2].toLowerCase() === 'script'))) return again();
     // A quote left open runs on, in a browser, to the end of the block and past it: the rest is
     // the tag's, and hidden, where the block is known to start in plain HTML and no element whose
     // text is raw (a <textarea>, say) came before; else read on from the first '>', as main did.
-    if (fell.back && foreignKnown && !rawShown && !imgEnds(lt)) break;
+    if (quoteHides) break;
     // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
     const closed = foreign !== null && inForeignContent(foreign) && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
     owed ||= closed;

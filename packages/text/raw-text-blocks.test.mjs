@@ -233,6 +233,53 @@ test('on a page with no raw text or comment, an HTML block that leaves a tag, qu
   }
 });
 
+test('a <textarea>, <iframe>… an HTML block closes reads to its close as text, and a tag, quote or bogus comment left open past it hides the rest (census v2, J, week 52)', () => {
+  // The rule above held only up to such an element: past it, everything showed.
+  for (const source of [
+    '<iframe src=u></iframe>\n*w0x* <w1x\nw2x\n\n> w3x',
+    '> <iframe src=u></iframe> [w0x]\n> `w1x`<![w2x](i.png)w3x w4x',
+    '<div><textarea>w0x</textarea> w1x <p title="w2x\nw3x',
+    '<div>\n<xmp><b>w0x</b></xmp> <p title=\'w1x\nw2x',
+    '<div><noscript>w0x</noscript> <?x w1x',
+    // Its text is raw to the first close: a comment or a quote in it is text.
+    '<div><textarea><!--w0x--></textarea> w1x <a b\n\nw2x',
+    '<div><textarea>w0x<a title="</textarea>">w1x',
+    '<div><title>"w0x</title> w1x',
+    // Its close's quote left open hides the rest, as a <script>'s does.
+    '<div><noembed>w0x</noembed a="w1x\nw2x <b>w3x</b>',
+    // In <svg>, a <title> is svg's: read as before.
+    '<svg><title><style>w0x</style></title></svg>\n\nw1x',
+  ]) {
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
+  // Where the block past the close reads unlike a browser (an <iframe> in <math>), it reads as before:
+  // no word a browser hides shows.
+  for (const source of ['<div>\n<title><!-- w0x</title>\n w1x\n<math>\n<iframe a=\'>\'><img alt="w2x"></iframe a="w3x\n\nw4x']) {
+    const shown = visibleWords(source);
+    assert.deepEqual(importedWords(source).filter((word) => !shown.includes(word)), [], source);
+  }
+});
+
+test('a <textarea>, <iframe>… read to its close scales with the source length (census v2, J, week 52)', () => {
+  const shapes = [
+    (n) => '<div><textarea>a</textarea> w1x <b>x</b></div>\n\n'.repeat(n),
+    (n) => `<div>\n${'<textarea>w</textarea> w1x '.repeat(n)}<a b`,
+    (n) => `<div>\n${'<textarea>w1x '.repeat(n)}`,
+    (n) => `<div>\n${'<xmp>w1x <iframe>w2x '.repeat(n)}</xmp a="`,
+    (n) => `<div>${'<title>x</title> w1x '.repeat(n)}<math><iframe>`,
+    (n) => '<iframe src=u></iframe>\nw0x <w1x\n\n'.repeat(n),
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});
+
 test('a <script> or <style> opened in a link\'s label, a mark or a wikilink, with no close after it, hides the rest of the page (census v2, H)', () => {
   for (const source of [
     'w0x [<script>](https://developer.mozilla.org/x) w1x',
