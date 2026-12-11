@@ -410,23 +410,30 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 1],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
+  // The import runs on this thread, so this thread's CPU is what it costs. process.cpuUsage() also
+  // counts V8's compiler and parallel GC threads, whose share grows with the heap and the runner's
+  // load: by it, '<? a > w1x ?>' costs 1.8 us a repetition at 500 and 3.3 at 16000, on main too,
+  // and read up to 6.9x at load 16 to 22, where this thread's CPU read at most 4.9x. A Node 22
+  // without threadCpuUsage falls back to the whole process.
+  const cpu = (start) => (process.threadCpuUsage ? process.threadCpuUsage(start) : process.cpuUsage(start));
   for (const [shape, scale] of shapes) {
     const measure = (n) => {
       const source = shape(n * scale);
-      const start = process.cpuUsage();
+      const start = cpu();
       fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
+      const { user, system } = cpu(start);
       return user + system;
     };
     measure(250);
     const small = [];
     const large = [];
-    for (let run = 0; run < 5; run++) {
+    for (let run = 0; run < 7; run++) {
       small.push(measure(500));
       large.push(measure(2000));
     }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs is the one nearest its own cost.
+    const ratio = large.sort((a, b) => a - b)[0] / small.sort((a, b) => a - b)[0];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
