@@ -650,3 +650,23 @@ test('raw text across blocks scales with the source length (#3109)', () => {
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
+
+test('one HTML block of many block tags scales with its length (visibleText, week 51)', () => {
+  // visibleText read the last char of its growing output on each block tag, which flattened the string
+  // every time: about 8x the CPU for 4x the block at these sizes. It keeps the last char now.
+  const shapes = [
+    (n) => `<div><select>${'<option>a</option>w1x '.repeat(n)}`,
+    (n) => `<div>\n${'w1x<br>'.repeat(n)}`,
+    (n) => `<div>\n${'<li>w1x</li>'.repeat(n)}\n</div>`,
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(2000);
+    // Linear is 4x. The quadratic only shows past a few thousand tags, so the sizes are 4000 and 16000.
+    const ratio = fastestRatio(measure, 4000, 16000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});

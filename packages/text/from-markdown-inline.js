@@ -450,12 +450,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
   const s = str(html);
   let out = '';
   let gap = false; // a <br> or block tag since the last text
+  let last = ''; // out's last char: out.at(-1) would flatten the growing string each time (quadratic)
   const put = (raw) => {
     const chunk = decodeEntities(raw);
     if (chunk === '') return;
-    if (gap && out !== '' && !/\s/.test(out.at(-1)) && !/\s/.test(chunk[0])) out += ' ';
+    if (gap && last !== '' && !/\s/.test(last) && !/\s/.test(chunk[0])) out += ' ';
     gap = false;
     out += chunk;
+    last = chunk.at(-1);
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const closes = { close: -2, bang: -2 }; // commentEnd's last finds
