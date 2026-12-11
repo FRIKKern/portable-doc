@@ -13,6 +13,10 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 fs.symlinkSync(path.join(scripts, '..', 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
 fs.writeFileSync(path.join(tmp, 'gitconfig'), '[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n');
 const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(tmp, 'gitconfig'), GIT_CEILING_DIRECTORIES: path.dirname(tmp), GIT_TERMINAL_PROMPT: '0' };
+// A pull request run in Actions sets these for its own head branch (routine/<date> on the day's batch); the
+// tests name the branch themselves.
+delete env.GITHUB_HEAD_REF;
+delete env.GITHUB_EVENT_PATH;
 let n = 0;
 
 const readme = (timeline, intro = 'A doc format.') => `# synthetic\n\n${intro}\n\n<!-- timeline:start -->\n- **Today** · ${timeline}\n<!-- timeline:end -->\n`;
@@ -20,7 +24,8 @@ const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { env,
 const commit = (root, message) => git(root, 'commit', '-qam', message);
 const setReadme = (root, text) => fs.writeFileSync(path.join(root, 'README.md'), text);
 const checkDocs = (root, ...args) => {
-  const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'check-docs.mjs'), ...args], { cwd: root, env, encoding: 'utf8' });
+  const extra = typeof args.at(-1) === 'object' ? args.pop() : {};
+  const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'check-docs.mjs'), ...args], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };
 };
 
@@ -38,7 +43,7 @@ function repo() {
   return root;
 }
 
-const RULE = /README\.md: the timeline block differs from origin\/main at [0-9a-f]{12}; the README timeline block is written on main only, by the housekeeping job/;
+const RULE = /README\.md: the timeline block differs from origin\/main at [0-9a-f]{12}; the README timeline block is written only by the housekeeping job, on the day's routine\/<date> batch branch/;
 
 test('Markdown links understand escaped destinations, titles, queries and fragments', () => {
   const root = repo();
@@ -247,4 +252,62 @@ test('--timeline-from-job in a repo with no commits says so in one plain line, w
   const r = checkDocs(root, '--timeline-from-job');
   assert.equal(r.code, 1, r.out);
   assert.equal(r.out, 'README.md: --timeline-from-job is only for the housekeeping job, on main at origin/main; here HEAD has no commit\n');
+});
+
+test('a routine/<date> batch branch may change the timeline block, as the housekeeping PR into it does; the rest of the README is checked as before', () => {
+  const root = repo();
+  git(root, 'checkout', '-qb', 'routine/2026-12-11');
+  setReadme(root, readme('4 changes'));
+  commit(root, 'chore: refresh README timeline, roadmap and heatmap');
+  let r = checkDocs(root);
+  assert.equal(r.code, 0, r.out);
+  setReadme(root, readme('4 changes', 'A doc format, [broken](gone.md).'));
+  r = checkDocs(root);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /README\.md: broken link gone\.md/);
+  assert.doesNotMatch(r.out, /timeline/);
+});
+
+test('every other branch keeps the rule: the bot branch, near-miss names, a detached HEAD on the batch', () => {
+  for (const name of ['bot/housekeeping-2026-12-11', 'routine', 'routine-2026-12-11', 'routines/2026-12-11', 'routine/2026/12', 'x/routine/2026-12-11', 'main']) {
+    const root = repo();
+    git(root, 'checkout', '-qB', name);
+    setReadme(root, readme('4 changes'));
+    commit(root, 'edit the block');
+    const r = checkDocs(root);
+    assert.equal(r.code, 1, `${name}: ${r.out}`);
+    assert.match(r.out, RULE, name);
+  }
+  const root = repo();
+  git(root, 'checkout', '-qb', 'routine/2026-12-11');
+  setReadme(root, readme('4 changes'));
+  commit(root, 'edit the block');
+  git(root, 'checkout', '-q', '--detach');
+  assert.match(checkDocs(root).out, RULE, 'detached HEAD');
+});
+
+test('in a pull request run, the head branch from the event counts, and only when the head lives in this repo', () => {
+  const event = (head) => {
+    const file = path.join(tmp, `event-${n++}.json`);
+    fs.writeFileSync(file, JSON.stringify({ repository: { full_name: 'o/portable-doc' }, pull_request: { head: { repo: { full_name: head } } } }));
+    return file;
+  };
+  const root = repo();
+  git(root, 'checkout', '-q', '--detach');
+  setReadme(root, readme('4 changes'));
+  commit(root, 'edit the block');
+  const own = event('o/portable-doc');
+  let r = checkDocs(root, { GITHUB_HEAD_REF: 'routine/2026-12-11', GITHUB_EVENT_PATH: own });
+  assert.equal(r.code, 0, r.out);
+  r = checkDocs(root, { GITHUB_HEAD_REF: 'routine/2026-12-11', GITHUB_EVENT_PATH: event('fork/portable-doc') });
+  assert.match(r.out, RULE, 'a fork\'s routine/ branch');
+  for (const [what, extra] of [
+    ['no event file', { GITHUB_HEAD_REF: 'routine/2026-12-11' }],
+    ['an unreadable event file', { GITHUB_HEAD_REF: 'routine/2026-12-11', GITHUB_EVENT_PATH: path.join(tmp, 'missing.json') }],
+    ['another head branch', { GITHUB_HEAD_REF: 'feat', GITHUB_EVENT_PATH: own }],
+  ]) assert.match(checkDocs(root, extra).out, RULE, what);
+  // The pull request's head wins over the branch checked out.
+  git(root, 'checkout', '-qb', 'routine/2026-12-12');
+  assert.equal(checkDocs(root).code, 0, 'checked out on a batch branch');
+  assert.match(checkDocs(root, { GITHUB_HEAD_REF: 'feat', GITHUB_EVENT_PATH: own }).out, RULE, 'a PR from feat');
 });
