@@ -134,6 +134,10 @@ test('a tag a block leaves open reads on through the blocks after it, to its \'>
     ['<svg><path d="w0x\n\nw1x\n\nw3x" />w4x</svg>\n\nw5x', ['w0x', 'w1x', 'w3x', 'w4x', 'w5x']],
     ['<div><svg><path d="w0x\n\nw1x\n\nw3x', []],
     ['<div><svg><![CDATA[w0x\n\nw1x\n\nw3x]]>w4x</svg>\n\nw5x', ['w0x', 'w1x', 'w3x', 'w4x', 'w5x']],
+    // An <svg> <script> that no end tag closes (</noscript> is not its end) holds what follows the
+    // '>': past it, the pass cannot tell the tree, so the block shows only what it knows shows, not
+    // the rest read on its own (before: w1x). Week 52's gate, generateRS|1234|3056, minimised.
+    ['w0x\n\n<svg>\n<g\n<noscript><script></noscript\n\n<!-->w1x\n\nw2x', ['w0x', 'w2x']],
     // Past the close, a <select> the pass does not follow: the rest reads as on its own.
     ['<p>w0x <a href="u\n\n<img src="i.png" alt="w1x">\n<select><option>w2x</select> w3x', ['w0x', 'w2x', 'w3x']],
     ['<div>\n<?x w0x\n\nw1x it\'s w2x\n<select><option>w3x</select> w4x', ['w1x', 'w2x', 'w3x', 'w4x']],
@@ -147,6 +151,13 @@ test('a tag a block leaves open reads on through the blocks after it, to its \'>
   const template = '<div>\n<template a="\n\nw0x [w1x](u) w2x\n\nw3x\n\n</template>\n\nw4x';
   assert.deepEqual(visibleWords(template), ['w4x']);
   assert.deepEqual(importedWords(template), ['w0x', 'w1x', 'w2x', 'w3x', 'w4x']);
+  // Pinned loss (week 52's gate, generateRS|9101|3140, minimised): past the '>' of the tag left open,
+  // the pass cannot tell whether </title> closed the <svg> <title>, an integration point, so it loses
+  // the tree at <textarea> and the block shows only what it knew shows. On the gate's input that
+  // hides 2 words the browser hides too (before: shown) and 2 it shows.
+  const lostTree = 'w0x\n\n<svg>\n<g\n\n<title></title><textarea>w1x\n\nw2x';
+  assert.deepEqual(visibleWords(lostTree), ['w0x', 'w1x', 'w2x']);
+  assert.deepEqual(importedWords(lostTree), ['w0x', 'w2x']);
 });
 
 test('an <img> left open across blocks shows its alt where its tag ends, as a browser does (census v2, J)', () => {
