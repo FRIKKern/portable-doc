@@ -35,40 +35,27 @@ const DELTA_GLYPHS = ['\u25bc', '-', '\u25b2']
 
 const TABLE_CELL_CAP = 10_000
 
-function recordKeyCount(columns: unknown[]): number {
-  if (!columns.length || !columns.every(isMap)) return 0
-  const maps = columns as Array<Record<string, unknown>>
-  if (maps.every((column) => typeof column.text === 'string')) return 0
-  return maps.every((column) => typeof column.key === 'string' && column.key !== '') ? maps.length : 0
-}
-
 function spanInt(v: unknown, min: number): number | null {
   const n = typeof v === 'string' && /^[+-]?\d+$/.test(v) ? Number(v) : v
-  return Number.isInteger(n) && (n as number) >= min ? (n as number) : null
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= min ? n : null
 }
 
-function tableSpans(spans: unknown, nRows: number, nCols: number): Span[] {
+function tableSpans(spans: unknown): Span[] {
   if (!Array.isArray(spans)) return []
   return spans.filter(isMap).flatMap((s): Span[] => {
     const r = spanInt(s.row, 0)
     const c = spanInt(s.col, 0)
     const cs = spanInt(s.colspan, 1) ?? 1
     const rs = spanInt(s.rowspan, 1) ?? 1
-    if (r === null || c === null || r >= nRows || c >= nCols || (cs <= 1 && rs <= 1)) return []
-    const clipped: Span = [r, c, Math.min(rs, nRows - r), Math.min(cs, nCols - c)]
-    return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : []
+    return r !== null && c !== null && (rs > 1 || cs > 1) ? [[r, c, rs, cs]] : []
   })
 }
-
-const rowCount = (rows: unknown) => (Array.isArray(rows) ? rows.length : rows == null ? 0 : 1)
 
 const table: Emit = (b, ctx) => {
   // A real `columns` builds the head; `cols`, read in its place, gives only each column's
   // type (columns-from-cols: a column's own type, else the type cols gives at its place).
   const read = readField(b, 'columns')
   const columns = read.name === 'columns' ? asList(read.value) : []
-  if (rowCount(b.rows) * recordKeyCount(columns) > TABLE_CELL_CAP)
-    return `<span>${escapeHtml(ctx.t('Table too large to show'))}</span>`
   const cols = asList(b.cols)
   const typeAt = (c: unknown) => (isMap(c) && c.type != null ? stringOf(c.type) : undefined)
   const types = Array.from({ length: Math.max(columns.length, cols.length) }, (_, j) => typeAt(columns[j]) ?? typeAt(cols[j]) ?? '')
@@ -86,6 +73,9 @@ const table: Emit = (b, ctx) => {
     const keys = maps.map((column) => (typeof column.key === 'string' ? column.key : ''))
     head = maps.map((column, index) => itemOf(column, 'table.columns[]', 'text') ?? keys[index])
     if (keys.every(Boolean)) {
+      const recordRows = body.reduce<number>((count, row) => count + (isMap(row) ? 1 : 0), 0)
+      if (recordRows * keys.length > TABLE_CELL_CAP)
+        return `<span>${escapeHtml(ctx.t('Table too large to show'))}</span>`
       body = body.map((row) =>
         isMap(row) ? keys.map((key) => row[key] ?? '') : row,
       )
@@ -112,7 +102,7 @@ const table: Emit = (b, ctx) => {
 
   const rows = body.map(rowCells)
   const { anchors, covered } = coverSpans(
-    tableSpans(b.spans, rows.length, rows[0]?.length ?? 0),
+    tableSpans(b.spans),
     rows.map((row) => row.length),
     true,
   )

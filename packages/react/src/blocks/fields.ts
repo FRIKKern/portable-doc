@@ -11,10 +11,10 @@
 // read-only definition row the Phoenix reader paints: `bp-field` with a
 // `bp-field__l` label beside a `bp-field__v` value. Every author string is
 // escaped at the leaf; a colour reaches the inline style only as a strict hex
-// literal (safe_hex), and an image src goes through safeUrl. `embed` and
+// literal (safe_hex), and an image src goes through safeMediaSrc. `embed` and
 // `master-ref` need resolver context and are not here.
 
-import { type Block, escapeAttr as ea, escapeHtml as eh, isMap, safeImageSrc } from '../inline'
+import { type Block, escapeAttr as ea, escapeHtml as eh, isMap, MAX_VALUE_DEPTH, safeMediaSrc } from '../inline'
 import { type RenderCtx, imgLoading } from './chrome'
 import { numberText, styleAttr, styleColor } from '../../../text/number-text.js'
 
@@ -40,19 +40,17 @@ const shown = (b: Block, key: string) => (val(b) === '' ? '—' : s(b[key]) || v
 
 // composite_scalar/1: a sub-value as one display string. Maps join in key
 // order, as an Elixir map iterates.
-const scalar = (v: unknown, ctx: RenderCtx): string =>
-  v == null
-    ? '—'
-    : typeof v === 'boolean'
-      ? ctx.t(v ? 'Yes' : 'No')
-      : Array.isArray(v)
-        ? v.map((x) => scalar(x, ctx)).join(', ')
-        : isMap(v)
-          ? Object.keys(v)
-              .sort()
-              .map((k) => `${k}: ${scalar(v[k], ctx)}`)
-              .join(', ')
-          : s(v)
+function scalar(v: unknown, ctx: RenderCtx, depth = 0): string {
+  if (v == null) return '—'
+  if (typeof v === 'boolean') return ctx.t(v ? 'Yes' : 'No')
+  if (!Array.isArray(v) && !isMap(v)) return s(v)
+  if (depth >= MAX_VALUE_DEPTH) return ctx.t('Nested too deep to show')
+  if (Array.isArray(v)) return v.map((x) => scalar(x, ctx, depth + 1)).join(', ')
+  return Object.keys(v)
+    .sort()
+    .map((k) => `${k}: ${scalar(v[k], ctx, depth + 1)}`)
+    .join(', ')
+}
 
 // One `bp-field__sub` row per [label, value]; `value` reads from the block's map.
 const subs = (b: Block, pairs: unknown[][], ctx: RenderCtx) =>
@@ -72,9 +70,9 @@ function media(v: unknown): string {
   if (t.startsWith('{')) {
     try {
       const u = (JSON.parse(t) as { url?: unknown }).url
-      if (typeof u === 'string' && u) return u
+      return typeof u === 'string' ? u : ''
     } catch {
-      /* not JSON: the string itself */
+      return ''
     }
   }
   return t
@@ -107,13 +105,10 @@ export const fieldEmitters: Record<string, Emit> = {
   },
   'field-reference': (b) => row(b, `<span>${eh(shown(b, '_ref_title'))}</span>`),
   'field-image': (b, ctx) => {
-    const src = media(b.value ?? '')
-    // A refused address (javascript:, //host) would write src="#" and load the
-    // page itself as the image, so it shows as no image, like an empty value.
-    const url = src ? safeImageSrc(src) : '#'
+    const url = safeMediaSrc(media(b.value))
     return row(
       b,
-      src && (url !== '#' || src.trim() === '#')
+      url !== null
         ? `<img class="bp-field__img" src="${url}" alt="${ea(s(b.label))}"${imgLoading(ctx)}>`
         : `<span class="bp-field__none">${eh(ctx.t('No image'))}</span>`,
     )
