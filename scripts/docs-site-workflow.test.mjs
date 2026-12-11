@@ -54,7 +54,11 @@ test('grants nothing at the top and contents: read to its one job, and reads no 
 
 test('runs where check.yml runs, and pins every action to a commit with no stored credentials', () => {
   const runsOn = (t) => t.split('\n').filter((l) => /^\s*runs-on:/.test(l));
-  assert.deepEqual(runsOn(code), [runsOn(check)[0]]);
+  // check.yml's expression, less the clause for the Barkpark sync's dispatch (decision 0018): this workflow has no
+  // workflow_dispatch trigger, and the test above keeps the word out of it.
+  const SYNC_DISPATCH = " || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/sync/barkpark')";
+  assert.ok(runsOn(check)[0].includes(SYNC_DISPATCH));
+  assert.deepEqual(runsOn(code), [runsOn(check)[0].replace(SYNC_DISPATCH, '')]);
   const uses = [...code.matchAll(/uses: (\S+)/g)].map((m) => m[1]);
   assert.deepEqual(uses.map((u) => u.split('@')[0]), ['actions/checkout', 'actions/setup-node']);
   for (const u of uses) assert.match(u, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, u);
