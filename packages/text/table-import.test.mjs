@@ -342,3 +342,31 @@ test('HTML character references in rowspan and colspan attributes decode before 
     assert.deepEqual(out.notices, []);
   }
 });
+
+// The week-50 fuzz batch's census (fixed seeds, 600,000 inputs) found two inputs where this file's
+// reading loses words main showed; in each it also ends leaks main has. Reduced, and pinned exactly:
+// - an <img> after an <svg> in a table: the cells show no alt past it (htmlTable's opensUnlikeBody,
+//   as for any table a cell of which opens one); main kept this table, its quote left open, as text.
+// - a table kept as text, its quote left open, past a <template> as written: its HTML block is not
+//   known to start in plain HTML, so it reads as main read such a block, a comment on to its -->
+//   where a browser ends it at --!>; main read it as cells.
+const tableCensusLosses = new Map([
+  ['<table><td colspan="2"><svg><img src="i.png" alt="w0x"><b title="w1x_<details></table>', ['w0x']],
+  ["<template></template>\n<table><td colspan=\"2\"><!-- w0x --!>w1x</script><b title='w2x<!---></table>", ['w1x']],
+  ["<template></template>\n<table><td colspan=\"2\"><!-- w0x --!>~~w1x~~</td>*<b title='w2x<!---></table>", ['w1x']],
+]);
+
+test('the table losses the week-50 census found stay pinned, and leak nothing', async () => {
+  const { default: MarkdownIt } = await import('markdown-it');
+  const { parseFragment } = await import('parse5');
+  const browser = new MarkdownIt({ html: true });
+  const shown = (node) => node.nodeName === '#text' ? node.value : node.tagName === 'script' || node.tagName === 'style' ? ''
+    : node.tagName === 'img' ? node.attrs.find((a) => a.name === 'alt')?.value ?? '' : (node.childNodes ?? []).map(shown).join(' ');
+  const words = (text) => [...new Set(text.match(/w[0-9]+x/g) ?? [])].sort();
+  for (const [source, expected] of tableCensusLosses) {
+    const visible = words(shown(parseFragment(browser.render(source))));
+    const imported = words(JSON.stringify(fromMarkdown(source)));
+    assert.deepEqual(visible.filter((word) => !imported.includes(word)), expected, source);
+    assert.deepEqual(imported.filter((word) => !visible.includes(word)), [], source);
+  }
+});
