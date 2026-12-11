@@ -5,17 +5,20 @@ import { safeImageUrl, safeUrl } from './util.js';
 
 export const RAW_TAG = /^<(\/?)(script|style)(?=[\t\n\f\r />])/i;
 const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\r ]*>/gi };
-export const looseCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+// markdown-it recognizes Unicode whitespace in these tokens. Keep its tag
+// boundaries for Markdown lookahead, while the HTML close patterns use ASCII.
+const markdownCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
 const rawOpenStarts = /<(?:!--|(?:script|style)(?=[\t\n\f\r />]))/gi;
-const rawTagStarts = /<(?:(?:script|style)(?=[\t\n\f\r />])|\/(?:script|style)(?=\s|>))/gi;
+const markdownRawTagStarts = /<(?:(?:script|style)(?=[\t\n\f\r />])|\/(?:script|style)(?=\s|>))/gi;
 const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
-// Recover at markdown-it's Unicode-whitespace closing token if the raw tag has no
-// visible ASCII close in its scope.
 const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
   [`<${name}>`, [`<${name}>`, '', name]],
   [`</${name}>`, [`</${name}>`, '/', name]],
 ]));
-export const inlineRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
+const htmlRawTag = (tag) => bareRawTags.get(tag) ?? RAW_TAG.exec(tag);
+const markdownRawTag = (tag) => htmlRawTag(tag) ?? /^<(\/)(script|style)\s*>$/i.exec(tag);
+const RECOVERED_RAW_BOUNDARY = Symbol('recoveredRawBoundary');
+export const inlineRawTag = (token) => token[RECOVERED_RAW_BOUNDARY] ?? htmlRawTag(token.content);
 
 // Label lookahead sees individual HTML tags inside a previously parsed image.
 // Keep this value truthy so rawLabelFallback checks still treat it as a retry.
@@ -131,9 +134,22 @@ export function installRawHtmlScanner(parser) {
   const browserLabel = browser.helpers.parseLinkLabel;
   const browserHtml = browser.inline.ruler.__rules__.find((rule) => rule.name === 'html_inline').fn;
   const browserImage = browser.inline.ruler.__rules__.find((rule) => rule.name === 'image').fn;
-  // The same answer, without a walk when no closing bracket follows.
+  // The same answer, without a walk when no closing bracket follows. The last
+  // ']' before each position is found once per inline state (its source does
+  // not change), so a run of '[' with no ']' stays linear.
+  const lastBrackets = new WeakMap();
+  const lastBracketAt = (state, at) => {
+    const { src } = state;
+    let last = lastBrackets.get(state);
+    if (!last) {
+      last = new Int32Array(src.length);
+      for (let i = 0, prev = -1; i < src.length; i++) last[i] = prev = src.charCodeAt(i) === 0x5d ? i : prev;
+      lastBrackets.set(state, last);
+    }
+    return at < 0 ? -1 : last[Math.min(at, src.length - 1)];
+  };
   browser.helpers.parseLinkLabel = (state, start, disableNested) =>
-    state.src.lastIndexOf(']', state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
+    lastBracketAt(state, state.posMax - 1) <= start ? -1 : browserLabel(state, start, disableNested);
   let activeLabel;
   // Whether the parse reads every self-closed raw tag closed, as main did.
   let shutAll = false;
@@ -596,7 +612,7 @@ export function installRawHtmlScanner(parser) {
         }
         if (span?.end === src.length && end <= span.open) {
           const tag = RAW_TAG.exec(src.slice(at, at + 9));
-          const pattern = tag ? looseCloses[tag[2].toLowerCase()] : commentEnd;
+          const pattern = tag ? markdownCloses[tag[2].toLowerCase()] : commentEnd;
           const matches = indexRawCloses(src, scan, pattern);
           const close = matches.closes[matches.positions[end]];
           if (span.start <= close.at && close.end <= src.length) return true;
@@ -936,7 +952,7 @@ export function installRawHtmlScanner(parser) {
   }
 
   function canKeepRawLabelLiteral(state, scan, label, close, limit, name) {
-    const { positions, closes } = indexRawCloses(state.src, scan, rawTagStarts);
+    const { positions, closes } = indexRawCloses(state.src, scan, markdownRawTagStarts);
     // Other raw tags in the label can belong to an enclosing raw region.
     if (closes[positions[state.pos]].at < close.at) return false;
     if (ASCII_RAW_CLOSE.test(state.src.slice(close.at, close.end))) return true;
@@ -951,7 +967,7 @@ export function installRawHtmlScanner(parser) {
   }
 
   function rawClose(state, scan, name, limit, inLabelLookahead, allowBorrowing) {
-    const pattern = looseCloses[name];
+    const pattern = markdownCloses[name];
     let loose = visibleRawClose(state, scan, name, pattern, state.pos, limit, true, allowBorrowing);
     if (loose.recoveryLimit !== undefined) {
       // Keep the first close if there is no later visible close before the next
@@ -973,7 +989,7 @@ export function installRawHtmlScanner(parser) {
   function rawLabelClose(state, scan, label, start, name, limit) {
     if (start !== label.start + (label.rule === markdownImage ? 2 : 1)) return;
     const { src, pos } = state;
-    const { positions, closes } = indexRawCloses(src, scan, looseCloses[name]);
+    const { positions, closes } = indexRawCloses(src, scan, markdownCloses[name]);
     const close = closes[positions[pos]];
     if (close.end >= limit || !src.startsWith('](', close.end)) return;
     const bracket = bracketBeforeClose(state, scan, close.at, limit);
@@ -1049,7 +1065,7 @@ export function installRawHtmlScanner(parser) {
       // A rejected raw-only label is literal text around the raw element. Leave
       // its closing tag visible to the parser instead of letting a body token own it.
       scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
-      const { positions, closes } = indexRawCloses(src, scan, rawTagStarts);
+      const { positions, closes } = indexRawCloses(src, scan, markdownRawTagStarts);
       // A raw tag in a rejected destination or title is still part of its syntax.
       const suffixTag = closes[positions[literalClose.end]].at < literalClose.suffixEnd;
       if (suffixTag) scan.literalSuffix = literalClose;
@@ -1067,7 +1083,7 @@ export function installRawHtmlScanner(parser) {
       if (!rawBackticks.has(state)) rawBackticks.set(state, new Map());
       let labelClose = close.end <= limit ? close : undefined;
       if (!labelClose) {
-        const { positions, closes } = indexRawCloses(src, scan, looseCloses[name]);
+        const { positions, closes } = indexRawCloses(src, scan, markdownCloses[name]);
         const first = closes[positions[state.pos]];
         if (first.end <= limit) labelClose = first;
       }
@@ -1317,7 +1333,7 @@ export function installRawHtmlScanner(parser) {
     const hasDelimiters = state.delimiters.length > 0 || state.tokens_meta.some((meta) => meta?.delimiters?.length);
     // A close is an end tag, or one in a tag's attribute or a comment (#3109).
     if (!hasDelimiters && !tokens.some((token) => token.type === 'html_inline' && token.content.includes('</'))) return;
-    const tags = tokens.map((tok) => tok.type === 'html_inline' ? inlineRawTag(tok.content) : null);
+    const tags = tokens.map((tok) => tok.type === 'html_inline' ? markdownRawTag(tok.content) : null);
     const { markEnds, linkEnds } = delimiterScopes(state);
     const marks = [];
     const links = [];
@@ -1737,7 +1753,18 @@ export function installRawHtmlScanner(parser) {
         }
       }
       for (let close = nextClose[i]; close < end; close = nextClose[close]) tokens[close].content = '';
-      if (!closedBy(end, i) || !ASCII_RAW_CLOSE.test(tokens[end].content)) bounded = true;
+      if (!closedBy(end, i)) bounded = true;
+      else if (!ASCII_RAW_CLOSE.test(tokens[end].content)) {
+        bounded = true;
+        // Keep the existing recovery boundary only when the browser already
+        // ended this same raw element at an earlier HTML end tag.
+        if (!state.imageAlt) {
+          read ??= browserReading(state);
+          const at = tokenAt(tokens[i]);
+          const close = read.regions.get(at) ?? read.splits.get(at);
+          if (close < tokenAt(tokens[end])) tokens[end][RECOVERED_RAW_BOUNDARY] = tags[end];
+        }
+      }
       // The browser ends this raw text at the same close, or reads it to the end too.
       else if (tracked && !atClose(found, end, i)) misread = true;
       hidden.fill(1, i + 1, end);

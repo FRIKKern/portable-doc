@@ -9,7 +9,7 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, looseCloses, selfClosing } from './raw-html-scanner.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
 import { PLAIN_HTML_START, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
@@ -250,7 +250,7 @@ const piecesWithin = (open, shut) => {
  * hides the text after it; main read the tag closed and showed that text. An inline source that
  * holds one is read both ways. The open reading is kept where every piece of text it shows, the
  * closed reading shows too, in order. Where the import reads the open tag unlike a browser (a
- * no-break-space close it recovers at, say), the open reading could show a word the closed one
+ * close inside a Markdown construct, say), the open reading could show a word the closed one
  * hid: then the source reads closed, as on main.
  */
 function installSelfClosedRawTags(md) {
@@ -415,9 +415,9 @@ export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_ST
  * or a block tag leaves a space between the words on each side, so they never glue. Linear.
  * `foreignKnown`: the HTML starts in plain HTML, so a <style/> or <script/> in an <svg> or <math>
  * it opens is closed (foreignStep); else such a tag hides, as an HTML one does. Where this reads
- * unlike a browser (a <script>'s end, a close it recovers at, a tag or quote left open, an element
- * whose text is raw, a <select> or <template>), the rest reads as if not known; and once such a
- * tag was read closed, the whole of it, so that it shows no text a browser may hide there.
+ * unlike a browser (a <script>'s end, a tag or quote left open, an element whose text is raw, a
+ * <select> or <template>), the rest reads as if not known; and once such a tag was read closed,
+ * the whole of it, so that it shows no text a browser may hide there.
  * `imgAlt`: an <img> shows its alt, as in a browser (inline-html.js IMG_ALT), until an UNTRACKED
  * element opens; else an <img> shows nothing, as before.
  */
@@ -433,7 +433,6 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
     out += chunk;
   };
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
-  const noPlainClose = new Set();
   const closes = { close: -2, bang: -2 }; // commentEnd's last finds
   let foreign = foreignKnown ? foreignStart() : null;
   const fell = { back: false };
@@ -500,21 +499,11 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
       if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html, false, imgAlt);
       const name = hidden[2].toLowerCase();
-      let end = -1;
-      if (!noPlainClose.has(name)) {
-        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
-        close.lastIndex = gt + 1;
-        const match = close.exec(s);
-        if (match) end = tagEnd(s, match.index, lastQuote);
-        if (end === -1) noPlainClose.add(name);
-      }
-      if (end === -1) {
-        // With no plain close left, recover at a Unicode-whitespace close.
-        const close = looseCloses[name];
-        close.lastIndex = gt + 1;
-        if (close.exec(s)) end = close.lastIndex - 1;
-        if (diverged()) return visibleText(html, false, imgAlt);
-      }
+      const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+      close.lastIndex = gt + 1;
+      const match = close.exec(s);
+      if (!match) break;
+      const end = tagEnd(s, match.index, lastQuote);
       if (end === -1) break;
       i = end + 1;
       continue;
@@ -564,8 +553,7 @@ export const langOf = (node) => (node.type === 'fence' ? str(node.tok.info).trim
  */
 function rawTag(node, skipping) {
   if (node.type !== 'html_inline') return skipping;
-  const tag = str(node.tok.content).trim();
-  const m = inlineRawTag(tag);
+  const m = inlineRawTag(node.tok);
   if (!m) return skipping;
   const name = m[2].toLowerCase();
   if (m[1]) return skipping === name ? null : skipping;

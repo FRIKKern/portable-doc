@@ -135,14 +135,11 @@ test('where the import cannot tell foreign content from HTML, it reads the tag a
   assert.ok(!importedWords(source).includes('w5x'), source);
 });
 
-test('where its open tag would show a word the closed tag hides, the paragraph reads as main (#3109)', () => {
-  // The import recovers at a no-break-space close a browser does not see (README, #3076). Read
-  // open, the <style/> would end there and show w3x, which the <script> after it hid on main.
+test('an NBSP in an end tag leaves a self-closed style open, as in a browser', () => {
   const source = 'w0x <STYLE />_][w1x](u)[w2x<script>*</style\u00a0> w3x';
   assert.deepEqual(visibleWords(source), ['w0x']);
-  assert.deepEqual(importedWords(source), ['w0x', 'w1x', 'w2x']);
-  // Where it shows no such word, the tag reads open.
-  assert.deepEqual(importedWords('w0x <style/> w1x </style\u00a0> w2x'), ['w0x', 'w2x']);
+  assert.deepEqual(importedWords(source), ['w0x']);
+  assert.deepEqual(importedWords('w0x <style/> w1x </style\u00a0> w2x'), ['w0x']);
 });
 
 test('void and shown raw elements keep their text, slash or not (#3109)', () => {

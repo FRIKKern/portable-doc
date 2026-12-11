@@ -112,7 +112,7 @@ test('raw comments and strings leave code starting at the closing tag boundary i
     '<span title="raw>text">`',
   ];
   for (const tag of ['script', 'style']) {
-    for (const whitespace of ['', '\u00a0']) {
+    for (const whitespace of ['', '\t']) {
       for (const body of bodies) {
         const raw = `<${tag}>${body}</${tag}${whitespace}>`;
         for (const gap of ['', ' ']) {
@@ -155,7 +155,7 @@ test('raw text, HTML comments and tag attributes cannot close link or image labe
 test('brackets inside a closed raw body leave the enclosing link or image destination intact', () => {
   const definitions = '\n\n[inner]: /inner\n[outer]: /outer';
   for (const tag of ['script', 'style']) {
-    for (const whitespace of ['', '\u00a0']) {
+    for (const whitespace of ['', '\t']) {
       const close = `</${tag}${whitespace}>`;
       for (const inner of ['](/inner) y', '](/inner)', '][inner] y', '] raw words']) {
         const label = `a<${tag}>x${inner}${close} z`;
@@ -209,7 +209,7 @@ test('literal raw labels preserve neighboring scopes and link syntax', () => {
   assert.deepEqual(content(`[${raw}][r][]\n\n[r]: /r`), [linked('/r', '/r'), t('[]')]);
   assert.deepEqual(content(`p${openTag('script')}*${closeTag('script')}*[${raw}](u)`), [t('p*[](u)')]);
   const loose = openTag('style') + ']' + closeTag('style', '\u00a0');
-  assert.deepEqual(content(`a [${loose}](u) z`), [t('a [](u) z')]);
+  assert.deepEqual(content(`a [${loose}](u) z`), [t('a [')]);
   assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a  z')]);
 });
 
@@ -384,7 +384,7 @@ test('a suffix retry rolls back when it would wrap an autolink in a second link'
 });
 
 test('backticks in CSS comments and strings cannot move a link or image boundary', () => {
-  for (const whitespace of ['', '\u00a0']) {
+  for (const whitespace of ['', '\t']) {
     for (const run of ['`', '``']) {
       for (const body of [`/* ](/inner) ${run} */`, `p::before { content: "](/inner) ${run}"; }`]) {
         const label = `a<style>${body}</style${whitespace}>${run}keep${run} z`;
@@ -398,7 +398,7 @@ test('backticks in CSS comments and strings cannot move a link or image boundary
 });
 
 test('backticks in CSS custom properties leave trailing code and words intact', () => {
-  for (const whitespace of ['', '\u00a0']) {
+  for (const whitespace of ['', '\t']) {
     for (const run of ['`', '``']) {
       const raw = `a<style>p { --x: ${run}; }</style${whitespace}>`;
       const keep = `${run}keep${run}`;
@@ -703,11 +703,11 @@ test('a raw opener inside code, a comment, or a quoted attribute leaves the visi
   }
 });
 
-test('NBSP recovery stops before the next visible non-self-closing opener of the same name', () => {
+test('an NBSP in an end tag keeps raw text open through the next opener', () => {
   for (const name of ['script', 'style']) {
     const raw = `a${openTag(name)}x${closeTag(name, '\u00a0')}`;
     const source = raw + '`keep` between ' + openTag(name.toUpperCase()) + 'y' + closeTag(name) + '`more` z';
-    const expected = [t('a'), code('keep'), t(' between '), code('more'), t(' z')];
+    const expected = [t('a'), code('more'), t(' z')];
     assert.deepEqual(content(source), expected, source);
     assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
 
@@ -724,7 +724,7 @@ test('NBSP recovery stops before the next visible non-self-closing opener of the
   }
 });
 
-test('NBSP recovery skips owned ASCII closes without passing another raw opener', () => {
+test('an NBSP in an end tag keeps raw text open to a usable ASCII close', () => {
   for (const tag of ['script', 'style']) {
     const open = openTag(tag);
     const close = closeTag(tag);
@@ -732,11 +732,11 @@ test('NBSP recovery skips owned ASCII closes without passing another raw opener'
     const after = `${open}${close}z`;
     // A mark opened in the raw body loses its opening delimiter, so a browser
     // ends the raw text at the close inside it. A link opened there is skipped whole.
-    for (const [inner, node, later] of [
-      [`[b${close}](/b)`, linked('/b', 'b'), 'az'],
-      [`*b${close}*`, { type: 'em', children: [t('b')] }, 'a hidden z'],
+    for (const [inner, later] of [
+      [`[b${close}](/b)`, 'az'],
+      [`*b${close}*`, 'a hidden z'],
     ]) {
-      assert.deepEqual(content(before + inner + after), [t('a'), node, t('z')]);
+      assert.deepEqual(content(before + inner + after), [t('az')]);
       assert.deepEqual(content(before + inner + ' hidden ' + close + after), [t(later)]);
     }
     assert.deepEqual(content(before + 'hidden' + close + after), [t('az')]);
@@ -892,19 +892,23 @@ test('a later backtick run can close code that contains an apparent link or imag
   }
 });
 
-test('a closing tag inside Markdown leaves NBSP recovery and later code intact', () => {
+test('a closing tag quoted in Markdown cannot end script or style raw text', () => {
   for (const tag of htmlTags) {
     const close = `</${tag}>`;
     const raw = `a <${tag}>x</${tag}\u00a0>`;
     const hidesText = tag === 'script' || tag === 'style';
-    const text = hidesText ? 'a  ' : 'a x ';
-    assert.deepEqual(content(`${raw} \`${close}\``), [t(text), code(close)], raw);
-    assert.deepEqual(content(`${raw} \`sample ${close}\` \`keep\``), [t(text), code(`sample ${close}`), t(' '), code('keep')], raw);
-    assert.deepEqual(content(`${raw} [b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
-    assert.deepEqual(content(`${raw} ![b](/y${close}) \`keep\``), [t(text), linked(`/y${close}`, 'b'), t(' '), code('keep')], raw);
-    assert.deepEqual(content(`[${raw} \`${close}\`](/x)`), [
-      { type: 'link', href: '/x', children: [t(text), code(close)] },
-    ], raw);
+    const text = 'a x ';
+    for (const [suffix, nodes] of [
+      [`\`${close}\``, [code(close)]],
+      [`\`sample ${close}\` \`keep\``, [code(`sample ${close}`), t(' '), code('keep')]],
+      [`[b](/y${close}) \`keep\``, [linked(`/y${close}`, 'b'), t(' '), code('keep')]],
+      [`![b](/y${close}) \`keep\``, [linked(`/y${close}`, 'b'), t(' '), code('keep')]],
+    ]) {
+      assert.deepEqual(content(`${raw} ${suffix}`), hidesText ? [t('a ')] : [t(text), ...nodes], raw);
+    }
+    assert.deepEqual(content(`[${raw} \`${close}\`](/x)`), [{
+      type: 'link', href: '/x', children: hidesText ? [t('a ')] : [t(text), code(close)],
+    }], raw);
     // The NBSP close ends no raw text in a browser, so an open <script> or <style> hides the next block (#3109).
     assert.deepEqual(read(`${raw}\n\n\`${close}\``), [
       { type: 'paragraph', content: [t(hidesText ? 'a ' : 'a x')] }, ...(hidesText ? [] : [{ type: 'paragraph', content: [code(close)] }]),
@@ -922,24 +926,22 @@ test('brackets inside a code span in an unclosed raw label stay inside the label
   ]);
 });
 
-test('a raw closing tag with NBSP leaves trailing Markdown intact when there is no ASCII close', () => {
+test('a raw closing tag with NBSP leaves trailing Markdown hidden until an ASCII close', () => {
   for (const tag of ['script', 'style']) {
     const malformed = `</${tag.toUpperCase()}\u00a0>`;
-    assert.deepEqual(content(`a <${tag}>hidden${malformed} **keep**`), [
-      t('a  '), { type: 'strong', children: [t('keep')] },
-    ]);
+    assert.deepEqual(content(`a <${tag}>hidden${malformed} **keep**`), [t('a ')]);
     assert.deepEqual(content(`a <${tag}>hidden${malformed} **hidden**</${tag}\t> **keep**`), [
       t('a  '), { type: 'strong', children: [t('keep')] },
     ]);
   }
 });
 
-test('a raw closing tag with NBSP can end a raw comment or quote', () => {
+test('a raw closing tag with NBSP inside a comment or quote keeps the raw body hidden', () => {
   for (const [tag, body, tail] of [['style', '/*', '{'], ['style', "'", '"'], ['script', '//', '{']]) {
     const raw = `${openTag(tag)}${body}${closeTag(tag, '\u00a0')}`;
-    assert.deepEqual(content(raw + tail), [t(tail)]);
-    assert.deepEqual(content(`a ${raw}${tail}`), [t(`a ${tail}`)]);
-    assert.deepEqual(content(`[a ${raw}${tail}](/outer)`), [linked('/outer', `a ${tail}`)]);
+    assert.deepEqual(read(raw + tail), []);
+    assert.deepEqual(content(`a ${raw}${tail}`), [t('a ')]);
+    assert.deepEqual(content(`[a ${raw}${tail}](/outer)`), [linked('/outer', 'a ')]);
     assert.deepEqual(read(`![a ${raw}${tail}](/outer)`), [{ type: 'image', src: '/outer', alt: shownAlt(`![a ${raw}${tail}](/outer)`) }]);
     assert.deepEqual(content(`${raw}${tail}${closeTag(tag)}keep`), [t('keep')]);
   }
