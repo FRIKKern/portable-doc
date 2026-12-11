@@ -920,8 +920,14 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
         const own = tags === null ? null : leafHtml(tokens, i, env);
         after = i + 1;
         const shown = [];
-        // Where the tree is lost past the close, the rest of the block reads as on its own.
-        const read = (html) => stream.feed(html, shown) ?? stream.resumed();
+        // Where the tree is lost past the close (some stacks hide what follows, as an <svg> <script>
+        // that no end tag closes), only what shows before the loss is known: the block shows that.
+        let lostPast = false;
+        const read = (html) => {
+          const at = stream.feed(html, shown);
+          if (at === undefined) lostPast = true;
+          return at ?? stream.resumed();
+        };
         let at = own === null ? undefined : read(tags);
         if (at === -1 && stream.followed()) at = read(own);
         else if (at !== undefined && at >= 0) {
@@ -951,7 +957,7 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
           // reads as a block on its own does: an inline source its browser's HTML from the close.
           // Where the tag left open is itself the <template> or <select>, the whole block does,
           // so that template-content.js reads what that element opens.
-          const alone = !stream.followed();
+          const alone = !stream.followed() && !lostPast;
           if (alone && at >= 0 && stream.opensAt(at)) continue;
           if (squash(lead) !== '' && (alone || tok.type === 'hr')) leads.set(tok, lead);
           if (at < 0 || (squash(text) === '' && !alone)) hide.add(tok);
