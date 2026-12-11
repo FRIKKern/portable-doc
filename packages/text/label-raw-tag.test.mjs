@@ -1,7 +1,9 @@
 // A raw tag (<script>, <style>) opened in a container (a link's label, a mark) and never closed
-// there skips to the container's end only: its kept shape reads each container's children on their
-// own. Kept as text, a link shows what its kept shape shows: its safe address when the label gave no
-// text, and the words after it. Raw text that is really skipped (opened and closed outside any
+// there skips to the container's end only, where a close of it follows later in the page: its kept
+// shape reads each container's children on their own. With no close after it, a browser's raw text
+// runs to the end of the page, and the import hides the words after it too. Kept as text, a link
+// shows what its kept shape shows: its safe address when the label gave no text, and the words
+// after it a browser shows. Raw text that is really skipped (opened and closed outside any
 // container) stays skipped, a link in it too, whole, when the closing tag sits after it. A mark
 // opened in it loses its opening delimiter, so a closing tag in that mark ends the skip, as in a
 // browser. So does a closing tag in such a link's label, where a browser reads the rest the same
@@ -30,15 +32,18 @@ const read = (md, label) => {
 };
 
 const MARKS = [['em', '*'], ['strong', '**'], ['strikethrough', '~~']];
-// A raw tag opened in a container and not closed there, as [markdown, the text kept as text].
+// A raw tag opened in a container and not closed there, as [markdown, the text kept as text]. With
+// no close after it, the words after the container are hidden (z).
 const OPENED = [
   [`[<style>](${U}) z </style> w`, `${U} z  w`],
-  [`[<script>](${U}) z`, `${U} z`],
-  [`[x<script>y](${U}) z`, 'x z'],
+  [`[<script>](${U}) z`, `${U}`],
+  [`[x<script>y](${U}) z`, 'x'],
   [`[*<style>* x](${U}) z </style> w`, 'x z  w'],
   ...MARKS.map(([, m]) => [`${m}<style>${m} z </style> w`, 'z  w']),
-  ...MARKS.map(([, m]) => [`${m}a<script>b${m} z`, 'a z']),
+  ...MARKS.map(([, m]) => [`${m}a<script>b${m} z`, 'a']),
 ];
+// Whether a browser hides the words after the container: no close of the tag follows.
+const toEnd = (md) => !md.includes('</');
 // A closing tag after a container inside raw text that is skipped, as [markdown, the text kept as text].
 const SKIPPED = [
   [`a <style>[](${U})</style> b`, 'a  b'],
@@ -63,33 +68,39 @@ const PLACES = [
 ];
 
 test('a link whose label opens a raw tag it never closes, kept as text, shows its address and the words after it, as its kept shape does', () => {
-  // The kept shape: the label is read on its own, so its <style> ends with it.
+  // The kept shape: the label is read on its own, so its <style> ends with it, where a close follows.
   assert.deepEqual(read(`[<style>](${U}) z </style> w`).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: U, children: [t(U)] }, t(' z  w')] }]);
-  assert.deepEqual(read(`[x<script>y](${U}) z`).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: U, children: [t('x')] }, t(' z')] }]);
+  // With none after it, a browser hides the rest of the page.
+  assert.deepEqual(read(`[x<script>y](${U}) z`).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: U, children: [t('x')] }] }]);
   for (const [place, md, past] of PLACES) {
     for (const [inner, want] of OPENED.slice(0, 4)) {
       const label = `${inner} ${place}`;
       const doc = read(md(inner), label);
       assert.ok(json(doc).includes(want), `${label}: ${json(doc).slice(-120)}`);
+      if (toEnd(inner)) assert.ok(!json(doc).includes(' z'), label);
       // A label that gave text shows no address, as the kept shape has the label.
       if (!want.startsWith(U)) assert.ok(!json(doc).includes(U), label);
       assert.deepEqual(codes(doc), past ? [NESTING_KEPT_AS_TEXT] : [], label);
     }
   }
   // A quote that is an item's text and only such a link is kept: it has the address.
-  assert.deepEqual(read(`- > [<style>](${U}) z`).blocks[0].items, [[t(`${U} z`)]]);
+  assert.deepEqual(read(`- > [<style>](${U}) z\n\n</style>`).blocks[0].items, [[t(`${U} z`)]]);
+  assert.deepEqual(read(`- > [<style>](${U}) z`).blocks[0].items, [[t(U)]]);
 });
 
 test('a raw tag opened in a mark ends with the mark, kept as text or not, as in its kept shape: em, strong and strikethrough', () => {
   for (const [type, m] of MARKS) {
     assert.deepEqual(read(`${m}<style>${m} z </style> w`).blocks, [{ type: 'paragraph', content: [t(' z  w')] }], type);
-    assert.deepEqual(read(`${m}a<script>b${m} z`).blocks, [{ type: 'paragraph', content: [{ type, children: [t('a')] }, t(' z')] }], type);
+    assert.deepEqual(read(`${m}a<script>b${m} z\n\n</script>`).blocks, [{ type: 'paragraph', content: [{ type, children: [t('a')] }, t(' z')] }], type);
+    // With no close after it, a browser hides the rest of the page.
+    assert.deepEqual(read(`${m}a<script>b${m} z`).blocks, [{ type: 'paragraph', content: [{ type, children: [t('a')] }] }], type);
   }
   for (const [place, md, past] of PLACES) {
     for (const [inner, want] of OPENED.slice(4)) {
       const label = `${inner} ${place}`;
       const doc = read(md(inner), label);
       assert.ok(json(doc).includes(want), `${label}: ${json(doc).slice(-120)}`);
+      if (toEnd(inner)) assert.ok(!json(doc).includes(' z'), label);
       assert.deepEqual(codes(doc), past ? [NESTING_KEPT_AS_TEXT] : [], label);
     }
   }
@@ -143,17 +154,23 @@ test('where the words decide a shape, a label\'s raw tag skips only to the label
   // browser shows an alt (#3109).
   assert.deepEqual(read(`![a [<style>](${U}) b](${I})`).blocks, [{ type: 'image', src: I, alt: 'a <style> b' }]);
   // The words after the link place the dash; the cite shows the address, as an empty link's does.
-  assert.deepEqual(read(`> q\n>\n> — [<style>](${U}) Name`).blocks, [{ type: 'blockquote', content: [t('q')], cite: `${U} Name` }]);
+  // A close follows in a later block: the raw text ends there, so the words after the link show.
+  assert.deepEqual(read(`> q\n>\n> — [<style>](${U}) Name\n\n</style>`).blocks, [{ type: 'blockquote', content: [t('q')], cite: `${U} Name` }]);
+  // With none, a browser hides them: the dash and the link alone are no cite.
+  assert.deepEqual(read(`> q\n>\n> — [<style>](${U}) Name`).blocks, [{ type: 'blockquote', content: [t('q — '), { type: 'link', href: U, children: [t(U)] }] }]);
   // The words after such a link are read whatever its label: a cite after a label with words, an alt
   // whose link's label opened a style.
-  assert.equal(read(`> q\n>\n> — [x<script>y](${U}) z`).blocks[0].cite, 'x z');
+  assert.equal(read(`> q\n>\n> — [x<script>y](${U}) z\n\n</script>`).blocks[0].cite, 'x z');
+  assert.equal(read(`> q\n>\n> — [x<script>y](${U}) z`).blocks[0].cite, 'x');
   assert.equal(read(`![[<style>](${U}) z </style> w](${I})`).blocks[0].alt, '<style> z </style> w');
   // "— " and such a link alone is no cite, as with an empty link.
   const alone = read(`> q\n>\n> — [<style>](${U})`).blocks;
   assert.deepEqual([alone.length, alone[0].cite], [1, undefined]);
   // A caption: its words after the link make it one, and it shows the address.
-  const caption = read('```mermaid\ngraph TD\n```\n\n*Fig [<style>](' + U + ') z*').blocks;
+  const caption = read('```mermaid\ngraph TD\n```\n\n*Fig [<style>](' + U + ') z*\n\n</style>').blocks;
   assert.deepEqual(caption.map((b) => [b.type, b.caption]), [['diagram', `Fig ${U} z`]]);
+  const hidden = read('```mermaid\ngraph TD\n```\n\n*Fig [<style>](' + U + ') z*').blocks;
+  assert.deepEqual(hidden.map((b) => [b.type, b.caption]), [['diagram', `Fig ${U}`]]);
   const bare = read('```mermaid\ngraph TD\n```\n\n*[<style>](' + U + ')*').blocks;
   assert.deepEqual(bare.map((b) => [b.type, b.caption]), [['diagram', undefined], ['paragraph', undefined]]);
 });

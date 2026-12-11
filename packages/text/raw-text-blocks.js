@@ -751,6 +751,12 @@ export function browserStream(page = ANY_PAGE) {
  * <style/> or <script/> there hides nothing (from-markdown-inline.js htmlBlockText).
  */
 export const PLAIN_HTML_START = Symbol('plainHtmlStart');
+/**
+ * On such an HTML block, what the blocks after it give a browser: `tag`, a block, whose rendering has a
+ * tag, so a tag it leaves open ends there; `"` and `'`, that quote as written, so a value left open
+ * in that quote ends there (markdown-it escapes `"` outside HTML, and never `'`).
+ */
+export const BLOCK_AFTER = Symbol('blockAfter');
 const TEMPLATE = /<template(?=[\t\n\f\r />])/i;
 
 // The tokens a browser's markdown-it makes for blocks: containers, whose tags render
@@ -797,7 +803,10 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
   const squash = (text) => text.replace(/\s+/g, '');
   const tagsBetween = (tokens, from, leaf) => tagsBefore(browser, tokens, from, leaf);
   parser.core.ruler.after('inline', 'raw_text_across_blocks', (state) => {
-    if (state.inlineMode || !MAY_HIDE.test(state.src)) return;
+    // A page with no raw text or comment can still leave a tag, quote or bogus comment open in
+    // an HTML block: the pass reads its HTML blocks too, so each one a browser starts in plain
+    // HTML is marked PLAIN_HTML_START, and the rest of a block that leaves one open hides.
+    if (state.inlineMode || (!MAY_HIDE.test(state.src) && !state.tokens.some((t) => t.type === 'html_block'))) return;
     const env = { references: state.env?.references };
     // With an <svg> or <math> in the page, every block's HTML is read, so the stream knows what it leaves open.
     let watch = FOREIGN.test(state.src);
@@ -809,6 +818,21 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     // What the last block leaves open hides nothing after it.
     let last = tokens.length - 1;
     while (last >= 0 && (tokens[last].nesting !== 0 || tokens[last].type === 'comment')) last--;
+    // Which quotes a browser gets past each token (BLOCK_AFTER), read once from the end: more than
+    // it gets, where the import's tokens carry more (the <img> then reads as main read it).
+    const quotes = new Uint8Array(tokens.length + 1);
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const tok = tokens[i];
+      let q = quotes[i + 1];
+      if ((q & 3) !== 3) {
+        if (tok.content.includes("'")) q |= 2;
+        // A '"' as written: in HTML, or in an attribute the renderer writes (a link's href, an
+        // image's src, a fence's class, a list's start, a cell's style).
+        if (tok.type === 'html_block' ? tok.content.includes('"') : tok.type === 'fence' ? tok.info.trim() !== '' : tok.nesting === 1 ? tok.attrs?.length > 0
+          : tok.children?.some((c) => c.type === 'link_open' || c.type === 'image' || (c.type === 'html_inline' && c.content.includes('"')))) q |= 1;
+      }
+      quotes[i] = q;
+    }
     // What a browser's rendering has since the last block (GAP_*): a container's tag or
     // a shown paragraph's (a tight list's are hidden), or a tag the block opens with.
     let gap = GAP_NONE;
@@ -832,7 +856,10 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       } else stream.boundary(i > after || tok.type !== 'html_block');
       after = i + 1;
       if (!stream.followed()) break;
-      if (tok.type === 'html_block' && stream.idle() && !template) tok[PLAIN_HTML_START] = true;
+      if (tok.type === 'html_block' && stream.idle() && !template) {
+        tok[PLAIN_HTML_START] = true;
+        if (i < last) tok[BLOCK_AFTER] = { tag: true, '"': (quotes[i + 1] & 1) === 1, "'": (quotes[i + 1] & 2) === 2 };
+      }
       template ||= (tok.type === 'inline' || tok.type === 'html_block') && TEMPLATE.test(tok.content);
       const hidden = stream.hidden();
       if (i === last && !hidden) break;

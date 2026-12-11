@@ -148,6 +148,54 @@ test('a bogus comment a block leaves open ends at the next \'>\', as a browser r
   }
 });
 
+test('on a page with no raw text or comment, an HTML block that leaves a tag, quote or bogus comment open hides the rest of it (census v2, J)', () => {
+  // The rule above ran only on a page with a <script>, <style> or comment: most pages have none.
+  for (const source of [
+    '<div align="center>\n  w0x\n</div>',
+    "<p title='w0x w1x",
+    '<div title w0x',
+    '</div><w0x w1x',
+    '<?x w0x',
+    '<![CDATA[ w0x',
+    'w0x\n\n<div x="y>w1x',
+    '- w0x\n\n  <div title="w1x',
+  ]) {
+    assert.ok(visibleWords(source).length <= 1, source);
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
+  // An <img> left open shows its alt where a later '>' ends its tag: read as before.
+  const img = "<img src=\"i.png\" alt=\"w0x\">\n<img src=x alt='w1x '\n\n[w2x](u)";
+  assert.deepEqual(visibleWords(img), ['w0x', 'w1x', 'w2x']);
+  assert.deepEqual(importedWords(img), ['w0x', 'w1x', 'w2x']);
+  // Past the block, the browser reads on to a '>' or quote the import does not follow: the blocks
+  // after it read as on their own (a known leak).
+  assert.deepEqual(importedWords('<div align="center>\n  w0x\n</div>\n\nw1x'), ['w1x']);
+});
+
+test('a <script> or <style> opened in a link\'s label, a mark or a wikilink, with no close after it, hides the rest of the page (census v2, H)', () => {
+  for (const source of [
+    'w0x [<script>](https://developer.mozilla.org/x) w1x',
+    'w0x *<style>* w1x\n\nw2x',
+    'w0x [<style/>]() w1x',
+    '- w0x **<script>** w1x\n- w2x',
+    '> w0x [[<script>]] w1x\n\nw2x',
+    'w0x [[w1x <style>]] w2x',
+    '| w0x | [<script>](u) w1x |\n| --- | --- |\n| w2x | w3x |\n\nw4x',
+    '*w0x [<script>](u) w1x* w2x',
+  ]) {
+    // The browser shows only the words before the tag.
+    const shown = visibleWords(source);
+    assert.ok(shown.length && shown.every((w) => source.indexOf(w) < source.search(/<(?:script|style)/)), source);
+    assert.deepEqual(importedWords(source), shown, source);
+  }
+  // A close later in the page, even one a browser reads as text (in a code block), leaves the raw
+  // text to end with the container, as before: where a browser ends it depends on its tokens.
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x\n\n```\n</style>\n```\n\nw2x'), ['w0x', 'w1x']);
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x </style> w2x'), ['w0x', 'w1x', 'w2x']);
+  // Nor on a page with <svg> or <math>, where a browser may read the tag as foreign content.
+  assert.deepEqual(importedWords('w0x [<style>](u) w1x <svg></svg>'), ['w0x', 'w1x']);
+});
+
 test('text a browser shows after a raw tag stays shown (#3109)', () => {
   const cases = [
     // A <textarea> or <title> holds the rest as text: shown, and a <style> in it opens nothing.
@@ -332,12 +380,9 @@ const tagAcrossLeaks = new Map([
   ["> - <script w0x\n<!-- w1x -->\n\n<!-- w2x --><script>w3x w4x<textarea>\n\n- <textarea>w5x\n- <!-- w6x --><i title='w7x'>", ["w5x"]],
   ["1. <script type=\"\nw0x\n\n~~~\nw1x \"\n~~~", ["w0x","w1x"]],
   ["w0x <style>\n\n&amp;w1xw2x w3x`w4x`<b title=\"</style a>\"> w5x\n- <script\n w6x \n\n>\n> <!X\n| w7x | w8x |\n| --- | --- |\n| ><i title='w9x'> | w10x |", ["w10x","w6x","w7x","w8x"]],
-  ["w0x\n\n> - <div w1x\n\n~~~\nw2x >\n```\n\n# *w3x**w4x*", ["w1x"]],
   ["w0x <script>\n\n&amp;w1x<textarea><b title=\"</script a=\">\"> w2x\n\n> - <pre title=\"w3x\n<!---->*w4x*\n\n> <textarea>\n\n# w5x\"> w6x<textarea>w7x\n\nw8xw9x", ["w3x"]],
   ["w0x <style>\n\n'*w1x*<b title=\"</style/>\">\n\n>\n> <div title='\n\n<div>\nw2x <!-- w3x\n</div>", ["w2x"]],
-  ["w0x\n\n>\n> <?x w1x\n\n<div title", ["w1x"]],
   ["w0x <style>\n\n<textarea>--></script><b title=\"</style a='>\">\n~~~\nw1x >\n~~~\n# '", ["w1x"]],
-  ["w0x\n\n1. <!x w1x\n<div>\nw2x \" w3x\n</div>\n\n| w4x | w5x |\n| --- | --- |\n| <i title='w6x'>*w7x*\"'> w8x | w9x |", ["w1x"]],
   ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w2x"]],
   ["w0x\n\n1. <div title='\nw1x \"\n| w2x | w3x |\n| --- | --- |\n| <textarea>![w4x](/i.png)'> w5x | w6x |\n```\nw7x '\n~~~\n\n| w8x | w9x |\n| --- | --- |\n| </style>>&amp;w10x<script> | w11x |", ["w1x","w2x","w3x","w4x","w5x"]],
   ["1. <div title=\"\nw0x\n<div>\nw1x > w2x\n</div>\n-  w3x  w4x \n- &amp;w5x\n\n<p title='w6x\n- <style", ["w0x","w1x","w2x","w3x","w4x","w5x","w6x"]],
@@ -399,6 +444,39 @@ test('a bogus comment across blocks shows what a browser shows, over fixed seeds
       const source = generateBogus(next);
       assert.deepEqual([...new Set(importedWords(source))].sort(), [...new Set(visibleWords(source))].sort(), source);
     }
+  }
+});
+
+test('the census v2 paths (J, H, L) scale with the source length', () => {
+  const shapes = [
+    (n) => '<div title="a">\nw1x\n</div>\n\n[x](u) *e* <b>y</b>\n\n'.repeat(n),
+    (n) => '<svg width="1"><path d="M0"/></svg> w0x\n\n<div>\nw1x <b>x</b>\n</div>\n\n'.repeat(n),
+    (n) => '<div>\n<?x w1x\n</div>\n\nw2x\n\n'.repeat(n),
+    (n) => 'w0x [<script>](u) w1x\n\n'.repeat(n),
+    (n) => `${'w0x [<script>](u) w1x\n\n'.repeat(n)}</script>`,
+    (n) => '[<style>](u) w1x '.repeat(n),
+    (n) => '[[<style>]] w1x\n\n'.repeat(n),
+    (n) => 'w0x <svg><title><style/>w1x</style></title></svg>\n\n'.repeat(n),
+    (n) => '<svg><title>x</title><style/>w </style>'.repeat(n),
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      const start = process.cpuUsage();
+      fromMarkdown(source);
+      const { user, system } = process.cpuUsage(start);
+      return user + system;
+    };
+    measure(500);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(1000));
+      large.push(measure(4000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
 

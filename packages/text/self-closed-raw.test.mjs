@@ -62,11 +62,14 @@ test('a self-closed <style/> or <script/> hides the text after it, as a browser 
 
 test('a self-closed raw tag in a link label, a mark or before an image hides as its open tag does (#3109)', () => {
   const cases = [
-    // In a link's label: its words after the tag, as with <style>. The browser hides the rest of
-    // the page too; the import ends a raw tag with the link it opened in, as for <style> (README).
+    // In a link's label: its words after the tag, as with <style>. With no close after it, the
+    // browser hides the rest of the page too, and so does the import, as for <style> (README).
     ['[w0x <style/> w1x](u)', ['w0x']],
-    ['[w0x <script/> w1x](u) w2x', ['w0x', 'w2x']],
-    ['*w0x <style/> w1x* w2x', ['w0x', 'w2x']],
+    ['[w0x <script/> w1x](u) w2x', ['w0x']],
+    ['*w0x <style/> w1x* w2x', ['w0x']],
+    // A close in a later block: the import ends the raw tag with the link it opened in (README).
+    ['[w0x <script/> w1x](u) w2x\n\n</script>', ['w0x', 'w2x']],
+    ['*w0x <style/> w1x* w2x\n\n</style>', ['w0x', 'w2x']],
     // An image after it: its alt is in the raw text.
     ['w0x <style/> ![w1x](i.png) w2x', ['w0x']],
     ['w0x <script/> [w1x](u) ![w2x](i.png)', ['w0x']],
@@ -105,9 +108,37 @@ test('in <svg> or <math> the slash closes the tag: it hides nothing (#3109)', ()
   assert.deepEqual(importedWords('<div>\n<svg><g a=x/><style/> w0x</svg> w1x\n</div>'), ['w0x', 'w1x']);
 });
 
+test('in an element of <svg> or <math> whose content is HTML, or past a </p> or </br>, the slash is ignored and the tag hides (census v2, L)', () => {
+  for (const source of [
+    'w0x <svg><title><style/>w1x',
+    'w0x <svg><desc><script/>w1x',
+    'w0x <SVG><foreignObject><style/>w1x',
+    'w0x <math><mi><style/>w1x',
+    'w0x <math><mtext><script/>w1x',
+    'w0x <svg></p><style/>w1x',
+    'w0x <math></br><style/>w1x',
+  ]) {
+    assert.deepEqual(visibleWords(source), ['w0x'], source);
+    assert.deepEqual(importedWords(source), ['w0x'], source);
+  }
+  // Its end tag is back in <svg>, where the slash closes the tag; <title> in <math> is MathML's, and
+  // a self-closed <title/> holds nothing.
+  // So it is after a <math> opened in one, and past a mark (*w0x*, an <em>, leaves <math>), where the
+  // <svg> after it is in no <math>; and a CDATA section in an HTML block's <svg> is text.
+  for (const source of [
+    'w0x <svg><title>w1x</title><style/>w2x', 'w0x <math><title><style/>w1x', 'w0x <svg><title/><style/>w1x',
+    'w0x <math><mn><math><style/> w1x</math>', '<math>*w0x*<svg><ms><style/>w1x', '<div>\n<svg><![CDATA[w0x]]><style/>w1x</svg>\n</div>',
+  ]) {
+    assert.deepEqual(visibleWords(source), importedWords(source), source);
+    assert.ok(visibleWords(source).length >= 2, source);
+  }
+});
+
 test('where the import cannot tell foreign content from HTML, it reads the tag as main did (#3109)', () => {
-  // A <foreignObject> holds HTML: the browser hides w1x; the import reads the tag closed, as on main.
-  assert.deepEqual(importedWords('w0x <svg><foreignObject><style/> w1x'), ['w0x', 'w1x']);
+  // A <foreignObject> holds HTML: the browser hides w1x, and so does the import. Past a tag in it,
+  // the import cannot tell where the browser stands, and reads the tag closed, as on main.
+  assert.deepEqual(importedWords('w0x <svg><foreignObject><style/> w1x'), ['w0x']);
+  assert.deepEqual(importedWords('w0x <svg><foreignObject><b>w1x</b><style/> w2x'), ['w0x', 'w1x', 'w2x']);
   // In an HTML block, past a tag or quote left open, an element whose text is raw, a comment the
   // browser ends earlier or a bogus comment it ends at another '>', the block reads as on main.
   for (const source of [
@@ -236,19 +267,15 @@ const selfClosedLeaks = new Map([
   ["w0x\n\n>  w1x \nw2xw3x\n<svg>\n\n w4x </template>\nw5x\n<div>\n<svg a=x/>w6x\n\n<div>\n<i title=' w7x \n</div>\n\nw8x", ['w8x']],
   ['w0x </math> w1x w2x | w3x | w4x |\n| --- | --- |\n| w5x</svg> | w6x |\n- ![w7x <style /> w8x](/i.png)</svg>\n- `<textarea/>`</script/>*w9x <img src=x/><style/> w10x* w11x', ['w11x']],
   ['w0x *w1x <script/>/* w2x*`<xmp/>`w3x ~~~\nw4x <script>\n~~~ ```\nw5x </math>\n~~~\n    w6x <b title="</style>"> w7x <div>\nw8x <b title="<style/>"> w9x\n</div> w10x', ['w2x', 'w3x', 'w4x']],
-  ['w0x [w1x](u)*w2x <SCRIPT /> w3x* w4x ', ['w4x']],
   ['w0x w1x w2xw3x\n*w4x <style> w5x*w6x w7x\\<svg><style/></svg><style/>[ </script/> w8x', ['w6x', 'w7x']],
   ['w0x [w1x <svg/><style/> w2x](u)_w3x_\n\nw4x', ['w3x']],
-  ['w0x [w1x <style type=x/> w2x](u)[w3x](u) w4x \n> * w5x *<https://e.x/w6x>     w7x </script/> w8x\n~~~\nw9x \n``` w10x', ['w3x', 'w4x']],
-  ['w0x ![w1x](/i.png)*w2x*\n| w3x | w4x |\n| --- | --- |\n| *w5x*_w6x_ | w7x |\n<b title="<style/>">\n\n> [w8x <style> w9x](u)![w10x](/i.png)_w11x_\n<b>w12x</b>*w13x <STYLE/> w14x*</svg>', ['w10x', 'w11x', 'w12x', 'w13x']],
   ['w0x  w1x  w2x \n*w3x*\n[w4x](u)[w5x <script/>/* w6x](u) <svg><style/>     w7x </SCRIPT > w8x\n\nw9x', ['w7x']],
   ["w0x\n\n<p> w1x \nw2x\n> <i title='\n\nw3x  w4x  w5x \n\n<div>\nw6xw7x<span>]]>\n</div>\n\nw8x", ['w3x', 'w4x', 'w5x', 'w6x', 'w7x', 'w8x']],
   ['w0x\n\n<math>\n<style/>\n<svg/>\nw1x w2x  w3x \n\n\n<p><?xw4x\n\nw5x', ['w4x']],
-  ['w0x\n\n> <g>\n\n<p>`\n\n<div>\n--!><b title="<g/>\n<svg/>\nw1xw2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
-  ["w0x\n\nw1x  w2x \n\n<b title=\"\n\n\n<svg/>\n</mi><i title=' w3x \n\n\n\n<svg/>\n\n w4x \n\nw5x", ['w3x', 'w4x', 'w5x']],
+  ['w0x\n\n> <g>\n\n<p>`\n\n<div>\n--!><b title="<g/>\n<svg/>\nw1xw2x\n\nw3x', ['w3x']],
+  ["w0x\n\nw1x  w2x \n\n<b title=\"\n\n\n<svg/>\n</mi><i title=' w3x \n\n\n\n<svg/>\n\n w4x \n\nw5x", ['w4x', 'w5x']],
   ['w0x _w1x_ w2x \n\n| w3x | w4x |\n| --- | --- |\n| [w5x <svg><style/></svg><style/> w6x](u)w7x | w8x |\n| w9x | w10x |\n| --- | --- |\n| *w11x <textarea/> w12x*w13x w14x | w15x |\n\n<div>\nw16x </title> w17x\n</div>', ['w7x']],
   ['w0x *w1x <svg/><style/> w2x*![w3x <textarea/> w4x](/i.png)w5x w6x', ['w3x', 'w4x', 'w5x', 'w6x']],
-  ['w0x\n\nw1x \n<![CDATA[\n\nw2x', ['w2x']],
 ]);
 const selfClosedLosses = new Map([
   ['w0x `w1x`&amp;w2x w3x \n\n<svg>_w4x_[w5x <xmp/> w6x](u)*w7x <style> w8x*\n\n    w9x </script/> w10x', ['w8x']],

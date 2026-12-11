@@ -1241,9 +1241,14 @@ Where it differs from Barkpark, on purpose:
   and block tags (`div`, `p`, `li`, `td`, ...) leave a space between the
   words on each side, so `<div>foo</div><div>bar</div>` reads `foo bar`. An
   inline `<script>` or `<style>` opened in a link's label or in a mark
-  (emphasis, strong, strikethrough) and not closed there ends with it; a link
-  or mark inside a script or style goes with it, whole. Text kept as text
-  reads them the same way.
+  (emphasis, strong, strikethrough) and not closed there ends with it, where
+  a close of it follows later in the text; a link or mark inside a script or
+  style goes with it, whole. With no close after it, a browser's raw text
+  runs to the end of the text: the rest of its block is hidden, and the
+  blocks after it, as for a wikilink a browser reads as text and a tag
+  (`[[<style>]]`). Text kept as text reads them the same way.
+
+  - `a [<script>](/x) b` → `a ` and the link (`b` is hidden).
 
   During Markdown import, the body of a closed `<style>`, `<script>` or HTML
   comment is opaque. Its text never becomes visible, and any `*`, `_`,
@@ -1274,8 +1279,10 @@ Where it differs from Barkpark, on purpose:
   words). A `<textarea>` or `<title>` left open hides nothing. A bogus
   comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
   or, where none comes between, in the next block's text. In an HTML block
-  read from plain HTML, a tag or bogus comment left open (`</1 b`) hides the
-  rest of the block, as it does in a browser.
+  read from plain HTML, on any page, a tag, quoted value or bogus comment
+  left open (`</1 b`, `<div title='a`) hides the rest of the block, as it
+  does in a browser; an `<img>` left open, whose tag and quote a later block
+  ends, shows its alt.
   [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
 
   - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
@@ -1286,7 +1293,10 @@ Where it differs from Barkpark, on purpose:
   unlike a browser (a no-break-space close it recovers at, say), and the
   reading would show a word the tag read closed hides, the paragraph reads
   the tag closed instead. In `<svg>` or `<math>` the slash closes the tag,
-  and it hides nothing. In an HTML block where a tag or comment may end
+  and it hides nothing; but not in an element there whose content is HTML
+  (`<title>`, `<desc>` or `<foreignObject>` in `<svg>`; `<mi>`, `<mo>`,
+  `<mn>`, `<ms>` or `<mtext>` in `<math>`), nor after a `</p>` or `</br>`,
+  which leaves them. In an HTML block where a tag or comment may end
   elsewhere than in a browser (`<g =">`, where the `=` starts a name and
   the tag ends at the first `>`), the tag hides, as an HTML one does.
 

@@ -763,7 +763,10 @@ test('formatting delimiters in raw text cannot pair with visible delimiters', ()
 
 test('an unclosed script or style in a link label leaves the link and trailing code intact', () => {
   const link = { type: 'link', href: '/x', children: [t('a')] };
+  // A close later in the page (a block of its own here) leaves where a browser ends the raw text to
+  // its tokens: the import ends it with the label. With none after it, the rest of the page is hidden.
   for (const tag of ['script', 'style']) {
+    const later = `\n\n</${tag}>`;
     for (const [hidden, code, value] of [
       ['hidden', '`b`', 'b'],
       ['`hidden`', '`b`', 'b'],
@@ -772,13 +775,16 @@ test('an unclosed script or style in a link label leaves the link and trailing c
       ['hidden', '`b</' + tag + '>`', `b</${tag}>`],
     ]) {
       const source = `[a<${tag}>${hidden}](/x) ${code}`;
-      assert.deepEqual(content(source), [link, t(' '), { type: 'code', value }], source);
+      assert.deepEqual(content(source + later), [link, t(' '), { type: 'code', value }], source);
+      assert.deepEqual(content(source), code.includes('</') ? [link, t(' '), { type: 'code', value }] : [link], source);
     }
   }
-  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)'), [
+  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)\n\n</script>'), [
     link, t(' '), { type: 'link', href: '/y', children: [{ type: 'code', value: 'b]' }] },
   ]);
-  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
+  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)'), [link]);
+  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x\n\n</script>'), [link, t(' '), { type: 'code', value: 'b' }]);
+  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x'), [link]);
   assert.deepEqual(content('[a<script>`]`</script>](/x)\n\n[ref]: /x'), [link]);
   assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [
     link, t(' '), { type: 'code', value: 'b</script>' }, t(' ]'),
@@ -919,7 +925,9 @@ test('a closing tag quoted in Markdown cannot end script or style raw text', () 
 test('brackets inside a code span in an unclosed raw label stay inside the label', () => {
   const link = { type: 'link', href: '/x', children: [t('a')] };
   for (const words of [']', '[', '](/inner)']) {
-    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail`), [link, t(' tail')], words);
+    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail\n\n</script>`), [link, t(' tail')], words);
+    // With no close after it, a browser hides the rest of the page.
+    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail`), [link], words);
   }
   assert.deepEqual(content('[a<script>`]`](/x) prefix `</script>` tail'), [
     link, t(' prefix '), { type: 'code', value: '</script>' }, t(' tail'),

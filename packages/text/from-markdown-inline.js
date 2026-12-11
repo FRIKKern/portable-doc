@@ -9,8 +9,8 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { BODY_START, IMG_ALT, imgAltShown, imgAttrs, installImgAlt, pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
-import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
-import { PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
+import { BROWSER_ALT, RAW_TAG, SELF_CLOSED_SHUT, SPLIT_REST, foreignStart, foreignStep, inForeignContent, inlineRawTag, installRawHtmlScanner, selfClosing } from './raw-html-scanner.js';
+import { BLOCK_AFTER, PLAIN_HTML_START, installBodyStart, installRawTextAcrossBlocks } from './raw-text-blocks.js';
 import { shortcodes } from './shortcode-import.js';
 import { installTemplateContent } from './template-content.js';
 import { asList, isMap, isTagName, linkTitle, safeUrl, str } from './util.js';
@@ -308,6 +308,8 @@ export const BLOCK_TAGS = [
 const UNTRACKED = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|select|template)(?=[\t\n\f\r />])/i;
 // A start tag after which a browser reads text raw and shows it (RCDATA, RAWTEXT, PLAINTEXT).
 const RAW_SHOWN_START = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)(?=[\t\n\f\r />])/i;
+// An <img> start tag (an <image> a browser reads as one): its alt shows wherever its tag ends.
+const IMG_START = /^<im(?:g|age)(?=[\t\n\f\r />])/i;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
 // The block tags are CommonMark's HTML-block names (kinds 1 and 6).
 const GAP = new RegExp(`^</?(?:br|pre|${BLOCK_TAGS.join('|')})(?=[\\s/>])`, 'i');
@@ -367,7 +369,10 @@ function tagEnd(s, lt, lastQuote, fell = undefined) {
         if (c === '"' || c === "'") {
           const close = j < lastQuote[c] ? s.indexOf(c, j + 1) : -1;
           if (close === -1) {
-            if (fell) fell.back = true;
+            if (fell) {
+              fell.back = true;
+              fell.quote = c;
+            }
             return s.indexOf('>', j + 1);
           }
           j = close;
@@ -423,7 +428,7 @@ function plainCommentEnd(s, lt, next) {
  * ends early (<!-->) reads on to its -->, past a <select> the browser opens, and an <img> in that
  * <select> showed its alt (census, week 50).
  */
-export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true || tok[BODY_START] === true, tok[IMG_ALT] === true).replace(/\s+/g, ' ').trim();
+export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_START] === true || tok[BODY_START] === true, tok[IMG_ALT] === true, tok[BLOCK_AFTER]).replace(/\s+/g, ' ').trim();
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
@@ -436,8 +441,10 @@ export const htmlBlockText = (tok) => visibleText(tok.content, tok[PLAIN_HTML_ST
  * the whole of it, so that it shows no text a browser may hide there.
  * `imgAlt`: an <img> shows its alt, as in a browser (inline-html.js IMG_ALT), until an UNTRACKED
  * element opens; else an <img> shows nothing, as before.
+ * `after`: what the blocks after it give a browser (BLOCK_AFTER): an <img> left open whose quote and
+ * tag they end reads as main read it, and shows its alt.
  */
-export function visibleText(html, foreignKnown = false, imgAlt = false) {
+export function visibleText(html, foreignKnown = false, imgAlt = false, after = undefined) {
   const s = str(html);
   let out = '';
   let gap = false; // a <br> or block tag since the last text
@@ -451,7 +458,10 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const closes = { close: -2, bang: -2 }; // commentEnd's last finds
   let foreign = foreignKnown ? foreignStart() : null;
-  const fell = { back: false };
+  const fell = { back: false, quote: '' };
+  // An <img> left open shows its alt where the blocks after it end its value and tag (`after`,
+  // BLOCK_AFTER): read as main read it.
+  const imgEnds = (lt) => after?.tag === true && (!fell.back || after[fell.quote] === true) && IMG_START.test(s.slice(lt, lt + 7));
   let owed = false; // a <style/> or <script/> read closed
   let rawShown = false; // an element whose text a browser reads raw, and shows, was read
   let unlike = false; // a <textarea>, <template>… (UNTRACKED) opened: no <img> alt shows past it
@@ -483,6 +493,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
       i = end;
       continue;
     }
+    // In <svg> or <math>, a CDATA section is text to its ]]>, or to the end, as a browser reads it.
+    if (foreign !== null && inForeignContent(foreign) && s.startsWith('<![CDATA[', lt)) {
+      const end = s.indexOf(']]>', lt + 9);
+      put(s.slice(lt + 9, end === -1 ? s.length : end));
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
     const gt = tagEnd(s, lt, lastQuote, fell);
     // A quoted value holds a '>': in <svg> or <math>, the rest reads as if not known.
     if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
@@ -496,7 +514,7 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
       // end to a later '>': the rest is hidden, where the block is known to start in plain HTML, is
       // in it here (in <svg>, <![CDATA[ is text) and no element whose text is raw came before, as
       // for a quote left open (#3109).
-      if (plainHere && !rawShown) break;
+      if (plainHere && !rawShown && !imgEnds(lt)) break;
       put(s.slice(lt));
       break;
     }
@@ -506,14 +524,14 @@ export function visibleText(html, foreignKnown = false, imgAlt = false) {
     // A quote left open runs on, in a browser, to the end of the block and past it: the rest is
     // the tag's, and hidden, where the block is known to start in plain HTML and no element whose
     // text is raw (a <textarea>, say) came before; else read on from the first '>', as main did.
-    if (fell.back && foreignKnown && !rawShown) break;
+    if (fell.back && foreignKnown && !rawShown && !imgEnds(lt)) break;
     // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
-    const closed = foreign?.open.length > 0 && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
+    const closed = foreign !== null && inForeignContent(foreign) && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
     owed ||= closed;
     if (foreign && !hidden) foreignStep(foreign, s.slice(lt, gt + 1));
     if (hidden && !hidden[1] && !closed) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
-      if ((hidden[2].toLowerCase() === 'script' || foreign?.open.length) && diverged()) return visibleText(html, false, imgAlt);
+      if ((hidden[2].toLowerCase() === 'script' || (foreign !== null && inForeignContent(foreign))) && diverged()) return visibleText(html, false, imgAlt);
       const name = hidden[2].toLowerCase();
       const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
       close.lastIndex = gt + 1;
@@ -829,8 +847,123 @@ export function inline(nodes, level, past = undefined, inLink = false) {
   return merge(out);
 }
 
+// A page where a browser may read a <script> or <style> unlike the body: in <svg> or <math>, or
+// as text in an element whose text is raw or RCDATA, or past a <template> or <select>.
+const NOT_BODY = /<(?:svg|math|template|select|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)(?=[\t\n\f\r />])/i;
+
+/**
+ * A <script> or <style> opened in a link's label or a mark, or a wikilink a browser reads as text
+ * and a raw tag ([[<style>]]), with no close of it anywhere after it in the page: a browser's raw
+ * text runs to the end of the page, so the rest of its block is hidden, and the pass across blocks
+ * hides the blocks after it. The import's walk ends a raw text with its container (inline), and
+ * shows a wikilink's words, so the words after them would show: they are dropped here, the
+ * containers' closing tokens kept. Only where a browser's markdown-it gives the same HTML tokens,
+ * in the same order, and the page opens nothing a browser reads a raw tag in unlike the body. Where
+ * a close follows, where the raw text ends depends on the browser's tokens: read as before.
+ * Linear: each block is read once, and the page searched once for each name's close.
+ */
+function installRawPastContainer(md) {
+  const browser = new md.constructor('default', { html: true });
+  const htmlOf = (src, env) => (browser.parseInline(src, env)[0]?.children ?? []).filter((t) => t.type === 'html_inline').map((t) => t.content);
+  md.core.ruler.after('raw_text_across_blocks', 'raw_past_container', (state) => {
+    const { src } = state;
+    if (state.inlineMode || !RAW_ANYWHERE.test(src) || NOT_BODY.test(src)) return;
+    const env = { references: state.env?.references };
+    let lineStarts = null;
+    const lineAt = (line) => {
+      if (!lineStarts) {
+        lineStarts = [0];
+        for (let at = src.indexOf('\n'); at !== -1; at = src.indexOf('\n', at + 1)) lineStarts.push(at + 1);
+      }
+      return lineStarts[line] ?? src.length;
+    };
+    // The first close of each name at or past a block's start: blocks come in source order.
+    const closes = { script: { from: -1, at: -1 }, style: { from: -1, at: -1 } };
+    const closeAfter = (name, from) => {
+      const c = closes[name];
+      if (!(c.from !== -1 && c.at === -1) && c.at < from) {
+        const re = name === 'script' ? /<\/script(?=[\t\n\f\r />]|$)/gi : /<\/style(?=[\t\n\f\r />]|$)/gi;
+        re.lastIndex = from;
+        c.at = re.exec(src)?.index ?? -1;
+      }
+      c.from = from;
+      return c.at !== -1;
+    };
+    let line = 0; // the first line of the block an inline source is in (a table cell's is its row's)
+    for (const tok of state.tokens) {
+      if (tok.map) line = tok.map[0];
+      if (tok.type !== 'inline' || !tok.children || !RAW_ANYWHERE.test(tok.content)) continue;
+      const list = tok.children;
+      // The import's walk: a raw text skips to its close, or its container's end; a container
+      // opened in a raw text goes with it, whole. `own`: the HTML tokens a browser gets, in order.
+      const skip = [null];
+      let dead = 0;
+      let at = -1;
+      let name = null;
+      let mine = -1; // the candidate's place in `own`
+      const own = [];
+      let known = true;
+      let before = ''; // a wikilink's words before its raw tag
+      for (let j = 0; j < list.length && at === -1 && known; j++) {
+        const t = list[j];
+        if (dead) dead += t.nesting;
+        else if (t.nesting === 1) {
+          if (skip.at(-1)) dead = 1;
+          else skip.push(null);
+        } else if (t.nesting === -1) {
+          if (skip.length > 1) skip.pop();
+        } else if (t.type === 'html_inline') {
+          const m = inlineRawTag(t);
+          if (m && !m[1] && !skip.at(-1) && skip.length > 1 && !t[SELF_CLOSED_SHUT]) {
+            at = j;
+            name = m[2].toLowerCase();
+            mine = own.length;
+          } else skip[skip.length - 1] = rawTag({ type: 'html_inline', tok: t }, skip.at(-1));
+          own.push(t.content);
+        } else if (t.type === 'wikilink' && t.content.includes('<')) {
+          // [[Target]] only: its source is known. A browser reads its tags.
+          if (t.meta?.embed || t.meta?.target !== t.content) known = false;
+          else {
+            // Words before the tag, with nothing Markdown reads in them, show as text.
+            const lt = t.content.indexOf('<');
+            const m = skip.at(-1) || !/^[^&\\`*_~!]*$/.test(t.content.slice(0, lt)) ? null : RAW_TAG.exec(t.content.slice(lt));
+            if (m && !m[1]) {
+              before = t.content.slice(0, lt);
+              at = j;
+              name = m[2].toLowerCase();
+              mine = own.length;
+            }
+            for (const tag of htmlOf(`[[${t.content}]]`, env)) own.push(tag);
+          }
+        }
+      }
+      if (at === -1 || !known || closeAfter(name, lineAt(line))) continue;
+      // The same HTML tokens in a browser's reading of the whole source, up to the raw tag.
+      const theirs = htmlOf(tok.content, env);
+      if (theirs.length < own.length || !own.every((c, k) => c === theirs[k]) || !RAW_TAG.test(theirs[mine])) continue;
+      const kept = list.slice(0, list[at].type === 'wikilink' ? at : at + 1);
+      if (before.trim()) {
+        const words = new state.Token('text', '', 0);
+        words.content = before;
+        kept.push(words);
+      }
+      let depth = 0;
+      for (let j = at + 1; j < list.length; j++) {
+        const t = list[j];
+        if (t.nesting === 1) depth++;
+        else if (t.nesting === -1 && depth > 0) depth--;
+        else if (t.nesting === -1) kept.push(t);
+      }
+      tok.children = kept;
+    }
+  });
+}
+const RAW_ANYWHERE = /<(?:script|style)(?=[\t\n\f\r />])/i;
+
 // After the inline parse: what a browser hides in a raw text or comment from an earlier block (raw-text-blocks.js).
 installRawTextAcrossBlocks(parser, { textOf: (tokens) => flattenText(tree(tokens)), htmlText: visibleText, decode: decodeEntities });
+// After it: a <script> or <style> opened in a link's label or a mark, with no close after it, hides the rest of its block.
+installRawPastContainer(parser);
 // Before it: a self-closed <script/> or <style/> read open where that shows no word main hid.
 installSelfClosedRawTags(parser);
 // Between those two, on the tokens as parsed: which HTML tokens a browser starts to read in the
