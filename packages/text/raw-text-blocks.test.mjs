@@ -322,6 +322,28 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
   }
 });
 
+test('a backtick in a raw text, paired past its close or not, scales with the source length (census v2 F)', () => {
+  const shapes = [
+    (n) => 'w0x <style>/**`</style>w1x` w2x\n\n'.repeat(n),
+    (n) => 'w0x <style>/**`</style>w1x` w2x '.repeat(n),
+    (n) => 'a <style>`x</style> b '.repeat(n),
+    (n) => 'a <style>`</style> b` c </style> d `e` '.repeat(n),
+    (n) => 'w0x<style>~~```</style>w1x~~</style>\n\n'.repeat(n),
+    (n) => '| a | b |\n| --- | --- |\n' + '| w0x <style>`</style> w1x` | w2x |\n'.repeat(n),
+    (n) => `w0x <style>\`x${'</style> w1x '.repeat(n)}\` </style> w2x`,
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    // Linear is 4x; quadratic would be 16x. Each size's fastest of 7 runs, by this thread's CPU.
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
+});
+
 test('text a browser shows after a raw tag stays shown (#3109)', () => {
   const cases = [
     // A <textarea> or <title> holds the rest as text: shown, and a <style> in it opens nothing.

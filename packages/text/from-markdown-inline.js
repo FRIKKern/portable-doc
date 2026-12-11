@@ -953,6 +953,29 @@ function sourceOf(list, from, to, lead) {
   return out;
 }
 
+// Where in `list` past `from` the token is that `theirs[at]` is, with the tokens from there to the
+// end the same in both (type, content, nesting, markup: `tails`), and those before it closing each
+// container they open: else null.
+function sameTail(list, from, theirs, at, tails) {
+  const k = list.length - (theirs.length - at);
+  return k > from && list[k].type === 'html_inline' && tails()[at] === 1 && balanced(list, from + 1, k) ? k : null;
+}
+
+// For each of the browser's tokens, 1 where it and every token after it are the import's, read
+// from the end of both: one pass per block.
+function tailsOf(list, theirs) {
+  const same = new Uint8Array(theirs.length + 1);
+  same[theirs.length] = 1;
+  const shift = list.length - theirs.length;
+  for (let i = theirs.length - 1; i >= 0 && i + shift >= 0; i--) {
+    const a = theirs[i];
+    const b = list[i + shift];
+    if (a.type !== b.type || a.content !== b.content || a.nesting !== b.nesting || a.markup !== b.markup) break;
+    same[i] = 1;
+  }
+  return same;
+}
+
 // Whether tokens [from, to) close a container opened before them.
 function crosses(list, from, to) {
   let depth = 0;
@@ -1039,12 +1062,18 @@ function pastContainer(tok, state, { env, htmlOf, parse, render, reread, closeAf
       out.push(t);
     }
   };
+  // A raw tag opened outside any container is read here too where the block has a backtick: a code
+  // span the browser's markdown-it pairs across the import's close (or a mark across it) moves where
+  // the browser's raw text ends.
+  const ticks = tok.content.includes('`');
+  let tailCache = null;
+  const tails = () => (tailCache ??= tailsOf(list, theirs));
   for (let j = 0; j < list.length; j++) {
     const t = list[j];
     let name = null;
     let before = null; // a wikilink's words before its raw tag
     if (!hiding && !dead && !skip.at(-1)) {
-      if (t.type === 'html_inline' && skip.length > 1 && !t[SELF_CLOSED_SHUT]) {
+      if (t.type === 'html_inline' && (skip.length > 1 || (ticks && !reread)) && !t[SELF_CLOSED_SHUT]) {
         const m = inlineRawTag(t);
         if (m && !m[1]) name = m[2].toLowerCase();
       } else if (t.type === 'wikilink' && wikiKnown(t) && t.markup.includes('<')) {
@@ -1062,6 +1091,7 @@ function pastContainer(tok, state, { env, htmlOf, parse, render, reread, closeAf
       pass(t);
       continue;
     }
+    const top = skip.length === 1 && t.type === 'html_inline';
     if (!own) setUp();
     const mine = first[j];
     if (reread) {
@@ -1115,20 +1145,27 @@ function pastContainer(tok, state, { env, htmlOf, parse, render, reread, closeAf
       pass(t);
       continue;
     }
+    // Outside a container, where the browser's close is an HTML token of the import's too, and the
+    // tokens from it to the block's end are the same in both, the import reads on from there.
+    const same = !known && top && end && !stream.hidden() && balanced(theirs, theirHtml[mine] + 1, end.j) ? sameTail(list, j, theirs, end.j, tails) : null;
     changed = true;
     if (t.type === 'wikilink') {
       if (before.trim()) out.push(Object.assign(new state.Token('text', '', 0), { content: before }));
     } else out.push(t);
     const words = (runs) => Object.assign(new state.Token('text', '', 0), { content: runs.map((run) => (run.decode ? decodeEntities(run.text) : run.text)).join('') });
     hiding = true;
-    const stop = known ? close.j : list.length;
+    const stop = known ? close.j : same ?? list.length;
     for (j++; j < stop; j++) pass(list[j]);
-    if (!known) {
+    if (!known && same === null) {
       // Else, from the close, the block is the text the browser shows, as plain text; with no
       // close in it, or where the stream stops following, nothing.
       if (end) {
         feedTo(theirs.length, shown, false);
-        if (stream.followed() && !NO_WORD.test(words(shown).content)) out.push(words(shown));
+        if (stream.followed() && !NO_WORD.test(words(shown).content)) {
+          // Outside a container, the import's walk ends the raw text at a close of its own.
+          if (top) out.push(Object.assign(new state.Token('html_inline', '', 0), { content: `</${name}>` }));
+          out.push(words(shown));
+        }
       }
       break;
     }

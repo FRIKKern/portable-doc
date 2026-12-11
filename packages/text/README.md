@@ -1262,15 +1262,28 @@ Where it differs from Barkpark, on purpose:
   - `a [<script>](/x) b </script> c` → `a `, the link and ` c`.
 
   During Markdown import, the body of a closed `<style>`, `<script>` or HTML
-  comment is opaque, but for one a link's label or a mark opens (above).
-  Its text never becomes visible, and any `*`, `_`, backticks or `]` inside
-  the body cannot pair with Markdown outside it.
+  comment is opaque, but for one a link's label or a mark opens (above), and
+  for a backtick in a `<style>` or `<script>` (below).
+  Its text never becomes visible, and any `*`, `_` or `]` inside the body
+  cannot pair with Markdown outside it.
+  In a block with a backtick, a `<style>` or `<script>` ends where a
+  browser's does, as its markdown-it reads that block. A backtick in the body
+  can open a code span that takes the close, which is then no close: the raw
+  text runs on to the next close outside code, or to the end of the text. A
+  mark the body opens can pair past the close too. From the close the block
+  reads as the import reads it where its tokens are the browser's, else as
+  the text the browser shows. This holds in blocks that end before the first
+  line that opens an `<svg>`, `<math>`, `<template>`, `<select>` or an
+  element whose text is raw or RCDATA; past that, the body stays opaque.
   A nested tag has the same result as its escaped form (`<span>` or `\<span>`).
   Only HTML whitespace (tab, line feed, form feed, carriage return and space)
   can separate the closing tag name from `>`. A no-break space in `</style >`
   leaves the raw body open, as in a browser.
 
   - `a*<style>*hidden</style>z` → `a*z` (the asterisk stays literal).
+  - `` a <style>/**`</style>b` c `` → `a ` (the close is code, and the raw
+    text runs to the end).
+  - `` a <style>`x</style> b `` → `a  b` (no run pairs with the backtick).
   - `` [a<script>const s = `x](/inner)y`;</script> b](/outer) `` → `a b`
     (the link still points to `/outer`).
 
