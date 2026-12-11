@@ -45,6 +45,11 @@ function markTag(node) {
 
 /** On an html_inline or html_block token: an <img> in it may show its alt (installImgAlt). */
 export const IMG_ALT = Symbol('imgAlt');
+/**
+ * On an html_inline or html_block token: a browser starts to read it in the plain body, no raw
+ * text, comment, tag, <template>, <select>, <svg> or <math> open (raw-text-blocks.js installBodyStart).
+ */
+export const BODY_START = Symbol('bodyStart');
 /** On a parse's env: the page before it opened an element past which no <img> shows its alt (installImgAlt). */
 export const NO_IMG_ALT = Symbol('noImgAlt');
 /** Whether HTML opens, anywhere in it, an element past which no <img> shows its alt (installImgAlt). */
@@ -60,8 +65,10 @@ export function unlikeBodyAt(html) {
 /**
  * A core rule that marks, in page order, the HTML tokens an <img> may show its alt in: those before
  * the first element a browser reads unlike the body (UNLIKE_BODY), and before the block after the
- * first <svg> or <math> (FOREIGN). Past one, a browser may show no alt (a <template>, a <select>),
- * or show the tag as text, or raw-text-blocks.js no longer follows the page, so every later <img>
+ * first <svg> or <math> (FOREIGN); and past those, each token the page's tags, followed as a browser
+ * reads them, show it starts in the plain body (BODY_START): after a closed <svg>, <math>,
+ * <template>, <select> or <textarea>, say. Elsewhere past one, a browser may show no alt (in a
+ * <template>, a <select>), or show the tag as text, or the pass cannot tell, so every later <img>
  * reads as before. The rule runs last, so a token a later pass makes is unmarked: as before too.
  * The env carries it: a parse whose env has NO_IMG_ALT marks nothing, and one that met such an
  * element sets it, for a deep source's parse (the env shared) or the next part of a page
@@ -74,7 +81,7 @@ export function installImgAlt(md) {
       const html = tok.type === 'html_block' ? [tok] : tok.type === 'inline' ? (tok.children ?? []).filter((c) => c.type === 'html_inline') : [];
       let foreign = false;
       for (const t of html) {
-        if (!past) t[IMG_ALT] = true;
+        if (!past || t[BODY_START] === true) t[IMG_ALT] = true;
         past ||= UNLIKE_BODY.test(str(t.content));
         foreign ||= FOREIGN.test(str(t.content));
       }

@@ -89,6 +89,9 @@ export function templateStream() {
   let foreign = []; // the elements open in <svg> or <math>, outermost first, while sure of them
   let doubt = false;
   let select = -1; // the template depth a <select> open opened at, while sure of it
+  // Whether a <template> opened in a <select>: in its content a browser reads tags as the body
+  // does, and a <select> there is not the one counted, so whether one is open is no longer known.
+  let selectTangled = false;
   let table = false; // whether a table was opened yet: a <select> in one reads its tags
   let unsure = false;
   let sticky = false;
@@ -160,6 +163,7 @@ export function templateStream() {
     if (TABLE_TAGS.has(name)) table = true;
     if (name === 'template') {
       seen = true;
+      if (select >= 0) selectTangled = true;
       open(tagStart);
       return DATA;
     }
@@ -455,10 +459,12 @@ export function templateStream() {
 
   // Plain HTML: no template, raw text, comment, tag, <svg>, <math> or <select> open.
   const plain = () => state === DATA && !closing && !inTemplate() && !foreign.length && select < 0;
+  // Whether `plain()` may be read as the browser's: no <template> opened in a <select> yet.
+  const selectKnown = () => !selectTangled;
   // Whether every state so far was read as a browser reads it: no tag left open across blocks,
   // and no foreign content or <select> left in doubt.
   const sure = () => !unsure && !doubt;
-  return { feed, between, reset, keepOut, sawTable, sure, hidden, inTemplate, plain, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
+  return { feed, between, reset, keepOut, sawTable, sure, selectKnown, hidden, inTemplate, plain, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
 }
 
 // What makes a piece of inline source worth reading here: a <template> start tag as written, or a
@@ -468,8 +474,8 @@ const EARLY_END = /--!>|<\?|<!\[CDATA\[/;
 const COMMENT_LIKE = /^<(?:!--|\?|!\[CDATA\[)/;
 // A tag that puts the stream in foreign content, a <select> or plaintext, as written.
 const MAY_UNSURE = /<(?:svg|math|select|plaintext)[\t\n\f\r />]/i;
-// Markdown blocks whose HTML opens with a tag that leaves <svg> or <math> (13.2.6.5).
-const BREAKS_OUT = new Set(['paragraph_open', 'heading_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open', 'blockquote_open', 'table_open']);
+/** Markdown blocks whose HTML opens with a tag that leaves <svg> or <math> (13.2.6.5). */
+export const BREAKS_OUT = new Set(['paragraph_open', 'heading_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open', 'blockquote_open', 'table_open']);
 
 /**
  * Install the pass on the Markdown importer's parser, last of its core rules: what a <template>
