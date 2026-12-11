@@ -1303,8 +1303,12 @@ Where it differs from Barkpark, on purpose:
   shows it (plain text where the import's own reading would show other
   words). A `<textarea>` or `<title>` left open hides nothing. A `<select>`
   the block closes, with only text and `<option>`, `<optgroup>` and `<hr>`
-  tags in it, is read through as well; past any other `<select>` or a
-  `<template>`, the blocks after it read as each does on its own. A bogus
+  tags in it, is read through as well. Past any other `<select>` or a
+  `<template>`, a comment, `<style>` or `<script>` that a later block leaves
+  open still hides the blocks after it, to its close, where the import can
+  tell the page's elements there (no `<svg>` or `<math>` it cannot place, no
+  tag left open across blocks); else the blocks after it read as each does
+  on its own. A bogus
   comment (`<?x`, `<!x`) left open ends at the next `>`: the next block tag,
   or, where none comes between, in the next block's text. In an HTML block
   read from plain HTML, on any page, a tag, quoted value or bogus comment

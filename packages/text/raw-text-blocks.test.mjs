@@ -138,6 +138,17 @@ test('a tag a block leaves open reads on through the blocks after it, to its \'>
     // '>': past it, the pass cannot tell the tree, so the block shows only what it knows shows, not
     // the rest read on its own (before: w1x). Week 52's gate, generateRS|1234|3056, minimised.
     ['w0x\n\n<svg>\n<g\n<noscript><script></noscript\n\n<!-->w1x\n\nw2x', ['w0x', 'w2x']],
+    // The same without the comment: </noscript> closes nothing, as no <noscript> (raw text) can hold
+    // an <svg>, so the <svg> <script> holds the next block (before, on main and since: w1x shown).
+    ['w0x\n\n<svg>\n<w\n<noscript><script></noscript\n\nw1x', ['w0x']],
+    ['w0x\n\n<svg>\n<w\n<style><script></style\n\nw1x\n\n<p></script>w2x</p>', ['w0x', 'w2x']],
+    // So </title> is the <svg> <title>'s end, and the tree is known past it (week 52 had pinned w1x
+    // lost here, generateRS|9101|3140 minimised).
+    ['w0x\n\n<svg>\n<g\n\n<title></title><textarea>w1x\n\nw2x', ['w0x', 'w1x', 'w2x']],
+    // Not on a stream that is not fed every block (here, past a <template> read only to follow the
+    // tree): its stacks may be off, so </style> there still may pop below the <svg> (week 52's
+    // census, generateTemplate|1000|3462: without this, w8x showed and w2x, w3x hid).
+    ['w0x <template id=x>w1x\n1. </select><math><b title="</template\n>">\n   </template ></div><svg></style><style>\n\nw2x w3x<script>w4x w5x[w6x <template title="a>b"> w7x](u)\n\n</TEMPLATE>\n\nw8x', ['w0x', 'w2x', 'w3x']],
     // Past the close, a <select> the pass does not follow: the rest reads as on its own.
     ['<p>w0x <a href="u\n\n<img src="i.png" alt="w1x">\n<select><option>w2x</select> w3x', ['w0x', 'w2x', 'w3x']],
     ['<div>\n<?x w0x\n\nw1x it\'s w2x\n<select><option>w3x</select> w4x', ['w1x', 'w2x', 'w3x', 'w4x']],
@@ -151,13 +162,6 @@ test('a tag a block leaves open reads on through the blocks after it, to its \'>
   const template = '<div>\n<template a="\n\nw0x [w1x](u) w2x\n\nw3x\n\n</template>\n\nw4x';
   assert.deepEqual(visibleWords(template), ['w4x']);
   assert.deepEqual(importedWords(template), ['w0x', 'w1x', 'w2x', 'w3x', 'w4x']);
-  // Pinned loss (week 52's gate, generateRS|9101|3140, minimised): past the '>' of the tag left open,
-  // the pass cannot tell whether </title> closed the <svg> <title>, an integration point, so it loses
-  // the tree at <textarea> and the block shows only what it knew shows. On the gate's input that
-  // hides 2 words the browser hides too (before: shown) and 2 it shows.
-  const lostTree = 'w0x\n\n<svg>\n<g\n\n<title></title><textarea>w1x\n\nw2x';
-  assert.deepEqual(visibleWords(lostTree), ['w0x', 'w1x', 'w2x']);
-  assert.deepEqual(importedWords(lostTree), ['w0x', 'w2x']);
 });
 
 test('an <img> left open across blocks shows its alt where its tag ends, as a browser does (census v2, J)', () => {
@@ -302,11 +306,16 @@ test('a <select> closed in its block with only options in it does not stop the p
     assert.deepEqual(importedWords(source), visibleWords(source), source);
   }
   // Anything else in it (a tag it ignores, a comment, a quote), or no close: the pass stops there, as
-  // before. A <style> it ignores is not raw text there, so the comment after it hides w2x in a browser;
-  // the import still shows it (left out).
-  const ignored = '<select><option>w0x<style></option></select>\n\n<div>\n<!-- w1x\n\nw2x';
-  assert.deepEqual(visibleWords(ignored), ['w0x']);
-  assert.deepEqual(importedWords(ignored), ['w0x', 'w2x']);
+  // before, and template-content.js carries a comment or raw text left open past it. A <style> it
+  // ignores is not raw text there, so the comment after it hides w2x (before week 52's part 3: shown).
+  for (const source of [
+    '<select><option>w0x<style></option></select>\n\n<div>\n<!-- w1x\n\nw2x',
+    '<select><option>w0x<xmp></option></select>\n\n<div>\n<!-- w1x\n\nw2x',
+    '<select><option>w0x<style></option>\n\n<div>\n<!-- w1x\n\nw2x',
+  ]) {
+    assert.deepEqual(visibleWords(source), ['w0x'], source);
+    assert.deepEqual(importedWords(source), ['w0x'], source);
+  }
 });
 
 test('a <select> read as plain HTML scales with the source length (week 52)', () => {

@@ -103,6 +103,8 @@ export function templateStream() {
   const inTemplate = () => sticky || depth > 0;
   const hidden = () =>
     inTemplate() || closing || (state === RAW ? !raw.shown : state !== DATA && state !== PLAINTEXT && state !== CDATA);
+  // Out of any template, a comment or a <script>'s or <style>'s raw text is open: it hides what follows.
+  const hiding = () => !inTemplate() && (closing || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG));
 
   // Everything from `at` on is kept out.
   const stick = (at) => {
@@ -369,6 +371,15 @@ export function templateStream() {
     out = into ?? null;
     hideFrom = inTemplate() ? 0 : -1;
     let k = 0;
+    // Given `out.free` (-1), where the comment or raw text open at the start ends: the offset past its
+    // close, and `out.freePlain` whether plain HTML is read there.
+    let free = out !== null && out.free === -1 && hiding();
+    const freed = () => {
+      if (!free || hidden()) return;
+      free = false;
+      out.free = k;
+      out.freePlain = plain() && !unsure && !doubt;
+    };
     // Once unsure, a <template> as written anywhere may open one.
     const checkUnsure = () => {
       if (!unsure || sticky) return;
@@ -377,6 +388,7 @@ export function templateStream() {
     };
     checkUnsure();
     while (k < s.length && !sticky) {
+      if (free) freed();
       if (state === PLAINTEXT) {
         text(k, s.length, false);
         break;
@@ -421,6 +433,7 @@ export function templateStream() {
       markupSkip = 0;
       if (unsure && !wasUnsure) checkUnsure();
     }
+    if (free && k >= s.length) freed();
     if (out && hideFrom >= 0) out.hidden.push([hideFrom, s.length]);
     out = null;
   };
@@ -461,10 +474,12 @@ export function templateStream() {
   const plain = () => state === DATA && !closing && !inTemplate() && !foreign.length && select < 0;
   // Whether `plain()` may be read as the browser's: no <template> opened in a <select> yet.
   const selectKnown = () => !selectTangled;
+  // Whether a <select> is open, as far as this reads it.
+  const selectOpen = () => select >= 0;
   // Whether every state so far was read as a browser reads it: no tag left open across blocks,
   // and no foreign content or <select> left in doubt.
   const sure = () => !unsure && !doubt;
-  return { feed, between, reset, keepOut, sawTable, sure, selectKnown, hidden, inTemplate, plain, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
+  return { feed, between, reset, keepOut, sawTable, sure, selectKnown, selectOpen, hidden, hiding, inTemplate, plain, data: () => state === DATA && !inTemplate(), seen: () => seen, sticky: () => sticky };
 }
 
 // What makes a piece of inline source worth reading here: a <template> start tag as written, or a
@@ -474,6 +489,17 @@ const EARLY_END = /--!>|<\?|<!\[CDATA\[/;
 const COMMENT_LIKE = /^<(?:!--|\?|!\[CDATA\[)/;
 // A tag that puts the stream in foreign content, a <select> or plaintext, as written.
 const MAY_UNSURE = /<(?:svg|math|select|plaintext)[\t\n\f\r />]/i;
+/**
+ * On the first block raw-text-blocks.js no longer follows, as it read a <template> or <select> start
+ * tag, where no block before it started inside what an earlier one left open: from there on, a
+ * comment or raw text one block leaves open hides the blocks after it only here.
+ */
+export const UNFOLLOWED = Symbol('unfollowed');
+// A tag in an inline source's HTML past which the stream's shown text is not the page's.
+const NOT_PLAIN = /<(?:svg|math|select|plaintext|template)[\t\n\f\r />]/i;
+const TABLE_TOKEN = /^t(?:able|head|body|r|h|d)_/;
+const LEAVES_CARRIED = new Set(['html_block', 'inline', 'fence', 'code_block', 'hr']);
+
 /** Markdown blocks whose HTML opens with a tag that leaves <svg> or <math> (13.2.6.5). */
 export const BREAKS_OUT = new Set(['paragraph_open', 'heading_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open', 'blockquote_open', 'table_open']);
 
@@ -491,26 +517,42 @@ export function installTemplateContent(parser, { decode }) {
   const browser = new parser.constructor('default', { html: true });
   parser.core.ruler.push('template_content', (state) => {
     const { tokens } = state;
-    if (!TEMPLATE_START.test(state.src) && !EARLY_END.test(state.src)) return;
+    if (!TEMPLATE_START.test(state.src) && !EARLY_END.test(state.src) && !tokens.some((t) => t[UNFOLLOWED] === true)) return;
     const env = { references: state.env?.references };
     const stream = templateStream();
     const hide = new Set();
     // What a browser gets between this block and the last: nothing, the tags of the blocks around
     // them, or among those one that leaves <svg> or <math> (BREAKS_OUT).
     let between = 'nothing';
+    // From the block raw-text-blocks.js stopped at (UNFOLLOWED): a comment or raw text left open
+    // hides the blocks after it, read here. Only where every block before it started out of one, as
+    // that pass leaves them (else the stream read a block that pass cut, from inside it).
+    let carry = false;
+    let trusted = true;
     for (const tok of tokens) {
       if (tok.nesting !== 0) {
         if (tok.type === 'table_open') stream.sawTable();
+        // A table's tags between two blocks may close a <select> the stream holds open, unseen by it:
+        // past that, what it reads in the <select> is not known, so nothing more is carried.
+        if (TABLE_TOKEN.test(tok.type) && stream.selectOpen()) trusted = carry = false;
         if (BREAKS_OUT.has(tok.type) && !tok.hidden) between = 'breakout';
         else if (between === 'nothing' && !tok.hidden) between = 'tags';
         continue;
       }
       if (tok.type === 'fence' || tok.type === 'code_block' || tok.type === 'hr') between = 'breakout';
+      if (tok[UNFOLLOWED] === true) carry = trusted;
       if (!stream.seen()) stream.reset();
-      stream.between(between);
+      else if (!carry && stream.hiding()) trusted = false;
+      // In a comment the tags between are text: they leave no <svg> or <math>.
+      const carried = carry && stream.hiding();
+      stream.between(carried ? 'nothing' : between);
       between = 'nothing';
       if (stream.sticky()) {
         hide.add(tok);
+        continue;
+      }
+      if (carried && stream.sure() && stream.selectKnown() && LEAVES_CARRIED.has(tok.type)) {
+        carryHidden(tok, stream, hide, browser, env, decode);
         continue;
       }
       if (tok.type === 'html_block') {
@@ -534,6 +576,33 @@ export function installTemplateContent(parser, { decode }) {
   });
 }
 
+/**
+ * A block that starts in a comment or raw text an earlier block left open, the stream sure of it: it
+ * hides to the close. An HTML block keeps its HTML past the close, where plain HTML is read there
+ * (else it reads as before); an inline source is read by inlineSource, `carried`. A block it never
+ * closes in hides.
+ */
+function carryHidden(tok, stream, hide, browser, env, decode) {
+  if (tok.type === 'html_block') {
+    const out = { hidden: [], shown: [], free: -1 };
+    stream.feed(tok.content, out);
+    if (out.free < 0) return hide.add(tok);
+    const ranges = out.freePlain ? [[0, out.free], ...out.hidden.filter(([from]) => from >= out.free)] : out.hidden;
+    if (!ranges.length) return;
+    const kept = cut(tok.content, ranges);
+    if (kept.trim() === '') hide.add(tok);
+    else tok.content = kept;
+    return;
+  }
+  if (tok.type !== 'inline' || !tok.children) {
+    // Its HTML is a block's tags and escaped text: no close in it.
+    hide.add(tok);
+    return;
+  }
+  inlineSource(tok, stream, browser, env, decode, true);
+  if (!tok.children.length) hide.add(tok);
+}
+
 // The HTML of an import inline token as a browser gets it: its html_inline tokens, and any other
 // token as text with no '<' (each such token's own tags close and open no raw text or template).
 // An image's alt is an attribute.
@@ -545,7 +614,7 @@ const same = (a, b) => a.length === b.length && a.every((h, i) => h === b[i]);
  * Read one inline token: drop what a template keeps out and add the text an early comment end
  * shows. Returns whether it was read (else the stream did not need it).
  */
-function inlineSource(tok, stream, browser, env, decode) {
+function inlineSource(tok, stream, browser, env, decode, carried = false) {
   const needed = stream.hidden() || TEMPLATE_START.test(tok.content) || EARLY_END.test(tok.content) ||
     MAY_UNSURE.test(tok.content) || ((stream.seen() || !stream.plain()) && tok.content.includes('<'));
   if (!needed) return false;
@@ -554,9 +623,18 @@ function inlineSource(tok, stream, browser, env, decode) {
   if (!same(own, theirs)) {
     // The import's tokens are not the browser's: read the browser's HTML for the stream, and drop
     // the whole source if a template keeps any of it out.
-    const out = { hidden: [], shown: [] };
+    const html = browser.renderInline(tok.content, env);
+    const out = { hidden: [], shown: [], images: [], free: carried ? -1 : undefined };
     const before = stream.inTemplate();
-    stream.feed(browser.renderInline(tok.content, env), out);
+    stream.feed(html, out);
+    if (carried) {
+      // Started in a comment or raw text: hidden to its close; past it, the text and images a
+      // browser shows, where its HTML opens nothing the stream's text is not the page's in.
+      if (out.free < 0) tok.children = [];
+      else if (out.freePlain && !NOT_PLAIN.test(html.slice(out.free))) tok.children = shownPast(tok, html, out, decode);
+      else if (out.hidden.length) tok.children = [];
+      return true;
+    }
     if (before || out.hidden.length) tok.children = [];
     return true;
   }
@@ -565,7 +643,17 @@ function inlineSource(tok, stream, browser, env, decode) {
   const touch = () => {
     for (const link of links) if (link) link.touched = true;
   };
+  // Started in a comment or raw text an earlier block left open: hidden to its close, which only an
+  // HTML token holds (any other token's '<' and '>' are escaped). Past it, read as any source is.
+  let dropping = carried;
   for (const child of tok.children) {
+    if (dropping) {
+      stream.feed(child.type === 'html_inline' ? child.content : (RENDERED[child.type] ?? 'x'));
+      dropping = stream.hiding();
+      if (child.type === 'link_open') links.push(null);
+      else if (child.type === 'link_close') links.pop();
+      continue;
+    }
     if (child.type === 'html_inline') {
       // A tag in a template's content is dropped, its </template> too. Any other is kept: the
       // import reads its raw texts from its own tags (rawTag).
@@ -622,6 +710,25 @@ function inlineSource(tok, stream, browser, env, decode) {
   }
   tok.children = children;
   return true;
+}
+
+// The text and images a browser shows in `html` past `out.free`, as tokens.
+function shownPast(tok, html, out, decode) {
+  const children = [];
+  for (const run of [...out.shown, ...out.images].filter((r) => r.from >= out.free).sort((a, b) => a.from - b.from)) {
+    if (run.decode === undefined) {
+      const img = new tok.constructor('html_inline', '', 0);
+      img.content = html.slice(run.from, run.to);
+      img[IMG_ALT] = true;
+      children.push(img);
+      continue;
+    }
+    const t = new tok.constructor('text', '', 0);
+    const words = html.slice(run.from, run.to);
+    t.content = run.decode ? decode(words) : words;
+    if (t.content !== '') children.push(t);
+  }
+  return children.some(showsText) || children.some((c) => c.type === 'html_inline') ? children : [];
 }
 
 // The tags a browser gets for a token, where they matter: a mark, code span, image or break leaves

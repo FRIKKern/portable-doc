@@ -3,7 +3,7 @@
 
 import { BODY_START, NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
 import { rawTextEnds } from './raw-html-scanner.js';
-import { BREAKS_OUT, templateStream } from './template-content.js';
+import { BREAKS_OUT, UNFOLLOWED, templateStream } from './template-content.js';
 
 // A browser reads the whole page as one HTML stream: a <style>, <script> or comment
 // left open in one block runs on through the blocks after it, their tags and all,
@@ -265,7 +265,11 @@ function htmlEnd(h, name, next, ctx) {
     } else if (e.special && !deep) return void next.push(h);
   }
   next.push(h);
-  if (ctx.page.mayHold(name) || deep) {
+  // Below the root, an HTML element of that name, where the page may hold one. Never a raw text's
+  // (<script>, <noscript>…): it holds only text, so no <svg> or <math> is ever inside one. Only on a
+  // stream fed every block's HTML (page.known): one that is not may hold stacks a browser does not.
+  const rawName = ctx.page.known && (RAW_HIDDEN.has(name) || RAW_SHOWN.has(name));
+  if ((ctx.page.mayHold(name) && !rawName) || deep) {
     next.push([]);
     ctx.below = true;
   }
@@ -398,7 +402,9 @@ export function browserStream(page = ANY_PAGE) {
   let leadRuns = 0; // the runs shown up to where the last feed resumed (a tag's <img> alt)
   let unfollowed = ''; // the <select> or <template> start tag the stream stopped at
   let stoppedAt = -1; // where in the last feed it stopped there
+  let byTag = false; // whether it stopped at such a tag, not where the tree was lost
   const stop = () => {
+    byTag = false;
     lost = true;
     state = UNKNOWN;
     stacks = null;
@@ -450,6 +456,7 @@ export function browserStream(page = ANY_PAGE) {
     }
     if (NOT_FOLLOWED.has(tag)) {
       unfollowed = tag;
+      byTag = true;
       return UNKNOWN;
     }
     if (tag === 'plaintext') return PLAINTEXT;
@@ -796,6 +803,8 @@ export function browserStream(page = ANY_PAGE) {
     lead: () => leadRuns,
     // The <select> or <template> a tag ended at `at` opens there, or ''.
     opensAt: (at) => (state === UNKNOWN && stoppedAt === at ? unfollowed : ''),
+    // Whether it no longer follows because it read a <select> or <template> start tag, the tree known to there.
+    stoppedAtTag: () => state === UNKNOWN && byTag,
   };
 }
 
@@ -900,6 +909,10 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     let carried = null; // the last block read inside a tag left open
     let blind = false; // where the pass lost a tag left open: the rest is hidden
     let fed = false; // the tags before this block were read, inside a tag left open
+    // Whether a block started inside what an earlier one left open: this pass then hid, cut or read
+    // it anew, so template-content.js, which sees only what is left, does not carry that on (UNFOLLOWED,
+    // set only where the pass stops at a <select> or <template> start tag, not where it lost the tree).
+    let crossed = false;
     // Text a browser shows before or after a block (an <img>'s alt, where a tag left open ends).
     const leads = new Map();
     const trails = new Map();
@@ -935,6 +948,7 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       }
       if (!LEAVES.has(tok.type)) gap = GAP_UNKNOWN;
       else if (OPENS_WITH_TAG.has(tok.type) && gap === GAP_NONE) gap = GAP_TAG;
+      if (stream.hidden()) crossed = true;
       if (stream.tagOpen()) {
         // A tag, quote or bogus comment the last block left open reads on, in a browser, through the
         // tags between and this block, as markdown-it renders them, to its '>' or quote. Where the
@@ -1022,7 +1036,10 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
         } else stream.boundary(i > after || tok.type !== 'html_block');
         after = i + 1;
       }
-      if (!stream.followed()) break;
+      if (!stream.followed()) {
+        if (!crossed && stream.stoppedAtTag()) tok[UNFOLLOWED] = true;
+        break;
+      }
       if (tok.type === 'html_block' && stream.idle() && !template) {
         tok[PLAIN_HTML_START] = true;
         if (i < last) tok[BLOCK_AFTER] = { tag: true, '"': (quotes[i + 1] & 1) === 1, "'": (quotes[i + 1] & 2) === 2 };

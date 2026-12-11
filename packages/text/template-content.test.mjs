@@ -320,11 +320,11 @@ function generateImgTemplateEarly(next) {
 // end: a <select> drops an image's alt, a comment or quote runs on through the blocks after <svg> or
 // <math> (where raw-text-blocks.js cannot tell the browser's tree), or an RCDATA element's text
 // holds a mark. Since #3109 L1 the pass follows a <math> in a table cell, and the comment after
-// it hides the blocks after it: that shape's leak is gone from the map.
+// it hides the blocks after it: that shape's leak is gone from the map. Since week 52, a comment
+// left open past the <select> the pass stops at hides the blocks after it here: one more is gone.
 const templateLeaks = new Map([
   ['w0x [w1x](u)\n- <select>\n- ![w2x](/i.png)--!></TEMPLATE></template></div> </template x> w3x', ['w2x']],
   ['w0x <table><tr><td><template id=x>w1x     w2x </template/> w3x\n</template > 1. </script><b>w4x</b></style><select>w5x w6x\n   w7x w8x</style></svg><a href="u">w9x</a>[w10x](u)\n\n- `w11x`<br>![w12x](/i.png)\n- <template\n><textarea></template ></textarea></template > w13x', ['w12x']],
-  ['w0x `w1x`-->w2x\n\n1. <select></template >\n\n</style>\n   <b title="<TEMPLATE>">\n<!--<title>w3x</title>\n\n[w4x <TEMPLATE> w5x](u)\n\n</select><b title="<template id=x>"> ## <svg><template id=x> w6x [w7x](u)![w8x](/i.png)', ['w4x', 'w5x', 'w6x', 'w7x', 'w8x']],
   ['w0x <textarea><template title="a>b"></textarea>\n\n> <style><template id=x></style>[w1x <TEMPLATE> w2x](u)<b>w3x</b>\n\n1. [w4x </TEMPLATE> w5x](u)w6x<select>[w7x](u)\n   ![w8x](/i.png)\n\n> </td></tr></table>&amp;w9x`<template/>`\n\n</template>\n\nw10x', ['w8x']],
 ]);
 
@@ -385,6 +385,57 @@ test('templates and early ends match their fixed-seed baselines (L2, S2)', () =>
   assert.deepEqual(losses, templateLosses);
   assert.deepEqual(imgLeaks, imgTemplateLeaks);
   assert.deepEqual(imgLosses, imgTemplateLosses);
+});
+
+test('a comment or raw text a block leaves open past a <template> or <select> hides the blocks after it, to its close (week 52)', () => {
+  // raw-text-blocks.js stops at a <template> or <select>; from there this pass carries what a block
+  // leaves open, and each source reads as markdown-it -> parse5 reads it.
+  for (const [source, shown] of [
+    // The last random-Markdown leak of week 52's gate (generateRandomMarkdown|1234|3175), minimised.
+    ['<table>\n<tr><td>x</td></tr>\n</table>\n- <template>w0x</template> w1x <!--\n<details open>\n\nw2x ![w3x](i.png)\n\n</details>', ['w1x']],
+    // Closed in a later HTML block, a list between, or an inline source's own tags.
+    ['<div>\n<template></template> <!--\n\nw1x\n\n<p>--> w2x</p>\n\nw3x', ['w2x', 'w3x']],
+    ['<div>\n<template></template> <!--\n\n- w1x\n\n<p>--> w2x</p>\n\nw3x', ['w2x', 'w3x']],
+    ['<div>\n<template></template><script>\n\nw1x\n\n</script>w2x *w3x* ![w4x](i.png)', ['w2x', 'w3x', 'w4x']],
+    ['<div>\n<template></template><style>\n\n*w1x* <b>w6x</b>\n\n</style>w2x', ['w2x']],
+    ['<div>\n<template></template><style>\n\n[w1x </style>](u) w2x', ['w2x']],
+    // Past a <select> the pass across blocks stops at (a <b> in it, which it ignores).
+    ['<select><option>w0x</option><b></select>\n\n<div>\n<!-- w1x\n\nw2x', ['w0x']],
+    // Past its close, a source reads as before: a <script> it opens there is its own, closed in it.
+    ['w0x *w1x <template> w2x*[w3x </template> w4x](u)w5x 1. <textarea></template></textarea><script></template\n></script><table><tr><td>[w6x](u)w7x w8x\n   <select><script></template></script><!--\n<template/>\nw9x </template> w10x', ['w0x', 'w1x', 'w4x', 'w5x', 'w6x', 'w7x', 'w8x', 'w10x']],
+    // Where the pass across blocks hid or cut a block before it stopped (here the one that closes the
+    // <style> and opens the <template>), this pass sees only what is left: it carries nothing on.
+    ['w0x <template></template> <style>\n\n- x\n\n<svg></style>\n<template>\n\nw1x\n\n</template> w2x', ['w0x', 'w2x']],
+  ]) {
+    assert.deepEqual(visibleWords(source), shown, source);
+    assert.deepEqual(importedWords(source), shown, source);
+  }
+  // A table's end tags close the <select> in its cell, unseen by this pass: past them it carries
+  // nothing, as the <style> after the next <select> is not raw text in a browser (it closes the one
+  // this pass holds open). Week 52's gate (generateSEL|4242|2534) lost w4x and w7x there without
+  // this. w1x stays lost, as before.
+  const cell = '| a |\n| - |\n| <select><option>w0x\n\n<select> <style>w1x\n\n> w2x <b>w3x</b>';
+  assert.deepEqual(visibleWords(cell), ['w0x', 'w1x', 'w2x', 'w3x']);
+  assert.deepEqual(importedWords(cell), ['w0x', 'w2x', 'w3x']);
+});
+
+test('a comment or raw text carried past a <template> scales with the source length (week 52)', () => {
+  const shapes = [
+    (n) => '<div>\n<template></template>\n\n' + '<div> <!--\n\nw1x *w2x*\n\n<p>--> w3x</p>\n\n'.repeat(n),
+    (n) => '<div>\n<template></template> <!--\n\n' + 'w1x *w2x* [w3x](u)\n\n'.repeat(n),
+    (n) => '<div>\n<template></template>\n\n' + 'w0x <script>\n\nw1x\n\n</script> w2x *w3x* ![w4x](i.png)\n\n'.repeat(n),
+    (n) => '<div>\n<template></template><script>\n\n' + '</script> w1x <script> '.repeat(n),
+    (n) => '<div>\n<template></template><style>\n\n' + '[w1x </style>](u) w2x <style>\n\n'.repeat(n),
+  ];
+  for (const shape of shapes) {
+    const measure = (n) => {
+      const source = shape(n);
+      return threadMicros(() => fromMarkdown(source));
+    };
+    measure(500);
+    const ratio = fastestRatio(measure, 1000, 4000);
+    assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
+  }
 });
 
 test('templates and early ends scale with the source length', () => {
