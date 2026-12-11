@@ -40,7 +40,7 @@ const COMMENT_END = 23;
 const COMMENT_END_BANG = 24;
 const RAW = 25; // a <script>'s or <style>'s text, or another element's raw text or RCDATA
 const PLAINTEXT = 26;
-const UNKNOWN = 27; // a <select>, a <template>, a tag left open across blocks, or a tree the pass cannot tell: no longer followed, so nothing hidden
+const UNKNOWN = 27; // a <select>, a <template>, a tag left open where the tags after it are not known, or a tree the pass cannot tell: no longer followed, so nothing hidden
 const CDATA = 28; // a CDATA section in <svg> or <math>: shown text to its ]]>
 
 // What a browser's rendering has between two blocks: no tag, a tag, or what the
@@ -316,8 +316,12 @@ const alpha = (c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
  * text or comment that hides is open now, or the text is under a <style> or <script>
  * in <svg> or <math> (`muted()`); `plain()` whether it is a <style>'s, or a <script>'s
  * with no escaped comment open: an inline source read from `opener()` on hides the
- * same. `between()` crosses the tags between two blocks, which close no raw text, and
- * stops following where a block leaves a tag open. In <svg> and <math> the tree decides
+ * same, and a tag, quote or bogus comment open (`tagOpen()`) hides too: the caller feeds the
+ * tags between two blocks as a browser gets them, and the blocks after, to its end, which
+ * `resumed()` and `lead()` (the runs shown there, an <img>'s alt) tell even where the tree is
+ * lost past it, and `opensAt()` whether it opens a <select> or <template> there. `between()`
+ * crosses the tags between two blocks, which close no raw text, and stops following where a
+ * block leaves a tag open and those tags are not fed. In <svg> and <math> the tree decides
  * what the tokenizer does: `inTree()` says the tags between two blocks matter, and the
  * caller feeds them (or `stop()`s where it cannot tell them). Given a `page` (pageOf), the
  * stream is fed every block's HTML and tells when a formatting element may be reopened:
@@ -367,9 +371,15 @@ export function browserStream(page = ANY_PAGE) {
     }
   };
 
-  const hidden = () => closing || mutedAll || state === BOGUS || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
+  // In a tag, its attributes or a bogus comment: nothing shows to its end.
+  const tagOpen = () => state >= TAG_OPEN && state <= BOGUS;
+  const hidden = () => closing || mutedAll || tagOpen() || (state === RAW ? !raw.shown : state >= COMMENT_START && state <= COMMENT_END_BANG);
   const plain = () => state === RAW && !raw.shown && !mutedAny && (raw.name === 'style' || raw.ends.idle());
   let lost = false; // the tree parted from the browser's in this feed
+  let lastResumed; // what the last feed found, the tree lost or not
+  let leadRuns = 0; // the runs shown up to where the last feed resumed (a tag's <img> alt)
+  let unfollowed = ''; // the <select> or <template> start tag the stream stopped at
+  let stoppedAt = -1; // where in the last feed it stopped there
   const stop = () => {
     lost = true;
     state = UNKNOWN;
@@ -401,10 +411,11 @@ export function browserStream(page = ANY_PAGE) {
     out.push({ text, decode });
   };
 
-  const wanted = () => out !== null || (stacks !== null && (name === 'font' || name === 'annotation-xml'));
+  // An <img>'s alt is read even where nothing is shown yet: a tag left open across blocks shows it where it ends.
+  const wanted = () => out !== null || name === 'img' || name === 'image' || (stacks !== null && (name === 'font' || name === 'annotation-xml'));
   const newAttr = (first) => {
     if (attr !== null) {
-      if (out && attr === 'alt' && alt === null) alt = value ?? '';
+      if (attr === 'alt' && alt === null && (out !== null || name === 'img' || name === 'image')) alt = value ?? '';
       else if (attr === 'encoding' && encoding === null) encoding = (value ?? '').toLowerCase();
       else if (attr === 'color' || attr === 'face' || attr === 'size') font = true;
     }
@@ -413,7 +424,10 @@ export function browserStream(page = ANY_PAGE) {
   };
   const opensRaw = (tag) => NOT_FOLLOWED.has(tag) || tag === 'plaintext' || RAW_HIDDEN.has(tag) || RAW_SHOWN.has(tag);
   const opens = (tag) => {
-    if (NOT_FOLLOWED.has(tag)) return UNKNOWN;
+    if (NOT_FOLLOWED.has(tag)) {
+      unfollowed = tag;
+      return UNKNOWN;
+    }
     if (tag === 'plaintext') return PLAINTEXT;
     if (RAW_HIDDEN.has(tag) || RAW_SHOWN.has(tag)) {
       raw = { name: tag, ends: rawTextEnds(tag), shown: RAW_SHOWN.has(tag) };
@@ -636,8 +650,12 @@ export function browserStream(page = ANY_PAGE) {
     // shown resumes at it. After a raw text's end tag or a comment, it resumes past them.
     let tagFrom = -1;
     let k = 0;
+    stoppedAt = -1;
     while (k < s.length) {
-      if (state === UNKNOWN) break;
+      if (state === UNKNOWN) {
+        stoppedAt = k;
+        break;
+      }
       if (state === PLAINTEXT) {
         show(s.slice(k), false);
         break;
@@ -702,9 +720,14 @@ export function browserStream(page = ANY_PAGE) {
       while (again && state !== DATA) again = step(s, k);
       if (!again) k += 1 + markupSkip;
       markupSkip = 0;
-      if (before && resumed === -1 && !hidden()) resumed = tagFrom >= 0 && state === DATA ? tagFrom : k;
+      if (before && resumed === -1 && !hidden()) {
+        resumed = tagFrom >= 0 && state === DATA ? tagFrom : k;
+        leadRuns = out ? out.length : 0;
+      }
     }
     out = null;
+    if (state === UNKNOWN && stoppedAt < 0) stoppedAt = Math.min(k, s.length);
+    lastResumed = resumed;
     // Where the tree was lost in a piece hidden at its start, the piece reads as on its own.
     return lost && resumed !== undefined ? undefined : resumed;
   };
@@ -742,6 +765,11 @@ export function browserStream(page = ANY_PAGE) {
     muted: () => mutedAll,
     inTree: () => stacks !== null && (state === DATA || state === CDATA),
     bogus: () => state === BOGUS,
+    tagOpen,
+    resumed: () => lastResumed,
+    lead: () => leadRuns,
+    // The <select> or <template> a tag ended at `at` opens there, or ''.
+    opensAt: (at) => (state === UNKNOWN && stoppedAt === at ? unfollowed : ''),
   };
 }
 
@@ -802,6 +830,28 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
   const browser = new parser.constructor('default', { html: true });
   const squash = (text) => text.replace(/\s+/g, '');
   const tagsBetween = (tokens, from, leaf) => tagsBefore(browser, tokens, from, leaf);
+  const { renderer } = browser;
+  // The browser's rendering of the tags between two blocks, or null where they are not markdown-it's.
+  const rendered = (tokens, from, leaf) => {
+    let html = '';
+    for (let j = from; j < leaf; j++) {
+      if (!WRAPPER.test(tokens[j].type)) return null;
+      html += renderer.renderToken(tokens, j, browser.options);
+    }
+    return html;
+  };
+  // A block as the browser's markdown-it renders it, or null where the import's token may not be its.
+  const leafHtml = (tokens, i, env) => {
+    const tok = tokens[i];
+    switch (tok.type) {
+      case 'html_block': return tok.content;
+      case 'inline': return browser.renderInline(tok.content, env);
+      case 'fence': return /^(?:`{3,}|~{3,})$/.test(tok.markup) ? renderer.rules.fence(tokens, i, browser.options, env, renderer) : null;
+      case 'code_block': return renderer.rules.code_block(tokens, i, browser.options, env, renderer);
+      case 'hr': return renderer.renderToken(tokens, i, browser.options);
+      default: return null;
+    }
+  };
   parser.core.ruler.after('inline', 'raw_text_across_blocks', (state) => {
     // A page with no raw text or comment can still leave a tag, quote or bogus comment open in
     // an HTML block: the pass reads its HTML blocks too, so each one a browser starts in plain
@@ -814,6 +864,14 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
     const hide = new Set();
     const { tokens } = state;
     let template = false;
+    let opened = null; // the block whose <img> is left open, and its BLOCK_AFTER
+    let carried = null; // the last block read inside a tag left open
+    let blind = false; // where the pass lost a tag left open: the rest is hidden
+    let fed = false; // the tags before this block were read, inside a tag left open
+    // Text a browser shows before or after a block (an <img>'s alt, where a tag left open ends).
+    const leads = new Map();
+    const trails = new Map();
+    const textOfRuns = (shown) => shown.map((run) => (run.decode ? decode(run.text) : run.text)).join('');
     let after = 0; // the first token past the last block read
     // What the last block leaves open hides nothing after it.
     let last = tokens.length - 1;
@@ -845,21 +903,93 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       }
       if (!LEAVES.has(tok.type)) gap = GAP_UNKNOWN;
       else if (OPENS_WITH_TAG.has(tok.type) && gap === GAP_NONE) gap = GAP_TAG;
-      // Where the pass follows <svg> or <math>, a bogus comment left open stops it, as before.
-      stream.between(watch ? GAP_UNKNOWN : gap);
-      gap = GAP_NONE;
-      const tags = watch ? tagsBetween(tokens, after, i) : '';
-      if (tags === null) stream.unsure();
-      if (stream.inTree()) {
-        if (tags === null) stream.stop();
-        else stream.feed(tags);
-      } else stream.boundary(i > after || tok.type !== 'html_block');
-      after = i + 1;
+      if (stream.tagOpen()) {
+        // A tag, quote or bogus comment the last block left open reads on, in a browser, through the
+        // tags between and this block, as markdown-it renders them, to its '>' or quote. Where the
+        // import's tokens are not the browser's, or the stream loses the tree, what is left open is
+        // not known: the rest of the page hides (a loss, not a leak), and an <img> left open reads
+        // as main read it.
+        gap = GAP_NONE;
+        const tags = rendered(tokens, after, i);
+        const own = tags === null ? null : leafHtml(tokens, i, env);
+        after = i + 1;
+        const shown = [];
+        // Where the tree is lost past the close, the rest of the block reads as on its own.
+        const read = (html) => stream.feed(html, shown) ?? stream.resumed();
+        let at = own === null ? undefined : read(tags);
+        if (at === -1 && stream.followed()) at = read(own);
+        else if (at !== undefined && at >= 0) {
+          // Closed in the tags before this block: what that shows (an <img>'s alt) shows before it,
+          // and the block reads as any other.
+          const lead = textOfRuns(shown);
+          if (squash(lead) !== '') leads.set(tok, lead);
+          carried = tok;
+          if (!stream.tagOpen()) opened = null;
+          fed = true;
+        }
+        if (!fed) {
+          if (at === undefined || (at < 0 && !stream.followed())) {
+            for (let j = i; j < tokens.length; j++) if (tokens[j].nesting === 0) hide.add(tokens[j]);
+            if (opened) opened.tok[BLOCK_AFTER] = opened.after;
+            blind = true;
+            break;
+          }
+          carried = tok;
+          if (!stream.tagOpen()) opened = null;
+          template ||= (tok.type === 'inline' || tok.type === 'html_block') && TEMPLATE.test(tok.content);
+          const text = at < 0 ? '' : textOfRuns(shown);
+          // What shows at the close (an <img>'s alt), and the block's own HTML from there.
+          const lead = at < 0 ? '' : textOfRuns(shown.slice(0, stream.lead()));
+          const rest = at < 0 ? '' : own.slice(at);
+          // Past a close, where the stream no longer follows (a <select>, a <template>), the rest
+          // reads as a block on its own does: an inline source its browser's HTML from the close.
+          // Where the tag left open is itself the <template> or <select>, the whole block does,
+          // so that template-content.js reads what that element opens.
+          const alone = !stream.followed();
+          if (alone && at >= 0 && stream.opensAt(at)) continue;
+          if (squash(lead) !== '' && (alone || tok.type === 'hr')) leads.set(tok, lead);
+          if (at < 0 || (squash(text) === '' && !alone)) hide.add(tok);
+          else if (tok.type === 'html_block') {
+            if (alone || squash(htmlText(rest)) === squash(textOfRuns(shown.slice(stream.lead())))) {
+              tok.content = rest;
+              if (squash(lead) !== '') leads.set(tok, lead);
+            } else tok.content = literal(text);
+          } else if (tok.type === 'hr') continue;
+          else if (tok.type === 'inline') {
+            if (alone) {
+              tok.content = rest;
+              tok.children = [];
+              state.md.inline.parse(rest, state.md, state.env, tok.children);
+              continue;
+            }
+            const plain = new state.Token('text', '', 0);
+            plain.content = text;
+            tok.content = literal(text);
+            tok.children = [plain];
+          } else tok.content = text;
+          continue;
+        }
+      }
+      if (fed) fed = false;
+      else {
+        // Where the pass follows <svg> or <math>, a bogus comment left open stops it, as before.
+        stream.between(watch ? GAP_UNKNOWN : gap);
+        gap = GAP_NONE;
+        const tags = watch ? tagsBetween(tokens, after, i) : '';
+        if (tags === null) stream.unsure();
+        if (stream.inTree()) {
+          if (tags === null) stream.stop();
+          else stream.feed(tags);
+        } else stream.boundary(i > after || tok.type !== 'html_block');
+        after = i + 1;
+      }
       if (!stream.followed()) break;
       if (tok.type === 'html_block' && stream.idle() && !template) {
         tok[PLAIN_HTML_START] = true;
         if (i < last) tok[BLOCK_AFTER] = { tag: true, '"': (quotes[i + 1] & 1) === 1, "'": (quotes[i + 1] & 2) === 2 };
       }
+      // An <img> this block leaves open: the stream reads its alt where a later block ends it.
+      opened = tok[BLOCK_AFTER] ? { tok, after: tok[BLOCK_AFTER] } : null;
       template ||= (tok.type === 'inline' || tok.type === 'html_block') && TEMPLATE.test(tok.content);
       const hidden = stream.hidden();
       if (i === last && !hidden) break;
@@ -876,6 +1006,8 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
       }
       const shown = hidden ? [] : undefined;
       const at = stream.feed(piece, shown);
+      if (stream.tagOpen() && opened && i < last) delete tok[BLOCK_AFTER];
+      else opened = null;
       if (eager && !stream.followed() && !stream.entered()) {
         // A <template> read only to follow the tree, before any <svg> or <math>: the pass with no
         // <svg> or <math> would not read it, and goes on, so this one goes on as that one does.
@@ -906,8 +1038,56 @@ export function installRawTextAcrossBlocks(parser, { textOf, htmlText, decode })
         tok.children = children;
       }
     }
-    if (hide.size) state.tokens = prune(tokens, hide);
+    // A tag left open past the last block ends, if at all, in the tags that close the page's blocks.
+    if (!blind && carried && stream.tagOpen()) {
+      const tail = rendered(tokens, after, tokens.length);
+      const shown = [];
+      if (tail !== null && stream.feed(tail, shown) >= 0) {
+        const text = textOfRuns(shown);
+        if (squash(text) !== '') trails.set(carried, text);
+      }
+    }
+    if (leads.size || trails.size) state.tokens = withShown(state, leads, trails, hide);
+    if (hide.size) state.tokens = prune(state.tokens, hide);
   });
+}
+
+// Text as an inline source a later pass may parse again: no HTML in it (its '<' and '&' escaped).
+const literal = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+// The tokens with the text a browser shows before (`leads`) or after (`trails`) a block, where a tag
+// left open across blocks ends (an <img>'s alt): in the block's own text, or a paragraph before an
+// <hr>. A block that was hidden shows that text alone.
+function withShown(state, leads, trails, hide) {
+  const out = [];
+  for (const tok of state.tokens) {
+    const before = leads.get(tok) ?? '';
+    const after = trails.get(tok) ?? '';
+    if (before === '' && after === '') {
+      out.push(tok);
+      continue;
+    }
+    const was = hide.delete(tok);
+    if (tok.type === 'hr') {
+      const plain = new state.Token('text', '', 0);
+      const inline = new state.Token('inline', '', 0);
+      plain.content = `${before} ${after}`.trim();
+      inline.content = literal(plain.content);
+      inline.children = [plain];
+      out.push(new state.Token('paragraph_open', 'p', 1), inline, new state.Token('paragraph_close', 'p', -1));
+      if (was) hide.add(tok);
+    } else if (tok.type === 'inline') {
+      const run = (text) => Object.assign(new state.Token('text', '', 0), { content: text });
+      const own = was ? [] : (tok.children ?? []);
+      tok.children = [...(before ? [run(`${before} `)] : []), ...own, ...(after ? [run(` ${after}`)] : [])];
+      tok.content = [before && literal(before), was ? '' : tok.content, after && literal(after)].filter(Boolean).join(' ');
+    } else {
+      const lit = (text) => (tok.type === 'html_block' ? literal(text) : text);
+      tok.content = [before && lit(before), was ? '' : tok.content, after && lit(after)].filter(Boolean).join('\n');
+    }
+    out.push(tok);
+  }
+  return out;
 }
 
 // Set on a parse's env once a page's parse read it: a deep source's parse shares the env, and

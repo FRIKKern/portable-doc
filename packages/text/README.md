@@ -1281,9 +1281,21 @@ Where it differs from Barkpark, on purpose:
   or, where none comes between, in the next block's text. In an HTML block
   read from plain HTML, on any page, a tag, quoted value or bogus comment
   left open (`</1 b`, `<div title='a`) hides the rest of the block, as it
-  does in a browser; an `<img>` left open, whose tag and quote a later block
-  ends, shows its alt.
+  does in a browser, in `<svg>` and `<math>` too (where `<![CDATA[` is text
+  instead). It runs on through the blocks after it, as a browser's
+  markdown-it writes them, to the `>` or quote that ends it: a `"` from a
+  link, an image, a fence's language, a list's start or a column's align, a
+  `'` from any text, a `>` from any tag (a `"` in text is written `&quot;`
+  and ends nothing). The blocks inside it go, and the block it ends in
+  shows its text from there on. An `<img>` left open shows its alt where its
+  tag ends, the words of the blocks inside it included. Where the import
+  reads a block unlike a browser's markdown-it (an admonition, a tab, a
+  `%%` comment), what is left open is not known, and the rest of the text
+  goes.
   [#3109](https://github.com/FRIKKern/portable-doc/issues/3109)
+
+  - `<div align="center>` + a blank line + `w1x` → nothing: the quote runs
+    to the end, as in a browser.
 
   - `a <style>` + a blank line + `b </style> c` → `a ` and ` c`.
 

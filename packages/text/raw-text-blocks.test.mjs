@@ -105,22 +105,75 @@ test('a comment or an escaped script an HTML block leaves open hides the blocks 
   }
 });
 
-test('a tag a block leaves open stops the pass: later blocks read as on their own (#3109)', () => {
-  // A browser reads such a tag on through the block tags and the blocks after it, to a
-  // '>' or quote the import does not see. A <style>, <script> or comment in it opens
-  // nothing: the pass stops, and the blocks after show what each shows on its own, as on main.
+test('a tag a block leaves open reads on through the blocks after it, to its \'>\' or quote, as a browser reads it (census v2, J)', () => {
+  // A browser reads such a tag on through the block tags and the blocks after it, as markdown-it
+  // renders them, to a '>' or quote: the pass follows it there, and hides what it holds.
   const cases = [
-    // The #3117 review's inputs: an attribute and a start tag left open.
-    ['<div title="\n\na <style> b\n\nw1x\n\n<b title="x"> w2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
-    ['> <script\n\na <style> b\n\nw1x </script> w2x\n\nw3x', ['w1x', 'w2x', 'w3x']],
-    ["- <div title='\n\na <script> b\n\nw1x\n\n<b title='x'> w2x", ['w1x', 'w2x']],
+    // The #3117 review's inputs: an attribute and a start tag left open (before: w1x w2x w3x).
+    ['<div title="\n\na <style> b\n\nw1x\n\n<b title="x"> w2x\n\nw3x', ['w2x', 'w3x']],
+    ['> <script\n\na <style> b\n\nw1x </script> w2x\n\nw3x', ['w2x', 'w3x']],
+    ["- <div title='\n\na <script> b\n\nw1x\n\n<b title='x'> w2x", ['w2x']],
     // The end tag of a hidden raw text left open: the browser shows what follows its '>'.
     ['w0x <style>\n\n<div>\n</style a=\n\nw1x\n\nw2x', ['w0x', 'w1x', 'w2x']],
     ['w0x <style>\n\n<div>\n</style\n\nw1x\n\nw2x', ['w0x', 'w1x', 'w2x']],
+    // The census example: the quote runs to the end of the page.
+    ['<div align="center>\n  w0x\n</div>\n\nw1x', []],
+    // '"' in text is escaped (&quot;), so it closes nothing; "'" is not, nor a link's href, an
+    // ordered list's start, a cell's align or a fence's class, which close a quote.
+    ['<div title="w0x\n\nw1x " w2x\n\nw3x', []],
+    ["<div title='w0x\n\nw1x it's w2x\n\nw3x", ['w3x']],
+    ['<div title="w0x\n\n- w1x\n- w2x [w4x](u) w5x\n\nw3x', ['w4x', 'w5x', 'w3x']],
+    ['<div title="w0x\n\nw1x\n\n3. w2x\n4. w3x', ['w2x', 'w3x']],
+    ['<div title="w0x\n\n| w1x | w2x |\n| :- | - |\n| w3x | w4x |\n\nw5x', ['w1x', 'w2x', 'w3x', 'w4x', 'w5x']],
+    ['<div title="w0x\n\n```js\nw1x\n```\n\nw3x', ['w1x', 'w3x']],
+    // A tag or bogus comment left open ends at the next '>': a block's own tag.
+    ['<div title=w0x\n\nw1x\n\nw3x', ['w1x', 'w3x']],
+    ['<div><!x w0x\n\n# w1x\n\nw3x', ['w1x', 'w3x']],
+    // In <svg>, a tag left open reads on as in HTML; a CDATA section is text.
+    ['<svg><path d="w0x\n\nw1x\n\nw3x" />w4x</svg>\n\nw5x', ['w0x', 'w1x', 'w3x', 'w4x', 'w5x']],
+    ['<div><svg><path d="w0x\n\nw1x\n\nw3x', []],
+    ['<div><svg><![CDATA[w0x\n\nw1x\n\nw3x]]>w4x</svg>\n\nw5x', ['w0x', 'w1x', 'w3x', 'w4x', 'w5x']],
+    // Past the close, a <select> the pass does not follow: the rest reads as on its own.
+    ['<p>w0x <a href="u\n\n<img src="i.png" alt="w1x">\n<select><option>w2x</select> w3x', ['w0x', 'w2x', 'w3x']],
+    ['<div>\n<?x w0x\n\nw1x it\'s w2x\n<select><option>w3x</select> w4x', ['w1x', 'w2x', 'w3x', 'w4x']],
   ];
-  for (const [source, shown] of cases) assert.deepEqual(importedWords(source), shown, source);
-  // Where the browser shows the same words, the import matches it.
-  for (const [source] of cases.slice(3)) assert.deepEqual(importedWords(source), visibleWords(source), source);
+  for (const [source, shown] of cases) {
+    assert.deepEqual(importedWords(source), shown, source);
+    assert.deepEqual(visibleWords(source), shown, source);
+  }
+  // A <template> left open, which a later block's '>' ends: the block it ends in reads as before
+  // (template-content.js reads what it opens), so the words in its tag still show (a known leak).
+  const template = '<div>\n<template a="\n\nw0x [w1x](u) w2x\n\nw3x\n\n</template>\n\nw4x';
+  assert.deepEqual(visibleWords(template), ['w4x']);
+  assert.deepEqual(importedWords(template), ['w0x', 'w1x', 'w2x', 'w3x', 'w4x']);
+});
+
+test('an <img> left open across blocks shows its alt where its tag ends, as a browser does (census v2, J)', () => {
+  for (const [source, shown] of [
+    // The alt runs to the quote, through the tags and blocks between: their words are in it.
+    ['<div>\n<img alt="w0x\n\nw1x [a](u "t") w2x\n\nw3x', ['w0x', 'w1x', 'w2x', 'w3x']],
+    ["<div>\n<img src=x alt='w0x\n\nw1x it's w2x\n\nw3x", ['w0x', 'w1x', 'w3x']],
+    // A value the tags between end: the alt is the first block's.
+    ['<div>\n<img alt=w0x\n\nw1x\n\nw3x', ['w0x', 'w1x', 'w3x']],
+    ['<div><img alt="w0x" src=x\n\nw1x\n\nw3x', ['w0x', 'w1x', 'w3x']],
+    ['<div><img alt="w0x" src="x\n\nw1x\n\nw3x', []],
+    // Ended before a rule, or by the tags that close the page's last block.
+    ["<p>w0x <img src=x alt='w1x\nw2x\n\nw3x &#39; w4x\n\n---\n\nw5x", ['w0x', 'w1x', 'w2x', 'w3x', 'w5x']],
+    ["<details>\n<img src=\"x\" alt=\"w2x\" title='w3x w4x\n\n---\n\nw7x it's w8x", ['w2x']],
+  ]) {
+    assert.deepEqual(new Set(importedWords(source)), new Set(shown), source);
+    assert.deepEqual(new Set(visibleWords(source)), new Set(shown), source);
+  }
+});
+
+test('where the import cannot render a block as a browser\'s markdown-it does, a tag left open hides the rest (census v2, J)', () => {
+  // An admonition is the import's, a paragraph to the browser: what it gives the tag is not known.
+  // A loss, not a leak: the browser shows nothing here, as the quote is never closed.
+  assert.deepEqual(visibleWords('<div title="w0x\n\n!!! note\n    w1x\n\nw3x'), []);
+  assert.deepEqual(importedWords('<div title="w0x\n\n!!! note\n    w1x\n\nw3x'), []);
+  // Pinned loss: the browser ends the quote at the second paragraph's "'"; the import cannot say so.
+  assert.deepEqual(visibleWords("<div title='w0x\n\n!!! note\n    w1x\n\nw2x ' w3x\n\nw4x"), ['w4x']);
+  assert.deepEqual(importedWords("<div title='w0x\n\n!!! note\n    w1x\n\nw2x ' w3x\n\nw4x"), []);
 });
 
 test('a bogus comment a block leaves open ends at the next \'>\', as a browser reads it (#3109)', () => {
@@ -167,9 +220,16 @@ test('on a page with no raw text or comment, an HTML block that leaves a tag, qu
   const img = "<img src=\"i.png\" alt=\"w0x\">\n<img src=x alt='w1x '\n\n[w2x](u)";
   assert.deepEqual(visibleWords(img), ['w0x', 'w1x', 'w2x']);
   assert.deepEqual(importedWords(img), ['w0x', 'w1x', 'w2x']);
-  // Past the block, the browser reads on to a '>' or quote the import does not follow: the blocks
-  // after it read as on their own (a known leak).
-  assert.deepEqual(importedWords('<div align="center>\n  w0x\n</div>\n\nw1x'), ['w1x']);
+  // Past the block, the browser reads on to a '>' or quote: the pass follows it there (below).
+  assert.deepEqual(importedWords('<div align="center>\n  w0x\n</div>\n\nw1x'), []);
+  // In the block too: a quoted value that holds a '>', or a raw text's end tag with its quote left open.
+  for (const source of ['<div>\n<img alt="w0x\n</div>\nw1x "w2x"\nw3x', '<div align="center">\n<p title=\'w0x w1x\n> w2x \'w3x\'', '<style>w0x</style a=" w1x\nw2x\n\n> w3x \'w4x\'\n\n</textarea> w5x']) {
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
+  // In <svg> or <math> too, but for <![CDATA[ (text there).
+  for (const source of ['<div><svg width="9"><svg><path d="w2x w3x\nw4x', '<div>\n<math><mi title="w0x w1x\nw2x', '<div><math><!x w2x\n\nw3x', '<div><svg><![CDATA[ w0x w1x']) {
+    assert.deepEqual(importedWords(source), visibleWords(source), source);
+  }
 });
 
 test('a <script> or <style> opened in a link\'s label, a mark or a wikilink, with no close after it, hides the rest of the page (census v2, H)', () => {
@@ -373,20 +433,11 @@ function generateTagAcross(next) {
 const tagAcrossLosses = new Map([
   ["1. <?x w0x w1x\n\n# <textarea>-->![w2x](/i.png)<style>\n\n# </style>![w3x](/i.png)\n\n<div>\nw4x ' w5x\n</div>\n\n> </script><i title='w6x'>", ["w6x"]],
   ["<?x\n<div>\nw0x --> w1x\n</div>\n- w2x w3x[w4x](u)\"<textarea>\n- '> w5x\n<style\n\n- [w6x](u)w7x w8x'> w9x\n- &amp;w10x![w11x](/i.png)<style>", ["w10x","w11x","w6x","w7x","w8x","w9x"]],
-  ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w10x","w5x","w7x","w8x","w9x"]],
+  ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w10x","w7x","w8x","w9x"]],
   ["w0x\n\n>\n> <![CDATA[\n\n# </style><!-- w1x --><textarea><b>w2x</b>\n\n| w3x | w4x |\n| --- | --- |\n| <!--[w5x](u) | w6x |\n\nw7x<textarea>![w8x](/i.png)\"\n<div>\nw9x <!-- w10x\n</div>", ["w10x"]],
 ]);
-const tagAcrossLeaks = new Map([
-  ["> - <script w0x\n<!-- w1x -->\n\n<!-- w2x --><script>w3x w4x<textarea>\n\n- <textarea>w5x\n- <!-- w6x --><i title='w7x'>", ["w5x"]],
-  ["1. <script type=\"\nw0x\n\n~~~\nw1x \"\n~~~", ["w0x","w1x"]],
-  ["w0x <style>\n\n&amp;w1xw2x w3x`w4x`<b title=\"</style a>\"> w5x\n- <script\n w6x \n\n>\n> <!X\n| w7x | w8x |\n| --- | --- |\n| ><i title='w9x'> | w10x |", ["w10x","w6x","w7x","w8x"]],
-  ["w0x <script>\n\n&amp;w1x<textarea><b title=\"</script a=\">\"> w2x\n\n> - <pre title=\"w3x\n<!---->*w4x*\n\n> <textarea>\n\n# w5x\"> w6x<textarea>w7x\n\nw8xw9x", ["w3x"]],
-  ["w0x <style>\n\n'*w1x*<b title=\"</style/>\">\n\n>\n> <div title='\n\n<div>\nw2x <!-- w3x\n</div>", ["w2x"]],
-  ["w0x <style>\n\n<textarea>--></script><b title=\"</style a='>\">\n~~~\nw1x >\n~~~\n# '", ["w1x"]],
-  ["w0x\n\n- <p title='w1x\n\n<div>\nw2x <!-- w3x\n</div>\n<i title='w4x'>*w5x*\n\n<textarea><b>w6x</b><!--\n| w7x | w8x |\n| --- | --- |\n| <textarea></style>*w9x*<script> | w10x |\n| w11x | w12x |\n| --- | --- |\n| [w13x](u)</style> | w14x |", ["w2x"]],
-  ["w0x\n\n1. <div title='\nw1x \"\n| w2x | w3x |\n| --- | --- |\n| <textarea>![w4x](/i.png)'> w5x | w6x |\n```\nw7x '\n~~~\n\n| w8x | w9x |\n| --- | --- |\n| </style>>&amp;w10x<script> | w11x |", ["w1x","w2x","w3x","w4x","w5x"]],
-  ["1. <div title=\"\nw0x\n<div>\nw1x > w2x\n</div>\n-  w3x  w4x \n- &amp;w5x\n\n<p title='w6x\n- <style", ["w0x","w1x","w2x","w3x","w4x","w5x","w6x"]],
-]);
+// A tag a block leaves open is followed across blocks (census v2, J): none of these leaks is left.
+const tagAcrossLeaks = new Map();
 
 test('a block that ends inside a tag matches its fixed-seed baselines (#3109)', () => {
   const losses = new Map();
@@ -458,6 +509,11 @@ test('the census v2 paths (J, H, L) scale with the source length', () => {
     (n) => '[[<style>]] w1x\n\n'.repeat(n),
     (n) => 'w0x <svg><title><style/>w1x</style></title></svg>\n\n'.repeat(n),
     (n) => '<svg><title>x</title><style/>w </style>'.repeat(n),
+    // A tag left open, carried across blocks: to the end, closed and opened again per block, an alt.
+    (n) => `<div title="w0x\n\n${'w1x *e* `c` "q"\n\n- a\n- b\n\n'.repeat(n)}`,
+    (n) => '<div title="a\n\nw1x [x](u) w2x\n\n'.repeat(n),
+    (n) => `<div>\n<img alt="w0x\n\n${'w1x *e* <b>y</b>\n\n'.repeat(n)}`,
+    (n) => "<div>\n<img src=x alt='w0x\n\nw1x &#39; w2x\n\n---\n\n".repeat(n),
   ];
   for (const shape of shapes) {
     const measure = (n) => {

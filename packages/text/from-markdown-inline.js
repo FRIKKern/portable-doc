@@ -502,8 +502,9 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
       continue;
     }
     const gt = tagEnd(s, lt, lastQuote, fell);
-    // A quoted value holds a '>': in <svg> or <math>, the rest reads as if not known.
-    if (foreign && s.indexOf('>', lt) !== gt && diverged()) {
+    // A quoted value holds a '>': in <svg> or <math>, the rest reads as if not known. In plain HTML
+    // the tag ends where tagEnd says, as a browser ends it.
+    if (foreign && (foreign.open.length || foreign.unsure) && s.indexOf('>', lt) !== gt && diverged()) {
       return visibleText(html, false, imgAlt);
     }
     if (gt === -1) {
@@ -511,10 +512,10 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
       const plainHere = foreign !== null && !foreign.open.length && !foreign.unsure;
       if (diverged()) return visibleText(html, false, imgAlt);
       // A tag or bogus comment left open (</1, <?x, <a b) runs on, in a browser, past the block's
-      // end to a later '>': the rest is hidden, where the block is known to start in plain HTML, is
-      // in it here (in <svg>, <![CDATA[ is text) and no element whose text is raw came before, as
-      // for a quote left open (#3109).
-      if (plainHere && !rawShown && !imgEnds(lt)) break;
+      // end to a later '>': the rest is hidden, where the block is known to start in plain HTML and
+      // no element whose text is raw came before, as for a quote left open (#3109). In <svg> or
+      // <math> too, but for <![CDATA[, which is text there.
+      if ((plainHere || (foreignKnown && !s.startsWith('<![CDATA[', lt))) && !rawShown && !imgEnds(lt)) break;
       put(s.slice(lt));
       break;
     }
@@ -537,8 +538,11 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
       close.lastIndex = gt + 1;
       const match = close.exec(s);
       if (!match) break;
-      const end = tagEnd(s, match.index, lastQuote);
+      const shut = { back: false, quote: '' };
+      const end = tagEnd(s, match.index, lastQuote, shut);
       if (end === -1) break;
+      // Its end tag's quote left open hides the rest, as a start tag's does.
+      if (shut.back && foreignKnown && !rawShown) break;
       i = end + 1;
       continue;
     }
