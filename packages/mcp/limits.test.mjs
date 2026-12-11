@@ -7,11 +7,12 @@ import { ensureIds, normalizeRenderShapes } from '../cli/ops/persist.js';
 import { project } from '../cli/ops/table.js';
 import { callTool } from './tools.js';
 import { HEADROOM, MAX_SLOWDOWN, underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu } from '../../scripts/lib/thread-cpu.mjs';
 
 const nest = (levels) => Array.from({ length: levels }).reduce((v) => [v], 0);
 
 test('the budget fails on work that burns CPU and ignores time spent waiting', () => {
-  const spin = (ms) => { const started = process.cpuUsage(); while (process.cpuUsage(started).user < ms * 1000); };
+  const spin = (ms) => { const started = threadCpu(); while (threadCpu(started).user < ms * 1000); };
   // Past the most a budget allows on the slowest runner, so it fails on any runner.
   assert.throws(() => underBudget(20, () => spin(20 * HEADROOM * MAX_SLOWDOWN + 20)), /ms of CPU, budget 20 ms/);
   underBudget(50, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100));

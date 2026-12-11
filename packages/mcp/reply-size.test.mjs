@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { toMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { MAX_REPLY_BYTES, TOOLS, callTool } from './tools.js';
 
@@ -216,12 +217,12 @@ const seen = new Map();
 for (const [label, tool, args] of CASES) {
   const budget = BUDGET_MS[label] ?? DEFAULT_MS;
   test(`${label}: a complete reply under the cap, or a refusal naming its size, inside ${budget} ms of CPU`, async (ctx) => {
-    const started = process.cpuUsage();
+    const started = threadCpu();
     const reply = await callTool({}, tool, args).catch((error) => error);
-    const { user, system } = process.cpuUsage(started);
-    ctx.diagnostic(`${label}: ${Math.round((user + system) / 1000)} ms of CPU`);
+    const used = threadMicrosSince(started);
+    ctx.diagnostic(`${label}: ${Math.round(used / 1000)} ms of CPU`);
     seen.set(label, reply instanceof Error ? refusal(label, reply.message) : outcome(label, reply));
-    withinBudget(budget, user + system, label);
+    withinBudget(budget, used, label);
   });
 }
 
