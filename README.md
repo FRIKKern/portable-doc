@@ -33,23 +33,23 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## News
 
 <!-- news:start -->
+**Friday 11 December.** Five pull requests merged in Portable Doc. This week’s Markdown import fixes, tested on 600,000 generated inputs, show 77,933 more words a browser shows and hide 36,091 more it hides, with no new leaks; README-like pages went from 19,302 lost words to 2. A long search pattern that ran out of stack now gets a plain refusal instead of an internal error. Housekeeping and the hourly sync now land through a daily batch instead of pushing to main. [The full day](docs/news/2026-12-11.md)
+- **Markdown import:** Keep the words after raw text and bogus comments, show an image’s alt text past a closed SVG or template, and read HTML table cells as a browser does. ([#3127](https://github.com/FRIKKern/portable-doc/pull/3127))
+- **Search server and test clocks:** Refuse a search pattern too long to compile in plain words, and time CPU budgets by the clock of the thread doing the work. ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130), [#3129](https://github.com/FRIKKern/portable-doc/pull/3129))
+- **Batches and news:** Housekeeping opens its changes as a PR into the day’s routine batch, the sync runs the full check before it merges, and Thursday’s recap is in the README. ([#3124](https://github.com/FRIKKern/portable-doc/pull/3124), [#3128](https://github.com/FRIKKern/portable-doc/pull/3128))
+
 **Thursday 10 December.** 14 pull requests merged in Portable Doc. Ten of them make Markdown import hide and show text the way a browser does when a page holds raw HTML such as style and script tags, comments, templates and SVG. One fix alone removed 1,830 of 2,131 known cases where hidden words showed, with no new ones across 480,000 generated test pages. The checks no longer hang for hours on a stuck test server, and housekeeping runs once a day. [The full day](docs/news/2026-12-10.md)
 - **Markdown import:** Hide what a browser hides after raw style, script, comment, template, SVG and MathML tags, across blocks too, and keep an image’s alt text where a browser shows it. ([#3118](https://github.com/FRIKKern/portable-doc/pull/3118), [#3117](https://github.com/FRIKKern/portable-doc/pull/3117), [#3121](https://github.com/FRIKKern/portable-doc/pull/3121), [#3120](https://github.com/FRIKKern/portable-doc/pull/3120), [#3122](https://github.com/FRIKKern/portable-doc/pull/3122), [#3116](https://github.com/FRIKKern/portable-doc/pull/3116), [#3114](https://github.com/FRIKKern/portable-doc/pull/3114), [#3108](https://github.com/FRIKKern/portable-doc/pull/3108), [#3110](https://github.com/FRIKKern/portable-doc/pull/3110), [#3119](https://github.com/FRIKKern/portable-doc/pull/3119))
 - **Checks and housekeeping:** Stop a stuck test server from holding a check to its six-hour limit, refuse tests that would never run, and refresh docs once a day. ([#3115](https://github.com/FRIKKern/portable-doc/pull/3115), [#3111](https://github.com/FRIKKern/portable-doc/pull/3111))
 - **Guide and news:** Read the agent guide without its expired trial line, and Wednesday’s recap. ([#3112](https://github.com/FRIKKern/portable-doc/pull/3112), [#3113](https://github.com/FRIKKern/portable-doc/pull/3113))
-
-**Wednesday 9 December.** Sixteen pull requests merged in Portable Doc. The terminal audit now measures whether more kinds of text fit in a column, from headings and quotes to words joined by Unicode spaces. Markdown import keeps more visible text around inline HTML labels. The search server also checks for changed files when file notifications arrive late. [The full day](docs/news/2026-12-09.md)
-- **Terminal layout:** Check prose, quotes and list items for overflow, with better wrapping for emoji, punctuation and small kana. ([#3083](https://github.com/FRIKKern/portable-doc/pull/3083), [#3091](https://github.com/FRIKKern/portable-doc/pull/3091), [#3092](https://github.com/FRIKKern/portable-doc/pull/3092), [#3096](https://github.com/FRIKKern/portable-doc/pull/3096), [#3102](https://github.com/FRIKKern/portable-doc/pull/3102), [#3104](https://github.com/FRIKKern/portable-doc/pull/3104))
-- **Markdown import:** Keep visible words around inline HTML and pin the remaining edge cases in a browser-reference test. ([#3076](https://github.com/FRIKKern/portable-doc/pull/3076), [#3090](https://github.com/FRIKKern/portable-doc/pull/3090), [#3094](https://github.com/FRIKKern/portable-doc/pull/3094), [#3098](https://github.com/FRIKKern/portable-doc/pull/3098), [#3101](https://github.com/FRIKKern/portable-doc/pull/3101), [#3105](https://github.com/FRIKKern/portable-doc/pull/3105), [#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
-- **Search and fixtures:** Check for input changes every two seconds and sync rendering fixtures from Barkpark. ([#3082](https://github.com/FRIKKern/portable-doc/pull/3082), [#3080](https://github.com/FRIKKern/portable-doc/pull/3080))
 <!-- news:end -->
 
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 2 changes · #3109: Make two raw-label shapes linear; keep the broad backtick guard ([#3110](https://github.com/FRIKKern/portable-doc/pull/3110))
-- **Yesterday** · 15 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
-- **This week** · 36 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
+- **Today** · 5 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
+- **Yesterday** · 14 changes · L5: Close tags end only at HTML whitespace, as in a browser ([#3122](https://github.com/FRIKKern/portable-doc/pull/3122))
+- **This week** · 51 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
