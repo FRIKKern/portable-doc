@@ -47,9 +47,9 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 2 changes · #3109: Make two raw-label shapes linear; keep the broad backtick guard ([#3110](https://github.com/FRIKKern/portable-doc/pull/3110))
-- **Yesterday** · 15 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
-- **This week** · 36 changes · Fix text import fences, aliases, numbers, and diffs ([#3073](https://github.com/FRIKKern/portable-doc/pull/3073))
+- **Today** · 5 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
+- **Yesterday** · 14 changes · L5: Close tags end only at HTML whitespace, as in a browser ([#3122](https://github.com/FRIKKern/portable-doc/pull/3122))
+- **This week** · 51 changes · Keep raw Markdown label recovery linear (#3099) ([#3106](https://github.com/FRIKKern/portable-doc/pull/3106))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
