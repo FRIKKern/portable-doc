@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { templateStream } from './template-content.js';
@@ -407,16 +408,15 @@ test('templates and early ends scale with the source length', () => {
     // and is near flat past it. 2000 to 8000 straddled the step and read 6.8x on a loaded runner, so
     // it is measured at 16000 to 64000: the same 4x input and 6x bar; a quadratic still reads 16x.
     [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 32],
-    [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 1],
+    // The same long paragraph with more tokens per repetition: its step comes sooner, and 500 to 2000 read 6.05x
+    // and 6.10x on GitHub's ubuntu runners (4x on a Mac), so it is measured at 8000 to 32000.
+    [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
   for (const [shape, scale] of shapes) {
     const measure = (n) => {
       const source = shape(n * scale);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
     const small = [];

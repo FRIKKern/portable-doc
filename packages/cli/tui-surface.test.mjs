@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { analyzeTuiSurface } from '@portable-doc/cli/tui-surface';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 
 const text = (value) => ({ type: 'text', value });
 const heading = (level, title) => ({ type: 'heading', level, content: [text(title)] });
@@ -401,11 +402,10 @@ test('CPU cost grows below a quadratic budget for adjacent bracketed groups', (t
   analyzeTuiSurface(small);
   analyzeTuiSurface(large);
   const cpuMicros = (blocks) => {
-    const started = process.cpuUsage();
-    analyzeTuiSurface(blocks);
-    analyzeTuiSurface(blocks);
-    const { user, system } = process.cpuUsage(started);
-    return user + system;
+    return threadMicros(() => {
+      analyzeTuiSurface(blocks);
+      analyzeTuiSurface(blocks);
+    });
   };
   const smallTimes = [];
   const largeTimes = [];

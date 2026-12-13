@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { selfClosing } from './raw-html-scanner.js';
@@ -337,10 +338,7 @@ test('self-closed raw tags scale with the source length (#3109)', () => {
   for (const [shape, size] of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(size / 2);
     const small = [];
