@@ -29,6 +29,18 @@ Every budget already scaled by the machine's speed (`scripts/lib/cpu-budget.mjs`
 - A slow machine measures the reference once per test file and reuses it; a run over the reused slowdown measures again before it fails.
 - The scaling tests in `inline-html`, `template-content`, `self-closed-raw`, `raw-text-blocks` and `tui-surface`, which timed the whole process (its collector threads too), and `validate`'s budget now use the shared thread clock (`scripts/lib/thread-cpu.mjs`). Their bars do not change.
 
+## Measured
+
+| | the Studio | the Air (darwin) | GitHub's ubuntu |
+|---|---|---|---|
+| repository code, against the Studio | 1 | 1.55x | 2.53x |
+| REFERENCE, ms of CPU | 9 (see below) | 12.7 to 14.7 | 18.4 and 25.7 (run 49108804270) |
+| the code slice, in REFERENCE runs | 4.2 (pinned) | 3.9 to 4.5 | 4.52 |
+
+The Studio's runners are held while this lands, so its REFERENCE time is not read on the Studio itself. 9 ms is what the other two give: the Air's time over the Air's 1.55, and ubuntu's over ubuntu's 2.53 (8.7 ms). The code ratios are the medians of 198 timed tests, from 9 recent Studio runs of main's check, a run on the Air and a run on ubuntu. Main's first check on the Studio prints the real time (`reference work:` in `scripts/cpu-budget.test.mjs`), and the slice test fails if it is off by more than 1.35 times.
+
+One scaling test read over its bar on ubuntu with no change to the code, as it had before this decision: `template-content`'s long paragraph of `<template>` and `<img>` read 6.10x for a 4x input at 500 to 2000 repetitions (4x on the Air). Like the paragraph above it in that test, it is now measured past the young-heap step, at 8000 to 32000, with the same 6x bar.
+
 ## Why this is not loosening (0013)
 
 0013 forbids excusing a red check. Nothing here is excused: every budget and every bar keeps its number, and the cap is the same 4.5 times. What changes is the unit: a budget is now counted in reference runs on the machine at hand, instead of in milliseconds of a machine that is not the one running. A run that is 2.5 times slower on a machine that is 2.5 times slower is the same run. A real regression costs more reference runs on every machine, and fails on every machine.
