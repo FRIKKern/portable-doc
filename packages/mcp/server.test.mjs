@@ -196,7 +196,8 @@ describe('over stdio with the SDK client', () => {
   test('every op golden applies through the server', async () => {
     const dir = new URL('../../goldens/ops/', import.meta.url);
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
-    assert.equal(files.length, 9);
+    // The nine classic verbs, or fourteen with seam 2's five (ops.test.mjs pins which).
+    assert.ok([9, 14].includes(files.length), `${files.length} op goldens`);
     for (const f of files) {
       const g = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
       const { check, ...applied } = (await call(client, 'apply_ops', { doc: g.before, ops: [g.op] })).structuredContent;
