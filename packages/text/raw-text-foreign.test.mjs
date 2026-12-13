@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream, pageOf } from './raw-text-blocks.js';
@@ -237,7 +238,7 @@ test('svg and math, then raw text across blocks, match their fixed-seed baseline
   assert.deepEqual(losses, foreignLosses);
 });
 
-test('following <svg> and <math> across blocks scales with the source length (#3109)', () => {
+test('following <svg> and <math> across blocks scales with the source length (#3109)', (t) => {
   const shapes = [
     // Deep nesting, under the stacks' cap and past it.
     (n) => `w0x <svg>${'<g>'.repeat(100)}${'w1x '.repeat(n)}${'</g>'.repeat(100)}</svg> <style>\n\n${'w2x\n\n'.repeat(n)}`,
@@ -251,10 +252,7 @@ test('following <svg> and <math> across blocks scales with the source length (#3
   for (const shape of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(300);
     const small = [];
@@ -265,6 +263,7 @@ test('following <svg> and <math> across blocks scales with the source length (#3
     }
     // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
     const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 60)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 60)}`);
   }
 });

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 
@@ -751,7 +752,7 @@ test('closes in a link opened in raw text, end tags with attributes, tags after 
   assert.deepEqual(leaks, new Map());
 });
 
-test('splitting raw text at closes in tags, labels and marks scales with the source length (#3109)', () => {
+test('splitting raw text at closes in tags, labels and marks scales with the source length (#3109)', (t) => {
   const shapes = [
     (n) => 'w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x '.repeat(n),
     (n) => 'w0x <style><b title="</style a=\'>\' b c=d>">w1x</style> w2x '.repeat(n),
@@ -768,20 +769,21 @@ test('splitting raw text at closes in tags, labels and marks scales with the sou
   for (const shape of shapes) {
     const measure = (n) => {
       const source = shape(n);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
-    measure(250);
+    // Each shape is one long paragraph. 500 to 2000 repetitions straddled the step where its tokens outgrow the
+    // young heap: GitHub's ubuntu runners read 6.01x there with no change to the code, a Mac 2.6x to 4.2x. At 2000
+    // to 8000 a Mac reads 3.8x to 4.6x; a quadratic still reads 16x.
+    measure(1000);
     const small = [];
     const large = [];
     for (let run = 0; run < 5; run++) {
-      small.push(measure(500));
-      large.push(measure(2000));
+      small.push(measure(2000));
+      large.push(measure(8000));
     }
     // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
     const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 40)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
