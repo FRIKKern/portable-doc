@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { templateStream } from './template-content.js';
@@ -413,10 +414,7 @@ test('templates and early ends scale with the source length', () => {
   for (const [shape, scale] of shapes) {
     const measure = (n) => {
       const source = shape(n * scale);
-      const start = process.cpuUsage();
-      fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
     const small = [];

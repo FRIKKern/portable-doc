@@ -7,6 +7,7 @@ import { validate } from '@portable-doc/validate';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { parser } from './from-markdown-inline.js';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown, readMarkdown } from './index.js';
@@ -1039,11 +1040,11 @@ test('nested empty links with rejected raw labels scale with the source length',
   const expected = (repetitions) => [t('[[>[](x)]() '.repeat(repetitions).trimEnd())];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const result = content(source);
-    const { user, system } = process.cpuUsage(start);
+    const used = threadMicrosSince(start);
     assert.deepEqual(result, expected(repetitions));
-    return user + system;
+    return used;
   };
   measure(1000);
   const small = [];
@@ -1071,11 +1072,11 @@ test('raw closes inside marks opened in the raw body scale with the source lengt
   ];
   const measure = (repetitions) => {
     const sources = pieces(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const results = sources.map(content);
-    const { user, system } = process.cpuUsage(start);
+    const used = threadMicrosSince(start);
     assert.deepEqual(results, expected(repetitions));
-    return user + system;
+    return used;
   };
   measure(2000);
   const small = [];
@@ -1105,11 +1106,11 @@ test('labels over unclosed comments and repeated raw openers scale with the sour
   for (const [shape, expected, reads] of shapes) {
     const measure = (repetitions) => {
       const source = shape(repetitions);
-      const start = process.cpuUsage();
+      const start = threadCpu();
       const results = Array.from({ length: reads }, () => read(source));
-      const { user, system } = process.cpuUsage(start);
+      const used = threadMicrosSince(start);
       for (const result of results) assert.deepEqual(result, expected, shape(1));
-      return user + system;
+      return used;
     };
     measure(1000);
     const small = [];
@@ -1130,11 +1131,11 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
   const expected = (repetitions) => [t('[a []() w3x](' + ' w3x]('.repeat(repetitions - 1))];
   const measure = (repetitions) => {
     const source = piece.repeat(repetitions);
-    const start = process.cpuUsage();
+    const start = threadCpu();
     const result = content(source);
-    const { user, system } = process.cpuUsage(start);
+    const used = threadMicrosSince(start);
     assert.deepEqual(result, expected(repetitions));
-    return user + system;
+    return used;
   };
   measure(2000);
   const small = [];
@@ -1453,10 +1454,10 @@ test('an <img> past many closed <svg>s and <template>s reads in linear time', ()
   for (const shape of shapes) {
     const measure = (k) => {
       const source = shape(k);
-      const start = process.cpuUsage();
+      const start = threadCpu();
       fromMarkdown(source);
-      const { user, system } = process.cpuUsage(start);
-      return user + system;
+      const used = threadMicrosSince(start);
+      return used;
     };
     measure(100);
     const small = [];

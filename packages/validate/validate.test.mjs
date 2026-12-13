@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
 
@@ -583,10 +584,9 @@ test(`100,000 too_deep siblings give the first ${MAX_ERRORS} errors and more: 99
   let x = Array.from({ length: 100_000 }, () => []);
   for (let level = MAX_VALUE_DEPTH; level > 6; level--) x = [x];
   const doc = { blocks: [{ type: 'chart', kind: 'line', series: [{ label: 's', points: [1], x }] }] };
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const result = validate(doc);
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(1000, user + system, '100,000 too_deep siblings');
+  withinBudget(1000, threadMicrosSince(started), '100,000 too_deep siblings');
   assert.equal(MAX_ERRORS, 1000);
   assert.equal(result.errors.length, MAX_ERRORS);
   assert.equal(result.more, 100_000 - MAX_ERRORS);
