@@ -16,7 +16,11 @@ const AT_LEAST = 14;
 // here, so the fix is Barkpark's. Matched both ways: an unlisted difference fails, and so does a listed
 // fixture that now matches (or is gone), so the list can only shrink.
 const BARKPARK = 'Barkpark case under #27283';
-const EXPECTED_DIFFERENT = {};
+const EXPECTED_DIFFERENT = {
+  // `say <b>hi</b> there`: the golden keeps only the visible text, one text run "say hi there";
+  // fromMarkdown reads the <b> as a strong mark, giving "say ", strong "hi", " there".
+  'html-visible-text-only.json': BARKPARK,
+};
 
 test('fromMarkdown gives the blocks of every goldens/from-markdown fixture', (t) => {
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
