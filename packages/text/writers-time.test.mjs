@@ -34,13 +34,13 @@ const FLOOR_MS = 100;
 const SPREAD = 4;
 const GROWTH = 8;
 // Rounds of the growth check before it fails, the best time of each size kept: a collection pause
-// can slow one run, a square slows every one.
+// (this thread's CPU time still counts the collector's work on it) can slow one run, a square slows every one.
 const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
-// By this thread's CPU, which runs the writer (scripts/lib/thread-cpu.mjs): the whole process's also counts V8's
-// compiler and collector threads, whose share grows with the heap and the runner's load.
-const cpuMs = (work) => threadMicros(work) / 1000;
+const cpuMs = (work) => {
+  return threadMicros(work) / 1000;
+};
 
 // Each block, its ids made its own for the `round`-th time it is in the doc.
 const renamed = (x, round) =>
