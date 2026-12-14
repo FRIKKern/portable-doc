@@ -33,23 +33,23 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## News
 
 <!-- news:start -->
+**Sunday 13 December.** Six pull requests merged in Portable Doc. Barkpark’s five newer edit verbs (place, relate, unrelate, pin-frame and turn-into) now apply here as well. That let the next Barkpark sync land with 15 new files and 20 changed ones, after its check had failed on those verbs. CPU budgets now count in runs of a fixed reference task timed on the machine running the check, so the same tests pass on GitHub’s runners and on the project’s own runners with no budget or bar raised. Saturday’s recap and the housekeeping refresh came in through Saturday’s routine batch. [The full day](docs/news/2026-12-13.md)
+- **Barkpark’s edit verbs and sync:** Apply place, relate, unrelate, pin-frame and turn-into through Portable Doc’s ops, refused the way Barkpark refuses them, and work against the fixtures the sync brought in. ([#3140](https://github.com/FRIKKern/portable-doc/pull/3140), [#3131](https://github.com/FRIKKern/portable-doc/pull/3131))
+- **CPU budgets:** Run the full check on GitHub’s runners or the project’s own and get the same verdict, with every budget counted in runs of one fixed reference task and every bar unchanged. ([#3137](https://github.com/FRIKKern/portable-doc/pull/3137), [#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
+- **Batch and news:** Read Saturday’s recap in the README, and see the README timeline and conformance picture refreshed through the routine batch. ([#3136](https://github.com/FRIKKern/portable-doc/pull/3136), [#3135](https://github.com/FRIKKern/portable-doc/pull/3135))
+
 **Saturday 12 December.** Three pull requests merged in Portable Doc, none in the import or export code. The hourly fixture sync from Barkpark landed again after two days stuck red, taking the copy from 17 Barkpark commits behind to 0, and a new npm run sync-lag shows that gap at any time. The roadmap now reads each milestone from its own issue, so it says 3 of 8 delivered where it wrongly said 6. Friday’s recap is in the README, and the housekeeping refresh came in through Friday’s routine batch. [The full day](docs/news/2026-12-12.md)
 - **Barkpark sync:** Get the Barkpark fixtures up to date again, count how far behind they are with npm run sync-lag, and run the sync’s own check where main’s check runs. ([#3133](https://github.com/FRIKKern/portable-doc/pull/3133))
 - **Roadmap:** Read each milestone’s status from its own issue on the board, so the roadmap shows R0 to R2 delivered and R3 to R7 still to do. ([#3133](https://github.com/FRIKKern/portable-doc/pull/3133))
 - **Batch and news:** Read Friday’s recap in the README, and see the README timeline, roadmap and conformance pictures refreshed through the routine batch. ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134), [#3132](https://github.com/FRIKKern/portable-doc/pull/3132))
-
-**Friday 11 December.** Five pull requests merged in Portable Doc. This week’s Markdown import fixes, tested on 600,000 generated inputs, show 77,933 more words a browser shows and hide 36,091 more it hides, with no new leaks; README-like pages went from 19,302 lost words to 2. A long search pattern that ran out of stack now gets a plain refusal instead of an internal error. Housekeeping and the hourly sync now land through a daily batch instead of pushing to main. [The full day](docs/news/2026-12-11.md)
-- **Markdown import:** Keep the words after raw text and bogus comments, show an image’s alt text past a closed SVG or template, and read HTML table cells as a browser does. ([#3127](https://github.com/FRIKKern/portable-doc/pull/3127))
-- **Search server and test clocks:** Refuse a search pattern too long to compile in plain words, and time CPU budgets by the clock of the thread doing the work. ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130), [#3129](https://github.com/FRIKKern/portable-doc/pull/3129))
-- **Batches and news:** Housekeeping opens its changes as a PR into the day’s routine batch, the sync runs the full check before it merges, and Thursday’s recap is in the README. ([#3124](https://github.com/FRIKKern/portable-doc/pull/3124), [#3128](https://github.com/FRIKKern/portable-doc/pull/3128))
 <!-- news:end -->
 
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 2 changes · docs(news): Friday 11 December ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134))
-- **Yesterday** · 5 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
-- **This week** · 65 changes · L5: Close tags end only at HTML whitespace, as in a browser ([#3122](https://github.com/FRIKKern/portable-doc/pull/3122))
+- **Today** · 3 changes · The last CPU ratio tests use the thread clock, and raw-html-fuzz measures past the young-heap step ([#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
+- **Yesterday** · 2 changes · docs(news): Friday 11 December ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134))
+- **This week** · 70 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
 - **Last week** · 1616 changes, 1 milestone closed
 - **Last month** · 100 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
