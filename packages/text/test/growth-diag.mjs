@@ -31,6 +31,15 @@ function one(measure, n, settle) {
   return measure(n);
 }
 
+const paired = (pairs) => (m, s, l) => {
+  const r = [];
+  for (let i = 0; i < pairs; i++) {
+    let a, b;
+    if (i % 2 === 0) { a = m(s); b = m(l); } else { b = m(l); a = m(s); }
+    r.push(b / a);
+  }
+  return median(r);
+};
 export const methods = [
   ['median5', (m, s, l) => {
     const S = [], L = [];
@@ -42,35 +51,9 @@ export const methods = [
     for (let i = 0; i < 7; i++) { S.push(m(s)); L.push(m(l)); }
     return fastest(L) / fastest(S);
   }],
-  ['paired7', (m, s, l) => {
-    const r = [];
-    for (let i = 0; i < 7; i++) {
-      let a, b;
-      if (i % 2 === 0) { a = m(s); b = m(l); } else { b = m(l); a = m(s); }
-      r.push(b / a);
-    }
-    return median(r);
-  }],
-  ['even5', (m, s, l) => {
-    const k = l / s;
-    const r = [];
-    for (let i = 0; i < 5; i++) {
-      let a, b;
-      if (i % 2 === 0) { a = window(m, s, k, false); b = m(l); } else { b = m(l); a = window(m, s, k, false); }
-      r.push(b / a);
-    }
-    return median(r);
-  }],
-  ['even5gc', (m, s, l) => {
-    const k = l / s;
-    const r = [];
-    for (let i = 0; i < 5; i++) {
-      let a, b;
-      if (i % 2 === 0) { a = window(m, s, k, true); b = one(m, l, true); } else { b = one(m, l, true); a = window(m, s, k, true); }
-      r.push(b / a);
-    }
-    return median(r);
-  }],
+  ['paired5', paired(5)],
+  ['paired7', paired(7)],
+  ['paired9', paired(9)],
 ];
 
 const pct = (a, p) => a[Math.max(0, Math.ceil(p * a.length) - 1)];

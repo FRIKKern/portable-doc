@@ -15,6 +15,6 @@ test('NOISE template shapes A', (t) => {
       const source = shape(n * scale);
       return threadMicros(() => fromMarkdown(source));
     };
-    noise(t, label, measure, 500, 2000, 15);
+    noise(t, label, measure, 500, 2000, 25);
   }
 });
