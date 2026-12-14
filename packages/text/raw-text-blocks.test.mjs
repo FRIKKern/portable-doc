@@ -327,9 +327,12 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
       const source = shape(n);
       return threadMicros(() => fromMarkdown(source));
     };
-    measure(500);
-    // Linear is 4x; quadratic would be 16x. Each size's fastest of 7 runs, by this thread's CPU.
-    const ratio = fastestRatio(measure, 1000, 4000);
+    measure(1000);
+    // Linear is 4x; quadratic would be 16x. Each size's fastest of 5 runs, by this thread's CPU. 1000 to 4000
+    // straddled the step where a long paragraph's tokens outgrow the young heap: GitHub's ubuntu runners read
+    // 6.21x on the first shape with no quadratic in it. Its CPU per repetition is flat from 500 to 16000 (an
+    // Air: 15 to 45 us), so it is measured past the step, at 4000 to 16000, as raw-html-fuzz's splits are.
+    const ratio = fastestRatio(measure, 4000, 16000, 5);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
