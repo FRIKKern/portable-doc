@@ -17,6 +17,8 @@ permissions:
 jobs:
   pack:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -26,17 +28,27 @@ jobs:
       - run: npm install --global npm@11.18.0
       - run: npm ci
       - name: Verify the exact release tarball and dry-run publish
+        id: verify
         run: |
           test "$(node -p 'require("./packages/react/package.json").name')" = '@portable-doc/react'
-          test "$(node -p 'require("./packages/react/package.json").version')" = '0.1.0-alpha.1'
-          npm run react:pack -- "$RUNNER_TEMP/portable-doc-react-release"
           version="$(node -p 'require("./packages/react/package.json").version')"
-          tarball="$RUNNER_TEMP/portable-doc-react-release/portable-doc-react-${version}.tgz"
-          npm run react:smoke -- "$tarball"
+          if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+'; then
+            echo "::error::packages/react/package.json version '$version' is not an alpha prerelease X.Y.Z-alpha.N"
+            exit 1
+          fi
+          tarball="portable-doc-react-${version}.tgz"
+          npm run react:pack -- "$RUNNER_TEMP/portable-doc-react-release"
+          npm run react:smoke -- "$RUNNER_TEMP/portable-doc-react-release/$tarball"
           cd "$RUNNER_TEMP/portable-doc-react-release"
+          test "$(LC_ALL=C ls)" = "$(printf '%s\n' SHA256SUMS "$tarball" provenance.json)"
           sha256sum --check SHA256SUMS
+          test "$(cut -d ' ' -f 3 SHA256SUMS)" = "$tarball"
           test -s provenance.json
-          npm publish portable-doc-react-*.tgz --access public --tag alpha --dry-run
+          test "$(node -p 'require("./provenance.json").source.commit')" = "$GITHUB_SHA"
+          test "$(node -p 'require("./provenance.json").package.version')" = "$version"
+          test "$(node -p 'require("./provenance.json").artifact.filename')" = "$tarball"
+          npm publish "$tarball" --access public --tag alpha --dry-run
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: portable-doc-react
@@ -64,11 +76,18 @@ jobs:
         env:
           PUBLISH_ENABLED: ${{ vars.PORTABLE_DOC_REACT_PUBLISH_ENABLED }}
           APPROVED_SHA256: ${{ inputs.approved_sha256 }}
+          PACKED_VERSION: ${{ needs.pack.outputs.version }}
         run: |
           test "$PUBLISH_ENABLED" = true
           test -n "$APPROVED_SHA256"
+          printf '%s\n' "$PACKED_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+'
+          tarball="portable-doc-react-${PACKED_VERSION}.tgz"
+          test "$(LC_ALL=C ls)" = "$(printf '%s\n' SHA256SUMS "$tarball" provenance.json)"
           sha256sum --check SHA256SUMS
           test "$(cut -d ' ' -f 1 SHA256SUMS)" = "$APPROVED_SHA256"
+          test "$(cut -d ' ' -f 3 SHA256SUMS)" = "$tarball"
           test "$(node -p 'require("./provenance.json").source.commit')" = "$GITHUB_SHA"
-          test "$(node -p 'require("./provenance.json").package.version')" = '0.1.0-alpha.1'
-          npm publish portable-doc-react-*.tgz --access public --tag alpha --provenance
+          test "$(node -p 'require("./provenance.json").package.version')" = "$PACKED_VERSION"
+          test "$(node -p 'require("./provenance.json").artifact.filename')" = "$tarball"
+          test "$(node -p 'require("./provenance.json").artifact.sha256')" = "$APPROVED_SHA256"
+          npm publish "$tarball" --access public --tag alpha --provenance

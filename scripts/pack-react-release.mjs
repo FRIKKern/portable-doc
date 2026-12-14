@@ -21,6 +21,10 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const packageRoot = join(root, 'packages/react')
 const packageManifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))
 
+// The workflow publishes under --tag alpha, so only an alpha prerelease may be packed. The same pattern
+// gates the version in .github/workflows/portable-doc-react-release.yml.
+export const ALPHA_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$/
+
 const requiredFiles = [
   'LICENSE',
   'README.md',
@@ -51,7 +55,9 @@ export function validatePackedManifest(manifest, files) {
   if (manifest.version !== packageManifest.version) {
     fail(`packed version ${manifest.version} differs from source ${packageManifest.version}`)
   }
-  if (manifest.version !== '0.1.0-alpha.1') fail(`release candidate version must be 0.1.0-alpha.1, got ${manifest.version}`)
+  if (typeof manifest.version !== 'string' || !ALPHA_VERSION.test(manifest.version)) {
+    fail(`release candidate version must be an alpha prerelease X.Y.Z-alpha.N, got ${manifest.version}`)
+  }
   if (manifest.private != null) fail('release candidate must not set private')
   if (manifest.publishConfig?.access !== 'public') fail('release candidate publishConfig.access must be public')
   if (manifest.dependencies != null) fail('renderer package must have no runtime dependencies')
