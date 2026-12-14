@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { main } from '../cli/index.js';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { callTool } from './tools.js';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-history-tool-')));
@@ -117,10 +118,9 @@ test('200 long versions share one word-diff budget and answer in under 2 s', asy
     const text = words.map((w, i) => (i === 4000 || i === 4999 ? `x${k}` : w)).join(' ');
     return { label: `v${k}`, doc: { blocks: [p('long', text)] } };
   });
-  const started = process.cpuUsage();
+  const started = threadCpu();
   const rows = await tool({ versions });
-  const { user, system } = process.cpuUsage(started);
-  withinBudget(2000, user + system, '200 long versions');
+  withinBudget(2000, threadMicrosSince(started), '200 long versions');
   assert.equal(rows.length, 200);
   // The oldest pairs are word-diffed; past the shared budget, the changed run counts whole, as diff counts it.
   assert.deepEqual(rows.at(-2).words, { added: 2, removed: 2 });

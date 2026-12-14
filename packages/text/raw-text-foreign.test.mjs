@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream, pageOf } from './raw-text-blocks.js';
-import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 // #3109 L1: after an <svg> or <math>, a raw text left open across blocks hides the blocks
 // after it, as in a browser. The pass follows the browser's tree in foreign content
@@ -238,7 +239,7 @@ test('svg and math, then raw text across blocks, match their fixed-seed baseline
   assert.deepEqual(losses, foreignLosses);
 });
 
-test('following <svg> and <math> across blocks scales with the source length (#3109)', () => {
+test('following <svg> and <math> across blocks scales with the source length (#3109)', (t) => {
   const shapes = [
     // Deep nesting, under the stacks' cap and past it.
     (n) => `w0x <svg>${'<g>'.repeat(100)}${'w1x '.repeat(n)}${'</g>'.repeat(100)}</svg> <style>\n\n${'w2x\n\n'.repeat(n)}`,
@@ -258,6 +259,7 @@ test('following <svg> and <math> across blocks scales with the source length (#3
     // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
     // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
     const ratio = fastestRatio(measure, 500, 2000);
+    t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 60)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 60)}`);
   }
 });

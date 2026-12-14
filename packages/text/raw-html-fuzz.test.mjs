@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
-import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 const browserMarkdown = new MarkdownIt({ html: true });
 const rawTags = [
@@ -559,7 +560,7 @@ test('closes in a link opened in raw text, end tags with attributes, tags after 
   assert.deepEqual(leaks, new Map());
 });
 
-test('splitting raw text at closes in tags, labels and marks scales with the source length (#3109)', () => {
+test('splitting raw text at closes in tags, labels and marks scales with the source length (#3109)', (t) => {
   const shapes = [
     (n) => 'w0x <script>[w1x<!-- </script> -->w2x](u) w3x</script> w4x '.repeat(n),
     (n) => 'w0x <style><b title="</style a=\'>\' b c=d>">w1x</style> w2x '.repeat(n),
@@ -578,10 +579,14 @@ test('splitting raw text at closes in tags, labels and marks scales with the sou
       const source = shape(n);
       return threadMicros(() => fromMarkdown(source));
     };
-    measure(250);
+    // Each shape is one long paragraph. 500 to 2000 repetitions straddled the step where its tokens outgrow the
+    // young heap: GitHub's ubuntu runners read 6.01x there with no change to the code, a Mac 2.6x to 4.2x. At 2000
+    // to 8000 a Mac reads 3.8x to 4.6x; a quadratic still reads 16x.
+    measure(1000);
     // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 500, 2000);
+    // fastest of 5 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 2000, 8000, 5);
+    t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 40)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

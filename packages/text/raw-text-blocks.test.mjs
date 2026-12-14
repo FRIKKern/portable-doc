@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream } from './raw-text-blocks.js';
-import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 // #3109: a <style>, <script> or comment a block leaves open runs on, in a browser,
 // through the blocks after it, to its close or to the end of the page.

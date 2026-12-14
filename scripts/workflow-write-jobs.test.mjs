@@ -86,11 +86,33 @@ test('sync-from-barkpark.yml grants nothing by default, stores no token, and pin
   const checkouts = text.match(/uses: actions\/checkout@/g).length;
   assert.equal(text.match(/persist-credentials: false/g)?.length, checkouts, 'every checkout sets persist-credentials: false');
   for (const [, u] of text.matchAll(/uses: (\S+)/g)) assert.match(u, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, u);
-  const { sync, check, merge } = jobs(text);
+  const all = jobs(text);
+  assert.deepEqual(Object.keys(all), ['sync', 'merge']);
+  const { sync, merge } = all;
   assert.match(sync, /^ {6}contents: read$/m);
-  assert.match(check, /^ {6}contents: read$/m);
-  assert.match(check, /^ +- run: npm run check$/m);
-  assert.match(check, /npm ci --ignore-scripts/);
-  assert.match(merge, /needs: \[sync, check\]/);
+  assert.match(merge, /^ {4}needs: sync$/m);
+  assert.match(merge, /^ {4}permissions:\n {6}contents: write\n {6}pull-requests: write\n {6}actions: write\n {4}steps:$/m);
   assert.ok(!/continue-on-error/.test(text));
+});
+
+// The sync's token starts no workflow with its push or PR, so the sync starts check.yml itself with
+// workflow_dispatch (the one event it may start a run with), waits for that run at the head it pushed, and
+// merges only when it succeeded. scripts/sync-check-gate.test.mjs dry-runs that part against a fake gh.
+test('sync-from-barkpark.yml runs check.yml on sync/barkpark and merges only after it passes', () => {
+  const text = read('sync-from-barkpark.yml');
+  const { merge } = jobs(text);
+  assert.match(read('check.yml'), /^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:\n {2}workflow_dispatch:\n\S/m);
+  const at = (s) => {
+    const i = merge.indexOf(s);
+    assert.ok(i >= 0, s);
+    return i;
+  };
+  const dispatch = at('gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"');
+  const green = at('[ "$conclusion" != success ]');
+  const mergeAt = at('gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$head"');
+  assert.ok(at('git push -q --force origin "HEAD:refs/heads/$BRANCH"') < dispatch && dispatch < green && green < mergeAt);
+  assert.equal(merge.match(/gh pr merge/g).length, 1, 'one merge, after the check');
+  assert.match(merge, /actions\/workflows\/check\.yml\/runs\?event=workflow_dispatch&head_sha=\$head&/);
+  assert.doesNotMatch(merge, /--admin|--auto/);
+  assert.doesNotMatch(text, /npm run check/, 'the check is check.yml\'s, not a copy in this workflow');
 });

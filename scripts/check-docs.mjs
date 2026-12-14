@@ -1,10 +1,13 @@
 // Doc rules from QUALITY.md: README stays at or under 80 lines, and every relative
 // link in a tracked Markdown file points at a file that exists. packages/editor is left out:
 // it is Barkpark's text, copied by the sync, and its links are Barkpark's to keep.
-// The README timeline block is written on main only, by the housekeeping job: a branch
-// whose block differs from the one at its merge-base with origin/main fails. The job
-// itself passes --timeline-from-job, which skips that one rule and is an error anywhere HEAD
-// is not origin/main. README holds exactly one start and one end marker, start first.
+// The README timeline block is written only by the housekeeping job, which commits it onto the
+// day's routine/<date> batch branch (docs/decisions/0017): a branch whose block differs from
+// the one at its merge-base with origin/main fails, unless it is a routine/* branch of this
+// repo. The branch is a pull request's head branch in Actions (GITHUB_HEAD_REF, and only when
+// the head lives in this repo), else the branch checked out. The job itself passes
+// --timeline-from-job, which skips that one rule and is an error anywhere HEAD is not
+// origin/main. README holds exactly one start and one end marker, start first.
 // Outside a git checkout of this repo (a source download, or a copy inside some other repo)
 // the Markdown files are found on disk, skipping what .gitignore names, and the timeline
 // rule is skipped with a line that says so.
@@ -45,12 +48,14 @@ const count = (marker) => readme.split(marker).length - 1;
 const oneBlock = count(START) === 1 && count(END) === 1 && readme.indexOf(START) < readme.indexOf(END);
 if (!oneBlock) errors.push(`README.md: needs exactly one ${START} and one ${END}, start first; it has ${count(START)} and ${count(END)}`);
 const fromJob = process.argv.includes('--timeline-from-job');
+// The day's batch branch, where the housekeeping PR lands before the batch merges into main.
+const ROUTINE = /^routine\/[^/\s]+$/;
 if (fromJob) {
   const why = jobError();
   if (why) errors.push(why);
 }
 if (!checkout) console.log('docs: not a git checkout of this repo, so the README timeline rule is skipped');
-else if (!fromJob && oneBlock) {
+else if (!fromJob && oneBlock && !ROUTINE.test(branchName() ?? '')) {
   const why = timelineError(readme);
   if (why) errors.push(why);
 }
@@ -138,9 +143,29 @@ function jobError() {
   return head === main ? null : `${why}HEAD is ${head.slice(0, 12)} and origin/main is ${main.slice(0, 12)}`;
 }
 
+// A pull request's head branch in Actions, but only a head from this repo: a fork can name a branch routine/x.
+// Elsewhere the branch checked out, or null on a detached HEAD.
+function branchName() {
+  const head = process.env.GITHUB_HEAD_REF;
+  if (head) {
+    try {
+      const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+      const own = event.repository?.full_name;
+      return own && event.pull_request?.head?.repo?.full_name === own ? head : null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return git('symbolic-ref', '--quiet', '--short', 'HEAD').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 function timelineError(readme) {
   const block = (text) => /<!-- timeline:start -->[\s\S]*?<!-- timeline:end -->/.exec(text)?.[0] ?? null;
-  const rule = 'the README timeline block is written on main only, by the housekeeping job';
+  const rule = 'the README timeline block is written only by the housekeeping job, on the day\'s routine/<date> batch branch';
   try {
     git('rev-parse', '--verify', '--quiet', 'origin/main^{commit}');
   } catch {

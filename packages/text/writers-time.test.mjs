@@ -9,9 +9,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { threadMicros } from './test/thread-cpu.mjs';
 
 const BLOCKS = 20_000;
 const DEFAULT_MS = 2_000;
@@ -38,7 +38,7 @@ const GROWTH = 8;
 const ROUNDS = 5;
 
 const t = (value) => [{ type: 'text', value }];
-// By this thread's CPU, which runs the writer (test/thread-cpu.mjs): the whole process's also counts V8's
+// By this thread's CPU, which runs the writer (scripts/lib/thread-cpu.mjs): the whole process's also counts V8's
 // compiler and collector threads, whose share grows with the heap and the runner's load.
 const cpuMs = (work) => threadMicros(work) / 1000;
 

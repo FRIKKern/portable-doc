@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { selfClosing } from './raw-html-scanner.js';
-import { fastestRatio, threadMicros } from './test/thread-cpu.mjs';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 // #3109: a browser ignores the slash on a self-closed <style/> or <script/> (HTML spec
 // 13.2.6.4.7) and opens raw text, which hides what follows to its close or to the end of the

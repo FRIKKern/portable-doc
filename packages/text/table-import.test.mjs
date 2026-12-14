@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readHtml, readMarkdown, toMarkdown } from './index.js';
-import { fastestRatio, threadCpu } from './test/thread-cpu.mjs';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -166,10 +167,9 @@ test('reading a table is linear: 4x the cells, malformed tags and comments cost 
   const cpu = (n) => {
     const md = cells(n);
     readMarkdown(md);
-    const started = threadCpu();
-    for (let k = 0; k < 3; k++) readMarkdown(md);
-    const { user, system } = threadCpu(started);
-    return user + system;
+    return threadMicros(() => {
+      for (let k = 0; k < 3; k++) readMarkdown(md);
+    });
   };
   // Each size's fastest of 7 runs, by this thread's CPU: a loaded runner only adds time.
   const ratio = fastestRatio(cpu, 2000, 8000);
