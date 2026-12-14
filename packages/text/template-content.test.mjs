@@ -430,7 +430,7 @@ test('templates and early ends scale with the source length', () => {
 });
 
 // THROWAWAY (measurement only, never merged): CPU per repetition of the scale test's shapes, by this thread's
-// CPU, fastest of 7, interleaved, for 9af54eb8 (git archive) and the current tree (2df4dba4). Part B.
+// CPU, fastest of 7, interleaved, for 9af54eb8 (git archive) and the current tree (2df4dba4). Part D: the shapes slower on 2df4dba4, out to 256000 repetitions.
 const diagShapes = [
     [(n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`, 1],
     [(n) => `${'<template>'.repeat(n)}w1x${'</template>'.repeat(n)} w2x`, 4],
@@ -448,7 +448,7 @@ const diagShapes = [
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
 ];
-const diagPick = [5, 6, 7, 8, 9];
+const diagPick = [8, 6, 3, 0];
 async function diagOld() {
   const { execFileSync } = await import('node:child_process');
   const { mkdirSync, rmSync } = await import('node:fs');
@@ -497,13 +497,12 @@ function diagRowsIn(t, label, shape, allSizes, importers, runs) {
     t.diagnostic(`DIAG ${label} ${name} 4x ratio: ${sizes.slice(0, -2).map((n, i) => `${n}->${sizes[i + 2]}=${(row[i + 2] / row[i]).toFixed(2)}`).join(' ')}`);
   }
 }
-test('DIAG every scale shape per repetition, part B', async (t) => {
+test('DIAG every scale shape per repetition, part D', async (t) => {
   const { oldFromMarkdown, done } = await diagOld();
   const importers = [['9af54eb8', oldFromMarkdown], ['2df4dba4', fromMarkdown]];
   for (const i of diagPick) {
     const [shape, scale] = diagShapes[i];
-    const sizes = [250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000];
-    if (scale >= 16) sizes.push(128000);
+    const sizes = [4000, 8000, 16000, 32000, 64000, 128000, 256000];
     diagRows(t, `S${i + 1} (scale ${scale}, test window ${500 * scale}->${2000 * scale})`, shape, sizes, importers);
   }
   done();
