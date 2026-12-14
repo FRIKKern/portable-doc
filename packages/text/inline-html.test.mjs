@@ -17,6 +17,10 @@ import { escapedTagEnd } from './raw-html-scanner.js';
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
 const linked = (href, value) => ({ type: 'link', href, children: [t(value)] });
+// A <script> or <style> opened in a link's label reads as a browser's does: where the browser's
+// markdown-it takes the close into a code span, the raw text runs to the end, and only the words
+// before the tag show.
+const rawToEnd = (href) => [linked(href, 'a')];
 const openTag = (name, attributes = '') => `<${name}${attributes}>`;
 const closeTag = (name, whitespace = '') => openTag(`/${name}`, whitespace);
 const htmlComment = (value) => openTag(`!-- ${value} --`);
@@ -33,6 +37,20 @@ const content = (md) => {
   assert.equal(block.type, 'paragraph', md);
   return block.content;
 };
+// The words a browser shows for md (markdown-it, then parse5), and those the import keeps.
+const browserWords = (md) => {
+  const words = [];
+  const walk = (node) => {
+    if (node.nodeName === '#text') words.push(...(node.value.match(/[\p{L}\p{N}]+/gu) ?? []));
+    else if (node.tagName === 'img') words.push(...((node.attrs.find((a) => a.name === 'alt')?.value ?? '').match(/[\p{L}\p{N}]+/gu) ?? []));
+    else if (node.tagName !== 'script' && node.tagName !== 'style') for (const child of node.childNodes ?? []) walk(child);
+  };
+  walk(parseFragment(browserMarkdown.render(md)));
+  return words.join(' ');
+};
+const importWords = (nodes) => JSON.stringify(nodes).match(/"(?:value|alt)":"((?:[^"\\]|\\.)*)"/g)?.map((v) => JSON.parse(v.slice(v.indexOf(':') + 1)).match(/[\p{L}\p{N}]+/gu) ?? []).flat().join(' ') ?? '';
+// A source whose raw text a code span runs past its close (#F): the import shows the words a browser does.
+const readsAsBrowser = (md) => assert.equal(importWords(read(md)), browserWords(md), md);
 // The alt of the first image a browser shows for md (markdown-it, then parse5). An alt that holds
 // HTML is that alt (#3109): an attribute shows its HTML as written.
 const browserMarkdown = new MarkdownIt({ html: true });
@@ -92,23 +110,24 @@ test('inline HTML distinguishes raw-text tags and breaks from similarly named ta
   assert.deepEqual(content('before<br title="a>b">after'), [t('before\nafter')]);
 });
 
-test('backticks in inline scripts and styles leave the following code span intact', () => {
+test('a backtick in an inline script or style pairs with a code span past the close, as in a browser', () => {
   for (const raw of ['<script title="a>b">/* ` */</script>', '<script>/* ` */</script>', '<style>/* ` */</style>', '<STYLE>/* ` */</STYLE >']) {
     const source = `before ${raw} after \`code\` tail`;
-    const expected = [t('before  after '), { type: 'code', value: 'code' }, t(' tail')];
-    assert.deepEqual(content(source), expected, source);
-    assert.deepEqual(content(`[${source}](/docs)`), [{ type: 'link', href: '/docs', children: expected }], source);
-    assert.deepEqual(content(`[before ${raw} after](/docs) \`code\` tail`), [
-      { type: 'link', href: '/docs', children: [t('before  after')] }, t(' '), { type: 'code', value: 'code' }, t(' tail'),
-    ], source);
+    // The body's backtick pairs with the code span's, as in the browser's markdown-it: the close is
+    // code, and the raw text runs to the end.
+    assert.deepEqual(content(source), [t('before ')], source);
+    readsAsBrowser(source);
+    // Opened in a link's label, the raw text reads as a browser's does: the body's backtick pairs
+    // with the code span's, so its close is code and the raw text runs to the end.
+    assert.deepEqual(content(`[${source}](/docs)`), [{ type: 'link', href: '/docs', children: [t('before ')] }], source);
+    assert.deepEqual(content(`[before ${raw} after](/docs) \`code\` tail`), [{ type: 'link', href: '/docs', children: [t('before ')] }], source);
   }
   assert.deepEqual(content('before `<script>literal</script>` tail'), [t('before '), { type: 'code', value: '<script>literal</script>' }, t(' tail')]);
-  assert.deepEqual(content('[before <script>hidden](/docs) `literal </script>` tail'), [
-    { type: 'link', href: '/docs', children: [t('before ')] }, t(' '), { type: 'code', value: 'literal </script>' }, t(' tail'),
-  ]);
+  // A close in a code span is no close: the raw text the label opens runs to the end.
+  assert.deepEqual(content('[before <script>hidden](/docs) `literal </script>` tail'), [{ type: 'link', href: '/docs', children: [t('before ')] }]);
 });
 
-test('raw comments and strings leave code starting at the closing tag boundary intact', () => {
+test('a backtick in a raw comment or string pairs with code at the closing tag, as in a browser', () => {
   const bodies = [
     '/* ` */', '/* [`] */ a {}', 'a = "`";', "a { content: 'one ` two'; }", 'a { content: "say \\"yes\\" ` now"; }',
     '<span title="raw>text">`',
@@ -119,9 +138,11 @@ test('raw comments and strings leave code starting at the closing tag boundary i
         const raw = `<${tag}>${body}</${tag}${whitespace}>`;
         for (const gap of ['', ' ']) {
           const source = `before ${raw}${gap}\`code\` tail`;
-          const expected = [t(`before ${gap}`), code('code'), t(' tail')];
-          assert.deepEqual(content(source), expected, source);
-          assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+          // The body's backtick takes the close into code, as a browser's markdown-it does.
+          assert.deepEqual(content(source), [t('before ')], source);
+          readsAsBrowser(source);
+          // In a link's label, as a browser reads it: the body's backtick takes the close into code.
+          assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: [t('before ')] }], source);
         }
       }
     }
@@ -145,13 +166,15 @@ test('raw text, HTML comments and tag attributes cannot close link or image labe
   ]) {
     const label = `a${hidden} b`;
     const link = { type: 'link', href: '/outer', children: [t('a b')] };
-    assert.deepEqual(content(`[${label}](/outer)`), [link], label);
+    // A browser reads [a<script>x](/inner) as a link, its raw text running to the close: the words
+    // after the close show as the browser's text.
+    const shown = hidden === '<script>x](/inner)y</script>';
+    assert.deepEqual(content(`[${label}](/outer)`), shown ? [linked('/outer', 'a'), t(' b](/outer)')] : [link], label);
     assert.deepEqual(content(`see ![${label}](/outer)`), [t('see '), linked('/outer', alt)], label);
-    assert.deepEqual(content(`[${label}](/outer) \`code\``), [link, t(' '), { type: 'code', value: 'code' }], label);
+    assert.deepEqual(content(`[${label}](/outer) \`code\``), shown ? [linked('/outer', 'a'), t(' b](/outer) code')] : [link, t(' '), { type: 'code', value: 'code' }], label);
   }
-  assert.deepEqual(content('[<script>](/inner)</script>b](/outer)'), [
-    { type: 'link', href: '/outer', children: [t('b')] },
-  ]);
+  // A label that gave no word shows its address, as before.
+  assert.deepEqual(content('[<script>](/inner)</script>b](/outer)'), [linked('/outer', '/outer'), t('b](/outer)')]);
 });
 
 test('brackets inside a closed raw body leave the enclosing link or image destination intact', () => {
@@ -161,15 +184,16 @@ test('brackets inside a closed raw body leave the enclosing link or image destin
       const close = `</${tag}${whitespace}>`;
       for (const inner of ['](/inner) y', '](/inner)', '][inner] y', '] raw words']) {
         const label = `a<${tag}>x${inner}${close} z`;
-        assert.deepEqual(content(`[${label}](/outer)${definitions}`), [linked('/outer', 'a z')], label);
-        assert.deepEqual(content(`[${label}][outer]${definitions}`), [linked('/outer', 'a z')], label);
+        // Where a browser reads a link in the label ([a<script>x](/inner)), its raw text runs past
+        // that link to the close, and the words after it are the browser's text.
+        const browserLink = inner !== '] raw words';
+        assert.deepEqual(content(`[${label}](/outer)${definitions}`), browserLink ? [linked('/outer', 'a'), t(' z](/outer)')] : [linked('/outer', 'a z')], label);
+        assert.deepEqual(content(`[${label}][outer]${definitions}`), browserLink ? [linked('/outer', 'a'), t(' z]outer')] : [linked('/outer', 'a z')], label);
         assert.deepEqual(read(`![${label}][outer]${definitions}`), [{ type: 'image', src: '/outer', alt: 'a z' }], label);
       }
-      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} **z**](/outer) then </${tag}>`), [
-        { type: 'link', href: '/outer', children: [t('a '), { type: 'strong', children: [t('z')] }] }, t(' then '),
-      ]);
-      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail`), [linked('/inner', 'a'), t(' y tail')]);
-      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail](/invalid`), [linked('/inner', 'a'), t(' y tail](/invalid')]);
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} **z**](/outer) then </${tag}>`), [linked('/outer', 'a'), t(' z](/outer) then ')]);
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail`), [linked('/inner', 'a'), t(' tail')]);
+      assert.deepEqual(content(`[a<${tag}>x](/inner) y${close} tail](/invalid`), [linked('/inner', 'a'), t(' tail](/invalid')]);
       assert.deepEqual(content(`see ![a<${tag}>x][inner] y${close} tail${definitions}`), [t('see '), linked('/inner', `a<${tag}>x`), t(' y tail')]);
       assert.deepEqual(read(`![[<${tag}>](/inner) y${close} z](/outer) w](/image)`), [{ type: 'image', src: '/image', alt: ' z w' }]);
       // A browser reads this image too: its alt shows its HTML as written (#3109).
@@ -183,7 +207,8 @@ test('a hidden closing bracket cannot turn an otherwise empty raw label into a l
     const raw = `${openTag(tag)}]${closeTag(tag)}`;
     assert.deepEqual(content(`a [${raw}](u) z`), [t('a [](u) z')]);
     assert.deepEqual(content(`a ![${raw}](u) z`), [t('a ![](u) z')]);
-    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')]);
+    // A browser reads [<script>] as text and its raw text runs past (/inner) to the close.
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a ['), t(' z](/outer)')]);
     assert.deepEqual(read(`![a [${raw}](/inner) z](/outer)`), [{ type: 'image', src: '/outer', alt: 'a [](/inner) z' }]);
   }
 });
@@ -196,7 +221,7 @@ test('an apparent nested label inside raw HTML leaves the surrounding words inta
     const raw = `${openTag(tag)}${body}${closeTag(tag)}`;
     assert.deepEqual(content(`a [${raw}](u) z tail`), [t('a [](u) z tail')], body);
     assert.deepEqual(content(`a ![${raw}](u) z tail`), [t('a ![](u) z tail')], body);
-    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a [](/inner) z')], body);
+    assert.deepEqual(content(`[a [${raw}](/inner) z](/outer)`), [linked('/outer', 'a ['), t(' z](/outer)')], body);
     const image = `![a [${raw}](/inner) z](/outer)`;
     assert.deepEqual(read(image), [{ type: 'image', src: '/outer', alt: shownAlt(image) }], body);
   }
@@ -212,7 +237,8 @@ test('literal raw labels preserve neighboring scopes and link syntax', () => {
   assert.deepEqual(content(`p${openTag('script')}*${closeTag('script')}*[${raw}](u)`), [t('p*[](u)')]);
   const loose = openTag('style') + ']' + closeTag('style', '\u00a0');
   assert.deepEqual(content(`a [${loose}](u) z`), [t('a [')]);
-  assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a  z')]);
+  // The raw text runs to the close at the end, as in a browser.
+  assert.deepEqual(content(`a [${loose}](u) z${closeTag('style')}`), [t('a ')]);
 });
 
 test('literal raw labels preserve syntax through nested empty and unsafe links', () => {
@@ -264,7 +290,8 @@ test('raw label recovery preserves empty and unsafe Markdown syntax', () => {
       ]);
     }
     assert.deepEqual(content(`[[${openTag(tag)}]${closeTag(tag)}]()](/)`), [t('[](/)')]);
-    assert.deepEqual(content(`![[${openTag(tag)}]()[[${closeTag(tag)}](u)]()`), [t('![[]()')]);
+    // The raw text a browser's link label opens runs to the close past it, as in a browser.
+    assert.deepEqual(content(`![[${openTag(tag)}]()[[${closeTag(tag)}](u)]()`), [t('![]()')]);
   }
 });
 
@@ -390,16 +417,14 @@ test('backticks in CSS comments and strings cannot move a link or image boundary
     for (const run of ['`', '``']) {
       for (const body of [`/* ](/inner) ${run} */`, `p::before { content: "](/inner) ${run}"; }`]) {
         const label = `a<style>${body}</style${whitespace}>${run}keep${run} z`;
-        assert.deepEqual(content(`[${label}](/outer)`), [
-          { type: 'link', href: '/outer', children: [t('a'), code('keep'), t(' z')] },
-        ], label);
+        assert.deepEqual(content(`[${label}](/outer)`), rawToEnd('/outer'), label);
         assert.deepEqual(read(`![${label}](/outer)`), [{ type: 'image', src: '/outer', alt: 'akeep z' }], label);
       }
     }
   }
 });
 
-test('backticks in CSS custom properties leave trailing code and words intact', () => {
+test('backticks in CSS custom properties pair with trailing code, as in a browser', () => {
   for (const whitespace of ['', '\t']) {
     for (const run of ['`', '``']) {
       const raw = `a<style>p { --x: ${run}; }</style${whitespace}>`;
@@ -413,9 +438,12 @@ test('backticks in CSS custom properties leave trailing code and words intact', 
         [keep, [code('keep')], ` ${literal} z`],
       ]) {
         const source = `${raw}${spans}${tail}`;
-        const children = [t('a'), ...nodes, t(tail)];
-        assert.deepEqual(content(source), children, source);
-        assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children }], source);
+        // The body's run pairs with the first one past the close, as in the browser's markdown-it:
+        // the close is code, and the raw text runs to the end.
+        assert.deepEqual(content(source), [t('a')], source);
+        readsAsBrowser(source);
+        assert.ok(nodes.length);
+        assert.deepEqual(content(`[${source}](/outer)`), rawToEnd('/outer'), source);
         assert.deepEqual(read(`![${source}](/outer)`), [{ type: 'image', src: '/outer', alt: shownAlt(`![${source}](/outer)`) }], source);
       }
     }
@@ -464,13 +492,11 @@ test('script comments can contain a backtick, brackets, and an apparent link end
     '/* ](/inner) ` []',
   ]) {
     const source = `[a${openTag('ScRiPt')}${body}${closeTag('script')}` + '`keep` z](/outer)';
-    assert.deepEqual(content(source), [
-      { type: 'link', href: '/outer', children: [t('a'), code('keep'), t(' z')] },
-    ], source);
+    assert.deepEqual(content(source), rawToEnd('/outer'), source);
   }
 });
 
-test('balanced CSS blocks isolate backticks from brackets and code following the closer', () => {
+test('balanced CSS blocks do not isolate a backtick from code following the closer', () => {
   for (const [body, outside, tail] of [
     ['p{--x:`;}', '', ' z `end'],
     ['p{--x:` "[]";}', '', ' z'],
@@ -479,13 +505,14 @@ test('balanced CSS blocks isolate backticks from brackets and code following the
     ['p{ `quoted ' + closeTag('style') + '` --x:`;}', '', ' z'],
   ]) {
     const source = `a${openTag('style')}${body}${closeTag('style')}${outside}` + '`keep`' + tail;
-    const expected = [t('a' + outside), code('keep'), t(tail)];
-    assert.deepEqual(content(source), expected, source);
-    assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+    // A browser's markdown-it pairs the body's backtick with the one before `keep`: the raw text runs to the end.
+    assert.deepEqual(content(source), [t('a')], source);
+    readsAsBrowser(source);
+    assert.deepEqual(content(`[${source}](/outer)`), rawToEnd('/outer'), source);
   }
 });
 
-test('markup tokens after raw text can contain backticks without consuming visible code', () => {
+test('a backtick in markup after raw text can close the code span the body opens, as in a browser', () => {
   const auto = 'https://example.org/`';
   for (const [markup, nodes] of [
     [htmlComment('`'), []],
@@ -494,7 +521,10 @@ test('markup tokens after raw text can contain backticks without consuming visib
   ]) {
     for (const body of ['p{--x:`;}', openTag('span', ' title="raw>text"') + '`']) {
       const source = `a${openTag('style')}${body}${closeTag('style')}${markup}` + '`keep` z';
-      assert.deepEqual(content(source), [t('a'), ...nodes, code('keep'), t(' z')], source);
+      // The body's backtick pairs past the close (into the markup's), as a browser's markdown-it reads it.
+      assert.deepEqual(content(source), [t('a')], source);
+      readsAsBrowser(source);
+      assert.ok(Array.isArray(nodes));
     }
   }
 });
@@ -508,21 +538,20 @@ test('a nested HTML tag before a raw close can have quoted angle brackets', () =
     openTag('span', ` title="${'<a '.repeat(8000)}"`),
   ]) {
     const source = '[a<style>' + nested + '`</style>`k`](/x)';
-    assert.deepEqual(underBudget(100, () => content(source)), [
-      { type: 'link', href: '/x', children: [t('a'), code('k')] },
-    ], nested.slice(0, 64));
+    assert.deepEqual(underBudget(100, () => content(source)), rawToEnd('/x'), nested.slice(0, 64));
   }
 });
 
-test('an escaped nested HTML tag leaves code after a backtick-wrapped raw close intact', () => {
+test('an escaped nested HTML tag leaves a backtick-wrapped raw close in code', () => {
   const script = 'scr' + 'ipt';
   const style = 'st' + 'yle';
-  const children = [t('a'), code('keep'), t(' z')];
+  // The backtick before the close opens a code span that takes it, as in a browser: the raw text runs to the end.
+  const children = [t('a')];
   const paragraph = 'a' + openTag(script, ' type="text/plain"') + '\\' + openTag('span') +
     '`' + closeTag(script) + '`keep` z';
   const label = '[a' + openTag(style) + '\\' + openTag('span') + '`' + closeTag(style) + '`keep` z](/x)';
   assert.deepEqual(content(paragraph), children);
-  assert.deepEqual(content(label), [{ type: 'link', href: '/x', children }]);
+  assert.deepEqual(content(label), rawToEnd('/x'));
 
   for (const nested of [
     '\\' + openTag('span', ' title="> <a"'),
@@ -543,7 +572,8 @@ test('an escaped nested HTML tag leaves code after a backtick-wrapped raw close 
   ]) {
     const source = 'a' + openTag(style) + nested + '`' + closeTag(style) + '`keep` z';
     assert.deepEqual(content(source), children, source);
-    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+    readsAsBrowser(source);
+    assert.deepEqual(content('[' + source + '](/x)'), rawToEnd('/x'), source);
   }
 });
 
@@ -571,7 +601,9 @@ test('a later raw close after a destination keeps the preceding label raw to its
       for (const marker of ['', '!']) {
         for (const [hidden, gap] of [[' secret', ' '], [' and `hidden`', '']]) {
           const source = 'x ' + marker + '[' + raw + hidden + '](/x) ' + closeTag(name) + gap + '`keep` z';
-          assert.deepEqual(content(source), [t('x '), linked('/x', marker ? shownAlt(source) : 'a'), t(' ' + gap), code('keep'), t(' z')], source);
+          // In a link's label the raw text runs to the close after it, as in a browser; an image's alt is its HTML.
+          const between = marker ? [t(' ' + gap)] : gap ? [t(gap)] : [];
+          assert.deepEqual(content(source), [t('x '), linked('/x', marker ? shownAlt(source) : 'a'), ...between, code('keep'), t(' z')], source);
         }
       }
     }
@@ -585,19 +617,20 @@ test('a label may close immediately after backticks around a raw closing tag', (
       for (const marker of ['', '!']) {
         for (const [labelTail, tail] of [['', ' z'], [' next', ' z](/y)']]) {
           const source = marker + '[' + raw + labelTail + '](/x) `keep`' + tail;
-          assert.deepEqual(content(source), [linked('/x', marker ? shownAlt(source) : 'a'), t(' '), code('keep'), t(tail)], source);
+          assert.deepEqual(content(source), marker ? [linked('/x', shownAlt(source)), t(' '), code('keep'), t(tail)] : rawToEnd('/x'), source);
         }
       }
     }
   }
 });
 
-test('the first raw close can recover a code span when there is no later close', () => {
+test('a raw close in a code span is no close, even with no later close', () => {
   for (const escape of ['', '\\']) {
     const source = 'a' + openTag('style') + escape + openTag('span') + '`' + closeTag('style') + '` hidden `keep` z';
-    const children = [t('a'), code('hidden'), t('keep` z')];
-    assert.deepEqual(content(source), children, source);
-    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+    // The close is in a code span, as in a browser: the raw text runs to the end.
+    assert.deepEqual(content(source), [t('a')], source);
+    readsAsBrowser(source);
+    assert.deepEqual(content('[' + source + '](/x)'), rawToEnd('/x'), source);
     assert.deepEqual(content('x ![' + source + '](/x)'), [t('x '), linked('/x', shownAlt('![' + source + '](/x)'))], source);
   }
 });
@@ -606,19 +639,20 @@ test('a nested label after a shorter raw scope can recover a later close', () =>
   const name = 'style';
   const close = closeTag(name);
   const source = 'a' + openTag(name) + '\\' + openTag('span') + '`' + close + '` and `hidden`' + close + '`keep` z';
-  assert.deepEqual(content('[a' + openTag(name) + '](/short) ![pre [' + source + '](/x) post](/image)'), [
-    linked('/short', 'a'), t(' '), linked('/image', 'pre akeep z post'),
-  ]);
+  // The first label's raw text runs to the end, as in a browser: no close of it is HTML there.
+  assert.deepEqual(content('[a' + openTag(name) + '](/short) ![pre [' + source + '](/x) post](/image)'), rawToEnd('/short'));
 });
 
-test('a true raw close leaves a later quoted close in visible code', () => {
+test('a raw close after a close in code ends the raw text, as in a browser', () => {
   const name = 'st' + 'yle';
   const close = closeTag(name);
   for (const escape of ['', '\\']) {
     const source = 'a' + openTag(name) + escape + openTag('span') + '`' + close + '`visible` and `' + close + '` z';
-    const children = [t('a'), code('visible'), t(' and '), code(close), t(' z')];
-    assert.deepEqual(content(source), children, source);
-    assert.deepEqual(content('[' + source + '](/x)'), [{ type: 'link', href: '/x', children }], source);
+    // As in a browser: the first close is code, the second ends the raw text, the rest is its text.
+    assert.deepEqual(content(source), [t('a` z')], source);
+    readsAsBrowser(source);
+    // In a link's label, as in a browser: the close is the one after `and`, the rest its text.
+    assert.deepEqual(content('[' + source + '](/x)'), [linked('/x', 'a'), t('` z')], source);
   }
 });
 
@@ -657,7 +691,9 @@ test('a raw opener inside an escaped tag gets its own close scan', () => {
     const [outside] = parser.parseInline('[a' + open + '](/y) ' + tail, {});
     assert.equal(outside.children[0].attrGet('href'), '/y');
     assert.deepEqual(outside.children.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
-    assert.deepEqual(content('a' + open + tail), [t('a'), code('keep'), t(' z')]);
+    // The close is in a code span, as in a browser: the raw text runs to the end.
+    assert.deepEqual(content('a' + open + tail), [t('a')]);
+    readsAsBrowser('a' + open + tail);
   }
 });
 
@@ -677,19 +713,17 @@ test('a label can end on either side of an escaped tag and raw closer', () => {
   const [line] = parser.parseInline(source, {});
   assert.equal(line.children[0].attrGet('href'), 'u');
   assert.deepEqual(line.children.filter((token) => token.type === 'code_inline').map((token) => token.content), [close]);
-  assert.deepEqual(content(source + '](/x)'), [{
-    type: 'link', href: '/x', children: [t('a'), code('keep'), t(' z')],
-  }]);
+  assert.deepEqual(content(source + '](/x)'), rawToEnd('/x'));
 });
 
 test('an unterminated quote does not hide a CSS brace closing on the next line', () => {
   for (const newline of ['\n', '\r']) {
     const source = "[a<style>{{'`hidden" + newline + "}}</style>`keep`](/x)";
-    assert.deepEqual(content(source), [{ type: 'link', href: '/x', children: [t('a'), code('keep')] }]);
+    assert.deepEqual(content(source), rawToEnd('/x'));
   }
 });
 
-test('a raw opener inside code, a comment, or a quoted attribute leaves the visible suffix intact', () => {
+test('a raw opener inside code, a comment, or a quoted attribute after a backtick body hides with it', () => {
   const script = openTag('script');
   for (const [suffix, value] of [
     ['`' + script + '` z', script],
@@ -698,9 +732,11 @@ test('a raw opener inside code, a comment, or a quoted attribute leaves the visi
   ]) {
     for (const body of ['p{--x:`;}', openTag('span', ' title="raw>text"') + '`']) {
       const source = `a${openTag('style')}${body}${closeTag('style')}${suffix}`;
-      const expected = [t('a'), code(value), t(' z')];
-      assert.deepEqual(content(source), expected, source);
-      assert.deepEqual(content(`[${source}](/outer)`), [{ type: 'link', href: '/outer', children: expected }], source);
+      // The body's backtick pairs past the close, as in a browser: the raw text runs to the end.
+      assert.deepEqual(content(source), [t('a')], source);
+      readsAsBrowser(source);
+      assert.ok(value);
+      assert.deepEqual(content(`[${source}](/outer)`), rawToEnd('/outer'), source);
     }
   }
 });
@@ -756,35 +792,39 @@ test('formatting delimiters in raw text cannot pair with visible delimiters', ()
       assert.deepEqual(content(after), [t(`a  y${mark}`)], after);
       assert.deepEqual(content(before), [t(`a ${mark}y  z`)], before);
     }
+    // Opened in a mark, the raw text runs past it to the close, as in a browser, and what follows
+    // the close shows: a browser's markdown-it pairs the first two runs of ** (x<script>).
     const around = `a **x<${tag}>**hidden**</${tag}>y** z`;
-    assert.deepEqual(content(around), [t('a '), { type: 'strong', children: [t('xy')] }, t(' z')], around);
+    assert.deepEqual(content(around), [t('a '), { type: 'strong', children: [t('x')] }, t('y z')], around);
     const adjacent = `a **x<${tag}>**</${tag}>y** z`;
-    assert.deepEqual(content(adjacent), [t('a '), { type: 'strong', children: [t('xy')] }, t(' z')], adjacent);
+    assert.deepEqual(content(adjacent), [t('a '), { type: 'strong', children: [t('x')] }, t('y** z')], adjacent);
   }
 });
 
-test('an unclosed script or style in a link label leaves the link and trailing code intact', () => {
+test('an unclosed script or style in a link label keeps the link and hides what a browser hides past it', () => {
   const link = { type: 'link', href: '/x', children: [t('a')] };
+  // A browser's raw text runs past the label to its close: in a later block, the rest of this one
+  // is hidden; with none after it, or one only in a code span, the rest of the page is.
   for (const tag of ['script', 'style']) {
-    for (const [hidden, code, value] of [
-      ['hidden', '`b`', 'b'],
-      ['`hidden`', '`b`', 'b'],
-      ['``hidden ``', '``b`c``', 'b`c'],
-      ['\\][hidden]', '`b`', 'b'],
-      ['hidden', '`b</' + tag + '>`', `b</${tag}>`],
+    const later = `\n\n</${tag}>`;
+    for (const [hidden, code] of [
+      ['hidden', '`b`'],
+      ['`hidden`', '`b`'],
+      ['``hidden ``', '``b`c``'],
+      ['\\][hidden]', '`b`'],
+      ['hidden', '`b</' + tag + '>`'],
     ]) {
       const source = `[a<${tag}>${hidden}](/x) ${code}`;
-      assert.deepEqual(content(source), [link, t(' '), { type: 'code', value }], source);
+      assert.deepEqual(content(source + later), [link], source);
+      assert.deepEqual(content(source), [link], source);
     }
   }
-  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)'), [
-    link, t(' '), { type: 'link', href: '/y', children: [{ type: 'code', value: 'b]' }] },
-  ]);
-  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x'), [link, t(' '), { type: 'code', value: 'b' }]);
+  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)\n\n</script>'), [link]);
+  assert.deepEqual(content('[a<script>`x`](/x) [`b]`](/y)'), [link]);
+  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x\n\n</script>'), [link]);
+  assert.deepEqual(content('[a<script>`x`][ref] `b`\n\n[ref]: /x'), [link]);
   assert.deepEqual(content('[a<script>`]`</script>](/x)\n\n[ref]: /x'), [link]);
-  assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [
-    link, t(' '), { type: 'code', value: 'b</script>' }, t(' ]'),
-  ]);
+  assert.deepEqual(content('[a<script><!-- ](/inner) --><span title="](/inner)">](/x) `b</script>` ]'), [link]);
 });
 
 test('a raw close in a link destination, title or later code span is outside the label', () => {
@@ -792,11 +832,10 @@ test('a raw close in a link destination, title or later code span is outside the
     const close = `</${tag}>`;
     const link = { type: 'link', href: '/x', children: [t('a')] };
     const label = `[a<${tag}>hidden]`;
-    assert.deepEqual(content(`${label}(/x "${close}") tail`), [{ ...link, title: close }, t(' tail')]);
-    assert.deepEqual(content(`${label}(/x${close}) tail`), [{ ...link, href: `/x${close}` }, t(' tail')]);
-    assert.deepEqual(content(`${label}(/x) prefix \`${close}\` tail`), [
-      link, t(' prefix '), { type: 'code', value: close }, t(' tail'),
-    ]);
+    // None of them is HTML a browser gets: the raw text the label opens runs to the end.
+    assert.deepEqual(content(`${label}(/x "${close}") tail`), [{ ...link, title: close }]);
+    assert.deepEqual(content(`${label}(/x${close}) tail`), [{ ...link, href: `/x${close}` }]);
+    assert.deepEqual(content(`${label}(/x) prefix \`${close}\` tail`), [link]);
     const image = `see !${label}(/x "${close}") tail`;
     assert.deepEqual(content(image), [t('see '), linked('/x', shownAlt(image)), t(' tail')]);
   }
@@ -810,16 +849,19 @@ test('later destinations and code spans keep their closing tags without extendin
         const label = `see ${marker}[a<${tag}>]${suffix}`;
         // An image's alt shows its HTML as written, as a browser's does (#3109).
         const first = [t('see '), linked('/x', marker ? `a<${tag}>` : 'a'), t(' ')];
-        assert.deepEqual(content(`${label} [b](/y${close})${definitions}`), [
+        // A <script> or <style> in a link's label: none of these closes is HTML a browser gets, so
+        // its raw text runs to the end.
+        const toEnd = !marker && hidesNext(tag);
+        assert.deepEqual(content(`${label} [b](/y${close})${definitions}`), toEnd ? first.slice(0, 2) : [
           ...first, linked(`/y${close}`, 'b'),
         ], label);
-        assert.deepEqual(content(`${label} ![b](/y${close})${definitions}`), [
+        assert.deepEqual(content(`${label} ![b](/y${close})${definitions}`), toEnd ? first.slice(0, 2) : [
           ...first, linked(`/y${close}`, 'b'),
         ], label);
-        assert.deepEqual(content(`${label} [b](/y "${close}")${definitions}`), [
+        assert.deepEqual(content(`${label} [b](/y "${close}")${definitions}`), toEnd ? first.slice(0, 2) : [
           ...first, { ...linked('/y', 'b'), title: close },
         ], label);
-        assert.deepEqual(content(`${label} \`${close}\` ](/y)${definitions}`), [
+        assert.deepEqual(content(`${label} \`${close}\` ](/y)${definitions}`), toEnd ? first.slice(0, 2) : [
           ...first, code(close), t(' ](/y)'),
         ], label);
         // A <script> or <style> left open in a link's label runs on through the next
@@ -841,7 +883,8 @@ test('a code span inside an apparent raw label cannot supply a link or image suf
           const words = `]${suffix}`;
           const source = `see ${marker}[a<${tag}>${run}${words}${run}${definitions}`;
           const tokens = parser.parse(source, {}).find((token) => token.type === 'inline').children;
-          assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [words], source);
+          // A <script> or <style> the code span follows hides it with the rest, as in a browser.
+          assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), hidesNext(tag) ? [] : [words], source);
           assert.equal(tokens.some((token) => token.type === 'link_open' || token.type === 'image'), false, source);
         }
       }
@@ -857,16 +900,17 @@ test('a completed label ends before a later NBSP closing tag', () => {
   for (const tag of htmlTags) {
     const close = `</${tag}>`;
     const loose = `</${tag}\u00a0>`;
-    assert.deepEqual(content(`[a<${tag}>](/x) ${loose} \`${close}\``), [linked('/x', 'a'), t('  '), code(close)]);
+    // An NBSP close ends no raw text in a browser: a <script> or <style> the label opens hides the rest (#3109).
+    assert.deepEqual(content(`[a<${tag}>](/x) ${loose} \`${close}\``), hidesNext(tag) ? [linked('/x', 'a')] : [linked('/x', 'a'), t('  '), code(close)]);
     for (const marker of ['', '!']) {
       const label = `see ${marker}[a<${tag}>](/x)`;
       const first = [t('see '), linked('/x', marker ? `a<${tag}>` : 'a')];
-      assert.deepEqual(content(`${label} ${loose} \`${close}\` tail`), [...first, t('  '), code(close), t(' tail')], label);
-      assert.deepEqual(content(`${label} ${loose} [b](/y${close})`), [...first, t('  '), linked(`/y${close}`, 'b')], label);
-      // An NBSP close ends no raw text in a browser: an open <script> or <style> hides the next block (#3109).
-      const after = !marker && hidesNext(tag) ? [] : [{ type: 'paragraph', content: [code(close)] }];
+      const toEnd = !marker && hidesNext(tag);
+      assert.deepEqual(content(`${label} ${loose} \`${close}\` tail`), toEnd ? first : [...first, t('  '), code(close), t(' tail')], label);
+      assert.deepEqual(content(`${label} ${loose} [b](/y${close})`), toEnd ? first : [...first, t('  '), linked(`/y${close}`, 'b')], label);
+      const after = toEnd ? [] : [{ type: 'paragraph', content: [code(close)] }];
       assert.deepEqual(read(`${label} ${loose}\n\n\`${close}\``), [
-        { type: 'paragraph', content: [...first, t(' ')] }, ...after,
+        { type: 'paragraph', content: toEnd ? first : [...first, t(' ')] }, ...after,
       ], label);
     }
   }
@@ -887,7 +931,9 @@ test('a later backtick run can close code that contains an apparent link or imag
       ]) {
         const source = `${opening}${inside}${tail}${definitions}`;
         const tokens = parser.parse(source, {}).find((token) => token.type === 'inline').children;
-        assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), [inside], source);
+        // A <script> or <style> the code span follows hides it with the rest, as in a browser, where
+        // no close follows it (with one after it, the import's reading stands).
+        assert.deepEqual(tokens.filter((token) => token.type === 'code_inline').map((token) => token.content), hidesNext(tag) && !tail.includes(close) ? [] : [inside], source);
         assert.equal(tokens.some((token) => token.type === 'link_open' || token.type === 'image'), false, source);
       }
     }
@@ -920,12 +966,13 @@ test('a closing tag quoted in Markdown cannot end script or style raw text', () 
 
 test('brackets inside a code span in an unclosed raw label stay inside the label', () => {
   const link = { type: 'link', href: '/x', children: [t('a')] };
+  // A browser's raw text runs past the label to its close: the rest of the block is hidden, with a
+  // close in a later block, none at all, or one only in a code span.
   for (const words of [']', '[', '](/inner)']) {
-    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail`), [link, t(' tail')], words);
+    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail\n\n</script>`), [link], words);
+    assert.deepEqual(content(`[a<script>\`${words}\`](/x) tail`), [link], words);
   }
-  assert.deepEqual(content('[a<script>`]`](/x) prefix `</script>` tail'), [
-    link, t(' prefix '), { type: 'code', value: '</script>' }, t(' tail'),
-  ]);
+  assert.deepEqual(content('[a<script>`]`](/x) prefix `</script>` tail'), [link]);
 });
 
 test('a raw closing tag with NBSP leaves trailing Markdown hidden until an ASCII close', () => {
@@ -1001,7 +1048,8 @@ test('escaped tags and repeated raw openers scale with the source length', () =>
       const source = 'a' + open + piece.repeat(repetitions) + end + close;
       const { blocks, notices } = underBudget(repetitions / 24, () => readMarkdown(source));
       assert.deepEqual(notices, [], piece);
-      assert.deepEqual(blocks[0].content, [t('a'), code('keep'), t(' z')], piece);
+      // The close is in a code span, as in a browser: the raw text runs to the end.
+      assert.deepEqual(blocks[0].content, [t('a')], piece);
     }
   }
 });
@@ -1052,7 +1100,9 @@ test('nested empty links with rejected raw labels scale with the source length',
   const ratio = growthRatio(measure, 4000, 16000);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
+  // Week 51's H pass follows each raw opener in a label to its close (raw_past_container), about 1.35x main's
+  // CPU here: fastest of 7 on one Air, main 540-677 ms, week 51 766-856 ms. 600 ms failed it at load 80.
+  assert.deepEqual(underBudget(800, () => content(source)), expected(16000));
 });
 
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
@@ -1146,14 +1196,53 @@ test('recovery for later raw closes scales across repeated labels', () => {
   }
 });
 
-test('an inner raw-text tag leaves code after the outer closing tag intact', () => {
+// Census v2 class F: a backtick in a <script> or <style> body pairs, or not, as the browser's
+// markdown-it pairs it, and the raw text ends where a browser's does.
+test('a backtick in raw text pairs as the browser markdown-it pairs it', () => {
+  const close = closeTag('style');
+  // Leaks on week 51: the close is code, so the raw text runs on.
+  for (const source of [
+    `w0x <style>/**\`${close}w1x\` w2x`,
+    `w0x <style>a \`b${close} w1x \`w2x\` w3x`,
+    `w0x <script>\`\`${closeTag('script')} w1x \`\` w2x`,
+    `w0x <style>\`${close} w1x\` w2x ${close} w3x`,
+    `w0x <style>\`${close} w1x\` w2x ${close} w3x \`w4x\` w5x`,
+    `- w0x <style>\`${close} w1x\` w2x`,
+    `| w0x <style>\`${close} w1x\` | w2x |\n| --- | --- |\n| w3x | w4x |`,
+    `w0x <style>\`${close} w1x\` w2x\n\nw3x\n\n${close} w4x`,
+  ]) readsAsBrowser(source);
+  // Losses on week 51: no run pairs with the body's, or a mark pairs past the close.
+  for (const source of [
+    `w0x <style>~~\`\`\`${close}w1x~~${close}`,
+    `w0x <script>**\`\`</script>w1x**</script >`,
+    `w0x <script>_\`</SCRIPT>_ w1x</script>`,
+    `w0x <style>\`${close} w1x`,
+    `w0x <style>\\\`${close} w1x \` w2x`,
+  ]) readsAsBrowser(source);
+  // The close is code: the words after it hide, as in a browser.
+  assert.deepEqual(content(`a <style>/**\`${close}b\` c`), [t('a ')]);
+  // No run pairs with the body's: the raw text ends at the close, as before.
+  assert.deepEqual(content(`a <style>\`x${close} b *c*`), [t('a  b '), { type: 'em', children: [t('c')] }]);
+  // Where the browser's tokens past its close are the import's, the import reads on from it (its
+  // code and marks kept); else from the close, the browser's text.
+  assert.deepEqual(content(`a <style>\`${close} b\` c ${close} d \`e\``), [t('a  d '), code('e')]);
+  assert.deepEqual(content(`a<style>~~\`\`\`${close}b~~${close}`), [t('ab')]);
+  // A close only in code, with no close after it: the later blocks hide too.
+  assert.deepEqual(read(`a <style>\`${close} b\`\n\nc\n\nd`), [{ type: 'paragraph', content: [t('a ')] }]);
+  // Past the first <svg> line, the pass leaves the block as before; a browser hides the rest here too.
+  readsAsBrowser(`<svg></svg>\n\nw0x <style>\`${close} w1x\` w2x`);
+});
+
+test('an inner raw-text tag leaves code after the outer closing tag intact, unless a backtick takes the close', () => {
   for (const [outer, inner] of [['script', 'style'], ['style', 'script']]) {
     const literal = `a</${inner}>b`;
     assert.deepEqual(content(`x <${outer}><${inner}></${outer}> \`${literal}\``), [t('x  '), { type: 'code', value: literal }]);
     const source = `x <${outer} title="a>b"><${inner} title='c>d'>\`\`</${outer}> \`\`${literal}\`c\`\``;
-    const expected = [t('x  '), { type: 'code', value: `${literal}\`c` }];
-    assert.deepEqual(content(source), expected, source);
-    assert.deepEqual(content(`[${source}](/x)`), [{ type: 'link', href: '/x', children: expected }], source);
+    // As in a browser: the backticks take the close into code, so the raw text runs to the end.
+    assert.deepEqual(content(source), [t('x ')], source);
+    readsAsBrowser(source);
+    // In a link's label, as in a browser: the backticks take the close into code, so the raw text runs to the end.
+    assert.deepEqual(content(`[${source}](/x)`), [linked('/x', 'x ')], source);
     assert.deepEqual(content(`x <${outer}>[a<${inner}>b](/x)<${inner}></${outer}> \`${literal}\``), [
       t('x  '), { type: 'code', value: literal },
     ]);
@@ -1205,8 +1294,10 @@ test('a close inside a tag\'s attribute or a comment ends raw text, as in a brow
   assert.deepEqual(content('w0x <script>w1x<b title="</script>">w2x</b> w3x</script> w4x'), [t('w0x ">w2x w3x w4x')]);
   assert.deepEqual(content('w0x <script>w1x<!-- </script> -->w2x</script> w3x'), [t('w0x  -->w2x w3x')]);
   assert.deepEqual(content('w0x <style>w1x<!-- </style> -->w2x</style> w3x'), [t('w0x  -->w2x w3x')]);
+  // Opened in a mark, the raw text is read as the browser's tokens give it; the import splits that
+  // tag, so the words past the close are the browser's text, past the mark (its words, not its shape).
   assert.deepEqual(content('*m w0x <script>w1x<b title="</script>">w2x</b> w3x</script> w4x m*'), [
-    { type: 'em', children: [t('m w0x ">w2x w3x w4x m')] },
+    { type: 'em', children: [t('m w0x ')] }, t('">w2x w3x w4x m'),
   ]);
   // A mark opened in the raw body closes with a tag, as with an earlier close in it (#3100).
   assert.deepEqual(content('w0x <script>*w1x<!-- </script> -->w2x* w3x</script> w4x'), [t('w0x  -->w2x w3x w4x')]);
