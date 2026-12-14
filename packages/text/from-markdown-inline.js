@@ -308,8 +308,12 @@ export const BLOCK_TAGS = [
 ];
 // Elements a browser reads raw text or RCDATA in, or reads tags in unlike the body.
 const UNTRACKED = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext|select|template)(?=[\t\n\f\r />])/i;
-// An <svg> or <math> start tag: with none open, the only tag foreignStep reads (raw-html-scanner.js).
-const FOREIGN_OPEN = /<(?:svg|math)(?=[\t\n\f\r />])/i;
+// Whether a tag's name may be svg or math (its first letter s or m): with none open, foreignStep
+// (raw-html-scanner.js) reads only an <svg> or <math> start tag, and any other tag changes nothing.
+const mayOpenForeign = (start) => {
+  const c = start.charCodeAt(1) | 0x20;
+  return c === 0x73 || c === 0x6d;
+};
 // A start tag after which a browser reads text raw and shows it (RCDATA, RAWTEXT, PLAINTEXT).
 const RAW_SHOWN_START = /^<(?:textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)(?=[\t\n\f\r />])/i;
 // An <img> start tag (an <image> a browser reads as one): its alt shows wherever its tag ends.
@@ -464,8 +468,6 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
   const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   const closes = { close: -2, bang: -2 }; // commentEnd's last finds
   let foreign = foreignKnown ? foreignStart() : null;
-  // With no <svg> or <math> in it, none ever opens: foreignStep would change nothing, tag after tag.
-  const foreignAhead = foreign !== null && FOREIGN_OPEN.test(s);
   const fell = { back: false, quote: '' };
   // An <img> left open shows its alt where the blocks after it end its value and tag (`after`,
   // BLOCK_AFTER): read as main read it.
@@ -538,7 +540,8 @@ export function visibleText(html, foreignKnown = false, imgAlt = false, after = 
     // In <svg> or <math> the slash closes a <style/> or <script/>: it hides nothing.
     const closed = foreign !== null && inForeignContent(foreign) && hidden && !hidden[1] && selfClosing(s.slice(lt, gt + 1));
     owed ||= closed;
-    if (foreignAhead && foreign && !hidden) foreignStep(foreign, s.slice(lt, gt + 1));
+    // With none open, only an <svg> or <math> start tag changes where the browser stands.
+    if (foreign && !hidden && (foreign.open.length || foreign.point !== null || mayOpenForeign(start))) foreignStep(foreign, s.slice(lt, gt + 1));
     if (hidden && !hidden[1] && !closed) {
       // A <script>'s end can lie past its first close; in <svg> or <math>, a <style> holds tags.
       if ((hidden[2].toLowerCase() === 'script' || (foreign !== null && inForeignContent(foreign))) && diverged()) return visibleText(html, false, imgAlt);
