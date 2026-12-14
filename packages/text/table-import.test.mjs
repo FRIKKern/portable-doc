@@ -6,7 +6,6 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readHtml, readMarkdown, toMarkdown } from './index.js';
-import { fastestRatio } from './test/thread-cpu.mjs';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -164,16 +163,15 @@ test('a Markdown pipe table still reads its cells as Markdown', () => {
 
 test('reading a table is linear: 4x the cells, malformed tags and comments cost under 6x the CPU', () => {
   const cells = (n) => `<table>\n${'<tr><td>See <https://e.x/a> *b* <b title="c>d">e</b> <!-- f --> <![CDATA[g]]> <h i"j>k</td></tr>\n'.repeat(n)}</table>`;
-  const cpu = (n) => {
-    const md = cells(n);
+  const cpu = (md) => {
     readMarkdown(md);
     return threadMicros(() => {
       for (let k = 0; k < 3; k++) readMarkdown(md);
     });
   };
-  // Each size's fastest of 7 runs, by this thread's CPU: a loaded runner only adds time.
-  const ratio = fastestRatio(cpu, 2000, 8000);
-  assert.ok(ratio < 6, `4x the input cost ${ratio.toFixed(2)}x`);
+  const small = cpu(cells(2000));
+  const big = cpu(cells(8000));
+  assert.ok(big < 6 * small, `4x the input cost ${(big / small).toFixed(2)}x`);
 });
 
 test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second of CPU', () => {

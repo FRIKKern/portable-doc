@@ -10,7 +10,6 @@ import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { templateStream } from './template-content.js';
-import { fastestRatio } from './test/thread-cpu.mjs';
 
 const browserMarkdown = new MarkdownIt({ html: true });
 function browserText(node) {
@@ -414,21 +413,23 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
-  // Timed by this thread's CPU (scripts/lib/thread-cpu.mjs): by the whole process's, '<? a > w1x ?>' read up
-  // to 6.9x at load 16 to 22, where this thread's CPU read at most 4.9x.
   for (const [shape, scale] of shapes) {
     const measure = (n) => {
       const source = shape(n * scale);
       return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
-    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 500, 2000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(500));
+      large.push(measure(2000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
-
 // THROWAWAY (measurement only, never merged): CPU per repetition of the scale test's shapes (S1-S15) and
 // inline-html's "<img> past many closed <svg>s" shapes (I1-I3), by this thread's CPU, fastest of 7,
 // interleaved in one job: main 0c7385c7 and the re-land beb316fe (git archive), and this tree (the fix).
@@ -508,9 +509,10 @@ function diagRows(t, label, shape, sizes, importers, runs = 7) {
   }
 }
 test('DIAG per-repetition cost, main vs re-land vs fix', async (t) => {
-  const importers = [...(await diagOld(['0c7385c78124d9c41cb4a45159409d976284e55b', 'beb316fed34e1471b289991b34fc2d3f77a4ff84'])), ['fix', fromMarkdown]];
+  const importers = [...(await diagOld(['0c7385c78124d9c41cb4a45159409d976284e55b', 'beb316fed34e1471b289991b34fc2d3f77a4ff84', 'd0bf7417fb02acb458ea4ad0a94c4239f1a151fe'])), ['fix', fromMarkdown]];
   importers[0][0] = 'main0c7385c7';
   importers[1][0] = 'reland-beb316fe';
+  importers[2][0] = 'fix1-d0bf7417';
   diagShapes.forEach(([shape, scale], i) => {
     // The test window (500 -> 2000 x scale), then 4x past its high end.
     diagRows(t, `S${i + 1} (scale ${scale})`, (n) => shape(n), [500 * scale, 2000 * scale, 8000 * scale], importers);

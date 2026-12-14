@@ -7,7 +7,6 @@ import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { browserStream } from './raw-text-blocks.js';
-import { fastestRatio } from './test/thread-cpu.mjs';
 
 // #3109: a <style>, <script> or comment a block leaves open runs on, in a browser,
 // through the blocks after it, to its close or to the end of the page.
@@ -328,11 +327,17 @@ test('a raw tag a label, mark or wikilink opens, with a close after it, scales w
       return threadMicros(() => fromMarkdown(source));
     };
     measure(1000);
-    // Linear is 4x; quadratic would be 16x. Each size's fastest of 5 runs, by this thread's CPU. 1000 to 4000
-    // straddled the step where a long paragraph's tokens outgrow the young heap: GitHub's ubuntu runners read
-    // 6.21x on the first shape with no quadratic in it. Its CPU per repetition is flat from 500 to 16000 (an
-    // Air: 15 to 45 us), so it is measured past the step, at 4000 to 16000, as raw-html-fuzz's splits are.
-    const ratio = fastestRatio(measure, 4000, 16000, 5);
+    // 1000 to 4000 straddled the step where a long paragraph's tokens outgrow the young heap: GitHub's ubuntu
+    // runners read 6.21x on the first shape with no quadratic in it. Its CPU per repetition is flat from 500 to
+    // 16000 (an Air: 15 to 45 us), so it is measured past the step, at 4000 to 16000, as raw-html-fuzz's splits are.
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(4000));
+      large.push(measure(16000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -353,8 +358,14 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
       return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. Each size's fastest of 7 runs, by this thread's CPU.
-    const ratio = fastestRatio(measure, 1000, 4000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(1000));
+      large.push(measure(4000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -624,9 +635,14 @@ test('the census v2 paths (J, H, L) scale with the source length', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 1000, 4000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(1000));
+      large.push(measure(4000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -648,9 +664,14 @@ test('raw text across blocks scales with the source length (#3109)', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(500);
-    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 1000, 4000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(1000));
+      large.push(measure(4000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 8, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
@@ -669,8 +690,15 @@ test('one HTML block of many block tags scales with its length (visibleText, wee
       return threadMicros(() => fromMarkdown(source));
     };
     measure(2000);
-    // Linear is 4x. The quadratic only shows past a few thousand tags, so the sizes are 4000 and 16000.
-    const ratio = fastestRatio(measure, 4000, 16000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(4000));
+      large.push(measure(16000));
+    }
+    // Linear is 4x; quadratic would be 16x. The quadratic only shows past a few thousand tags, so the sizes are
+    // 4000 and 16000. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
