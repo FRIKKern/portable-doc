@@ -429,9 +429,27 @@ test('templates and early ends scale with the source length', () => {
   }
 });
 
-// THROWAWAY (measurement only, never merged): CPU per repetition of the scale-1 shapes (and #3109's long
-// paragraph), by this thread's CPU, fastest of 5, for 9af54eb8 (git archive) and the current tree, interleaved.
-test('DIAG scale-1 shapes cost per repetition', async (t) => {
+// THROWAWAY (measurement only, never merged): CPU per repetition of the scale test's shapes, by this thread's
+// CPU, fastest of 7, interleaved, for 9af54eb8 (git archive) and the current tree (2df4dba4). Part A.
+const diagShapes = [
+    [(n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`, 1],
+    [(n) => `${'<template>'.repeat(n)}w1x${'</template>'.repeat(n)} w2x`, 4],
+    [(n) => '<template>\n\nw1x\n\n</template>\n\nw2x\n\n'.repeat(n), 1],
+    [(n) => `<div>\n${'<template><b title="a>b">w1x</b></template> w2x '.repeat(n)}\n</div>`, 8],
+    [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 1],
+    [(n) => `w0x ${'<!-- a --!> w1x --> '.repeat(n)}`, 4],
+    [(n) => `<div>\n${'<!-- a --!> w1x <!--> w2x <!---> w3x '.repeat(n)}\n</div>`, 8],
+    [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 8],
+    [(n) => `<div>\n${'<g ="> w1x <g a=b="> w2x <i title="x>y"> '.repeat(n)}\n</div>`, 8],
+    [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
+    [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
+    [(n) => 'w0x <svg><desc></desc><style>x</style> <template> y </template>\n\n'.repeat(n), 1],
+    [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 32],
+    [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
+    [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
+];
+const diagPick = [0, 1, 2, 3, 4];
+async function diagOld() {
   const { execFileSync } = await import('node:child_process');
   const { mkdirSync, rmSync } = await import('node:fs');
   const { fileURLToPath, pathToFileURL } = await import('node:url');
@@ -442,33 +460,51 @@ test('DIAG scale-1 shapes cost per repetition', async (t) => {
   mkdirSync(old);
   execFileSync('sh', ['-c', `git archive 9af54eb8 packages/text scripts/lib | tar -x -C "${old}"`], { cwd: root });
   const { fromMarkdown: oldFromMarkdown } = await import(pathToFileURL(join(old, 'packages/text/index.js')).href);
-  const importers = [['9af54eb8', oldFromMarkdown], ['2df4dba4', fromMarkdown]];
-  const shapes = [
-    ['S1', (n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`],
-    ['S3', (n) => '<template>\n\nw1x\n\n</template>\n\nw2x\n\n'.repeat(n)],
-    ['S5', (n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`],
-    ['S11', (n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n)],
-    ['S12', (n) => 'w0x <svg><desc></desc><style>x</style> <template> y </template>\n\n'.repeat(n)],
-    ['R4', (n) => `w0x <script><b title="</script>${'<i>x</i>'.repeat(n)}">w1x</script> w2x`],
-  ];
-  const sizes = [500, 1000, 2000, 4000, 8000, 16000, 32000, 64000];
-  for (const [label, shape] of shapes) {
-    for (const [, importer] of importers) importer(shape(250));
-    const best = new Map(importers.map(([name]) => [name, sizes.map(() => Infinity)]));
-    for (let run = 0; run < 5; run++) {
-      sizes.forEach((n, i) => {
-        const source = shape(n);
-        for (const [name, importer] of importers) {
-          const micros = threadMicros(() => importer(source));
-          if (micros < best.get(name)[i]) best.get(name)[i] = micros;
-        }
-      });
-    }
-    for (const [name] of importers) {
-      const row = best.get(name);
-      t.diagnostic(`DIAG ${label} ${name} ns/rep: ${sizes.map((n, i) => `${n}=${((row[i] * 1000) / n).toFixed(0)}`).join(' ')}`);
-      t.diagnostic(`DIAG ${label} ${name} 4x ratio: ${sizes.slice(0, -2).map((n, i) => `${n}->${sizes[i + 2]}=${(row[i + 2] / row[i]).toFixed(2)}`).join(' ')}`);
+  return { oldFromMarkdown, done: () => rmSync(old, { recursive: true, force: true }) };
+}
+function diagRows(t, label, shape, allSizes, importers, runs = 7) {
+  try {
+    diagRowsIn(t, label, shape, allSizes, importers, runs);
+  } catch (error) {
+    t.diagnostic(`DIAG ${label} ERROR ${String(error?.message ?? error).slice(0, 200)}`);
+  }
+}
+function diagRowsIn(t, label, shape, allSizes, importers, runs) {
+  for (const [, importer] of importers) for (let i = 0; i < 3; i++) importer(shape(250));
+  const sizes = [];
+  for (const n of allSizes) {
+    const source = shape(n);
+    const slowest = Math.max(...importers.map(([, importer]) => threadMicros(() => importer(source))));
+    sizes.push(n);
+    if (slowest > 3e6) {
+      t.diagnostic(`DIAG ${label} stops at ${n}: one parse took ${(slowest / 1e6).toFixed(1)} s`);
+      break;
     }
   }
-  rmSync(old, { recursive: true, force: true });
+  const best = new Map(importers.map(([name]) => [name, sizes.map(() => Infinity)]));
+  for (let run = 0; run < runs; run++) {
+    sizes.forEach((n, i) => {
+      const source = shape(n);
+      for (const [name, importer] of importers) {
+        const micros = threadMicros(() => importer(source));
+        if (micros < best.get(name)[i]) best.get(name)[i] = micros;
+      }
+    });
+  }
+  for (const [name] of importers) {
+    const row = best.get(name);
+    t.diagnostic(`DIAG ${label} ${name} ns/rep: ${sizes.map((n, i) => `${n}=${((row[i] * 1000) / n).toFixed(0)}`).join(' ')}`);
+    t.diagnostic(`DIAG ${label} ${name} 4x ratio: ${sizes.slice(0, -2).map((n, i) => `${n}->${sizes[i + 2]}=${(row[i + 2] / row[i]).toFixed(2)}`).join(' ')}`);
+  }
+}
+test('DIAG every scale shape per repetition, part A', async (t) => {
+  const { oldFromMarkdown, done } = await diagOld();
+  const importers = [['9af54eb8', oldFromMarkdown], ['2df4dba4', fromMarkdown]];
+  for (const i of diagPick) {
+    const [shape, scale] = diagShapes[i];
+    const sizes = [250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000];
+    if (scale >= 16) sizes.push(128000);
+    diagRows(t, `S${i + 1} (scale ${scale}, test window ${500 * scale}->${2000 * scale})`, shape, sizes, importers);
+  }
+  done();
 });
