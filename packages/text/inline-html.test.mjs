@@ -7,12 +7,11 @@ import { validate } from '@portable-doc/validate';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
-import { threadCpu, threadMicros, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
+import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { parser } from './from-markdown-inline.js';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown, readMarkdown } from './index.js';
 import { escapedTagEnd } from './raw-html-scanner.js';
-import { fastestRatio } from './test/thread-cpu.mjs';
 
 const t = (value) => ({ type: 'text', value });
 const code = (value) => ({ type: 'code', value });
@@ -1096,9 +1095,15 @@ test('nested empty links with rejected raw labels scale with the source length',
     return used;
   };
   measure(1000);
-  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
-  const ratio = fastestRatio(measure, 4000, 16000, 3);
-  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(4000));
+    large.push(measure(16000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   // Week 51's H pass follows each raw opener in a label to its close (raw_past_container), about 1.35x main's
   // CPU here: fastest of 7 on one Air, main 540-677 ms, week 51 766-856 ms. 600 ms failed it at load 80.
@@ -1124,9 +1129,15 @@ test('raw closes inside marks opened in the raw body scale with the source lengt
     return used;
   };
   measure(2000);
-  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
-  const ratio = fastestRatio(measure, 8000, 32000, 3);
-  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(8000));
+    large.push(measure(32000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
 });
 
 test('labels over unclosed comments and repeated raw openers scale with the source length (#3109)', () => {
@@ -1152,9 +1163,15 @@ test('labels over unclosed comments and repeated raw openers scale with the sour
       return used;
     };
     measure(1000);
-    // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
-    const ratio = fastestRatio(measure, 4000, 16000, 3);
-    assert.ok(ratio < 6, `${shape(1)}: 4× input used ${ratio.toFixed(2)}× CPU`);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 3; run++) {
+      small.push(measure(4000));
+      large.push(measure(16000));
+    }
+    const smallMedian = small.sort((a, b) => a - b)[1];
+    const largeMedian = large.sort((a, b) => a - b)[1];
+    assert.ok(largeMedian < 6 * smallMedian, `${shape(1)}: 4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   }
 });
 
@@ -1171,9 +1188,15 @@ test('raw openers in repeated enclosing suffixes scale with the source length', 
     return used;
   };
   measure(2000);
-  // Linear is 4x; quadratic would be 16x. Each size's fastest of 3 runs, by this thread's CPU.
-  const ratio = fastestRatio(measure, 8000, 32000, 3);
-  assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
+  const small = [];
+  const large = [];
+  for (let run = 0; run < 3; run++) {
+    small.push(measure(8000));
+    large.push(measure(32000));
+  }
+  const smallMedian = small.sort((a, b) => a - b)[1];
+  const largeMedian = large.sort((a, b) => a - b)[1];
+  assert.ok(largeMedian < 6 * smallMedian, `4× input used ${(largeMedian / smallMedian).toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
   assert.deepEqual(underBudget(2000, () => content(source)), expected(16000));
 });
@@ -1522,12 +1545,20 @@ test('an <img> past many closed <svg>s and <template>s reads in linear time', ()
   for (const shape of shapes) {
     const measure = (k) => {
       const source = shape(k);
-      return threadMicros(() => fromMarkdown(source));
+      const start = threadCpu();
+      fromMarkdown(source);
+      const used = threadMicrosSince(start);
+      return used;
     };
     measure(100);
-    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 250, 1000);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(250));
+      large.push(measure(1000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

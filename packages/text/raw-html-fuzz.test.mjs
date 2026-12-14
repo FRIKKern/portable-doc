@@ -7,7 +7,6 @@ import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
-import { fastestRatio } from './test/thread-cpu.mjs';
 
 const browserMarkdown = new MarkdownIt({ html: true });
 const rawTags = [
@@ -583,9 +582,14 @@ test('splitting raw text at closes in tags, labels and marks scales with the sou
     // young heap: GitHub's ubuntu runners read 6.01x there with no change to the code, a Mac 2.6x to 4.2x. At 2000
     // to 8000 a Mac reads 3.8x to 4.6x; a quadratic still reads 16x.
     measure(1000);
-    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
-    // fastest of 5 runs, by this thread's CPU, is the one nearest its own cost.
-    const ratio = fastestRatio(measure, 2000, 8000, 5);
+    const small = [];
+    const large = [];
+    for (let run = 0; run < 5; run++) {
+      small.push(measure(2000));
+      large.push(measure(8000));
+    }
+    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
+    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
     t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 40)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
