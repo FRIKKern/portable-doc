@@ -10,6 +10,7 @@ import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
 import { templateStream } from './template-content.js';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 const browserMarkdown = new MarkdownIt({ html: true });
 function browserText(node) {
@@ -413,20 +414,17 @@ test('templates and early ends scale with the source length', () => {
     [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
     [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
   ];
+  // Timed by this thread's CPU (scripts/lib/thread-cpu.mjs): by the whole process's, '<? a > w1x ?>' read up
+  // to 6.9x at load 16 to 22, where this thread's CPU read at most 4.9x.
   for (const [shape, scale] of shapes) {
     const measure = (n) => {
       const source = shape(n * scale);
       return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(500));
-      large.push(measure(2000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. A loaded runner only adds time, so each size's
+    // fastest of 7 runs, by this thread's CPU, is the one nearest its own cost.
+    const ratio = fastestRatio(measure, 500, 2000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });

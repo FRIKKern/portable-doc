@@ -11,7 +11,7 @@
 
 import { BLOCK_TAGS, inline, merge, parser, text, tree } from './from-markdown-inline.js';
 import { NO_IMG_ALT, opensUnlikeBody } from './inline-html.js';
-import { foreignStart, foreignStep } from './raw-html-scanner.js';
+import { foreignStart, foreignStep, inForeignContent } from './raw-html-scanner.js';
 import { str } from './util.js';
 
 /** The code of the notice that a raw HTML table is kept as its words, and `why`. */
@@ -119,7 +119,7 @@ function htmlTokens(s) {
     let end;
     let tag = null;
     let text = null;
-    if (foreign.open.length && s.startsWith('<![CDATA[', lt)) {
+    if (inForeignContent(foreign) && s.startsWith('<![CDATA[', lt)) {
       const close = s.indexOf(']]>', lt + 9);
       if (close === -1) return { toks: out, open: lt }; // its text runs on: read as hidden, a loss
       text = [lt + 9, close];
