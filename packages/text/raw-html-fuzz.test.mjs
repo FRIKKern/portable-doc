@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -582,14 +583,8 @@ test('splitting raw text at closes in tags, labels and marks scales with the sou
     // young heap: GitHub's ubuntu runners read 6.01x there with no change to the code, a Mac 2.6x to 4.2x. At 2000
     // to 8000 a Mac reads 3.8x to 4.6x; a quadratic still reads 16x.
     measure(1000);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(2000));
-      large.push(measure(8000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 2000, 8000);
     t.diagnostic(`${ratio.toFixed(2)}x: ${shape(1).slice(0, 40)}`);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
