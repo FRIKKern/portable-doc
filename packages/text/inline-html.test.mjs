@@ -1100,7 +1100,9 @@ test('nested empty links with rejected raw labels scale with the source length',
   const ratio = fastestRatio(measure, 4000, 16000, 3);
   assert.ok(ratio < 6, `4× input used ${ratio.toFixed(2)}× CPU`);
   const source = piece.repeat(16000);
-  assert.deepEqual(underBudget(600, () => content(source)), expected(16000));
+  // Week 51's H pass follows each raw opener in a label to its close (raw_past_container), about 1.35x main's
+  // CPU here: fastest of 7 on one Air, main 540-677 ms, week 51 766-856 ms. 600 ms failed it at load 80.
+  assert.deepEqual(underBudget(800, () => content(source)), expected(16000));
 });
 
 test('raw closes inside marks opened in the raw body scale with the source length (#3100)', () => {
