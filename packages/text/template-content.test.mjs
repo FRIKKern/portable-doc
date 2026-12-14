@@ -392,11 +392,18 @@ test('templates and early ends scale with the source length', () => {
   // Each shape, and how many times its unit makes a source of some milliseconds: a cheap one is
   // measured larger, as a run of a millisecond or so moves with the runner more than with the input.
   const shapes = [
-    [(n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`, 1],
+    // One long paragraph. Its CPU per repetition steps up about 1.5x as its tokens outgrow the young heap,
+    // somewhere between 1000 and 16000 repetitions, the same before fuzz week 51's H pass (9af54eb8) and
+    // after it (2df4dba4): on GitHub's ubuntu runners, about 38 to 48 us at 1000 to 2000 and 58 to 80 us
+    // from 16000 on. 500 to 2000 straddled the step and read 6.07x on main twice in three runs; 16000 to
+    // 64000 read 3.88x to 4.85x in six passes, so it is measured there: a quadratic still reads 16x.
+    [(n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`, 32],
     [(n) => `${'<template>'.repeat(n)}w1x${'</template>'.repeat(n)} w2x`, 4],
     [(n) => '<template>\n\nw1x\n\n</template>\n\nw2x\n\n'.repeat(n), 1],
     [(n) => `<div>\n${'<template><b title="a>b">w1x</b></template> w2x '.repeat(n)}\n</div>`, 8],
-    [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 1],
+    // A template's paragraphs: a smaller step (about 36 to 46 us), the same on both, read 6.73x at 500 to
+    // 2000 on GitHub's ubuntu runners; 16000 to 64000 read 3.95x to 4.34x.
+    [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 32],
     [(n) => `w0x ${'<!-- a --!> w1x --> '.repeat(n)}`, 4],
     [(n) => `<div>\n${'<!-- a --!> w1x <!--> w2x <!---> w3x '.repeat(n)}\n</div>`, 8],
     [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 8],
