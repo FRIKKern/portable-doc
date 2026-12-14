@@ -490,7 +490,11 @@ function diagRows(t, label, shape, sizes, importers, runs = 7) {
     for (let run = 0; run < runs; run++) {
       used.forEach((n, i) => {
         const source = shape(n);
-        for (const [name, importer] of importers) best.get(name)[i] = Math.min(best.get(name)[i], threadMicros(() => importer(source)));
+        // Rotated each run, so no importer always pays for the garbage of the one before it.
+        for (let k = 0; k < importers.length; k++) {
+          const [name, importer] = importers[(k + run) % importers.length];
+          best.get(name)[i] = Math.min(best.get(name)[i], threadMicros(() => importer(source)));
+        }
       });
     }
     const [base] = importers[0];
