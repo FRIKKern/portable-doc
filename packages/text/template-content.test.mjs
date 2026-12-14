@@ -428,3 +428,40 @@ test('templates and early ends scale with the source length', () => {
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
+
+// THROWAWAY (measurement only, never merged): CPU per repetition of the first scale shape, by this thread's
+// CPU, fastest of 7, for main before #3142 (9af54eb8, extracted by git archive) and the current tree, interleaved.
+test('DIAG template shape cost per repetition', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdirSync, rmSync } = await import('node:fs');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { join } = await import('node:path');
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const old = join(root, '.diag-9af54eb8');
+  rmSync(old, { recursive: true, force: true });
+  mkdirSync(old);
+  execFileSync('sh', ['-c', `git archive 9af54eb8 packages/text scripts/lib | tar -x -C "${old}"`], { cwd: root });
+  const { fromMarkdown: oldFromMarkdown } = await import(pathToFileURL(join(old, 'packages/text/index.js')).href);
+  const shape = (n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`;
+  const importers = [['9af54eb8', oldFromMarkdown], ['2df4dba4', fromMarkdown]];
+  for (const [, importer] of importers) for (let i = 0; i < 3; i++) importer(shape(250));
+  const sizes = [250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000];
+  for (let pass = 1; pass <= 2; pass++) {
+    const best = new Map(importers.map(([name]) => [name, sizes.map(() => Infinity)]));
+    for (let run = 0; run < 7; run++) {
+      sizes.forEach((n, i) => {
+        const source = shape(n);
+        for (const [name, importer] of importers) {
+          const micros = threadMicros(() => importer(source));
+          if (micros < best.get(name)[i]) best.get(name)[i] = micros;
+        }
+      });
+    }
+    for (const [name] of importers) {
+      const row = best.get(name);
+      t.diagnostic(`DIAG pass ${pass} ${name} ns/rep: ${sizes.map((n, i) => `${n}=${((row[i] * 1000) / n).toFixed(0)}`).join(' ')}`);
+      t.diagnostic(`DIAG pass ${pass} ${name} 4x ratio: ${sizes.slice(0, -2).map((n, i) => `${n}->${sizes[i + 2]}=${(row[i + 2] / row[i]).toFixed(2)}`).join(' ')}`);
+    }
+  }
+  rmSync(old, { recursive: true, force: true });
+});
