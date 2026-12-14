@@ -6,6 +6,7 @@ import { validate } from '@portable-doc/validate';
 import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readHtml, readMarkdown, toMarkdown } from './index.js';
+import { fastestRatio } from './test/thread-cpu.mjs';
 
 const t = (value) => ({ type: 'text', value });
 const read = (md) => {
@@ -145,10 +146,12 @@ test('a comment, tag or quoted value left open in a cell ends the table there: a
   assert.deepEqual(read('<table><tr><td>a</td></tr></table><!-- x</table>').blocks, [{ type: 'paragraph', content: [t('a')] }]);
 });
 
-test('a table after a block that leaves a tag or quote open is read as before; one after a closed comment as a browser reads it', () => {
-  // A browser may read it from inside the tag left open: the import keeps main's reading there.
-  const { blocks } = read("<div title='x>\n\n<table><tr><td>a <https://e.x/b> *c*</td></tr></table>");
-  assert.deepEqual(blocks, [{ type: 'table', rows: [[[t('a '), { type: 'link', href: 'https://e.x/b', children: [t('https://e.x/b')] }, t(' *c*')]]] }]);
+test('a table after a block that leaves a tag or quote open is read from inside it; one after a closed comment as a browser reads it', () => {
+  // A browser reads it from inside the tag left open (raw-text-blocks.js): the quote never closes, so nothing shows.
+  assert.deepEqual(read("<div title='x>\n\n<table><tr><td>a <https://e.x/b> *c*</td></tr></table>").blocks, []);
+  // The tag takes in <table>: the cells after the close are words, with no table.
+  assert.deepEqual(read("<div title='x>\n\n<table><tr><td title='y'>a</td><td>b</td></tr></table>").blocks, [{ type: 'paragraph', content: [t('a b')] }]);
+  assert.deepEqual(read('<div title=x\n\n<table><tr><td>a</td><td>b</td></tr></table>').blocks, [{ type: 'paragraph', content: [t('a b')] }]);
   // A comment across blocks is the cross-block pass's: the table past its close is read as a browser reads it.
   const after = read('<!-- open\n\n<table><tr><td>a</td></tr></table>\n\n-->\n\n<table><tr><td><https://e.x/b> c</td></tr></table>');
   assert.deepEqual(after.blocks, [{ type: 'table', rows: [[[t('c')]]] }]);
@@ -161,15 +164,16 @@ test('a Markdown pipe table still reads its cells as Markdown', () => {
 
 test('reading a table is linear: 4x the cells, malformed tags and comments cost under 6x the CPU', () => {
   const cells = (n) => `<table>\n${'<tr><td>See <https://e.x/a> *b* <b title="c>d">e</b> <!-- f --> <![CDATA[g]]> <h i"j>k</td></tr>\n'.repeat(n)}</table>`;
-  const cpu = (md) => {
+  const cpu = (n) => {
+    const md = cells(n);
     readMarkdown(md);
     return threadMicros(() => {
       for (let k = 0; k < 3; k++) readMarkdown(md);
     });
   };
-  const small = cpu(cells(2000));
-  const big = cpu(cells(8000));
-  assert.ok(big < 6 * small, `4x the input cost ${(big / small).toFixed(2)}x`);
+  // Each size's fastest of 7 runs, by this thread's CPU: a loaded runner only adds time.
+  const ratio = fastestRatio(cpu, 2000, 8000);
+  assert.ok(ratio < 6, `4x the input cost ${ratio.toFixed(2)}x`);
 });
 
 test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second of CPU', () => {

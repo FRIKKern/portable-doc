@@ -50,6 +50,9 @@ const BREAKOUT = new Set(['b', 'big', 'blockquote', 'body', 'br', 'center', 'cod
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr', 'i', 'img', 'li', 'listing', 'menu', 'meta', 'nobr', 'ol', 'p', 'pre',
   'ruby', 's', 'small', 'span', 'strong', 'strike', 'sub', 'sup', 'table', 'tt', 'u', 'ul', 'var', 'font']);
 const INTEGRATION = new Set(['foreignobject', 'desc', 'title', 'mi', 'mo', 'mn', 'ms', 'mtext', 'annotation-xml']);
+// The integration points whose content is HTML whatever their attributes (HTML spec 13.2.6.5): in
+// <svg>, and in <math> (text integration points). <annotation-xml>'s depends on its encoding.
+const HTML_POINT = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext']) };
 const TAG_NAME = /^<(\/?)([A-Za-z][^\t\n\f\r />]*)/;
 const tagSpace = (c) => c === '\t' || c === '\n' || c === '\f' || c === '\r' || c === ' ';
 /**
@@ -80,30 +83,53 @@ export function selfClosing(tag) {
   return !quote && !unquoted && !afterEquals;
 }
 /** Where a browser stands in <svg> and <math> (foreignStep): none open yet, and sure of it. */
-export const foreignStart = () => ({ open: [], unsure: false });
+export const foreignStart = () => ({ open: [], unsure: false, point: null, stale: false });
+/** Whether a browser reads foreign content here: in <svg> or <math>, and not in an integration point's HTML. */
+export const inForeignContent = (at) => at.open.length > 0 && at.point === null;
 /**
  * What a tag does to the <svg> and <math> elements a browser holds open, as far as the import
  * can tell. `open`: the names of those open; a self-closed one opens nothing, and an end tag
- * closes the last of its name and those after it. A tag that breaks out to HTML closes them all.
- * Once an element whose content is HTML, or another end tag, may have left or re-entered them,
- * `unsure`: with none open, the reader cannot tell foreign content from HTML. `open.length` set
- * means foreign content: a self-closed <style/> or <script/> there is closed.
+ * closes the last of its name and those after it. A tag that breaks out to HTML closes them all,
+ * and so does </p> or </br> (HTML spec 13.2.6.5). An integration point whose content is HTML
+ * (<title> in <svg>, <mi> in <math>) is `point`: its content is HTML, where a <style/> or
+ * <script/> opens raw text, up to its end tag; a raw tag there changes nothing. Once another tag
+ * in it, an <annotation-xml>, or another end tag may have left or re-entered them, `unsure`: with
+ * none open, the reader cannot tell foreign content from HTML. inForeignContent: a self-closed
+ * <style/> or <script/> there is closed.
  */
 export function foreignStep(at, tag) {
   const m = TAG_NAME.exec(tag);
   if (!m) return;
   const name = m[2].toLowerCase();
+  if (at.point !== null) {
+    if (name === 'script' || name === 'style') return;
+    if (m[1] && name === at.point) {
+      at.point = null;
+      return;
+    }
+    // Past another tag in it, where the browser stands is not known: the tag reads from there.
+    at.open.length = 0;
+    at.point = null;
+    at.unsure = true;
+  }
   if (name === 'svg' || name === 'math') {
     if (!m[1] && !selfClosing(tag)) at.open.push(name);
     else if (m[1] && at.open.includes(name)) at.open.length = at.open.lastIndexOf(name);
   } else if (at.open.length && !m[1] && BREAKOUT.has(name)) at.open.length = 0;
-  else if (at.open.length && (m[1] || INTEGRATION.has(name))) {
+  else if (at.open.length && m[1] && (name === 'p' || name === 'br')) at.open.length = 0;
+  else if (at.open.length && !m[1] && !at.stale && HTML_POINT[at.open[0]].has(name)) {
+    // In <math><svg>, the <svg> is MathML's: the first element open says the namespace.
+    if (!selfClosing(tag)) at.point = name;
+  } else if (at.open.length && (m[1] || INTEGRATION.has(name))) {
     at.open.length = 0;
     at.unsure = true;
   }
 }
 // The tokens a browser gets as a tag that breaks out of <svg> or <math>, other than inline HTML.
 const BREAKOUT_TOKENS = { code_inline: '<code>', image: '<img>', hardbreak: '<br>' };
+// A delimiter run (*, _, ~) may pair later into <em>, <strong> or <s>, which break out: past one in
+// <svg> or <math>, the names open may be stale, so an integration point is read as before (`stale`).
+const MAY_BREAK_OUT = /^[*_~]+$/;
 
 /** Install the raw HTML rules on the Markdown importer’s parser. Returns `shutSelfClosed` and `keepRawWhole`. */
 export function installRawHtmlScanner(parser) {
@@ -168,8 +194,9 @@ export function installRawHtmlScanner(parser) {
       const token = state.tokens[at.seen];
       const tag = token.type === 'html_inline' ? token.content : BREAKOUT_TOKENS[token.type];
       if (tag) foreignStep(at, tag);
+      else if (token.type === 'text' && (at.open.length || at.point !== null) && MAY_BREAK_OUT.test(token.content)) at.stale = true;
     }
-    return at.open.length > 0 || at.unsure;
+    return inForeignContent(at) || at.unsure;
   };
 
   // markdown-it reparses image alt text in a fresh state using a sliced source.
