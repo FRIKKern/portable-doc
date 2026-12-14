@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import MarkdownIt from 'markdown-it';
 import { parseFragment } from 'parse5';
+import { growthRatio } from '../../scripts/lib/growth-ratio.mjs';
 import { threadMicros } from '../../scripts/lib/thread-cpu.mjs';
 import { seeded } from './import-work-cases.mjs';
 import { fromMarkdown } from './index.js';
@@ -419,103 +420,8 @@ test('templates and early ends scale with the source length', () => {
       return threadMicros(() => fromMarkdown(source));
     };
     measure(250);
-    const small = [];
-    const large = [];
-    for (let run = 0; run < 5; run++) {
-      small.push(measure(500));
-      large.push(measure(2000));
-    }
-    // Linear is 4x; quadratic would be 16x. The medians leave room for a loaded runner.
-    const ratio = large.sort((a, b) => a - b)[2] / small.sort((a, b) => a - b)[2];
+    // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
+    const ratio = growthRatio(measure, 500, 2000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
-});
-// THROWAWAY (measurement only, never merged): CPU per repetition of the scale test's shapes (S1-S15) and
-// inline-html's "<img> past many closed <svg>s" shapes (I1-I3), by this thread's CPU, fastest of 7,
-// interleaved in one job: main 0c7385c7 and the re-land beb316fe (git archive), and this tree (the fix).
-const diagShapes = [
-  [(n) => `w0x ${'<template>w1x</template> w2x [a](u) *e* '.repeat(n)}`, 1],
-  [(n) => `${'<template>'.repeat(n)}w1x${'</template>'.repeat(n)} w2x`, 4],
-  [(n) => '<template>\n\nw1x\n\n</template>\n\nw2x\n\n'.repeat(n), 1],
-  [(n) => `<div>\n${'<template><b title="a>b">w1x</b></template> w2x '.repeat(n)}\n</div>`, 8],
-  [(n) => `<template>\n\n${'w1x <b>x</b> [a](u) *e*\n\n'.repeat(n)}`, 1],
-  [(n) => `w0x ${'<!-- a --!> w1x --> '.repeat(n)}`, 4],
-  [(n) => `<div>\n${'<!-- a --!> w1x <!--> w2x <!---> w3x '.repeat(n)}\n</div>`, 8],
-  [(n) => `<div>\n${'<!-- a --> w1x '.repeat(n)}<!-- z --!>\n</div>`, 8],
-  [(n) => `<div>\n${'<g ="> w1x <g a=b="> w2x <i title="x>y"> '.repeat(n)}\n</div>`, 8],
-  [(n) => `w0x ${'<? a > w1x ?> '.repeat(n)}`, 4],
-  [(n) => 'w0x <svg><template>w1x</template></svg> <select><title>x</title></select> '.repeat(n), 1],
-  [(n) => 'w0x <svg><desc></desc><style>x</style> <template> y </template>\n\n'.repeat(n), 1],
-  [(n) => `w0x <!-- a --!> ${'<img alt="w1x"> w2x '.repeat(n)}-->`, 32],
-  [(n) => `w0x ${'<template><img alt="w1x"></template> <!--> <img alt="w2x"> '.repeat(n)}`, 16],
-  [(n) => `<div>\n${'<!--> <img alt="w1x"> <template><img alt="w2x"></template> '.repeat(n)}\n</div>`, 8],
-];
-const diagInline = [
-  (k) => 'w <svg><path d="M0 0"/></svg> w\n\nw <img alt="a"> w\n\n'.repeat(k),
-  (k) => `w <template>t</template> ${'w <math><mi>x</mi></math> <img alt="a"> *e* [a](u) '.repeat(k)}`,
-  (k) => '<div>\n<svg><title>t</title></svg>\n</div>\n\n- <select><option>o</option></select> <img alt="a">\n'.repeat(k),
-];
-async function diagOld(shas) {
-  const { execFileSync } = await import('node:child_process');
-  const { mkdirSync, rmSync } = await import('node:fs');
-  const { fileURLToPath, pathToFileURL } = await import('node:url');
-  const { join } = await import('node:path');
-  const root = fileURLToPath(new URL('../../', import.meta.url));
-  const dirs = [];
-  const out = [];
-  try {
-    for (const sha of shas) {
-      const dir = join(root, `.diag-${sha}`);
-      dirs.push(dir);
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir);
-      execFileSync('sh', ['-c', `git archive ${sha} packages/text scripts/lib | tar -x -C "${dir}"`], { cwd: root });
-      out.push([sha, (await import(pathToFileURL(join(dir, 'packages/text/index.js')).href)).fromMarkdown]);
-    }
-  } finally {
-    // The run checks it leaves the tree as it found it: the modules are loaded, the files can go.
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  }
-  return out;
-}
-function diagRows(t, label, shape, sizes, importers, runs = 7) {
-  try {
-    for (const [, importer] of importers) for (let i = 0; i < 2; i++) importer(shape(sizes[0]));
-    const used = [];
-    for (const n of sizes) {
-      used.push(n);
-      const source = shape(n);
-      if (Math.max(...importers.map(([, importer]) => threadMicros(() => importer(source)))) > 1.2e6) break;
-    }
-    const best = new Map(importers.map(([name]) => [name, used.map(() => Infinity)]));
-    for (let run = 0; run < runs; run++) {
-      used.forEach((n, i) => {
-        const source = shape(n);
-        // Rotated each run, so no importer always pays for the garbage of the one before it.
-        for (let k = 0; k < importers.length; k++) {
-          const [name, importer] = importers[(k + run) % importers.length];
-          best.get(name)[i] = Math.min(best.get(name)[i], threadMicros(() => importer(source)));
-        }
-      });
-    }
-    const [base] = importers[0];
-    for (const [name] of importers) {
-      const row = best.get(name);
-      const vs = name === base ? '' : ` | vs ${base}: ${used.map((n, i) => `${n}=${((row[i] / best.get(base)[i] - 1) * 100).toFixed(0)}%`).join(' ')}`;
-      t.diagnostic(`DIAG ${label} ${name} ns/rep: ${used.map((n, i) => `${n}=${((row[i] * 1000) / n).toFixed(0)}`).join(' ')} | 4x: ${(row[1] / row[0]).toFixed(2)}${vs}`);
-    }
-  } catch (error) {
-    t.diagnostic(`DIAG ${label} ERROR ${String(error?.message ?? error).slice(0, 200)}`);
-  }
-}
-test('DIAG per-repetition cost, main vs re-land vs fix', async (t) => {
-  const importers = [...(await diagOld(['0c7385c78124d9c41cb4a45159409d976284e55b', 'beb316fed34e1471b289991b34fc2d3f77a4ff84', 'd0bf7417fb02acb458ea4ad0a94c4239f1a151fe'])), ['fix', fromMarkdown]];
-  importers[0][0] = 'main0c7385c7';
-  importers[1][0] = 'reland-beb316fe';
-  importers[2][0] = 'fix1-d0bf7417';
-  diagShapes.forEach(([shape, scale], i) => {
-    // The test window (500 -> 2000 x scale), then 4x past its high end.
-    diagRows(t, `S${i + 1} (scale ${scale})`, (n) => shape(n), [500 * scale, 2000 * scale, 8000 * scale], importers);
-  });
-  diagInline.forEach((shape, i) => diagRows(t, `I${i + 1}`, shape, [250, 1000, 4000], importers));
 });
