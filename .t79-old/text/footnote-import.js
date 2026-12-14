@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+// GFM footnote definitions, the `[^name]: text` lines GitHub and Obsidian notes use: import
+// reads them into one footnote block at the end of the doc, and each [^name] marker in the text
+// whose name has a definition becomes [n], n its note's place in that block. A marker with no
+// definition, or in inline code or a code block, stays as typed, as the README's From Markdown
+// section says; so does an escaped one, \[^name\], plain text on GitHub.
+
+import { frontMatter } from './front-matter.js';
+import { isMap } from './util.js';
+
+// A definition at the start of a line: [^name]: then its text.
+const DEFINITION = /^\[\^([^\s\]]+)\]:[ \t]+(\S.*?)[ \t]*\r?$/u;
+// A fence's opening or closing line, in a list item or quote too: its run of ` or ~ and what follows.
+const FENCE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/u;
+// A marker in the text: [^name], the name as a definition's.
+const MARKER = /\[\^([^\s\]]+)\]/gu;
+// An escaped marker's start, \[^ after no backslash or an escaped one: plain text, as on GitHub.
+const ESCAPED = /(?<!\\)((?:\\\\)*\\\[)\^/gu;
+// What stands for that ^ while the text is read, one UTF-16 unit as ^ is, so columns hold.
+// numberMarkers puts the ^ back, in every string of the blocks (a link's address encodes it). A
+// source that already holds it is read as before.
+const KEEP = '\uE000';
+const KEPT = /\uE000|%EE%80%80/gu;
+
+/**
+ * `markdown` with each footnote definition line outside a fence and front matter made blank, so
+ * notice line numbers hold, and each escaped marker's ^ held out of numberMarkers' reach; the notes
+ * those lines held, in the order they are defined; `numbers`: each name to its note's place, from 1
+ * (a name defined twice keeps its first); and, with notes, `kept`: whether an escaped marker's ^ is held.
+ */
+export function takeFootnotes(markdown) {
+  const numbers = new Map();
+  if (typeof markdown !== 'string' || !markdown.includes('[^')) return { markdown, notes: [], numbers };
+  const keep = !markdown.includes(KEEP) && !/%EE%80%80/iu.test(markdown);
+  let kept = false;
+  const lines = markdown.split('\n');
+  const notes = [];
+  let fence = null; // the open fence's run, ``` or ~~~ and longer
+  for (let i = frontMatter(markdown).lines; i < lines.length; i++) {
+    const f = FENCE.exec(lines[i]);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === '') fence = null;
+      continue;
+    }
+    if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
+      fence = f[1];
+      continue;
+    }
+    const d = DEFINITION.exec(lines[i]);
+    if (!d) {
+      const line = keep ? lines[i].replace(ESCAPED, `$1${KEEP}`) : lines[i];
+      if (line !== lines[i]) [lines[i], kept] = [line, true];
+      continue;
+    }
+    notes.push({ text: d[2] });
+    if (!numbers.has(d[1])) numbers.set(d[1], notes.length);
+    lines[i] = '';
+  }
+  return notes.length ? { markdown: lines.join('\n'), notes, numbers, kept } : { markdown, notes, numbers };
+}
+
+/**
+ * `value` (imported blocks) with each [^name] in a text node's value that `numbers` holds written
+ * [n], and, when `kept`, each escaped marker's ^ back as typed. Code, inline or a block, is a
+ * 'code' node and its markers are left alone. What is unchanged is the same object.
+ */
+export function numberMarkers(value, numbers, kept = false) {
+  if (!numbers.size) return value;
+  if (typeof value === 'string') return kept ? value.replace(KEPT, '^') : value;
+  if (Array.isArray(value)) {
+    let out = value;
+    for (let i = 0; i < value.length; i++) {
+      const next = numberMarkers(value[i], numbers, kept);
+      if (next === value[i]) continue;
+      if (out === value) out = value.slice();
+      out[i] = next;
+    }
+    return out;
+  }
+  if (!isMap(value)) return value;
+  if (value.type === 'text' && typeof value.value === 'string') {
+    const numbered = value.value.replace(MARKER, (m, name) => (numbers.has(name) ? `[${numbers.get(name)}]` : m));
+    const text = numberMarkers(numbered, numbers, kept);
+    return text === value.value ? value : { ...value, value: text };
+  }
+  let out = value;
+  for (const [key, child] of Object.entries(value)) {
+    const next = numberMarkers(child, numbers, kept);
+    if (next === child) continue;
+    if (out === value) out = { ...value };
+    out[key] = next;
+  }
+  return out;
+}
+
+// A marker as numberMarkers writes it: [n], n a note's place in the doc's footnote block.
+const NUMBERED = /\[(\d{1,4})\]/gu;
+
+// Each text node in `value` and its JSON pointer from `at`; footnote blocks (a note's words are no
+// marker) and code, a block or inline, left out.
+function eachText(value, at, visit) {
+  if (Array.isArray(value)) return value.forEach((v, i) => eachText(v, `${at}/${i}`, visit));
+  if (!isMap(value) || value.type === 'footnote' || value.type === 'code') return;
+  if (value.type === 'text' && typeof value.value === 'string') return visit(value, at);
+  for (const [key, child] of Object.entries(value)) eachText(child, `${at}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, visit);
+}
+
+/**
+ * Each [n] marker in a text node of `blocks`, as numberMarkers writes them, in document order:
+ * { n, at }, `at` the text node's JSON pointer under /blocks. Code is a 'code' node and is left
+ * out, inline or a block, and so are the footnote blocks' own notes.
+ */
+export function footnoteMarkers(blocks) {
+  const out = [];
+  eachText(blocks, '/blocks', (node, at) => {
+    for (const m of node.value.matchAll(NUMBERED)) if (Number(m[1]) >= 1) out.push({ n: Number(m[1]), at });
+  });
+  return out;
+}
+
+/** `blocks`' footnote block, the first at the top as the writers read it, with its place: { block, index }, or null. */
+export function footnoteBlock(blocks) {
+  const index = Array.isArray(blocks) ? blocks.findIndex((b) => isMap(b) && b.type === 'footnote' && Array.isArray(b.notes)) : -1;
+  return index === -1 ? null : { block: blocks[index], index };
+}
+
+/** Writes each [n] marker in a text node of `blocks` whose n `renumber` maps as [renumber.get(n)], in place; footnote blocks and code left alone. */
+export function renumberMarkers(blocks, renumber) {
+  eachText(blocks, '', (node) => {
+    node.value = node.value.replace(NUMBERED, (m, n) => (renumber.has(Number(n)) ? `[${renumber.get(Number(n))}]` : m));
+  });
+}

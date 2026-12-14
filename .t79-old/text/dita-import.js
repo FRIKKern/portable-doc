@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromDita: a DITA topic, concept, task or reference, as DITA-OT reads it, as a doc.
+//   <title>, xml:lang, <prolog>          the doc's title and meta.lang; author as meta.author, critdates'
+//                                        created as meta.date and its last revised as meta.modified
+//   shortdesc, p, cmd                    a paragraph; a p of outputclass hN (toDita's deeper heading) a heading
+//   section, example, refsyn, topic      a heading one level down (h2 first), its id kept, then its blocks
+//   ul, ol, sl, dl, steps, substeps,     a list; ol, steps and substeps numbered, each step its cmd then
+//   choices, related-links               its info; a ul of outputclass checklist a checklist
+//   note type                            a callout of the type's tone, its title kept
+//   codeblock, pre, screen               code, outputclass language-x its language
+//   simpletable, table (CALS)            a table, the thead or sthead row its head
+//   lq                                   a quote
+//   xref href, link                      a link: #topic/id as #id, file.dita#id kept as a relative address
+//   image href alt, fig title            an image, kept only as a relative address inside the folder or a web
+//                                        address (never fetched or read); a fig's title a caption under it
+//   b uicontrol, i cite, codeph and kin  bold, italic, code; line-through struck; fn a footnote
+// A conref, conkeyref or coderef is never resolved: the element keeps its own words, one notice. Any other
+// element keeps its words, one markup_kept_as_text notice per name. docbook-import.js's xmlTree reads the
+// file on the import's meter: a DOCTYPE is never read, an entity it declares never expanded (one notice), and
+// the words past the budget are one paragraph. A table is charged its whole grid before it is built, and one
+// past the budget is its words. The tree is written as Markdown and read with readMarkdown on the same meter.
+
+import { xmlTree } from './docbook-import.js';
+import { readMarkdown } from './heading-attrs.js';
+import { importMeta } from './import-meta.js';
+import { CELL_WORK, meterFor } from './import-work.js';
+import { barePath, safeImageUrl, safeUrl } from './util.js';
+
+const ROOTS = new Set(['topic', 'concept', 'task', 'reference']);
+const SECTIONS = new Set([...ROOTS, 'section', 'example', 'refsyn']);
+const BODIES = new Set(['body', 'conbody', 'taskbody', 'refbody', 'abstract', 'bodydiv', 'sectiondiv', 'div', 'context', 'prereq', 'result', 'postreq', 'steps-informal', 'info', 'stepresult', 'stepxmp', 'tutorialinfo', 'itemgroup', 'li', 'dd']);
+const PARAS = new Set(['p', 'shortdesc', 'cmd', 'lines', 'equation-block']);
+const ORDERED = new Set(['ol', 'steps', 'substeps']);
+const LISTS = new Set([...ORDERED, 'ul', 'sl', 'dl', 'steps-unordered', 'choices', 'related-links', 'linklist', 'linkpool']);
+const CODEBLOCKS = new Set(['codeblock', 'pre', 'screen', 'msgblock']);
+const BLOCKS = new Set([...SECTIONS, ...BODIES, ...PARAS, ...LISTS, ...CODEBLOCKS, 'note', 'simpletable', 'table', 'choicetable', 'lq', 'fig', 'image']);
+const BOLD = new Set(['b', 'uicontrol']);
+const ITALIC = new Set(['i', 'cite']);
+const CODE = new Set(['codeph', 'tt', 'filepath', 'cmdname', 'option', 'parmname', 'apiname', 'varname', 'systemoutput', 'userinput', 'msgph', 'kwd']);
+const WORDS = new Set(['ph', 'keyword', 'term', 'tm', 'sup', 'sub', 'u', 'abbreviated-form', 'wintitle', 'equation-inline', 'text', 'linktext', 'q', 'xref', 'link', 'fn', 'menucascade', 'line-through', ...BOLD, ...ITALIC, ...CODE]);
+// A title is read by the element it names, a desc by its fig; prolog by the doc's meta.
+const SKIP = new Set(['title', 'prolog', 'titlealts', 'indexterm', 'draft-comment', 'required-cleanup', 'data', 'data-about', 'alt', 'desc', 'coderef']);
+const ROWS = new Set(['row', 'strow', 'sthead', 'chrow', 'chhead']);
+const CELLS = new Set(['entry', 'stentry', 'choption', 'chdesc', 'choptionhd', 'chdeschd']);
+// DITA's note types by the callout tone they read as; any other is info.
+const TONES = { tip: 'success', fastpath: 'success', warning: 'warning', attention: 'warning', restriction: 'warning', trouble: 'warning', caution: 'danger', danger: 'danger' };
+const PUNCT = /[!-/:-@[-`{-~]/g;
+
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+const esc = (s) => s.replace(PUNCT, '\\$&');
+const isEl = (n) => typeof n !== 'string';
+const textOf = (n) => (typeof n === 'string' ? n : n.kids.map(textOf).join(''));
+// Its words, a space between elements: a table's cells must not run together.
+const spaced = (n) => (typeof n === 'string' ? n : n.kids.map(spaced).join(' '));
+const kid = (n, name) => n.kids.find((k) => isEl(k) && k.name === name);
+const add = (to, from) => {
+  for (const x of from) to.push(x);
+};
+// The longest run `re` matches in `s`, no spread into a call (the arrays come from the document).
+const longest = (s, re) => (s.match(re) ?? []).reduce((m, run) => Math.max(m, run.length), 0);
+const holdsBlock = (n) => n.kids.some((k) => isEl(k) && BLOCKS.has(k.name));
+const idOf = (n) => (/^[^\s{}]+$/.test(n.attrs.get('id') ?? '') ? ` {#${n.attrs.get('id')}}` : '');
+const altOf = (n) => esc(squash(n.attrs.get('alt') ?? textOf(kid(n, 'alt') ?? { kids: [] })));
+const codeSpan = (s) => {
+  const t = squash(s);
+  const ticks = '`'.repeat(longest(t, /`+/g) + 1);
+  return t && `${ticks}${/^`|`$/.test(t) ? ` ${t} ` : t}${ticks}`;
+};
+// A link's address: #topic/id (toDita's) as #id; a path with no scheme (file.dita#id) as ./file.dita#id; else safeUrl's.
+function address(href) {
+  const h = href.trim();
+  if (!h || /[<>\s]/.test(h)) return null;
+  if (h.startsWith('#')) return h.length > 1 ? `#${h.slice(1).split('/').at(-1)}` : null;
+  return barePath(h) ? `./${h}` : safeUrl(h);
+}
+// An image's address: a web one safeImageUrl keeps, or a relative path inside the folder; never read.
+function picture(href) {
+  const url = safeImageUrl(href.trim().replace(/^(?:\.\/)+/, ''));
+  if (!url || /[<>\r\n]/.test(url)) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  return barePath(url) && !/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(url) ? `./${url}` : null;
+}
+
+/**
+ * The DITA file's text as { doc, notices }: the doc { title?, meta?, blocks } as read by the rules above, or
+ * { doc: null, notices: [], failure: { kind, message } } when its root is not topic, concept, task or
+ * reference. `limits` are readMarkdown's, or its meter; the parse and the read draw on the one meter. Never throws.
+ */
+export function fromDita(text, limits) {
+  const s = typeof text === 'string' ? text : '';
+  const meter = meterFor(limits);
+  let file;
+  try {
+    file = xmlTree(s, meter, ROOTS);
+  } catch {
+    file = { root: null };
+  }
+  if (!ROOTS.has(file.root)) {
+    const message = file.root ? `not a DITA topic: its root element is <${file.root}>, not topic, concept, task or reference` : 'not a DITA topic: it has no root element';
+    return { doc: null, notices: [], failure: { kind: 'dita', message } };
+  }
+  const notices = [];
+  const kept = new Set();
+  const keep = (n) => {
+    if (kept.has(n.name)) return;
+    kept.add(n.name);
+    notices.push({ code: 'markup_kept_as_text', importer: 'dita', path: '/blocks', line: n.line, element: n.name, fix: `<${n.name}> has no block of its own; its words are kept` });
+  };
+  let refs = null;
+  const ref = (n) => {
+    const to = n.attrs.get('conref') ?? n.attrs.get('conkeyref') ?? (n.name === 'coderef' ? n.attrs.get('href') ?? '' : undefined);
+    if (to === undefined) return;
+    if (refs) refs.count++;
+    else notices.push((refs = { code: 'dita_conref_kept', path: '/blocks', line: n.line, ref: to, count: 1, fix: 'a conref, conkeyref or coderef is never resolved or read; the element keeps only its own words' }));
+  };
+  const notes = [];
+  const noteIds = new Map();
+
+  // An element's children as one line of Markdown.
+  const inline = (n) => n.kids.map((k) => (typeof k === 'string' ? esc(k) : mark(k))).join('');
+  function mark(n) {
+    ref(n);
+    if (SKIP.has(n.name)) return '';
+    const words = () => squash(inline(n)); // once: a second read would double each level's work, and its footnotes
+    const wrap = (by) => {
+      const said = words();
+      return said && `${by}${said}${by}`;
+    };
+    if (BOLD.has(n.name)) return wrap('**');
+    if (ITALIC.has(n.name)) return wrap('*');
+    if (n.name === 'line-through') return wrap('~~');
+    if (CODE.has(n.name)) return codeSpan(textOf(n));
+    if (n.name === 'q') return `“${words()}”`;
+    if (n.name === 'menucascade') return n.kids.filter(isEl).map(mark).join(' > ');
+    if (n.name === 'fn') {
+      // A note's text is taken as written, never read as markdown: its words plain, not escaped.
+      notes.push(squash(textOf(n)));
+      if (n.attrs.get('id')) noteIds.set(n.attrs.get('id'), notes.length);
+      return `[^${notes.length}]`;
+    }
+    if (n.name === 'xref' || n.name === 'link') {
+      const href = n.attrs.get('href') ?? '';
+      const note = n.attrs.get('type') === 'fn' && noteIds.get(href.split(/[#/]/).at(-1));
+      if (note) return `[^${note}]`;
+      const said = n.name === 'link' ? squash(inline(kid(n, 'linktext') ?? { kids: [] })) : words();
+      const url = address(href);
+      return url ? `[${said || esc(href.trim())}](<${url}>)` : said;
+    }
+    if (n.name === 'image') return altOf(n);
+    const block = BLOCKS.has(n.name) || CELLS.has(n.name);
+    if (!block && !WORDS.has(n.name)) keep(n);
+    return block ? ` ${inline(n)} ` : inline(n);
+  }
+
+  // A block is { lines: [{ md, at, stop? }], list }; blocks are written with a blank line between.
+  const para = (md, at) => (squash(md) ? [{ lines: [{ md: squash(md), at }] }] : []);
+  const join = (blocks) => blocks.flatMap((b, k) => (k ? [{ md: '', at: b.lines[0]?.at ?? 1 }, ...b.lines] : b.lines));
+  const indent = (lines, first, pad) => lines.map((l, k) => ({ ...l, md: k ? (l.md ? pad + l.md : '') : first + l.md }));
+  const titled = (n, out) => {
+    const title = kid(n, 'title');
+    return [...(title ? para(`**${squash(inline(title))}**`, n.line) : []), ...out];
+  };
+
+  function blocks(kids, level) {
+    const out = [];
+    let run = [];
+    let at = 1;
+    const flush = () => {
+      add(out, para(run.join(''), at));
+      run = [];
+    };
+    for (const n of kids) {
+      if (typeof n === 'string' || (WORDS.has(n.name) && !holdsBlock(n)) || SKIP.has(n.name) || (!BLOCKS.has(n.name) && !holdsBlock(n))) {
+        if (!run.length) at = n.line ?? at;
+        run.push(typeof n === 'string' ? esc(n) : mark(n));
+        continue;
+      }
+      flush();
+      const b = block(n, level);
+      // Two lists in a row would read as one: the second takes the other marker.
+      if (b[0]?.list && out.at(-1)?.list && /^(?:\d+\.|-)/.test(out.at(-1).lines[0].md)) b[0].lines[0].md = b[0].lines[0].md.replace(/^(\d+)\.|^-/, (m, d) => (d ? `${d})` : '*'));
+      add(out, b);
+    }
+    flush();
+    return out;
+  }
+
+  function block(n, level) {
+    ref(n);
+    if (SECTIONS.has(n.name)) {
+      const title = kid(n, 'title');
+      const head = title ? squash(inline(title)) : '';
+      const heading = head ? [{ lines: [{ md: `${'#'.repeat(Math.min(level, 6))} ${head}${idOf(n)}`, at: n.line }] }] : [];
+      return [...heading, ...blocks(n.kids, level + 1)];
+    }
+    if (BODIES.has(n.name)) return blocks(n.kids, level);
+    if (PARAS.has(n.name)) {
+      const h = /^h([1-6])$/.exec(n.attrs.get('outputclass') ?? '');
+      const head = h && !holdsBlock(n) ? squash(inline(n)).replace(/^\*\*(.*)\*\*$/, '$1') : '';
+      return head ? [{ lines: [{ md: `${'#'.repeat(Number(h[1]))} ${head}${idOf(n)}`, at: n.line }] }] : blocks(n.kids, level);
+    }
+    if (LISTS.has(n.name)) {
+      const ordered = ORDERED.has(n.name);
+      const boxes = n.attrs.get('outputclass') === 'checklist';
+      let num = 1;
+      const lines = n.kids.filter((k) => isEl(k) && k.name !== 'title').flatMap((item) => {
+        const box = boxes ? (item.attrs.get('outputclass') === 'checked' ? '[x] ' : '[ ] ') : '';
+        const marker = ordered ? `${num++}. ` : `- ${box}`;
+        const term = item.name === 'dlentry' ? squash(item.kids.filter((k) => isEl(k) && k.name === 'dt').map(inline).join(', ')) : '';
+        const own = item.name === 'link' ? para(mark(item), item.line) : blocks(item.kids.filter((k) => !isEl(k) || k.name !== 'dt'), 0);
+        const body = join([...(term ? para(`**${term}**`, item.line) : []), ...own]);
+        return body.length ? indent(body, marker, ' '.repeat(ordered ? marker.length : 2)) : [{ md: marker.trim(), at: item.line }];
+      });
+      return titled(n, lines.length ? [{ lines, list: true }] : []);
+    }
+    if (n.name === 'simpletable' || n.name === 'table' || n.name === 'choicetable') {
+      const head = [];
+      const body = [];
+      const rows = (e, into) => {
+        for (const k of e.kids) {
+          if (!isEl(k)) continue;
+          if (ROWS.has(k.name)) (k.name === 'sthead' || k.name === 'chhead' ? head : into).push(k.kids.filter((c) => isEl(c) && CELLS.has(c.name)).map((c) => squash(inline(c)).replace(/(?<!\\)\|/g, '\\|')));
+          else if (k.name === 'thead') rows(k, head);
+          else if (['tgroup', 'tbody', 'tfoot'].includes(k.name)) rows(k, body);
+        }
+      };
+      rows(n, body);
+      const all = [...head, ...body];
+      const width = all.reduce((m, r) => Math.max(m, r.length), 1);
+      // The grid is charged whole, every cell a short row pads to: past the budget the table is its words.
+      const before = meter.mark();
+      if (!meter.spend(width * all.length * CELL_WORK)) {
+        meter.undo(before);
+        const words = squash(spaced(n));
+        return words ? [{ lines: [{ md: esc(words), at: n.line, stop: true }] }] : [];
+      }
+      const row = (r) => `| ${Array.from({ length: width }, (_, k) => r[k] ?? '').join(' | ')} |`;
+      const [first, ...rest] = all;
+      const lines = first ? [first, null, ...rest].map((r) => ({ md: r ? row(r) : `|${' --- |'.repeat(width)}`, at: n.line })) : [];
+      return titled(n, lines.length ? [{ lines }] : []);
+    }
+    if (CODEBLOCKS.has(n.name)) {
+      const code = textOf(n).replace(/\r\n?/g, '\n').replace(/^[ \t]*\n/, '').replace(/\s+$/, '');
+      const fence = '`'.repeat(Math.max(3, longest(code, /`+/g) + 1));
+      const lang = /^language-([\w+#.-]{1,32})$/.exec(n.attrs.get('outputclass') ?? '')?.[1] ?? '';
+      for (const k of n.kids) if (isEl(k)) ref(k);
+      return code ? [{ lines: [fence + lang, ...code.split('\n'), fence].map((md, k) => ({ md, at: n.line + Math.max(0, k - 1) })) }] : [];
+    }
+    if (n.name === 'note') {
+      const title = kid(n, 'title');
+      const inner = join(blocks(n.kids, 0));
+      const colons = ':'.repeat(inner.reduce((m, l) => Math.max(m, (/^\s*(:{3,})/.exec(l.md)?.[1].length ?? 0) + 1), 3));
+      const head = title ? squash(textOf(title)) : '';
+      const tone = TONES[(n.attrs.get('type') ?? '').toLowerCase()] ?? 'info';
+      return [{ lines: [{ md: `${colons}${tone}${head && !/^[[{]/.test(head) ? ` ${head}` : ''}`, at: n.line }, ...inner, { md: colons, at: n.line }] }];
+    }
+    if (n.name === 'image') {
+      const href = n.attrs.get('href') ?? '';
+      const alt = altOf(n);
+      const src = picture(href);
+      if (src) return para(`![${alt}](<${src}>)`, n.line);
+      if (href.trim()) notices.push({ code: 'dita_image_dropped', path: '/blocks', line: n.line, fix: 'an image is kept only as a web address or a relative one inside the folder, never fetched or read; its words are kept' });
+      return para(alt, n.line);
+    }
+    if (n.name === 'fig') {
+      const [title, desc] = [kid(n, 'title'), kid(n, 'desc')];
+      return [...blocks(n.kids, level), ...(desc ? para(inline(desc), desc.line) : []), ...(title ? para(`*${squash(inline(title))}*`, n.line) : [])];
+    }
+    if (n.name === 'lq') {
+      const inner = join(blocks(n.kids, 0));
+      return inner.length ? [{ lines: inner.map((l) => ({ ...l, md: l.md ? `> ${l.md}` : '>' })) }] : [];
+    }
+    keep(n);
+    return blocks(n.kids, level);
+  }
+
+  const root = file.top.kids.find(isEl);
+  const out = join(blocks(root.kids, 2));
+  if (notes.length) {
+    const at = out.at(-1)?.at ?? 1;
+    add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t || '-'}`, at }))]);
+  }
+  const stop = out.findIndex((l) => l.stop);
+  if (stop !== -1) meter.stop = Math.min(meter.stop, stop);
+  if (file.deep) notices.push({ code: 'nesting_flattened', importer: 'dita', path: '/blocks', line: file.deep, fix: "elements nested past the limit are read as their parent's; every word is kept" });
+  if (file.entities) notices.push({ code: 'dita_entity_kept', path: '/blocks', line: file.entities, fix: 'an entity other than the five XML ones is kept as written, never expanded; the DOCTYPE is never read' });
+  if (file.cut?.words) {
+    if (out.length) out.push({ md: '', at: file.cut.line });
+    meter.stop = Math.min(meter.stop, out.length);
+    out.push({ md: esc(file.cut.words), at: file.cut.line });
+  }
+  const read = readMarkdown(out.map((o) => o.md).join('\n'), meter);
+  const back = (n) => (typeof n.line === 'number' && out[n.line - 1] ? { ...n, line: out[n.line - 1].at } : n);
+  const title = squash(textOf(kid(root, 'title') ?? { kids: [] }));
+  const prolog = kid(root, 'prolog');
+  const all = (n, name) => (n ? n.kids.filter((k) => isEl(k) && k.name === name) : []);
+  const names = all(prolog, 'author').map((a) => squash(textOf(a))).filter(Boolean);
+  const dates = prolog && kid(prolog, 'critdates');
+  const created = squash((dates && kid(dates, 'created')?.attrs.get('date')) ?? '');
+  const revised = squash(all(dates, 'revised').at(-1)?.attrs.get('modified') ?? '');
+  const lang = squash(root.attrs.get('xml:lang') ?? '');
+  const meta = { ...(lang ? { lang } : {}), ...(names.length ? { author: names.length === 1 ? names[0] : names } : {}), ...(created ? { date: created } : {}), ...(revised ? { modified: revised } : {}) };
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: read.blocks });
+  return { doc, notices: [...notices, ...read.notices.map(back)] };
+}

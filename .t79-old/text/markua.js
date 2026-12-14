@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: Apache-2.0
+// toMarkua: a PortableDoc document as Markua, the manuscript markup Leanpub publishes books from.
+//   # to ######                 headings; in a book doc (meta.kind "book") a level 1 is a part, {class: part}
+//   **b** *i* `c` ~~s~~ ^sup^ ~sub~  [words](address)   marks and links
+//   {caption: "…"} ![alt](src)  an image, its figure's caption in the attribute line; a table and code too
+//   {title: "a.js"} ```js       code with its language, titled by its file name
+//   A> W> T> E> I> B>           a callout: a note an aside, a warning, tip, error or info its blurb, another tone a plain blurb
+//   > quote  - item  1. item  * * *  [^n] / [^n]: note
+// Doc text goes through esc, the one escape: every character Markua reads as markup ({ } < > [ ] * _ `
+// # ~ ^ | \ and the rest) and a line start that would open a block is led by a backslash, and an
+// attribute value is quoted with its " escaped, so no doc text becomes an attribute, a span or a block.
+// Every address passes safeUrl. Nothing is fetched or read; the same doc writes the same text.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
+import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
+import { calloutLabel } from './callout-tone.js';
+import { fieldOf, itemOf } from './read-aliases.js';
+import { MAX_DEPTH, TOO_DEEP, asList, codeSpan, fence, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
+
+// What the doc's [n] markers may name, and the notes a marker named: set for one call.
+let notes = [];
+let used = new Set();
+
+const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+/**
+ * Text as Markua shows it as written: each character Markua reads as markup led by a backslash (an _
+ * inside a word, a lone % and a $ past the start stay as they are), and a line start that would open a
+ * heading, list, quote, blurb, attribute or break escaped too. `quoted`: one line, its " escaped, for an
+ * attribute's "value".
+ */
+function esc(s, quoted = false) {
+  const t = quoted ? str(s).replace(/\s+/g, ' ').trim() : str(s);
+  const out = t.replace(/[\\`*{}[\]<>#~^|!"]|_|%(?=%)|(?<=%)%|^\$/g, (c, i) => {
+    if (c === '_') return word(t[i - 1]) && word(t[i + 1]) ? c : '\\_';
+    if (c === '"') return quoted ? '\\"' : c;
+    if (c === '!') return t[i + 1] === '[' ? '\\!' : c;
+    return `\\${c}`;
+  });
+  if (quoted) return out;
+  // A line opening an item (- + 1. 1)), a definition (:), a break (---) or a heading underline (===).
+  return out.replace(/(^|\n)([ \t]*)(?:([-+:])(?=[ \t\n-]|$)|(=+)(?=[ \t]*(?:\n|$))|(\d{1,9})([.)])(?=[ \t\n]|$))/g, (m, nl, sp, mark, rule, n, dot) => `${nl}${sp}${n ? `${n}\\${dot}` : `\\${mark ?? rule}`}`);
+}
+const attr = (key, value) => `${key}: "${esc(value, true)}"`;
+const attrs = (pairs) => (pairs.length ? `{${pairs.join(', ')}}` : '');
+
+/** Text with each [n] after a word that names one of the doc's notes as its marker, [^n]. */
+function text(s) {
+  const parts = str(s).split(/(\[\d+\])/);
+  let out = '';
+  for (let i = 0; i < parts.length; i++) {
+    const n = i % 2 ? Number(parts[i].slice(1, -1)) : 0;
+    if (n && notes[n - 1] && /[\p{L}\p{N}_\])]/u.test(parts[i - 1].at(-1) ?? '')) {
+      used.add(n);
+      out += `[^${n}]`;
+    } else out += esc(parts[i]);
+  }
+  return out;
+}
+const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+const tidy = (s) => s.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+// Inline content as one paragraph: its lines trimmed (four leading spaces would make code), a blank one dropped.
+const para = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+function effect(open, s, close = open) {
+  const core = s.trim();
+  if (core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  return `${s.slice(0, lead)}${open}${core}${close}${s.slice(lead + core.length)}`;
+}
+const bold = (s) => (nonblank(s) ? effect('**', esc(oneLine(str(s)))) : '');
+
+/* ── inline ── */
+
+const urlEsc = (u) => u.replace(/[\s()<>[\]{}"]/g, (c) => encodeURIComponent(c));
+/** [words](address) for a safe address; else the words alone. */
+function link(href, words) {
+  const url = safeUrl(str(href).trim());
+  const w = esc(oneLine(str(words)));
+  if (url === null) return w;
+  return `[${w || esc(url)}](${urlEsc(url)})`;
+}
+
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+const MARKS = { strong: '**', em: '*', s: '~~', sup: '^', sub: '~' };
+// Code on one line; code of only spaces a space, so the words around it stay apart.
+const mono = (v) => (oneLine(str(v)) === '' ? (str(v) === '' ? '' : ' ') : codeSpan(oneLine(str(v))));
+
+function leaf(n, linked) {
+  let words = leafValue(n);
+  let code = false;
+  const wraps = [];
+  let href;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'bold': case 'strong': wraps.push('strong'); break;
+      case 'italic': case 'em': wraps.push('em'); break;
+      case 'strike': case 's': case 'strikethrough': wraps.push('s'); break;
+      case 'sup': case 'superscript': wraps.push('sup'); break;
+      case 'sub': case 'subscript': wraps.push('sub'); break;
+      case 'code': code = true; break;
+      case 'link': if (i === firstLink && !linked) href = markAttr(m, 'href'); break;
+      case 'wikilink': words = markAttr(m, 'alias') || words; break;
+      case 'blockref': words = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': words = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': words = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  let out = href !== undefined ? link(href, words) : code ? mono(words) : text(words);
+  for (const w of wraps) out = effect(MARKS[w], out);
+  return out;
+}
+
+/** Inline content as Markua, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
+function inline(nodes, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return text(str(nodes));
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const kids = () => inline(asList(n.children), depth + 1, linked);
+  switch (str(n.type)) {
+    case 'text': return leaf(n, linked);
+    case 'strong': case 'bold': return effect('**', kids());
+    case 'em': case 'italic': return effect('*', kids());
+    case 'strike': case 's': case 'strikethrough': return effect('~~', kids());
+    case 'underline': return kids();
+    case 'code': return mono(codeValue(n));
+    case 'link': return linked ? kids() : link(n.href, inlineText(asList(n.children)));
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return esc(`^${str(n.anchor)}`);
+    case 'tag': return esc(`#${str(n.name)}`);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    default: {
+      const run = unknownRun(n);
+      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+    }
+  }
+}
+
+/* ── blocks ── */
+
+const LEVELS = { h1: 1, h2: 2, h3: 3 };
+function levelOf(b) {
+  const n = LEVELS[b.type] ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
+}
+const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(LEVELS, b.type));
+const headingLine = (words, level, book) => (words === '' ? '' : `${book && level === 1 ? '{class: part}\n' : ''}${'#'.repeat(level)} ${words}`);
+const heading = (b, c) => headingLine(oneLine(inline(body(b))), levelOf(b), c.book);
+
+// - or 1. an item, a nested list and an item's other blocks under it at its words' column; a checklist's box ☐ or ☒.
+function list(b, c, ordered) {
+  const start = Number.isSafeInteger(b.start) && b.start >= 0 ? b.start : 1;
+  return join(asList(b.items).map((it, k) => {
+    const mark = ordered ? `${start + k}. ` : '- ';
+    const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
+    const pad = (s) => s.split('\n').map((l) => (l === '' ? l : ' '.repeat(mark.length) + l)).join('\n');
+    let out = `${mark}${box}${oneLine(inline(itemContent(it)))}`.trimEnd();
+    for (const k of listChildren(it)) {
+      const s = block(k, c);
+      if (s !== '') out += `${LIST_TYPES.includes(k.type) ? '\n' : '\n\n'}${pad(s)}`;
+    }
+    return out;
+  }), '\n');
+}
+
+// A callout's letter by its tone word: an aside for a note, a blurb of its class for a warning, tip, error or info; a plain blurb else.
+const LETTERS = { note: 'A', warning: 'W', warn: 'W', tip: 'T', success: 'T', danger: 'E', error: 'E', caution: 'E', info: 'I', important: 'I', '': 'I' };
+function callout(b, c) {
+  const letter = LETTERS[str(b.tone).trim().toLowerCase()] ?? 'B';
+  const inner = join([bold(calloutLabel(b)), para(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
+  return inner.split('\n').map((l) => (l === '' ? `${letter}>` : `${letter}> ${l}`)).join('\n');
+}
+
+// ``` fences longer than any backtick run inside, with the language, a {title} line over them when titled.
+function code(source, lang, title = '', caption = '') {
+  const src = str(source).replace(/^\n+/, '');
+  if (src.trim() === '') return '';
+  return join([attrs([nonblank(title) && attr('title', title), nonblank(caption) && attr('caption', caption)].filter(Boolean)), fence(src, lang)], '\n');
+}
+
+function equation(b) {
+  const tex = str(b.tex).trim();
+  if (tex === '') return '';
+  return b.display === true ? fence(tex, '').replace(/^(`+)/, '$1$') : `${codeSpan(oneLine(tex))}$`;
+}
+
+function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
+  const t = para(inline(body(b)));
+  return join([t, cite && `— ${esc(oneLine(cite))}`], '\n').split('\n').filter(Boolean).map((l) => `> ${l}`).join('\n');
+}
+
+// {alt: "…", caption: "…"} over ![alt](src); an unsafe address is its words alone.
+function image(b, caption = '') {
+  const src = str(b.src).trim();
+  const url = src === '' ? null : safeImageUrl(src);
+  const alt = oneLine(str(b.alt));
+  const cap = oneLine(str(caption));
+  if (url === null) return join([alt, cap].map((s) => para(esc(s))));
+  return join([attrs([alt && attr('alt', alt), cap && attr('caption', cap)].filter(Boolean)), `![${esc(alt)}](${urlEsc(url)})`], '\n');
+}
+
+function table(b, c, caption = '') {
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b);
+  const { head, cells, n } = parts;
+  if (n === 0) return '';
+  const row = (r) => `|${Array.from({ length: n }, (_, j) => ` ${oneLine(inline(cellContent(r[j] ?? '')))} |`).join('')}`;
+  const rule = `|${' --- |'.repeat(n)}`;
+  return join([attrs(nonblank(caption) ? [attr('caption', caption)] : []), row(head), rule, ...cells.map(row)], '\n');
+}
+
+function figure(b, c) {
+  const k = b.child;
+  const cap = str(b.caption);
+  if (isMap(k) && k.type === 'image') return image(k, cap);
+  if (isMap(k) && k.type === 'table' && tableParts(k)) return table(k, c, cap);
+  if (isMap(k) && k.type === 'code') return code(codeSource(k), fieldOf(k, 'lang'), k.filename, cap);
+  return join([isMap(k) ? blocks([k], c) : '', nonblank(cap) && effect('*', esc(oneLine(cap)))]);
+}
+
+const notesOf = (b) => asList(b.notes).map((note) => (isMap(note) ? oneLine(str(note.text)) : ''));
+// The doc's notes as [^n]: lines where its footnote block stands, a note no marker names a numbered line; another footnote block's notes are numbered lines.
+const noteLines = (list, named) => list.map((t, i) => (t === '' ? '' : named(i + 1) ? `[^${i + 1}]: ${esc(t)}` : `${i + 1}\\. ${esc(t)}`)).filter(Boolean).join('\n\n');
+const footnote = (b, c) => (b === c.notesBlock ? '' : noteLines(notesOf(b), () => false));
+
+// Another block: its plain text as paragraphs, each equation in it kept as its TeX in `code`$.
+const fallback = (b) => heldText(b, (t) => join(t.split(/\n[ \t]*\n\s*/).map((p) => para(esc(p)))), (tex) => `${codeSpan(tex)}$`);
+
+const HANDLERS = {
+  heading,
+  h1: heading,
+  h2: heading,
+  h3: heading,
+  paragraph: (b) => para(inline(body(b))),
+  ingress: (b) => para(inline(body(b))),
+  eyebrow: (b) => para(inline(body(b))),
+  blockquote: (b) => quote(b),
+  quote: (b) => quote(b),
+  pullquote: (b) => quote(b, ''),
+  ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
+  callout,
+  code: (b) => code(codeSource(b), fieldOf(b, 'lang'), b.filename),
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => code(str(itemOf(t, 'code-tabs.tabs[]', 'value')), t.language || t.lang, t.label) || bold(t.label))),
+  diff: (b) => code(str(b.diff), 'diff', [str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · ')),
+  terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
+  equation,
+  expandable: (b, c) => join([bold(b.summary), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), blocks(asList(t.blocks), c)]))),
+  image: (b) => image(b),
+  figure,
+  table,
+  footnote,
+  divider: () => '* * *',
+};
+
+function block(b, c) {
+  if (!isMap(b)) return '';
+  if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
+  const type = str(b.type);
+  try {
+    return tidy((Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, { ...c, depth: c.depth + 1 }));
+  } catch {
+    return '';
+  }
+}
+
+const blocks = (list, c) => join(asList(list).map((b) => block(b, c)));
+
+/**
+ * The document as a Markua manuscript: the title as its level 1 heading (unless the first block is a
+ * heading saying it, or the doc is a book, whose title Leanpub holds), then the blocks. Each [n] after
+ * a word that names one of the doc's notes is its marker [^n], the note a [^n]: line where the doc's
+ * footnote block stands.
+ */
+export function toMarkua(doc) {
+  const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
+  const book = str(meta.kind).trim().toLowerCase() === 'book';
+  const named = isMap(doc) && !Array.isArray(doc) && !book ? oneLine(nonblank(doc.title)) : '';
+  const first = all.find(isMap);
+  const said = isHeading(first) && oneLine(inlineText(body(first))) === named;
+  const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
+  notes = notesBlock ? notesOf(notesBlock) : [];
+  used = new Set();
+  try {
+    const c = { depth: 0, notesBlock, book };
+    const out = all.map((b) => block(b, c));
+    const at = all.indexOf(notesBlock);
+    if (at >= 0) out[at] = noteLines(notes, (n) => used.has(n));
+    const written = join([named && !said ? headingLine(esc(named), 1, false) : '', ...out]);
+    return written === '' ? '' : `${written}\n`;
+  } finally {
+    notes = [];
+    used = new Set();
+  }
+}

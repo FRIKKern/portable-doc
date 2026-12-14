@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromFountain: a Fountain screenplay (.fountain, .spmd) as a doc. Read block by block:
+//   Title: Credit: Author: Draft date: ...   the title page atop the script: the doc's title and meta
+//   # ## ###                                  sections: headings
+//   = words                                   a synopsis: a callout of tone note
+//   INT. EXT. EST. INT./EXT. I/E, or .FORCED  scene headings, one level below the deepest section so far
+//   NAME (V.O.) or @Name, then its lines      a character's dialogue: a quote whose first line is the name,
+//                                             each (parenthetical) line in italics
+//   CUT TO: (uppercase, ending TO:), or >x    transitions: paragraphs
+//   !forced action, any other lines           action: paragraphs, line breaks kept
+//   *i* **b** ***both*** _u_                  em, strong, both, underline
+//   ===                                       a page break: a divider
+//   [[notes]] /* boneyard */                  left out, one notice each
+// Every line is charged to the import's work meter (import-work.js) before it is read, every inline run
+// and every note or boneyard dropped as it is read; where the work passes the budget the rest is one plain
+// paragraph with the budget's notice. Each closer is searched for once from where the last search stopped.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { budgetNotice, meterFor } from './import-work.js';
+import { importMeta } from './import-meta.js';
+
+const text = (value) => ({ type: 'text', value });
+const BLANK = /^[ \t]*$/;
+const KEY = /^([A-Za-z][A-Za-z ]*):[ \t]*(.*)$/;
+const MORE = /^(?:\t| {3,})/;
+const SECTION = /^(#{1,6})[ \t]*(.*)$/;
+const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
+const BREAK = /^={3,}[ \t]*$/;
+const UPPER = /\p{Lu}/u;
+const LOWER = /\p{Ll}/u;
+const KEYS = { title: 'title', credit: 'credit', author: 'author', authors: 'author', source: 'source', 'draft date': 'date', date: 'date' };
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.type === 'text' && !n.marks && out.at(-1)?.type === 'text' && !out.at(-1).marks) out.at(-1).value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' ? n.value : plain(n.children ?? []))).join('');
+const upper = (s) => UPPER.test(s) && !LOWER.test(s);
+// A scene heading without its #1A# scene number; string steps, so a long run of spaces costs one pass.
+function unnumbered(s) {
+  const at = s.endsWith('#') ? s.lastIndexOf('#', s.length - 2) : -1;
+  return at > 0 && !/\s/.test(s.slice(at + 1, -1)) ? s.slice(0, at).trimEnd() : s;
+}
+// A cue's name: the @ that forces it and the ^ of dual dialogue dropped, its extensions kept.
+const cueName = (s) => (s.endsWith('^') ? s.slice(0, -1).trimEnd() : s).replace(/^@/, '');
+
+/** A Fountain screenplay as { doc, notices }. `limits`: the import's limits or its work meter. Never throws. */
+export function fromFountain(fountain, limits) {
+  const meter = meterFor(limits);
+  let src = (typeof fountain === 'string' ? fountain : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const notices = [];
+
+  // Boneyards, then notes, cut from the text; each closer searched once from the last opener.
+  for (const [open, shut, code, what] of [
+    ['/*', '*/', 'fountain_boneyard_dropped', 'a /* boneyard */ is text the writer set aside'],
+    ['[[', ']]', 'fountain_notes_dropped', 'a [[note]] is for the writers, not the script'],
+  ]) {
+    const kept = [];
+    let from = 0;
+    let count = 0;
+    let first = -1;
+    for (let at = src.indexOf(open); at !== -1; at = src.indexOf(open, from)) {
+      const end = src.indexOf(shut, at + open.length);
+      if (end === -1 || !meter.spend(end + shut.length - from)) break;
+      kept.push(src.slice(from, at));
+      if (first === -1) first = kept.join('').split('\n').length;
+      count++;
+      from = end + shut.length;
+    }
+    if (!count) continue;
+    src = kept.join('') + src.slice(from);
+    notices.push({ code, importer: 'fountain', path: '', line: first, count, fix: `${what}; it is left out of the doc` });
+  }
+
+  const all = src.split('\n');
+  if (all.at(-1) === '') all.pop();
+  const blocks = [];
+  const own = (b) => blocks.push(b);
+
+  // Inline nodes of `s`: *em*, **strong**, ***both***, _underline_, a \ before a mark its character.
+  function inline(s, depth = 0) {
+    if (!meter.spend(s.length + 1) || depth >= MAX_VALUE_DEPTH) return [text(s)];
+    const found = new Map();
+    const closer = (m, from) => {
+      let at = found.get(m);
+      if (at === undefined || (at !== -1 && at < from)) found.set(m, (at = s.indexOf(m, from)));
+      return at;
+    };
+    const out = [];
+    let from = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '\\' && '*_\\'.includes(s[i + 1] ?? ' ')) {
+        out.push(text(s.slice(from, i)));
+        from = ++i;
+        continue;
+      }
+      if (c !== '*' && c !== '_') continue;
+      let run = 1;
+      while (c === '*' && run < 3 && s[i + run] === '*') run++;
+      const m = c.repeat(run);
+      const end = closer(m, i + run);
+      if (end === -1 || end === i + run) {
+        i += run - 1;
+        continue;
+      }
+      const kids = merge(inline(s.slice(i + run, end), depth + 1));
+      const node = c === '_' ? { type: 'underline', children: kids } : run === 1 ? { type: 'em', children: kids } : run === 2 ? { type: 'strong', children: kids } : { type: 'strong', children: [{ type: 'em', children: kids }] };
+      out.push(text(s.slice(from, i)), node);
+      from = end + run;
+      i = from - 1;
+    }
+    out.push(text(s.slice(from)));
+    return merge(out);
+  }
+  // Lines read one by one, a "\n" between them.
+  const lines = (ls, each = inline) => merge(ls.flatMap((l, i) => (i ? [text('\n'), ...each(l)] : each(l))));
+
+  let charged = 0;
+  const pay = (j) => {
+    for (; charged <= j && charged < all.length; charged++) meter.spend(2 * (all[charged].length + 2));
+    return !meter.over;
+  };
+
+  // The title page: Key: value lines atop the script, a value going on over indented lines.
+  let k = 0;
+  const page = [];
+  if (KEY.test(all[0] ?? '')) {
+    for (; k < all.length && pay(k) && !BLANK.test(all[k]); k++) {
+      const m = KEY.exec(all[k]);
+      if (m && !MORE.test(all[k])) page.push({ key: m[1].trim().toLowerCase(), values: m[2].trim() ? [m[2].trim()] : [] });
+      else if (page.length) page.at(-1).values.push(all[k].trim());
+    }
+  }
+  const meta = {};
+  let title;
+  for (const { key, values } of page) {
+    const words = values.map((v) => plain(inline(v)).trim()).filter(Boolean);
+    if (!words.length) continue;
+    const name = KEYS[key] ?? key.replace(/\s+/g, '_');
+    if (name === 'title') title = words.join(' ');
+    else meta[name] = name === 'author' && words.length > 1 ? words : words.join(name === 'contact' ? '\n' : ' ');
+  }
+
+  let deepest = 0;
+  let cut = null;
+  for (; k < all.length;) {
+    if (!pay(k)) {
+      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+      if (words) own({ type: 'paragraph', content: [text(words)] });
+      cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+      break;
+    }
+    const l = all[k];
+    const t = l.trim();
+    const next = all[k + 1];
+    let m;
+    if (BLANK.test(l)) k++;
+    else if (BREAK.test(l)) {
+      own({ type: 'divider' });
+      k++;
+    } else if ((m = SECTION.exec(l))) {
+      deepest = Math.max(deepest, m[1].length);
+      const content = inline(m[2].trim());
+      if (content.length) own({ type: 'heading', level: m[1].length, content });
+      k++;
+    } else if (l.startsWith('=')) {
+      const content = inline(l.slice(1).trim());
+      if (content.length) own({ type: 'callout', tone: 'note', content });
+      k++;
+    } else if ((l.startsWith('.') && !l.startsWith('..')) || SCENE.test(l)) {
+      const content = inline(unnumbered(t.replace(/^\./, '')).trim());
+      if (content.length) own({ type: 'heading', level: Math.min(6, deepest + 1), content });
+      k++;
+    } else if ((t.startsWith('>') && !t.endsWith('<')) || (upper(t) && t.endsWith('TO:') && !t.startsWith('@'))) {
+      own({ type: 'paragraph', content: inline(t.replace(/^>[ \t]*/, '')) });
+      k++;
+    } else if ((t.startsWith('@') || (upper(t) && !t.startsWith('!'))) && next !== undefined && !BLANK.test(next)) {
+      // A cue: the name, then its lines to a blank line.
+      const said = [];
+      for (k++; k < all.length && pay(k) && !BLANK.test(all[k]); k++) said.push(all[k].trim());
+      const line = (d) => (/^\(.*\)$/.test(d) ? [{ type: 'em', children: inline(d) }] : inline(d));
+      own({ type: 'quote', content: merge([text(cueName(t)), text('\n'), ...lines(said, line)]) });
+    } else {
+      const action = [l.startsWith('!') ? l.slice(1) : l];
+      for (k++; k < all.length && pay(k) && !BLANK.test(all[k]) && !BREAK.test(all[k]) && !SECTION.test(all[k]); k++) action.push(all[k]);
+      const content = lines(action.map((a) => a.trimEnd()));
+      if (content.length) own({ type: 'paragraph', content });
+    }
+  }
+  if (cut) notices.push(cut);
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
+  return { doc, notices };
+}

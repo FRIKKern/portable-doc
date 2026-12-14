@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: Apache-2.0
+// toBBCode: a PortableDoc document as BBCode, the markup phpBB, vBulletin, XenForo, Steam and game
+// forums take. Headings as [size=] and [b] by level, or [h1] to [h3] in Steam's flavour; [b], [i],
+// [u], [s] and [code] inline; [url=address]words[/url] for an http or https link only, any other
+// link its words; [list] and [list=1] ([olist] in Steam's) with [*] items; [quote] for quotes and
+// callouts; [code] blocks; [table] in Steam's flavour, else a table as aligned text in [code];
+// [img] for an http or https image only; the doc's notes as a numbered list at the end. Each field
+// is read as the plain-text writer reads it, as toTextile does, so the word test
+// (writers-keep-words.test.mjs) holds this writer to the same words. A [ of the doc's text that
+// could open a tag has a zero-width space after it, so no forum reads it as a tag, and code has
+// one in each [/code. Nothing is fetched or read.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
+import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
+import { calloutLabel } from './callout-tone.js';
+import { fieldOf, itemOf } from './read-aliases.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
+
+/** The flavours: phpBB's tags, which vBulletin and XenForo read too, and Steam's, which add headings and tables. */
+const FLAVORS = {
+  phpbb: { strike: 's', ordered: '[list=1]', orderedEnd: '[/list]', headings: false, tables: false, rule: '────────' },
+  steam: { strike: 'strike', ordered: '[olist]', orderedEnd: '[/olist]', headings: true, tables: true, rule: '[hr][/hr]' },
+};
+// The flavour of the one call writing now, and whether its words go in a [code] grid, with no tags.
+let F = FLAVORS.phpbb;
+let bare = false;
+
+const ZWSP = '\u200b';
+/** Text a forum shows as written: a [ that is no footnote marker [n] gets a zero-width space after it. */
+const esc = (s) => str(s).replace(/\[(?!\d+\])/g, `[${ZWSP}`);
+/** Code as written, but for each [/code, which would end the [code] early. */
+const codeEsc = (s) => str(s).replace(/\[(?=\/code)/gi, `[${ZWSP}`);
+const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+const lines = (s) => join(s.split(/\n[ \t]*\n\s*/).map((l) => l.split('\n').map((x) => x.trim()).filter(Boolean).join('\n')));
+/** A tag around words, the spaces around them kept outside. */
+function wrap(tag, s, attr = '') {
+  const core = s.trim();
+  if (core === '' || bare) return s;
+  const lead = s.length - s.trimStart().length;
+  return `${s.slice(0, lead)}[${tag}${attr}]${core}[/${tag}]${s.slice(lead + core.length)}`;
+}
+const bold = (s) => (nonblank(s) ? wrap('b', esc(oneLine(str(s)))) : '');
+
+/* ── inline ── */
+
+const WEB = /^https?:\/\/[^/\s]/i;
+// An address in [url=…] or [img]: what would end it percent-encoded.
+const urlEsc = (u) => u.replace(/[\s"'<>[\]\u200b]/g, (c) => encodeURIComponent(c));
+/**
+ * [url=address]words[/url] for an http or https address. An unsafe one is its words alone; any
+ * other safe one (mailto:, a path, a #section) is its words and the address after them as text,
+ * as plain text writes it, since a forum post has no place it could lead.
+ */
+function link(url, label) {
+  if (url === null) return label;
+  if (!WEB.test(url) || bare) return label.trim() === '' || label.trim() === esc(url) ? esc(url) : `${label} (${esc(url)})`;
+  return label.trim() === '' ? `[url]${urlEsc(url)}[/url]` : wrap('url', label, `=${urlEsc(url)}`);
+}
+// Inline code on one line; code of only spaces is a space, so the words beside it stay apart.
+function mono(v) {
+  const s = oneLine(str(v));
+  if (s === '') return v === '' ? '' : ' ';
+  return bare ? esc(s) : `[code]${codeEsc(s)}[/code]`;
+}
+
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+const tagOf = (w) => ({ strong: 'b', em: 'i', u: 'u', s: F.strike })[w];
+
+function leaf(n, linked) {
+  let text = leafValue(n);
+  let code = false;
+  const wraps = [];
+  let url;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  // Last to first, as the plain-text writer reads them: the first mark that replaces the text wins.
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'bold': case 'strong': wraps.push('strong'); break;
+      case 'italic': case 'em': wraps.push('em'); break;
+      case 'strike': case 's': case 'strikethrough': wraps.push('s'); break;
+      case 'underline': wraps.push('u'); break;
+      case 'code': code = true; break;
+      case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
+      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': text = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': text = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  let out = code ? mono(text) : esc(text);
+  for (const w of wraps) out = wrap(tagOf(w), out);
+  return url === undefined ? out : link(url, out);
+}
+
+/** Inline content as BBCode, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
+function inline(nodes, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const kids = (inLink = linked) => inline(asList(n.children), depth + 1, inLink);
+  switch (str(n.type)) {
+    case 'text': return leaf(n, linked);
+    case 'strong': case 'bold': return wrap('b', kids());
+    case 'em': case 'italic': return wrap('i', kids());
+    case 'strike': case 's': case 'strikethrough': return wrap(F.strike, kids());
+    case 'underline': return wrap('u', kids());
+    case 'code': return mono(codeValue(n));
+    case 'link': return linked ? kids() : link(safeUrl(str(n.href)), kids(true));
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return esc(`^${str(n.anchor)}`);
+    case 'tag': return esc(`#${str(n.name)}`);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+    }
+  }
+}
+
+/* ── blocks ── */
+
+const HEADING_TYPES = { h1: 1, h2: 2, h3: 3 };
+function levelOf(b) {
+  const n = HEADING_TYPES[b.type] ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
+}
+const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(HEADING_TYPES, b.type));
+// phpBB's sizes are percents: 200 for a level 1, 150 for 2, 120 for 3, bold alone below.
+const SIZES = { 1: 200, 2: 150, 3: 120 };
+/** Words as a heading of `level`: [h1] to [h3] where the flavour has them, else [size=] and [b]. */
+function headingOf(level, t) {
+  if (F.headings && level <= 3) return `[h${level}]${t}[/h${level}]`;
+  const b = `[b]${t}[/b]`;
+  return !F.headings && SIZES[level] ? `[size=${SIZES[level]}]${b}[/size]` : b;
+}
+function heading(b) {
+  const t = oneLine(inline(body(b)));
+  return t === '' ? '' : headingOf(levelOf(b), t);
+}
+
+// [list] or [list=1] ([olist]) round its [*] items, a checklist's box ☐ or ☒; an item's other
+// blocks, a nested list too, on their own lines under its words.
+function list(b, c, ordered = b.ordered === true) {
+  const out = [];
+  for (const it of asList(b.items)) {
+    const box = b.task === true ? (isMap(it) && it.checked === true ? '☒ ' : '☐ ') : '';
+    const kids = listChildren(it).map((k) => block(k, { ...c, depth: c.depth + 1 })).filter((s) => s !== '');
+    out.push(join([`[*]${box}${oneLine(inline(itemContent(it)))}`.trimEnd(), ...kids], '\n'));
+  }
+  if (!out.length) return '';
+  return join([ordered ? F.ordered : '[list]', ...out, ordered ? F.orderedEnd : '[/list]'], '\n');
+}
+
+const quoted = (parts) => {
+  const inner = join(parts, '\n');
+  return inner === '' ? '' : `[quote]\n${inner}\n[/quote]`;
+};
+// A callout: a [quote] led by its tone's label (and title) in bold, then its content and body.
+const callout = (b, c) => quoted([bold(calloutLabel(b)), lines(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
+
+function code(source) {
+  const src = str(source).replace(/\n+$/, '');
+  return src.trim() === '' ? '' : `[code]${codeEsc(src)}[/code]`;
+}
+
+// BBCode has no maths: an equation is its TeX as code, a displayed one a block of its own.
+function equation(b) {
+  const tex = str(b.tex).trim();
+  if (tex === '') return '';
+  return b.display === true ? code(tex) : mono(tex);
+}
+
+function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
+  const t = inline(body(b)).split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  return quoted([t, cite && `— ${esc(oneLine(cite))}`]);
+}
+
+// [img]address[/img] for a web image, its alt in italics under it. An unsafe image is its alt
+// alone; any other safe one (a path beside the doc) its alt and the path as text, as plain text writes it.
+function image(b, caption = '') {
+  const src = str(b.src).trim();
+  const url = src === '' ? null : safeImageUrl(src);
+  const alt = esc(oneLine(str(b.alt)));
+  const cap = esc(oneLine(str(caption)));
+  if (url === null || !WEB.test(url)) return lines([url === null ? alt : alt ? `${alt} (${esc(url)})` : esc(url), cap].filter(Boolean).join('\n\n'));
+  return join([`[img]${urlEsc(url)}[/img]`, wrap('i', alt), wrap('i', cap)], '\n');
+}
+
+function figure(b, c) {
+  if (isMap(b.child) && b.child.type === 'image') return image(b.child, str(b.caption));
+  const caption = esc(oneLine(str(b.caption)));
+  return join([isMap(b.child) ? blocks([b.child], c) : '', wrap('i', caption)]);
+}
+
+const cell = (c) => oneLine(inline(cellContent(c)));
+const width = (s) => [...s.replace(/\u200b/g, '')].length;
+// [table] with [tr], [th] and [td] where the flavour has tables; else the grid as text in [code],
+// each column padded to its widest cell and parted by |, a line of - under the head; there a
+// cell's words carry no tags, which [code] would show as written.
+function table(b) {
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b);
+  const { head, cells, n } = parts;
+  if (n === 0) return '';
+  const grid = [...(head.length ? [head] : []), ...cells];
+  bare = !F.tables;
+  let rows;
+  try {
+    rows = grid.map((r) => Array.from({ length: n }, (_, j) => cell(r[j] ?? '')));
+  } finally {
+    bare = false;
+  }
+  if (F.tables) {
+    const tr = (r, tag) => `[tr]${r.map((x) => `[${tag}]${x}[/${tag}]`).join('')}[/tr]`;
+    return ['[table]', ...rows.map((r, i) => tr(r, i === 0 && head.length ? 'th' : 'td')), '[/table]'].join('\n');
+  }
+  const widths = Array.from({ length: n }, (_, j) => rows.reduce((w, r) => Math.max(w, width(r[j])), 1));
+  const text = rows.map((r) => r.map((x, j) => x + ' '.repeat(widths[j] - width(x))).join(' | ').trimEnd());
+  if (head.length) text.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('-+-'));
+  return `[code]${text.join('\n')}[/code]`;
+}
+
+const notesOf = (b) => asList(b.notes).map((note) => (isMap(note) ? oneLine(str(note.text)) : ''));
+// The doc's notes, a numbered list at its end; another footnote block's notes are numbered lines in place.
+const footnote = (b, c) => (b === c.notesBlock ? '' : notesOf(b).map((t, i) => (t ? `${i + 1}. ${esc(t)}` : '')).filter(Boolean).join('\n'));
+
+// Another block: its plain text as paragraphs, each equation in it kept as its TeX in [code].
+const fallback = (b) => heldText(b, (t) => lines(esc(t)), mono);
+
+const HANDLERS = {
+  heading,
+  h1: heading,
+  h2: heading,
+  h3: heading,
+  paragraph: (b) => lines(inline(body(b))),
+  ingress: (b) => lines(inline(body(b))),
+  eyebrow: (b) => lines(inline(body(b))),
+  blockquote: (b) => quote(b),
+  quote: (b) => quote(b),
+  pullquote: (b) => quote(b, ''),
+  ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
+  callout,
+  code: (b) => code(codeSource(b)),
+  // Each code tab its label in bold over its code; a diff its file and language over its own.
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), code(str(itemOf(t, 'code-tabs.tabs[]', 'value')))]))),
+  diff: (b) => join([lines(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff))]),
+  terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
+  equation,
+  expandable: (b, c) => join([bold(b.summary), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), blocks(asList(t.blocks), c)]))),
+  image: (b) => image(b),
+  figure,
+  table,
+  footnote,
+  divider: () => F.rule,
+};
+
+function block(b, c) {
+  if (!isMap(b)) return '';
+  if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
+  const type = str(b.type);
+  try {
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Blocks one level below the context's. */
+const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
+
+/**
+ * The document as BBCode: the title as a level 1 heading (none when the first block is a heading
+ * saying it), then the blocks, then the doc's footnotes as a numbered list. `flavor` is phpbb (the
+ * default, for phpBB, vBulletin, XenForo and most forums) or steam.
+ */
+export function toBBCode(doc, { flavor = 'phpbb' } = {}) {
+  if (!Object.hasOwn(FLAVORS, flavor)) throw new RangeError("toBBCode: flavor must be 'phpbb' or 'steam'");
+  const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  const named = isMap(doc) && !Array.isArray(doc) ? oneLine(nonblank(doc.title)) : '';
+  const first = all.find(isMap);
+  const said = isHeading(first) && oneLine(inlineText(body(first))) === named;
+  const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
+  const notes = notesBlock ? notesOf(notesBlock) : [];
+  F = FLAVORS[flavor];
+  try {
+    const c = { depth: 0, notesBlock };
+    // Each note its own item, an empty one too, so the nth item is note n.
+    const ends = notes.some(Boolean) ? join([F.ordered, ...notes.map((t) => `[*]${esc(t)}`), F.orderedEnd], '\n') : '';
+    const out = join([named && !said ? headingOf(1, esc(named)) : '', ...all.map((b) => block(b, c)), ends]);
+    return out === '' ? '' : `${out}\n`;
+  } finally {
+    F = FLAVORS.phpbb;
+  }
+}

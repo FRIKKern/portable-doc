@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromDokuWiki: a DokuWiki page (a .txt file under data/pages/) as a doc. Read line by line:
+//   ====== Title ====== to == Five ==        headings, six = level 1, two level 5; a lone first level 1 the title
+//   **b** //i// __u__ ''mono'' <del>s</del>  strong, em, underline, code, strike; %%…%% and <nowiki> as written
+//   [[ns:page#part|words]]                   a link to that page's doc, ./ns/page.json#part from the page's own
+//                                            namespace (`page`); [[https://x|words]] a web link, never fetched
+//   {{ns:img.png?200|alt}}                   an image at ./ns/img.png with its width, never read; {{page>x}} its words
+//   <code lang> <file lang name>             code; a file's name the caption of a figure around it
+//   two spaces then * or -                   list items, nested by indent (8 levels); two spaces else code
+//   ^ head ^ and | cell |                    table rows, a first row of ^ cells the head
+//   > quote, ----                            a blockquote, a divider
+//   ~~NOTOC~~ and other ~~macros~~           dropped, one dokuwiki_macro_dropped notice per name
+// Every line is charged to the import's work meter (import-work.js) before it is read, and every inline run
+// and table cell as it is read; where the work passes the budget the rest is one plain paragraph with the
+// budget's notice. Each closer is searched once: a closer missing from a point is missing from every later one.
+
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
+import { safeImageUrl, safeUrl } from './util.js';
+
+const text = (value) => ({ type: 'text', value });
+const BLANK = /^[ \t]*$/;
+const ITEM = /^((?: |\t)+)([*-])(?:[ \t]+(.*))?$/;
+const CODE = /^[ \t]*<(code|file)\b([^>]*)>(.*)$/i;
+const MACRO = /~~([A-Z][A-Z_]*)(?::[^~\n]*)?~~/g;
+const TOKEN = /\[\[|\{\{|\*\*|\/\/|__|''|<del>|%%|<nowiki>|(?:https?|ftp):\/\/[^\s[\]{}|<>"']+/g;
+const CLOSE = { '[[': ']]', '{{': '}}', '**': '**', '//': '//', __: '__', "''": "''", '<del>': '</del>', '%%': '%%', '<nowiki>': '</nowiki>' };
+const MARK = { '**': 'strong', '//': 'em', __: 'underline', '<del>': 'strike' };
+const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp|ico)$/i;
+const MOST_INDENTS = 8;
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    if (n.type === 'text' && out.at(-1)?.type === 'text') out.at(-1).value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+const unfile = (nodes) => merge(nodes.map((n) => (n.type === 'file' ? text(n.image.alt ?? '') : n)));
+function flat(nodes) {
+  const out = merge(unfile(nodes).map((n) => (n.type === 'text' ? text(n.value.replace(/\s+/g, ' ')) : n)));
+  if (out[0]?.type === 'text') out[0].value = out[0].value.trimStart();
+  if (out.at(-1)?.type === 'text') out.at(-1).value = out.at(-1).value.trimEnd();
+  return out.filter((n) => n.type !== 'text' || n.value !== '');
+}
+const plain = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : plain(n.children ?? []))).join('');
+// A DokuWiki id's part as its file name: lowercase, spaces as _, no slash and no leading dot.
+const clean = (part) => part.trim().toLowerCase().replace(/\s+/g, '_').replace(/[/\\]/g, '_').replace(/^\.+/, '');
+const indent = (s) => s.replace(/\t/g, '  ').length;
+
+/** A DokuWiki page as { doc, notices }. `limits`: the import's limits or meter; `page`: the page's id (ns:sub:name), whose namespace page links are relative to. Never throws. */
+export function fromDokuWiki(dokuwiki, limits, { page } = {}) {
+  const meter = meterFor(limits);
+  const ns = typeof page === 'string' ? page.split(':').slice(0, -1).map(clean).filter(Boolean) : [];
+  const all = (typeof dokuwiki === 'string' ? dokuwiki : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (all.at(-1) === '') all.pop();
+  const blocks = [];
+  const starts = [];
+  const macros = [];
+  const named = new Set();
+  const own = (b, line) => (blocks.push(b), starts.push(line));
+
+  /** An id's path from this page's namespace, `end` after its last part: ./ns/page.json, ../other/x.png. */
+  function address(id, end) {
+    const raw = id.trim().split(':');
+    // A bare name or one led by . is in this page's namespace; ns:page and :page are from the root.
+    const parts = raw.length === 1 || raw[0].trim().startsWith('.') ? ns.slice() : [];
+    for (const part of raw) {
+      if (part.trim() === '..') parts.pop();
+      else if (clean(part)) parts.push(clean(part));
+    }
+    if (raw.at(-1).trim() === '' && raw.length > 1) parts.push('start');
+    if (!parts.length) return null;
+    let same = 0;
+    while (same < ns.length && same < parts.length - 1 && ns[same] === parts[same]) same++;
+    return `${ns.length > same ? '../'.repeat(ns.length - same) : './'}${parts.slice(same).join('/')}${end}`;
+  }
+
+  function link(inner, linked) {
+    const bar = inner.indexOf('|');
+    const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
+    const words = bar < 0 ? '' : inner.slice(bar + 1).trim();
+    const [id, part] = target.split('#');
+    const web = /^[a-z][a-z0-9+.-]*:\/\//i.test(target);
+    const href = linked ? null : web ? safeUrl(target) : /^[^\s@]+@[^\s@]+$/.test(target) ? safeUrl(`mailto:${target}`) : /[>\\]/.test(target) ? null : id.trim() === '' ? (part ? `#${part}` : null) : address(id, `.json${part ? `#${part}` : ''}`);
+    if (href === null) return [text(words || target)];
+    return [{ type: 'link', href, children: words ? unfile(inline(words, true)) : [text(target)] }];
+  }
+
+  function media(inner, linked) {
+    const bar = inner.indexOf('|');
+    const alt = bar < 0 ? '' : inner.slice(bar + 1).trim();
+    const [target, opts = ''] = (bar < 0 ? inner : inner.slice(0, bar)).trim().split('?');
+    if (target.includes('>') || target === '') return [text(alt || target)];
+    const web = /^[a-z][a-z0-9+.-]*:\/\//i.test(target);
+    const src = web ? safeImageUrl(target) : address(target, '');
+    if (src === null || linked) return [text(alt || target)];
+    if (!IMAGE.test(target)) return [{ type: 'link', href: safeUrl(src) ?? src, children: [text(alt || target)] }];
+    const size = /(?:^|&)(\d+)(?:x(\d+))?(?:&|$)/i.exec(opts);
+    const image = { type: 'image', src, ...(alt ? { alt } : {}), ...(Number(size?.[1]) > 0 ? { width: Number(size[1]) } : {}), ...(size?.[2] ? { height: Number(size[2]) } : {}) };
+    return [{ type: 'file', image }];
+  }
+
+  // Inline nodes; `linked` inside a link's words, where links and images are their words.
+  function inline(s, linked = false) {
+    if (!meter.spend(s.length + 1)) return [text(s)];
+    const out = [];
+    const missing = new Set();
+    const re = new RegExp(TOKEN.source, 'g');
+    let at = 0;
+    for (let m = re.exec(s); m; m = re.exec(s)) {
+      const tok = m[0];
+      if (!(tok in CLOSE)) {
+        const href = linked ? null : safeUrl(tok);
+        out.push(text(s.slice(at, m.index)), href ? { type: 'link', href, children: [text(tok)] } : text(tok));
+        at = re.lastIndex;
+        continue;
+      }
+      const end = missing.has(tok) ? -1 : s.indexOf(CLOSE[tok], re.lastIndex);
+      if (end === -1 || end === re.lastIndex) {
+        if (end === -1) missing.add(tok);
+        re.lastIndex = m.index + 1;
+        continue;
+      }
+      const inner = s.slice(re.lastIndex, end);
+      out.push(text(s.slice(at, m.index)));
+      at = re.lastIndex = end + CLOSE[tok].length;
+      const nodes = tok === '[[' ? link(inner, linked) : tok === '{{' ? media(inner, linked) : tok === "''" ? [{ type: 'code', value: plain(inline(inner, true)) }] : MARK[tok] ? [{ type: MARK[tok], children: unfile(inline(inner, linked)) }] : [text(inner)];
+      for (const n of nodes) out.push(n);
+    }
+    out.push(text(s.slice(at)));
+    return merge(out);
+  }
+
+  // Line j with its ~~macros~~ left out, each name noticed once; charged to the meter. False once the meter is over.
+  let charged = 0;
+  const pay = (j) => {
+    for (; charged <= j && charged < all.length; charged++) {
+      const l = all[charged];
+      const item = ITEM.exec(l);
+      meter.spend((item ? Math.min(MOST_INDENTS, indent(item[1]) >> 1) + 1 : 1) * (l.length + 2));
+      all[charged] = l.replace(MACRO, (x, name) => (named.has(name) || (named.add(name), macros.push({ name, line: charged + 1 })), ''));
+    }
+    return !meter.over;
+  };
+  const isHeading = (t) => t.length > 4 && t.startsWith('==') && t.endsWith('==');
+  // A heading's = run in front and its words, both ends' = runs counted by hand (a regex would retry a long run).
+  const heading = (t) => {
+    let a = 0;
+    let b = t.length;
+    while (t[a] === '=') a++;
+    while (b > a && t[b - 1] === '=') b--;
+    return { open: a, words: t.slice(a, b).trim() };
+  };
+  const starter = (l) => BLANK.test(l) || isHeading(l.trim()) || /^[ \t]*-{4,}[ \t]*$/.test(l) || CODE.test(l) || /^[ \t]*[\^|>]/.test(l) || /^(?: {2}|\t)/.test(l);
+  const missingClose = {};
+  let cut = null;
+  for (let k = 0; k < all.length;) {
+    if (!pay(k)) {
+      const words = all.slice(k).join(' ').replace(/\s+/g, ' ').trim();
+      if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
+      cut = budgetNotice(meter, `/blocks/${Math.max(0, blocks.length - 1)}`, k + 1, all.length - k);
+      break;
+    }
+    const l = all[k];
+    const t = l.trim();
+    const line = k + 1;
+    let m;
+    if (BLANK.test(l)) k++;
+    else if (isHeading(t) && heading(t).words) {
+      const { open, words } = heading(t);
+      const content = flat(inline(words));
+      if (content.length) own({ type: 'heading', level: Math.max(1, 7 - Math.min(6, open)), content }, line);
+      k++;
+    } else if (/^[ \t]*-{4,}[ \t]*$/.test(l)) {
+      own({ type: 'divider' }, line);
+      k++;
+    } else if ((m = CODE.exec(l)) && !missingClose[m[1].toLowerCase()]) {
+      const tag = m[1].toLowerCase();
+      const close = `</${tag}>`;
+      let c = k;
+      while (c < all.length && !(c === k ? m[3] : all[c]).toLowerCase().includes(close)) c++;
+      if (c === all.length) {
+        missingClose[tag] = true;
+        continue;
+      }
+      // The lines as written: read before pay(c) leaves ~~macros~~ out of them.
+      const body = c === k ? [m[3]] : [m[3], ...all.slice(k + 1, c + 1)];
+      pay(c);
+      const last = body.length - 1;
+      body[last] = body[last].slice(0, body[last].toLowerCase().indexOf(close));
+      const value = body.join('\n').replace(/^[ \t]*\n|\n[ \t]*$/g, '');
+      const [lang, name] = m[2].trim().split(/\s+/);
+      const code = { type: 'code', value, ...(lang && lang !== '-' ? { lang: lang.toLowerCase() } : {}) };
+      own(tag === 'file' && name ? { type: 'figure', child: code, caption: name } : code, line);
+      k = c + 1;
+    } else if (/^[ \t]*[\^|]/.test(l)) {
+      const rows = [];
+      for (; k < all.length && pay(k) && /^[ \t]*[\^|]/.test(all[k]); k++) {
+        const row = cells(all[k].trim());
+        if (row.length) rows.push(row);
+      }
+      const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+      const head = rows.length > 0 && rows[0].every((c) => c.head);
+      const fill = (r) => r.map((c) => c.content).concat(Array.from({ length: width - r.length }, () => []));
+      if (rows.length) own({ type: 'table', ...(head ? { head: fill(rows[0]) } : {}), rows: rows.slice(head ? 1 : 0).map(fill) }, line);
+    } else if (ITEM.test(l)) {
+      const lists = [];
+      const stack = [];
+      for (; k < all.length && pay(k) && (m = ITEM.exec(all[k])); k++) {
+        const depth = Math.min(MOST_INDENTS, Math.max(1, indent(m[1]) >> 1));
+        const ordered = m[2] === '-';
+        while (stack.length && stack.at(-1).depth > depth) stack.pop();
+        let top = stack.at(-1);
+        if (!top || top.depth < depth || top.list.ordered !== ordered) {
+          const list = { type: 'list', ordered, items: [] };
+          if (top && top.depth === depth) stack.pop();
+          const parent = stack.at(-1)?.list.items;
+          if (!parent) lists.push(list);
+          else {
+            if (Array.isArray(parent.at(-1))) parent[parent.length - 1] = { content: parent.at(-1), children: [] };
+            parent.at(-1).children.push(list);
+          }
+          stack.push((top = { depth, list }));
+        }
+        top.list.items.push(flat(inline(m[3] ?? '')));
+      }
+      for (const list of lists) own(list, line);
+    } else if (/^[ \t]*>/.test(l)) {
+      const words = [];
+      for (; k < all.length && pay(k) && /^[ \t]*>/.test(all[k]); k++) words.push(all[k].replace(/^[ \t]*>+[ \t]?/, ''));
+      const content = flat(inline(words.join('\n')));
+      if (content.length) own({ type: 'blockquote', content }, line);
+    } else if (/^(?: {2}|\t)/.test(l)) {
+      const body = [];
+      for (; k < all.length && pay(k) && /^(?: {2}|\t)/.test(all[k]) && !ITEM.test(all[k]); k++) body.push(all[k].replace(/^(?: {2}|\t)/, ''));
+      own({ type: 'code', value: body.join('\n') }, line);
+    } else {
+      const words = [l];
+      for (k++; k < all.length && pay(k) && !starter(all[k]); k++) words.push(all[k]);
+      // A paragraph; each image in it a block of its own, where it stands.
+      let run = [];
+      const flush = () => {
+        const content = flat(run);
+        if (content.length) own({ type: 'paragraph', content }, line);
+        run = [];
+      };
+      for (const n of inline(words.join('\n').replace(/\\\\(?=\s|$)/g, ' '))) {
+        if (n.type !== 'file') run.push(n);
+        else {
+          flush();
+          own(n.image, line);
+        }
+      }
+      flush();
+    }
+  }
+
+  /** A table row's cells, split at each ^ and | outside [[ ]] and {{ }}; a cell after a ^ is a head cell. */
+  function cells(row) {
+    const out = [];
+    let depth = 0;
+    let from = 1;
+    for (let i = 1; i <= row.length; i++) {
+      const two = row.slice(i, i + 2);
+      if (two === '[[' || two === '{{') (depth++, i++);
+      else if ((two === ']]' || two === '}}') && depth > 0) (depth--, i++);
+      else if (i === row.length || (depth === 0 && (row[i] === '^' || row[i] === '|'))) {
+        if (i < row.length || row.slice(from).trim()) out.push({ head: row[from - 1] === '^', words: row.slice(from, i) });
+        from = i + 1;
+      }
+    }
+    meter.spend(out.length * CELL_WORK);
+    return out.map((c) => ({ head: c.head, content: flat(inline(c.words.trim())) }));
+  }
+
+  let title;
+  if (blocks[0]?.type === 'heading' && blocks[0].level === 1 && blocks.filter((b) => b.type === 'heading' && b.level === 1).length === 1) {
+    title = plain(blocks.shift().content);
+    starts.shift();
+    if (cut) cut.path = `/blocks/${Math.max(0, blocks.length - 1)}`;
+  }
+  const pathOf = (line) => `/blocks/${Math.max(0, starts.findLastIndex((s) => s <= line))}`;
+  const notices = macros.map(({ name, line }) => ({ code: 'dokuwiki_macro_dropped', name, path: pathOf(line), line, fix: `~~${name}~~ is a DokuWiki page setting with no doc form; it is left out` }));
+  if (cut) notices.push(cut);
+  return { doc: { ...(title ? { title } : {}), blocks }, notices };
+}

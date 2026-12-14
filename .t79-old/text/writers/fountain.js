@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Apache-2.0
+// render --format fountain: a doc as a Fountain screenplay for Highland, Beat, Slugline or Final Draft:
+// a title page from the title and meta; headings above the scene level (the level of the first INT.,
+// EXT., EST. or I/E heading, else the fourth) as # sections, scene headings in capitals or forced with
+// .; a quote led by a name in capitals as a cue over its dialogue, italic lines as (parentheticals);
+// paragraphs as action, a capitals line ending TO: as a > transition; a note callout as a = synopsis,
+// others as [[notes]]; dividers as ===. Other blocks have no Fountain form: their plain text is action.
+// Doc text goes through one escape, esc (\ before * _ \, a zero-width space in [[ ]]); guard forces
+// with ! each action line that would read as other syntax. This file is the whole of the writer.
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from '../inline.js';
+import { body } from '../blocks-prose.js';
+import { calloutLabel } from '../callout-tone.js';
+import { fieldOf } from '../read-aliases.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from '../util.js';
+import { heldText } from '../confluence.js';
+
+/** Doc text as Fountain shows it as written: the one escape every word of the doc goes through. */
+const esc = (s) => str(s).replace(/[\\*_]/g, '\\$&').replace(/\[\[/g, '[\u200b[').replace(/\]\]/g, ']\u200b]');
+const SCENE = /^(?:INT\.?\/EXT|INT|EXT|EST|I\/E)[. ]/i;
+const caps = (s) => /\p{Lu}/u.test(s) && !/\p{Ll}/u.test(s);
+// An action line that Fountain would read as other syntax gets the ! that forces action.
+const guard = (l) => (/^[.!@~>=#]/.test(l.trimStart()) || SCENE.test(l.trimStart()) || caps(l) ? `!${l}` : l);
+const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
+const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+const linesOf = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+const action = (s) => linesOf(s).map(guard).join('\n');
+function effect(m, s) {
+  const core = s.trim();
+  if (core === '') return s;
+  const lead = s.length - s.trimStart().length;
+  return `${s.slice(0, lead)}${m}${core}${m}${s.slice(lead + core.length)}`;
+}
+
+/* ── inline ── */
+
+const MARKS = { strong: '**', em: '*', u: '_' };
+const MARK_OF = { bold: 'strong', strong: 'strong', italic: 'em', em: 'em', underline: 'u', u: 'u' };
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+// Fountain has no links: the words, then a safe address in parentheses, as plain text writes one.
+function link(href, label) {
+  const url = safeUrl(href);
+  const words = esc(oneLine(str(label)));
+  if (url === null || url.startsWith('#')) return words;
+  return words === '' || words === esc(url) ? esc(url) : `${words} (${esc(url)})`;
+}
+
+function leaf(n, linked) {
+  let text = leafValue(n);
+  const wraps = [];
+  let url;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    const name = markName(m);
+    if (Object.hasOwn(MARK_OF, name)) wraps.push(MARK_OF[name]);
+    else if (name === 'link') { if (i === firstLink && !linked) url = markAttr(m, 'href'); }
+    else if (name === 'wikilink') text = markAttr(m, 'alias') || text;
+    else if (name === 'blockref') text = `^${markAttr(m, 'anchor')}`;
+    else if (name === 'tag') text = `#${markAttr(m, 'name')}`;
+    else if (name === 'valueref') text = markAttr(m, 'fallback');
+  }
+  let out = url !== undefined ? link(url, text) : esc(text);
+  for (const w of wraps) out = effect(MARKS[w], out);
+  return out;
+}
+
+/** Inline content as Fountain, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
+function inline(nodes, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return esc(str(nodes));
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, depth + 1, linked)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const type = str(n.type);
+  if (Object.hasOwn(MARK_OF, type)) return effect(MARKS[MARK_OF[type]], inline(asList(n.children), depth + 1, linked));
+  switch (type) {
+    case 'text': return leaf(n, linked);
+    case 'code': return esc(codeValue(n));
+    case 'link': return linked ? inline(asList(n.children), depth + 1, linked) : link(str(n.href), inlineText(asList(n.children)));
+    case 'hardBreak': case 'break': return '\n';
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return esc(`^${str(n.anchor)}`);
+    case 'tag': return esc(`#${str(n.name)}`);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    default: {
+      const run = unknownRun(n);
+      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+    }
+  }
+}
+
+/* ── blocks ── */
+
+const LEVELS = { h1: 1, h2: 2, h3: 3 };
+function levelOf(b) {
+  const n = LEVELS[b.type] ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
+}
+const isHeading = (b) => isMap(b) && (b.type === 'heading' || Object.hasOwn(LEVELS, b.type));
+function heading(b, c) {
+  const t = oneLine(inline(body(b)));
+  if (t === '') return '';
+  if (SCENE.test(t)) return t.toUpperCase();
+  return levelOf(b) >= c.scene ? `.${t}` : `${'#'.repeat(Math.min(3, levelOf(b)))} ${t}`;
+}
+
+// A line in italics alone, as a parenthetical: its words in ( ), once.
+const ITALIC = /^\*(?!\*)(.*[^\\])\*$/;
+function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
+  const lines = linesOf(inline(body(b)));
+  const source = cite ? guard(`— ${esc(oneLine(cite))}`) : '';
+  const [cue, ...said] = lines;
+  if (!said.length || !caps(cue) || SCENE.test(cue) || /^[.!@~>=#]/.test(cue) || cue.endsWith('TO:') || cue.length > 60) return join([lines.map(guard).join('\n'), source]);
+  const dialogue = said.map((l) => {
+    const m = ITALIC.exec(l);
+    if (!m || /(?<!\\)\*/.test(m[1])) return l;
+    return /^\(.*\)$/.test(m[1]) ? m[1] : `(${m[1]})`;
+  });
+  return join([[cue, ...dialogue].join('\n'), source]);
+}
+
+function paragraph(b) {
+  const lines = linesOf(inline(body(b)));
+  if (lines.length === 1 && caps(lines[0]) && lines[0].endsWith('TO:')) return `> ${lines[0]}`;
+  return lines.map(guard).join('\n');
+}
+
+// A note callout is a = synopsis; any other a [[note]] led by its tone's label. Its body follows.
+function callout(b, c) {
+  const words = oneLine(inline(body(b)));
+  const rest = blocks(isMap(b.slots) ? asList(b.slots.body) : [], c);
+  if (str(b.tone).trim().toLowerCase() === 'note') {
+    const line = [esc(oneLine(nonblank(b.title))), words].filter(Boolean).join(' — ');
+    return join([line && `= ${line}`, rest]);
+  }
+  return join([`[[${esc(calloutLabel(b))}${words && `: ${words}`}]]`, rest]);
+}
+
+// A block Fountain has no form for: its plain text as action, each equation in it as its TeX.
+const fallback = (b) => heldText(b, (t) => action(esc(t)), esc);
+
+const HANDLERS = {
+  heading,
+  h1: heading,
+  h2: heading,
+  h3: heading,
+  paragraph,
+  ingress: paragraph,
+  eyebrow: paragraph,
+  blockquote: (b) => quote(b),
+  quote: (b) => quote(b),
+  pullquote: (b) => quote(b, ''),
+  callout,
+  expandable: (b, c) => join([action(esc(str(b.summary))), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([action(esc(str(t.label))), blocks(asList(t.blocks), c)]))),
+  divider: () => '===',
+};
+
+function block(b, c) {
+  if (!isMap(b)) return '';
+  if (c.depth >= MAX_DEPTH) return guard(esc(TOO_DEEP));
+  const type = str(b.type);
+  try {
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+  } catch {
+    return '';
+  }
+}
+
+const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
+
+/* ── title page ── */
+
+const field = (v) => esc(oneLine(str(v).replace(/[\x00-\x1f\x7f]/g, ' ')));
+function titlePage(doc) {
+  const meta = isMap(doc.meta) ? doc.meta : {};
+  const title = field(doc.title ?? meta.title);
+  const named = meta.author ?? meta.authors;
+  const authors = (Array.isArray(named) ? named : [named]).map(field).filter(Boolean);
+  const date = field(meta.date);
+  const rows = [
+    title && `Title: ${title}`,
+    authors.length && 'Credit: Written by',
+    authors.length === 1 ? `Author: ${authors[0]}` : authors.length ? `Authors:\n${authors.map((a) => `    ${a}`).join('\n')}` : '',
+    date && `Draft date: ${date}`,
+  ];
+  return rows.filter(Boolean).join('\n');
+}
+
+/**
+ * The document as a Fountain screenplay: the title page, a blank line, then the script. `body: true`
+ * leaves the title page out, as Zim's body does: the script alone, for a writer that reads only the
+ * doc's words.
+ */
+export function toFountain(doc, { body: bare = false } = {}) {
+  const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  const first = all.find((b) => isHeading(b) && SCENE.test(inlineText(body(b)).trim()));
+  const out = join(all.map((b) => block(b, { depth: 0, scene: first ? levelOf(first) : 4 })));
+  const text = out === '' ? '' : `${out}\n`;
+  const page = bare || !isMap(doc) ? '' : titlePage(doc);
+  return page ? `${page}\n\n${text}` : text;
+}
+
+export const writer = {
+  order: 226,
+  format: {
+    // Not a playground tab yet.
+    name: 'fountain', writer: '@portable-doc/text toFountain', about: 'a Fountain screenplay for Highland, Beat or Final Draft', key: 'fountain', ending: 'fountain', mcp: true, options: [], flags: [],
+    write: (doc) => toFountain(doc),
+  },
+  registry: [
+    // Fountain: the script without its title page, whose Credit: Written by is no word of the doc's, as Zim's row writes its body.
+    { order: 206, name: 'Fountain', package: '@portable-doc/text', export: 'toFountain', writes: 'fountain', write: (blocks) => ({ output: toFountain(blocks, { body: true }) }) },
+  ],
+};
+
+// Where no writers-keep test has a Fountain reader yet, it is unread and packages/text/fountain-writer.test.mjs pins the form.
+const PINNED = (what) => `no Fountain reader here yet: packages/text/fountain-writer.test.mjs pins its ${what}`;
+const DROPPED = (what) => `Fountain has no ${what}: its plain text is written as action lines, the form dropped`;
+
+// What each writers-keep test reads of this file's registry writer, by test: the losses it declares
+// (unread, excused, ...) and how the format shows what a test checks. A test-side declaration, kept
+// out of the runtime: render, MCP and the playground read only `writer`.
+export const keeps = {
+  Fountain: {
+    anchors: { noAnchors: 'a screenplay has no links, so no place a link can land' },
+    'block-ids': { noAnchors: 'a screenplay has no links, so no block can carry an id' },
+    callouts: { unread: PINNED('callouts (a note callout a = synopsis with no label, any other a [[note]] led by its label)') },
+    code: { unread: DROPPED('code block') },
+    'code-tabs': { unread: DROPPED('code block') },
+    diagrams: { unread: DROPPED('diagram') },
+    embeds: { unread: DROPPED('embed') },
+    equations: { unread: DROPPED('math: an equation is its TeX') },
+    escape: { unread: PINNED('escapes (a backslash before * _ and \\, a ! before a line that would read as syntax)') },
+    expandables: { marks: { mark: /^[ \t]*(\S.*)$/m } },
+    footnotes: { unread: DROPPED('footnote') },
+    images: { unread: DROPPED('image') },
+    'item-blocks': { unread: DROPPED('list') },
+    'link-words': { unread: PINNED("links: a link's words, then a safe address in parentheses") },
+    lists: { unread: DROPPED('list') },
+    marks: { unread: PINNED('marks (*italic*, **bold** and _underline_; others as their words)') },
+    meta: { unread: PINNED('title page (Title, Credit, Author and Draft date); the registry writes the script alone') },
+    parse: { parse: { as: null, why: 'its grammar takes any text: every line is a heading, cue, dialogue or action; the keep tests read its meaning' } },
+    quotes: { unread: PINNED('quotes (a cue over its dialogue when the first line is a name in capitals, else action)') },
+    spans: { unread: DROPPED('table: a table with spans') },
+    stats: { unread: DROPPED('form for such blocks') },
+    steps: { form: null },
+    terminal: { unread: DROPPED('terminal') },
+    title: { unread: PINNED("title page; the registry writes the script alone, and Fountain has no place for a language") },
+    words: {
+      listed: [
+        ['tone', "a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['verdict', 'a setting, written as the colour of the digits; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['lang', "a setting, written only as a fence's first word; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['kind', "a setting, written as the chart's shape; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['align', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['mode', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['role', 'a setting; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['id', "a block's name; the schema types it as a plain string, so the test cannot tell its kind"],
+        ['source', 'a reference, written as an address or a short commit; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['sourceDefault', 'a reference, written only when it is an address; the schema types it as a plain string, so the test cannot tell its kind'],
+        ['posterAt', 'a setting, the frame a player shows before it plays; the schema does not name it'],
+        ['style', 'a field the schema does not name: blocks are open, and writers read only what it names'],
+      ],
+    },
+  },
+};
