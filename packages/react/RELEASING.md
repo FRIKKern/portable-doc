@@ -1,7 +1,8 @@
 # Releasing `@portable-doc/react`
 
 The `PortableDoc React release` workflow always builds, smoke-tests, verifies,
-and dry-runs publication of the exact `0.1.0-alpha.1` tarball. Its `publish` input is
+and dry-runs publication of the exact tarball for the version in `package.json`, which
+must be an alpha prerelease (`X.Y.Z-alpha.N`). Its `publish` input is
 `false` by default.
 
 Publishing additionally requires all of these owner-controlled gates:
@@ -19,7 +20,7 @@ the owner can reserve it by staging the exact tarball from the reviewed GitHub
 Actions run with an explicit prerelease tag.
 
 ```sh
-npm stage publish ./portable-doc-react-0.1.0-alpha.1.tgz --access public --tag alpha
+npm stage publish ./portable-doc-react-<version>.tgz --access public --tag alpha
 ```
 
 This creates a public `0.0.0-stage` placeholder and reserves the alpha version
