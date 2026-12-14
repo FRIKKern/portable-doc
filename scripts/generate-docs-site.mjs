@@ -535,6 +535,8 @@ export function generateDocsSite(output = defaultOutput, { bundle = true } = {})
     // as their distinct words only (docs-search.mjs CODE_CHARS), which keeps search.json under its budget.
     writeSearchIndex(staging, sitePages(staging));
     blockCount = blockPages.pages.length;
+    // GitHub Pages serves the folder as it is, with no Jekyll pass (docs-site.yml deploys it on a push to main).
+    fs.writeFileSync(path.join(staging, '.nojekyll'), '');
     writeMarker(staging);
     installGeneratedOutput(staging, out);
   } finally {
