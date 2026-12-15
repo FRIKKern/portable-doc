@@ -47,11 +47,11 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## What happened
 
 <!-- timeline:start -->
-- **Today** · 3 changes · The last CPU ratio tests use the thread clock, and raw-html-fuzz measures past the young-heap step ([#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
-- **Yesterday** · 2 changes · docs(news): Friday 11 December ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134))
-- **This week** · 70 changes · mcp: a pattern V8 runs out of stack compiling is InvalidParams, not an internal error ([#3130](https://github.com/FRIKKern/portable-doc/pull/3130))
-- **Last week** · 1616 changes, 1 milestone closed
-- **Last month** · 100 changes, 101 milestones closed
+- **Today** · 9 changes, 2 milestones closed · docs-site deploys the docs site and playground to GitHub Pages from main ([#3156](https://github.com/FRIKKern/portable-doc/pull/3156))
+- **Yesterday** · 4 changes · The edit-op port learns pin-frame, place, relate, unrelate and turn-into, so the synced op goldens apply ([#3140](https://github.com/FRIKKern/portable-doc/pull/3140))
+- **Last week** · 72 changes
+- **This month** · 1239 changes, 1 milestone closed
+- **Last month** · 477 changes, 101 milestones closed
 - **Earlier** · 3 changes, 5 milestones closed
 <!-- timeline:end -->
 
