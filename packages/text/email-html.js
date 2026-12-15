@@ -4,6 +4,7 @@
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { BLOCK_TYPES, toPlainText } from './index.js';
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { badgeHead, badgeWords, body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
@@ -365,8 +366,15 @@ function block(b, depth) {
     case 'task-board': case 'task-list': case 'tasks': return taskBlock(b);
     case 'paper-links': return paperLinks(b);
     case 'route': return route(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'paragraph': case 'ingress': return paragraph(b);
+    default: {
+      // Keep inline marks where possible. Blocks such as fields and columns have no inline
+      // body, so use the plain-text writer's words, escaped for the mail reader.
+      const prose = paragraph(b);
+      if (prose || !BLOCK_TYPES.includes(type)) return prose;
+      const words = toPlainText({ meta: { lang }, blocks: [b] }).trimEnd();
+      return words ? p(wrapText(words, {})) : '';
+    }
   }
 }
 
