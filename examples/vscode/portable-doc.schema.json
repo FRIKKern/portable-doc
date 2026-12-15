@@ -36,6 +36,9 @@
     "aliases": {
       "bulletList": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -107,6 +110,9 @@
       },
       "bullet_list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -178,6 +184,9 @@
       },
       "bulleted-list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -249,6 +258,9 @@
       },
       "bulleted_list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -323,6 +335,9 @@
           "align": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -359,6 +374,9 @@
         "properties": {
           "align": {
             "type": "string"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "content": {
             "items": {
@@ -397,6 +415,9 @@
           "align": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -431,6 +452,9 @@
       },
       "numbered_list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -504,6 +528,9 @@
       },
       "ordered-list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -580,6 +607,9 @@
           "attribution": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "cite": {
             "type": "string"
           },
@@ -614,6 +644,9 @@
     "blocks": {
       "action": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "href": {
             "type": "string"
           },
@@ -641,6 +674,9 @@
       },
       "api-endpoint": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -671,6 +707,9 @@
       },
       "arrayOf": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -695,6 +734,9 @@
       },
       "asciicast": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "caption": {
             "type": "string"
           },
@@ -731,6 +773,9 @@
             },
             "type": "array"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -757,6 +802,9 @@
         "properties": {
           "attribution": {
             "type": "string"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "cite": {
             "type": "string"
@@ -788,6 +836,9 @@
       },
       "byline": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -812,6 +863,9 @@
       },
       "callout": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "collapsed": {
             "type": "boolean"
           },
@@ -862,6 +916,9 @@
       },
       "card": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -900,6 +957,9 @@
                       "properties": {
                         "alt": {
                           "type": "string"
+                        },
+                        "bleed": {
+                          "type": "boolean"
                         },
                         "height": {
                           "type": [
@@ -956,6 +1016,9 @@
       },
       "cards": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -985,6 +1048,9 @@
           },
           "axes": {
             "type": "object"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "caption": {
             "type": "string"
@@ -1022,6 +1088,9 @@
           "approval_status": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1048,6 +1117,9 @@
         "properties": {
           "approval_status": {
             "type": "string"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -1076,6 +1148,9 @@
           "approval_status": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1100,6 +1175,9 @@
       },
       "chat-thinking": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1121,6 +1199,9 @@
       },
       "chat-todo": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1145,6 +1226,9 @@
       },
       "chat-tool-diff": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1166,6 +1250,9 @@
       },
       "code": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "code": {
             "anyOf": [
               {
@@ -1245,6 +1332,9 @@
       },
       "code-tabs": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1272,6 +1362,9 @@
       },
       "codelist": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "codelistId": {
             "type": "string"
           },
@@ -1305,6 +1398,9 @@
       },
       "columns": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "columns": {
             "items": {
               "items": {
@@ -1332,6 +1428,9 @@
       },
       "composite": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "fields": {
             "items": {
               "type": "object"
@@ -1362,6 +1461,9 @@
       },
       "criteria-progress": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "detail": {
             "type": "string"
           },
@@ -1389,6 +1491,9 @@
       },
       "diagram": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "caption": {
             "type": "string"
           },
@@ -1413,6 +1518,9 @@
       },
       "diff": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "diff": {
             "type": "string"
           },
@@ -1440,6 +1548,9 @@
       },
       "divider": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1458,6 +1569,9 @@
       },
       "duel": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1491,6 +1605,9 @@
       },
       "embed": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1512,6 +1629,9 @@
       },
       "equation": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "display": {
             "type": "boolean"
           },
@@ -1536,6 +1656,9 @@
       },
       "expandable": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "blocks": {
             "items": {
               "$ref": "#/definitions/block"
@@ -1572,6 +1695,9 @@
       },
       "eyebrow": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -1599,6 +1725,9 @@
       },
       "field-boolean": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1623,6 +1752,9 @@
       },
       "field-color": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1647,6 +1779,9 @@
       },
       "field-datetime": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1671,6 +1806,9 @@
       },
       "field-image": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1702,6 +1840,9 @@
       },
       "field-number": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1732,6 +1873,9 @@
       },
       "field-reference": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1766,6 +1910,9 @@
       },
       "field-select": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1796,6 +1943,9 @@
       },
       "field-slug": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1820,6 +1970,9 @@
       },
       "field-string": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1844,6 +1997,9 @@
       },
       "field-text": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1868,6 +2024,9 @@
       },
       "figure": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "caption": {
             "type": "string"
           },
@@ -1892,6 +2051,9 @@
       },
       "filetree": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1916,6 +2078,9 @@
       },
       "footnote": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1940,6 +2105,9 @@
       },
       "form": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -1967,6 +2135,9 @@
       },
       "gauge-list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "groupBy": {
             "type": "string"
           },
@@ -2008,6 +2179,9 @@
         "properties": {
           "align": {
             "type": "string"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "content": {
             "items": {
@@ -2055,6 +2229,9 @@
       },
       "heatmap": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "cells": {
             "items": {
               "type": "array"
@@ -2109,6 +2286,9 @@
           "alt": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "height": {
             "type": [
               "string",
@@ -2142,6 +2322,9 @@
       },
       "ingress": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -2169,6 +2352,9 @@
       },
       "lineage": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2196,6 +2382,9 @@
       },
       "list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2265,6 +2454,9 @@
       },
       "localizedText": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2295,6 +2487,9 @@
       },
       "master-ref": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2319,6 +2514,9 @@
       },
       "note": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -2375,6 +2573,9 @@
       },
       "notes": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2399,6 +2600,9 @@
       },
       "paper-links": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "description": {
             "type": "string"
           },
@@ -2435,6 +2639,9 @@
           "align": {
             "type": "string"
           },
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -2462,6 +2669,9 @@
       },
       "pipeline": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2488,6 +2698,9 @@
         "properties": {
           "anchor": {
             "type": "string"
+          },
+          "bleed": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -2516,6 +2729,9 @@
       },
       "pullquote": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "content": {
             "items": {
               "$ref": "#/definitions/inline"
@@ -2543,6 +2759,9 @@
       },
       "questionnaire": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2570,6 +2789,9 @@
       },
       "roadmap": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "end": {
             "type": "string"
           },
@@ -2612,6 +2834,9 @@
       },
       "route": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "caption": {
             "type": "string"
           },
@@ -2648,6 +2873,9 @@
       },
       "section": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "blocks": {
             "items": {
               "$ref": "#/definitions/block"
@@ -2809,6 +3037,9 @@
       },
       "sheet": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2849,6 +3080,9 @@
       },
       "stage": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "detail": {
             "type": "string"
           },
@@ -2912,6 +3146,9 @@
       },
       "stat": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "body": {
             "type": "string"
           },
@@ -2972,6 +3209,9 @@
       },
       "stat-grid": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2999,6 +3239,9 @@
       },
       "stats": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3026,6 +3269,9 @@
       },
       "status-legend": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3044,6 +3290,9 @@
       },
       "steps": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3085,6 +3334,9 @@
       },
       "table": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "cols": {
             "items": {
               "type": "object"
@@ -3137,6 +3389,9 @@
       },
       "tabs": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3172,6 +3427,9 @@
       },
       "task-board": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3199,6 +3457,9 @@
       },
       "task-detail": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -3223,6 +3484,9 @@
       },
       "task-list": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "config": {
             "type": "object"
           },
@@ -3256,6 +3520,9 @@
       },
       "tasks": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "config": {
             "type": "object"
           },
@@ -3289,6 +3556,9 @@
       },
       "terminal": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "blocks": {
             "items": {
               "$ref": "#/definitions/block"
@@ -3328,6 +3598,9 @@
       },
       "toc": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "depth": {
             "maximum": 6,
             "minimum": 1,
@@ -3363,6 +3636,9 @@
       },
       "video": {
         "properties": {
+          "bleed": {
+            "type": "boolean"
+          },
           "captions": {
             "items": {
               "type": "object"
@@ -3578,7 +3854,102 @@
       }
     },
     "inline": {
-      "description": "An inline node (text, link, mark carrier). Its fields are not specified here.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "field-ref"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/block"
+          },
+          "type": "object"
+        },
+        {
+          "properties": {
+            "children": {
+              "items": {
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "field-ref"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    "then": {
+                      "$ref": "#/definitions/references/field-ref"
+                    }
+                  },
+                  {
+                    "properties": {
+                      "children": {
+                        "items": {
+                          "allOf": [
+                            {
+                              "if": {
+                                "properties": {
+                                  "type": {
+                                    "const": "field-ref"
+                                  }
+                                },
+                                "required": [
+                                  "type"
+                                ]
+                              },
+                              "then": {
+                                "$ref": "#/definitions/references/field-ref"
+                              }
+                            }
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "string",
+                          "object"
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "array",
+                "string",
+                "object"
+              ]
+            }
+          }
+        }
+      ],
       "properties": {
         "type": {
           "type": "string"
@@ -3588,6 +3959,48 @@
         "type"
       ],
       "type": "object"
+    },
+    "references": {
+      "field-ref": {
+        "additionalProperties": false,
+        "description": "Only the required keys are stored. The target value is resolved at read time.",
+        "properties": {
+          "doc_id": {
+            "not": {
+              "const": ""
+            },
+            "type": "string"
+          },
+          "doc_type": {
+            "not": {
+              "const": ""
+            },
+            "type": "string"
+          },
+          "id": {
+            "not": {
+              "const": ""
+            },
+            "type": "string"
+          },
+          "path": {
+            "description": "A non-empty RFC 6901 JSON Pointer.",
+            "pattern": "^/[^~]*(?:~[01][^~]*)*$",
+            "type": "string"
+          },
+          "type": {
+            "const": "field-ref"
+          }
+        },
+        "required": [
+          "type",
+          "doc_id",
+          "doc_type",
+          "id",
+          "path"
+        ],
+        "type": "object"
+      }
     },
     "block": {
       "allOf": [
@@ -4955,9 +5368,24 @@
           "then": {
             "$ref": "#/definitions/aliases/quote"
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "field-ref"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/references/field-ref"
+          }
         }
       ],
-      "description": "One block of a PortableDoc document. Every type the Barkpark reader renders is under definitions.blocks with its fields and its composition tier (x-tier). definitions.aliases holds the other spellings the reader accepts: each names its type (x-alias-of) and the fields the spelling forces (x-set), which override any stored value. definitions.constraints.declaration is the vocabulary a document type uses to declare its structure.",
+      "description": "One block of a PortableDoc document. Every type the Barkpark reader renders is under definitions.blocks with its fields and its composition tier (x-tier). definitions.aliases holds the other spellings the reader accepts: each names its type (x-alias-of) and the fields the spelling forces (x-set), which override any stored value. definitions.constraints.declaration is the vocabulary a document type uses to declare its structure. definitions.references holds block and inline references resolved before rendering.",
       "properties": {
         "type": {
           "enum": [
@@ -5001,6 +5429,7 @@
             "field-datetime",
             "field-image",
             "field-number",
+            "field-ref",
             "field-reference",
             "field-select",
             "field-slug",

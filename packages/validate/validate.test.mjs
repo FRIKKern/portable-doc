@@ -314,6 +314,53 @@ test('a cycle through blocks stops at the first repeated block', () => {
 
 const fieldRef = { type: 'field-ref', doc_id: 'article-1', doc_type: 'article', id: 'ref-1', path: '/title' };
 
+function paragraphWithMarks(node, count) {
+  for (let i = 0; i < count; i++) node = { type: 'em', children: [node] };
+  return { type: 'paragraph', content: [node] };
+}
+
+test('inline field references validate and contribute their id once at every nesting level', () => {
+  const { doc_id, ...missing } = fieldRef;
+  for (const count of [0, 1, 2, 3, 10]) {
+    const nested = paragraphWithMarks(fieldRef, count);
+    const path = '/content/0' + '/children/0'.repeat(count);
+    assert.deepEqual(validate([nested]), { ok: true });
+    assert.deepEqual(errorsAt(validate([paragraphWithMarks(missing, count)])), [['missing_required_field', '/0' + path + '/doc_id']]);
+    assert.deepEqual(errorsAt(validate([nested, fieldRef])), [['duplicate_block_id', '/1/id']]);
+    assert.deepEqual(errorsAt(validate([nested, nested])), [['duplicate_block_id', '/1' + path + '/id']]);
+  }
+});
+
+test('inline arrays recurse while legacy code and wikilink children still accept strings and objects', () => {
+  for (const type of ['code', 'wikilink']) {
+    for (const children of ['label', { type: 'text', value: 'label' }]) {
+      assert.deepEqual(validate([paragraphWithMarks({ type, children }, 3)]), { ok: true });
+    }
+  }
+});
+
+test('inline arrays stop cycles and finish each branch before checking a shared sibling', () => {
+  const mark = { type: 'strong', children: [{ ...fieldRef, path: 'bad' }] };
+  mark.children.push(mark);
+  const block = { type: 'paragraph', content: [mark, mark] };
+  assert.deepEqual(errorsAt(validate([block])), [
+    ['value_not_allowed', '/0/content/0/children/0/path'],
+    ['too_deep', '/0/content/0/children/1'],
+    ['value_not_allowed', '/0/content/1/children/0/path'],
+    ['too_deep', '/0/content/1/children/1'],
+    ['duplicate_block_id', '/0/content/1/children/0/id'],
+  ]);
+});
+
+test('inline wrappers count toward JSON depth, and references past the limit contribute no ids', () => {
+  // In a bare array the first inline node is at level 4. Each mark adds two levels.
+  const count = (MAX_VALUE_DEPTH - 4) / 2;
+  const blocks = [fieldRef, paragraphWithMarks(fieldRef, count)];
+  const path = '/1/content/0' + '/children/0'.repeat(count);
+  assert.deepEqual(errorsAt(validate(blocks)), [['duplicate_block_id', path + '/id']]);
+  assert.deepEqual(errorsAt(validate({ blocks })), [['too_deep', '/blocks' + path]]);
+});
+
 test('every type the schema names passes with just its required fields', () => {
   assert.ok(schema.properties.type.enum.length >= 80);
   for (const type of schema.properties.type.enum) {

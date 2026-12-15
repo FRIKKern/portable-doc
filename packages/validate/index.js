@@ -240,6 +240,15 @@ export function compile(root) {
   const resolve = resolver(root);
   const patterns = audit(root, resolve);
   const typeSchema = root.properties?.type;
+  // Barkpark publishes a finite inline schema. Reuse its top-level rule for
+  // child arrays so every field-ref reaches checkBlock once, at any depth.
+  const inline = root.definitions?.inline;
+  const inlineChildren = new Set();
+  if (inline?.allOf?.some((branch) => branch.if?.properties?.type?.const === 'field-ref' && branch.then?.$ref === '#')) {
+    for (const branch of inline.allOf) {
+      if (branch.properties?.children?.items) inlineChildren.add(branch.properties.children);
+    }
+  }
   const deref = (node) => ('$ref' in node ? deref(resolve(node.$ref)) : node);
   const exactKeys = (value, keys) => {
     if (!isObject(value)) return false;
@@ -342,7 +351,10 @@ export function compile(root) {
     if (entering) out.visiting.set(value, level);
     if (target === root) checkBlock(value, path, out, depth, level);
     else checkNode(value, target, path, out, depth, level);
-    if (entering) out.visiting.delete(value);
+    if (entering) {
+      if (out.pendingInline) out.pendingInline.leave.push(value);
+      else out.visiting.delete(value);
+    }
   }
 
   function refuseUnreadable(out, path, block) {
@@ -398,7 +410,11 @@ export function compile(root) {
         }
       }
     }
-    if (Array.isArray(value) && node.items) checkItems(value, node.items, path, out, depth, level);
+    if (Array.isArray(value) && node.items) {
+      if (inlineChildren.has(node)) {
+        out.pendingInline = itemFrame(value, inline, path, depth, level);
+      } else checkItems(value, node.items, path, out, depth, level);
+    }
     let allOf = node.allOf ?? [];
     if (node === root && typeDispatch) {
       const type = isObject(value) ? dataValue(ownProperty(value, 'type')) : undefined;
@@ -410,31 +426,48 @@ export function compile(root) {
     if (node.not && trial(out, value, node.not, path, depth, level).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
   }
 
-  function checkItems(value, node, path, out, depth, level) {
+  function itemFrame(value, node, path, depth, level) {
     const length = arrayLength(value);
     const keys = containerKeys(value, true, length);
-    if (keys === UNREADABLE) return refuseUnreadable(out, path, false);
-    let next = 0;
-    let missing;
-    const checkHoles = (end) => {
-      if (next === end) return;
-      missing ??= trial(out, undefined, node, '', depth, level + 1).errors;
-      if (!missing.length) return;
-      // A gap can have billions of holes. Count errors after the list is full.
-      for (; next < end && out.errors.length < MAX_ERRORS; next++) {
-        const at = pointer(path, next);
-        for (const e of missing) out.errors.push({ ...e, path: at + e.path });
-        out.errors.more += missing.more;
-      }
-      out.errors.more += (end - next) * (missing.length + missing.more);
-    };
-    for (const key of keys) {
-      const index = Number(key);
-      checkHoles(index);
-      check(dataValue(ownProperty(value, key, false)), node, pointer(path, key), out, depth, level + 1);
-      next = index + 1;
+    return { value, node, path, depth, level, length, keys, index: 0, next: 0, leave: [] };
+  }
+
+  function checkHoles(frame, end, out) {
+    if (frame.next === end) return;
+    const { node, path, depth, level } = frame;
+    const missing = frame.missing ??= trial(out, undefined, node, '', depth, level + 1).errors;
+    if (!missing.length) return;
+    // A gap can have billions of holes. Count errors after the list is full.
+    for (; frame.next < end && out.errors.length < MAX_ERRORS; frame.next++) {
+      const at = pointer(path, frame.next);
+      for (const e of missing) out.errors.push({ ...e, path: at + e.path });
+      out.errors.more += missing.more;
     }
-    checkHoles(length);
+    out.errors.more += (end - frame.next) * (missing.length + missing.more);
+  }
+
+  function checkItems(value, node, path, out, depth, level) {
+    // Suspend siblings while checking inline children. Keep their ancestors
+    // active for cycle checks without using the JS stack for each mark.
+    const stack = [itemFrame(value, node, path, depth, level)];
+    while (stack.length) {
+      const frame = stack.at(-1);
+      if (frame.keys === UNREADABLE || frame.index === frame.keys.length) {
+        if (frame.keys === UNREADABLE) refuseUnreadable(out, frame.path, false);
+        else checkHoles(frame, frame.length, out);
+        for (const ancestor of frame.leave) out.visiting.delete(ancestor);
+        stack.pop();
+        continue;
+      }
+      const key = frame.keys[frame.index++];
+      checkHoles(frame, Number(key), out);
+      frame.next = Number(key) + 1;
+      check(dataValue(ownProperty(frame.value, key, false)), frame.node, pointer(frame.path, key), out, frame.depth, frame.level + 1);
+      if (out.pendingInline) {
+        stack.push(out.pendingInline);
+        out.pendingInline = undefined;
+      }
+    }
   }
 
   function checkAnyOf(value, branches, path, out, depth, level) {
