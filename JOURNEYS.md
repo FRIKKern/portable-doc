@@ -10,7 +10,7 @@ The spec of "works". Format journeys (F) pass on every renderer. Editor journeys
 | F02 | R2 | A doc saved in any app opens unchanged in every other app | round-trip report |
 | F03 | R4 | A broken doc is refused with the same reason by the JS validator, Elixir and MCP | reason table |
 | F04 | R4 | AI writes 50 docs through MCP; none is invalid | run report |
-| F05 | R6 | A new app renders a doc with one `npm i` and 10 lines | GIF |
+| F05 | R6 | A new app renders a doc with one `npm i` and 10 lines | [GIF](docs/images/ten-lines.gif) |
 
 ## Editor
 
