@@ -37,7 +37,8 @@ export const MAX_ERRORS = 1000;
 
 const KEYWORDS = new Set([
   '$schema', '$comment', 'title', 'description', 'definitions',
-  'type', 'const', 'enum', 'minimum', 'maximum', 'required', 'properties', 'items',
+  'type', 'const', 'enum', 'minimum', 'maximum', 'pattern',
+  'required', 'properties', 'additionalProperties', 'items',
   'allOf', 'anyOf', 'not', 'if', 'then', '$ref',
 ]);
 
@@ -199,6 +200,7 @@ function resolver(root) {
 }
 
 function audit(root, resolve) {
+  const patterns = new WeakMap();
   const seen = new Set();
   const visit = (node, at) => {
     if (seen.has(node)) return;
@@ -214,17 +216,29 @@ function audit(root, resolve) {
     for (const type of [].concat(node.type ?? [])) {
       if (!Object.hasOwn(TYPES, type)) throw new Error(`unsupported schema type ${type} at ${at}`);
     }
+    if ('pattern' in node) {
+      if (typeof node.pattern !== 'string') throw new Error(`schema pattern at ${at} is not a string`);
+      try {
+        patterns.set(node, new RegExp(node.pattern, 'u'));
+      } catch (cause) {
+        throw new Error(`invalid schema pattern at ${at}`, { cause });
+      }
+    }
     if ('$ref' in node) return visit(resolve(node.$ref), node.$ref);
+    if ('additionalProperties' in node && typeof node.additionalProperties !== 'boolean') {
+      visit(node.additionalProperties, `${at}/additionalProperties`);
+    }
     for (const [key, child] of Object.entries(node.properties ?? {})) visit(child, `${at}/properties/${key}`);
     for (const key of ['items', 'not', 'if', 'then']) if (key in node) visit(node[key], `${at}/${key}`);
     for (const key of ['allOf', 'anyOf']) (node[key] ?? []).forEach((child, i) => visit(child, `${at}/${key}/${i}`));
   };
   visit(root, '#');
+  return patterns;
 }
 
 export function compile(root) {
   const resolve = resolver(root);
-  audit(root, resolve);
+  const patterns = audit(root, resolve);
   const typeSchema = root.properties?.type;
   const deref = (node) => ('$ref' in node ? deref(resolve(node.$ref)) : node);
   const exactKeys = (value, keys) => {
@@ -283,9 +297,9 @@ export function compile(root) {
     return [...types];
   };
 
-  const trial = (value, node, path, depth) => {
-    const out = { errors: capped(), ids: [], stopped: [] };
-    check(value, node, path, out, depth);
+  const trial = (parent, value, node, path, depth, level) => {
+    const out = { errors: capped(), ids: [], stopped: [], visiting: parent.visiting };
+    check(value, node, path, out, depth, level);
     return out;
   };
 
@@ -305,8 +319,11 @@ export function compile(root) {
     return list;
   };
 
-  function check(value, node, path, out, depth) {
+  function check(value, node, path, out, depth, level) {
     const type = containerType(value);
+    // Recursive schemas can descend without visiting another block. Leave the
+    // first container past the JSON limit to scanDepth, which reports it once.
+    if (level > MAX_VALUE_DEPTH && (type === 'object' || type === 'array')) return;
     if (type === 'object' && isPortableText(value)) return out.errors.push(error('portable_text_block', path, 'a Sanity Portable Text block (_type "block"), not a PortableDoc block'));
     const target = deref(node);
     if (target === root && depth === MAX_DEPTH) {
@@ -314,8 +331,18 @@ export function compile(root) {
       return out.errors.push(error('too_deep', path, `blocks nest deeper than ${MAX_DEPTH}`));
     }
     if (value === UNREADABLE || type === UNREADABLE) return refuseUnreadable(out, path, target === root);
-    if (target === root) return checkBlock(value, path, out, depth);
-    checkNode(value, target, path, out, depth);
+    // Combinators can check the same container at the same level. Only a
+    // descent back to an active ancestor is a cycle. Siblings may share it.
+    const at = type === undefined ? undefined : out.visiting.get(value);
+    if (at !== undefined && at < level) {
+      out.stopped.push(path);
+      return out.errors.push(error('too_deep', path, 'value contains a cycle'));
+    }
+    const entering = type !== undefined && at === undefined;
+    if (entering) out.visiting.set(value, level);
+    if (target === root) checkBlock(value, path, out, depth, level);
+    else checkNode(value, target, path, out, depth, level);
+    if (entering) out.visiting.delete(value);
   }
 
   function refuseUnreadable(out, path, block) {
@@ -328,14 +355,14 @@ export function compile(root) {
       block ? 'a block must be a plain data object' : 'expected JSON data in a plain object or array, without accessors');
   }
 
-  function checkBlock(value, path, out, depth) {
+  function checkBlock(value, path, out, depth, level) {
     if (!isObject(value)) return out.errors.push(error('block_not_object', path, `a block must be an object, got ${show(value)}`));
     const id = dataValue(ownProperty(value, 'id'));
     if (typeof id === 'string' && id !== '') out.ids.push({ id, path: pointer(path, 'id') });
-    checkNode(value, root, path, out, depth + 1);
+    checkNode(value, root, path, out, depth + 1, level);
   }
 
-  function checkNode(value, node, path, out, depth) {
+  function checkNode(value, node, path, out, depth, level) {
     if (node.type && !accepts(node, value)) {
       return out.errors.push(error('wrong_field_type', path, `expected ${[].concat(node.type).join(' or ')}, got ${show(value)}`));
     }
@@ -345,30 +372,45 @@ export function compile(root) {
         ? error('unknown_block_type', path, `${show(value)} is not a PortableDoc block type`)
         : error('value_not_allowed', path, `${show(value)} is not one of ${node.enum.map(show).join(', ')}`));
     }
+    if (typeof value === 'string' && 'pattern' in node && !patterns.get(node).test(value)) {
+      out.errors.push(error('value_not_allowed', path, `${show(value)} does not match pattern ${show(node.pattern)}`));
+    }
     if (typeof value === 'number' && 'minimum' in node && value < node.minimum) out.errors.push(error('value_not_allowed', path, `${value} is below ${node.minimum}`));
     if (typeof value === 'number' && 'maximum' in node && value > node.maximum) out.errors.push(error('value_not_allowed', path, `${value} is above ${node.maximum}`));
     if (isObject(value)) {
       for (const key of node.required ?? []) {
         if (ownProperty(value, key) === undefined) out.errors.push(error('missing_required_field', pointer(path, key), `${key} is required`));
       }
-      for (const [key, child] of Object.entries(node.properties ?? {})) {
+      const properties = node.properties ?? {};
+      for (const [key, child] of Object.entries(properties)) {
         const property = ownProperty(value, key);
-        if (property !== undefined) check(dataValue(property), child, pointer(path, key), out, depth);
+        if (property !== undefined) check(dataValue(property), child, pointer(path, key), out, depth, level + 1);
+      }
+      const additional = node.additionalProperties;
+      if (additional !== undefined && additional !== true) {
+        const keys = containerKeys(value, false);
+        if (keys === UNREADABLE) return refuseUnreadable(out, path, false);
+        for (const key of keys) {
+          if (Object.hasOwn(properties, key)) continue;
+          const at = pointer(path, key);
+          if (additional === false) out.errors.push(error('value_not_allowed', at, `property ${show(key)} is not allowed`));
+          else check(dataValue(ownProperty(value, key)), additional, at, out, depth, level + 1);
+        }
       }
     }
-    if (Array.isArray(value) && node.items) checkItems(value, node.items, path, out, depth);
+    if (Array.isArray(value) && node.items) checkItems(value, node.items, path, out, depth, level);
     let allOf = node.allOf ?? [];
     if (node === root && typeDispatch) {
       const type = isObject(value) ? dataValue(ownProperty(value, 'type')) : undefined;
       allOf = typeDispatch.get(type) ?? [];
     }
-    for (const child of allOf) check(value, child, path, out, depth);
-    if (node.if && node.then && trial(value, node.if, path, depth).errors.length === 0) check(value, node.then, path, out, depth);
-    if (node.anyOf) checkAnyOf(value, node.anyOf, path, out, depth);
-    if (node.not && trial(value, node.not, path, depth).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
+    for (const child of allOf) check(value, child, path, out, depth, level);
+    if (node.if && node.then && trial(out, value, node.if, path, depth, level).errors.length === 0) check(value, node.then, path, out, depth, level);
+    if (node.anyOf) checkAnyOf(value, node.anyOf, path, out, depth, level);
+    if (node.not && trial(out, value, node.not, path, depth, level).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
   }
 
-  function checkItems(value, node, path, out, depth) {
+  function checkItems(value, node, path, out, depth, level) {
     const length = arrayLength(value);
     const keys = containerKeys(value, true, length);
     if (keys === UNREADABLE) return refuseUnreadable(out, path, false);
@@ -376,7 +418,7 @@ export function compile(root) {
     let missing;
     const checkHoles = (end) => {
       if (next === end) return;
-      missing ??= trial(undefined, node, '', depth).errors;
+      missing ??= trial(out, undefined, node, '', depth, level + 1).errors;
       if (!missing.length) return;
       // A gap can have billions of holes. Count errors after the list is full.
       for (; next < end && out.errors.length < MAX_ERRORS; next++) {
@@ -389,14 +431,14 @@ export function compile(root) {
     for (const key of keys) {
       const index = Number(key);
       checkHoles(index);
-      check(dataValue(ownProperty(value, key, false)), node, pointer(path, key), out, depth);
+      check(dataValue(ownProperty(value, key, false)), node, pointer(path, key), out, depth, level + 1);
       next = index + 1;
     }
     checkHoles(length);
   }
 
-  function checkAnyOf(value, branches, path, out, depth) {
-    const trials = branches.map((branch) => ({ branch, result: trial(value, branch, path, depth) }));
+  function checkAnyOf(value, branches, path, out, depth, level) {
+    const trials = branches.map((branch) => ({ branch, result: trial(out, value, branch, path, depth, level) }));
     const pass = trials.find((t) => t.result.errors.length === 0);
     if (pass) return merge(out, pass.result);
     const fit = trials.find((t) => accepts(t.branch, value));
@@ -411,8 +453,11 @@ export function compile(root) {
     const property = type === 'object' ? ownProperty(doc, 'blocks') : undefined;
     const blocks = type === 'array' ? doc : dataValue(property);
     if (containerType(blocks) !== 'array') return { ok: false, errors: [error('not_a_doc', base, `blocks must be an array, got ${property === undefined ? 'none' : show(blocks)}`)] };
-    const out = { errors: capped(), ids: [], stopped: [] };
-    checkItems(blocks, root, base, out, 0);
+    const out = { errors: capped(), ids: [], stopped: [], visiting: new Map() };
+    const blocksLevel = type === 'array' ? 1 : 2;
+    if (type === 'object') out.visiting.set(doc, 1);
+    out.visiting.set(blocks, blocksLevel);
+    checkItems(blocks, root, base, out, 0, blocksLevel);
     scanDepth(doc, { onTooDeep: (path) => out.errors.push(error('too_deep', path, TOO_DEEP_VALUE)) },
       (path) => out.errors.push(unreadableError(path, false)), new Set(out.stopped));
     const first = new Map();
