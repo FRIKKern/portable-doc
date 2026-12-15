@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 /** The checks `npm run check` runs as scripts of their own. */
-export const CHECKS = ['scripts/check-links.mjs', 'scripts/check-docs.mjs'];
+export const CHECKS = ['scripts/check-links.mjs', 'scripts/check-docs.mjs', 'scripts/check-readme.mjs'];
 
 /** The scan test files, run whole. */
 export const SCANS = [

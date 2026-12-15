@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Shard 1 also runs npm run check:fast (links, docs, pack, React build, typecheck, vitest; about 20 s);
+        # Shard 1 also runs npm run check:fast (links, docs, README SVGs, pack, React build, typecheck, vitest; about 20 s);
         # shard 2 only builds React, which the root tests need.
         include:
           - { shard: 1, first: 'check:fast' }
