@@ -1,4 +1,4 @@
-# Keeps README's timeline, the roadmap picture, the conformance heatmap, the MCP README's tool table, the
+# Keeps README's timeline, the roadmap picture and milestone strips, the conformance heatmap, the MCP README's tool table, the
 # text README's import formats and writers tables and the CLI README's render section current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md,
 # docs/decisions/0017-bots-land-through-the-routine-batch.md
@@ -53,6 +53,7 @@ jobs:
           set -euo pipefail
           node scripts/readme-timeline.mjs
           node scripts/generate-roadmap.mjs
+          node scripts/generate-hero.mjs --milestones-only
           node scripts/generate-heatmap.mjs
           node scripts/check-docs.mjs --timeline-from-job
           node packages/mcp/readme.mjs
@@ -65,6 +66,8 @@ jobs:
           path: |
             README.md
             docs/images/roadmap.svg
+            docs/images/brand/milestones-light.svg
+            docs/images/brand/milestones-dark.svg
             docs/images/conformance.svg
             packages/mcp/README.md
             packages/text/README.md
@@ -96,8 +99,8 @@ jobs:
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
-          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md packages/text/README.md packages/cli/README.md'
-          DIRS='docs docs/images packages packages/cli packages/mcp packages/text'
+          FILES='README.md docs/images/brand/milestones-dark.svg docs/images/brand/milestones-light.svg docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md packages/text/README.md packages/cli/README.md'
+          DIRS='docs docs/images docs/images/brand packages packages/cli packages/mcp packages/text'
           [[ "$FROM" =~ ^[0-9a-f]{40}$ ]] || fail "generate gave no commit sha"
           # Exactly these files, each a regular file, under exactly these folders: nothing more, nothing else.
           got=$(cd "$GEN" && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)
