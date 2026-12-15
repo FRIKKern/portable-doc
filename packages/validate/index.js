@@ -106,7 +106,10 @@ const TYPES = {
   null: (v) => v === null,
 };
 
-const pointer = (path, key) => `${path}/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`;
+function pointer(path, key) {
+  const text = String(key);
+  return path + '/' + (text.includes('~') || text.includes('/') ? text.replaceAll('~', '~0').replaceAll('/', '~1') : text);
+}
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const error = (code, path, message) => ({ code, path, message });
 // A shown string stops at 100 characters, as explain clips, so a 1 MB type or id is not repeated whole in a message.
@@ -190,17 +193,23 @@ const isPortableText = (block) =>
   dataValue(ownProperty(block, '_type')) === 'block' && ['children', 'markDefs', 'listItem'].some((key) => ownProperty(block, key) !== undefined);
 
 function resolver(root) {
+  const resolved = root === blockSchema ? new Map() : undefined;
   return (ref) => {
+    const cached = resolved?.get(ref);
+    if (cached) return cached;
     const found = ref.startsWith('#')
       ? ref.slice(1).split('/').filter(Boolean).map(unescape).reduce((node, key) => (isObject(node) && Object.hasOwn(node, key) ? node[key] : undefined), root)
       : undefined;
     if (!isObject(found)) throw new Error(`schema $ref ${ref} does not resolve`);
+    resolved?.set(ref, found);
     return found;
   };
 }
 
-function audit(root, resolve) {
+function audit(root, resolve, conditionType) {
   const patterns = new WeakMap();
+  const propertyEntries = new WeakMap();
+  const conditions = new WeakMap();
   const seen = new Set();
   const visit = (node, at) => {
     if (seen.has(node)) return;
@@ -228,17 +237,23 @@ function audit(root, resolve) {
     if ('additionalProperties' in node && typeof node.additionalProperties !== 'boolean') {
       visit(node.additionalProperties, `${at}/additionalProperties`);
     }
-    for (const [key, child] of Object.entries(node.properties ?? {})) visit(child, `${at}/properties/${key}`);
+    const entries = Object.entries(node.properties ?? {});
+    // Only the published schema is deep-frozen. A caller's schema can change.
+    if (root === blockSchema) {
+      propertyEntries.set(node, entries);
+      if (node.if) conditions.set(node, conditionType(node.if));
+    }
+    for (const [key, child] of entries) visit(child, `${at}/properties/${key}`);
     for (const key of ['items', 'not', 'if', 'then']) if (key in node) visit(node[key], `${at}/${key}`);
     for (const key of ['allOf', 'anyOf']) (node[key] ?? []).forEach((child, i) => visit(child, `${at}/${key}/${i}`));
   };
   visit(root, '#');
-  return patterns;
+  return { patterns, propertyEntries, conditions };
 }
 
 export function compile(root) {
   const resolve = resolver(root);
-  const patterns = audit(root, resolve);
+  const { patterns, propertyEntries, conditions } = audit(root, resolve, conditionType);
   const typeSchema = root.properties?.type;
   // Barkpark publishes a finite inline schema. Reuse its top-level rule for
   // child arrays so every field-ref reaches checkBlock once, at any depth.
@@ -250,7 +265,7 @@ export function compile(root) {
     }
   }
   const deref = (node) => ('$ref' in node ? deref(resolve(node.$ref)) : node);
-  const exactKeys = (value, keys) => {
+  function exactKeys(value, keys) {
     if (!isObject(value)) return false;
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return false;
@@ -264,19 +279,17 @@ export function compile(root) {
       if (!Object.hasOwn(value, key) && key in value) return false;
     }
     return true;
-  };
-  const dispatchType = (branch) => {
-    if (!exactKeys(branch, ['if', 'then'])) return undefined;
-    const condition = branch.if;
+  }
+  function conditionType(condition) {
     if (!exactKeys(condition, ['properties', 'required']) || !Array.isArray(condition.required)
       || condition.required.length !== 1 || condition.required[0] !== 'type') return undefined;
     if (!exactKeys(condition.properties, ['type']) || !exactKeys(condition.properties.type, ['const'])) return undefined;
     return typeof condition.properties.type.const === 'string' ? condition.properties.type.const : undefined;
-  };
+  }
   const typeDispatch = Array.isArray(root.allOf)
     ? root.allOf.reduce((dispatch, branch) => {
       if (dispatch === null) return null;
-      const type = dispatchType(branch);
+      const type = exactKeys(branch, ['if', 'then']) ? conditionType(branch.if) : undefined;
       if (type === undefined) return null;
       const matches = dispatch.get(type) ?? [];
       matches.push(branch);
@@ -290,6 +303,7 @@ export function compile(root) {
 
   const accepts = (node, value) => {
     const target = deref(node);
+    if (typeof target.type === 'string') return TYPES[target.type](value);
     if (target.type) return [].concat(target.type).some((t) => TYPES[t](value));
     const options = 'const' in target ? [target.const] : target.enum;
     return !options || options.some((option) => (option === null ? value === null : kindOf(option) === typeof value));
@@ -393,8 +407,8 @@ export function compile(root) {
       for (const key of node.required ?? []) {
         if (ownProperty(value, key) === undefined) out.errors.push(error('missing_required_field', pointer(path, key), `${key} is required`));
       }
-      const properties = node.properties ?? {};
-      for (const [key, child] of Object.entries(properties)) {
+      const properties = node.properties;
+      for (const [key, child] of propertyEntries.get(node) ?? Object.entries(properties ?? {})) {
         const property = ownProperty(value, key);
         if (property !== undefined) check(dataValue(property), child, pointer(path, key), out, depth, level + 1);
       }
@@ -403,7 +417,7 @@ export function compile(root) {
         const keys = containerKeys(value, false);
         if (keys === UNREADABLE) return refuseUnreadable(out, path, false);
         for (const key of keys) {
-          if (Object.hasOwn(properties, key)) continue;
+          if (properties && Object.hasOwn(properties, key)) continue;
           const at = pointer(path, key);
           if (additional === false) out.errors.push(error('value_not_allowed', at, `property ${show(key)} is not allowed`));
           else check(dataValue(ownProperty(value, key)), additional, at, out, depth, level + 1);
@@ -421,7 +435,13 @@ export function compile(root) {
       allOf = typeDispatch.get(type) ?? [];
     }
     for (const child of allOf) check(value, child, path, out, depth, level);
-    if (node.if && node.then && trial(out, value, node.if, path, depth, level).errors.length === 0) check(value, node.then, path, out, depth, level);
+    if (node.if && node.then) {
+      // A failed type trial on every ordinary span would build and discard an error.
+      const expected = conditions.get(node);
+      const type = expected !== undefined && isObject(value) ? dataValue(ownProperty(value, 'type')) : undefined;
+      const matches = typeof type === 'string' ? type === expected : trial(out, value, node.if, path, depth, level).errors.length === 0;
+      if (matches) check(value, node.then, path, out, depth, level);
+    }
     if (node.anyOf) checkAnyOf(value, node.anyOf, path, out, depth, level);
     if (node.not && trial(out, value, node.not, path, depth, level).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
   }

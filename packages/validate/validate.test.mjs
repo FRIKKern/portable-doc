@@ -339,6 +339,21 @@ test('inline arrays recurse while legacy code and wikilink children still accept
   }
 });
 
+test('inline type dispatch agrees with the schema walk on mixed and unreadable spans', () => {
+  const check = compile(schema);
+  let reads = 0;
+  const content = [
+    { type: 'text', value: 'plain' },
+    { type: 'em', children: [fieldRef, { ...fieldRef, path: 'bad', extra: true }] },
+    { get type() { reads++; return 'field-ref'; } },
+    Object.defineProperty({}, 'type', { value: 'field-ref' }),
+    { type: 42 }, {}, null, { _type: 'block', children: [] },
+  ];
+  const blocks = [{ type: 'paragraph', content }];
+  assert.deepEqual(validate(blocks), check(blocks));
+  assert.equal(reads, 0);
+});
+
 test('inline arrays stop cycles and finish each branch before checking a shared sibling', () => {
   const mark = { type: 'strong', children: [{ ...fieldRef, path: 'bad' }] };
   mark.children.push(mark);
