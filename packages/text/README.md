@@ -384,6 +384,13 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 
 ## Email
 
+The [email example](../../examples/email/src/email.mjs) writes both parts of
+one message. After `npm ci` at the repo root, run `npm --prefix examples/email start`
+and open `examples/email/out/starter.eml` in a mail app. The plain-text part
+wraps at 72 cells and puts links in numbered notes. The HTML part uses the
+same document. Blocks without their own email layout, such as columns,
+fields and embeds, keep their words as text.
+
 `toEmailHtml(doc)` writes the doc as the HTML body of an email: one 600px
 column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no

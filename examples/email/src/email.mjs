@@ -1,12 +1,9 @@
 // Mails a doc: `npm start` here writes out/starter.eml, a multipart/alternative message a mail app
 // shows as HTML, or as plain text where HTML is off. The text part is the doc wrapped at 72 cells
-// with its links as numbered notes; the HTML part is the React renderer's markup, field and embed
-// blocks included. Both are UTF-8 in base64. emailOf(doc, { subject, from, to }) is the pure part
-// (scripts/example-email.test.mjs runs it); the rest only reads the starter and writes the file.
-import { renderPortableDocument } from '@portable-doc/react'
-import { embedBlocks } from '@portable-doc/react/embed'
-import { fieldBlocks } from '@portable-doc/react/field-blocks'
-import { toPlainText } from '@portable-doc/text'
+// with its links as numbered notes. The HTML part has its styles inline, so it needs no page CSS.
+// Both are UTF-8 in base64. emailOf(doc, { subject, from, to }) is the pure part
+// (scripts/example-email.test.mjs runs it). The rest only reads the starter and writes the file.
+import { toEmailHtml, toPlainText } from '@portable-doc/text'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -47,8 +44,8 @@ function address(value, name) {
 export function emailOf(doc, { subject = subjectOf(doc), from = 'PortableDoc <doc@example.com>', to = 'reader@example.com' } = {}) {
   const title = oneLine(subject)
   const text = toPlainText(doc, { width: 72, links: 'notes' })
-  const body = renderPortableDocument(blocksOf(doc), { blocks: { ...fieldBlocks, ...embedBlocks() } })
-  const html = `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${escHtml(title)}</title>\n</head>\n<body>\n<div class="bp-paper-surface">${body}</div>\n</body>\n</html>\n`
+  const body = toEmailHtml(doc)
+  const html = `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${escHtml(title)}</title>\n</head>\n<body>\n${body}\n</body>\n</html>\n`
   // Named from the content, so the same doc gives the same file; base64 lines never start with "--".
   const boundary = `pd-alt-${crypto.createHash('sha256').update(text).update(html).digest('hex').slice(0, 24)}`
   const part = (type, s) => [`--${boundary}`, `Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', base64(s)]

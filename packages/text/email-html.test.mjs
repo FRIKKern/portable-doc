@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { toEmailHtml } from './index.js';
+import { JSDOM } from 'jsdom';
+import { goldenBlocks } from './golden-reads.mjs';
+import { toEmailHtml, toPlainText } from './index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -44,6 +46,19 @@ test('each element takes the style goldens/email.html gives its tag', () => {
   assert.ok(out.includes('<li style="margin:4pt 0 0"><span>second bullet</span><ul '), 'a nested list sits in its item');
   // No class for a mail app to drop.
   assert.doesNotMatch(out, /\sclass=/);
+});
+
+test('each golden block renders in both mail alternatives, even without a dedicated HTML layout', () => {
+  const cases = goldenBlocks({ has: () => true });
+  assert.ok(cases.length >= 80, `only ${cases.length} golden blocks`);
+  for (const { file, block } of cases) {
+    const plain = toPlainText([block], { width: 72, links: 'notes' }).trim();
+    assert.ok(plain, `${file}: empty plain text`);
+    const column = JSDOM.fragment(toEmailHtml([block])).firstElementChild;
+    if (block.type === 'divider') assert.ok(column.querySelector('hr'), file);
+    else if (block.type === 'image') assert.ok(column.querySelector('img[src]'), file);
+    else assert.ok(column.textContent.trim(), `${file}: empty HTML`);
+  }
 });
 
 test('a link keeps only an http, https or mailto address; its words stay either way', () => {

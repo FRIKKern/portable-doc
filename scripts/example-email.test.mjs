@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
 import { emailOf } from '../examples/email/src/email.mjs';
 
-// The email example's message, run against the workspace packages so the example cannot rot.
+// The email example's message, run against the text workspace so the example cannot rot.
 // Importing it writes nothing: only `npm start` in examples/email writes out/.
 
 const starter = JSON.parse(fs.readFileSync(new URL('./playground/starter.json', import.meta.url), 'utf8'));
@@ -38,7 +39,45 @@ test('the starter mails as one multipart/alternative message with a text and an 
   assert.match(text, /spec\s\[1\]/, 'the link reads as text [1]');
   assert.match(text, /^\[1\] https:\/\/github\.com\/FRIKKern\/portable-doc\/blob\/main\/SPEC\.md$/m, 'and its note');
   assert.ok(parts[1].body.includes('Hello, PortableDoc</h1>'), "the html part holds the starter's first heading");
-  assert.match(parts[1].body, /<div class="bp-paper-surface">/);
+  const html = new JSDOM(parts[1].body).window.document;
+  assert.equal(html.querySelector('a').href, 'https://github.com/FRIKKern/portable-doc/blob/main/SPEC.md');
+  assert.equal(html.querySelector('a').textContent, 'spec');
+  assert.equal(html.querySelector('style, link, [class]'), null, 'no page stylesheet needed');
+});
+
+// Compare complete elements from the synced mail reference, independently of either writer.
+test('the decoded message keeps the reference heading, paragraph and all five callout tones', () => {
+  const tones = ['info', 'success', 'warning', 'danger', 'neutral'];
+  const blocks = [
+    { type: 'heading', level: 1, text: 'Heading One' },
+    { type: 'paragraph', text: 'A plain body paragraph.' },
+    ...tones.map((tone) => ({ type: 'callout', tone, text: `${tone} body` })),
+  ];
+  const { parts } = parse(emailOf(blocks));
+  const lines = [
+    'Heading One', 'A plain body paragraph.',
+    'Info: info body', 'Success: success body', 'Warning: warning body', 'Danger: danger body', 'Neutral: neutral body',
+  ];
+  assert.equal(parts[0].body, lines.join('\r\n\r\n') + '\r\n');
+
+  const reference = fs.readFileSync(new URL('../goldens/email.html', import.meta.url), 'utf8');
+  const column = JSDOM.fragment(reference).firstElementChild;
+  const expected = column.querySelectorAll(':scope > h1, :scope > p:first-of-type, :scope > div:has(> div > span)');
+  assert.equal(expected.length, blocks.length);
+  const sample = column.cloneNode(false);
+  for (const el of expected) sample.append(el);
+  const body = new JSDOM(parts[1].body).window.document.body;
+  assert.equal(body.innerHTML.trim(), sample.outerHTML);
+});
+
+test('fields and embedded paper names stay readable as text in both alternatives', () => {
+  const { parts } = parse(emailOf({ blocks: [
+    { type: 'field-number', label: 'Weight', value: 2.5, unit: 'kg' },
+    { type: 'embed', target: 'Field <notes> & plans' },
+  ] }));
+  assert.equal(parts[0].body, 'Weight: 2.5 kg\r\n\r\n↪ Field <notes> & plans\r\n');
+  const body = new JSDOM(parts[1].body).window.document.body;
+  assert.deepEqual([...body.querySelectorAll('p')].map((p) => p.textContent), ['Weight: 2.5 kg', '↪ Field <notes> & plans']);
 });
 
 test('a title that is not ASCII is an RFC 2047 encoded word', () => {
