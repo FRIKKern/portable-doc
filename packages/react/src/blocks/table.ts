@@ -129,7 +129,11 @@ const table: Emit = (b, ctx) => {
     })
     .join('')
 
-  return `<table role="presentation" class="bp-table">${thead}<tbody>${tbody}</tbody></table>`
+  const content = `${thead}<tbody>${tbody}</tbody>`
+  if (ctx.look === 'next-starter') {
+    return `<div class="bp-table-scroll"><table class="bp-table">${content}</table></div>`
+  }
+  return `<table role="presentation" class="bp-table">${content}</table>`
 }
 
 // One body cell rendered per its column type. num shares the text BODY (only

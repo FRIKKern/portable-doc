@@ -589,9 +589,10 @@ function isBlankParagraphNode(n: unknown, depth: number): boolean {
   return str(n.type) === 'text' && asList(n.marks).length === 0 && textLeafValue(n).trim() === ''
 }
 
-const paragraph: Emit = (b) => {
+const paragraph: Emit = (b, ctx) => {
   const inline = paragraphInline(b)
-  if (isBlankParagraphRun(inline)) return ''
+  // An empty paragraph occupies a slot in the starter's flex column.
+  if (ctx.look !== 'next-starter' && isBlankParagraphRun(inline)) return ''
   return `<p>${renderInlines(inline)}</p>`
 }
 
@@ -689,7 +690,8 @@ function toneLabel(tone: unknown, ctx: RenderCtx): string {
 }
 
 const callout: Emit = (b, ctx) => {
-  const toneMod = calloutToneClass(b.tone)
+  const tone = ctx.look === 'next-starter' && b.tone === 'warn' ? 'warning' : b.tone
+  const toneMod = calloutToneClass(tone)
   // The callout's content flattens to ONE PdText wrapping the composed inline
   // children — walk.ex renders it as a bare `<span>`. Its `slots.body` blocks
   // follow it inside `.bp-callout__body`; a callout with no body renders the
@@ -701,7 +703,7 @@ const callout: Emit = (b, ctx) => {
   if (b.collapsible === true) {
     const open = b.collapsed === true ? '' : ' open'
     const title = str(b.title)
-    const summary = escapeHtml(title !== '' ? title : toneLabel(b.tone, ctx))
+    const summary = escapeHtml(title !== '' ? title : toneLabel(tone, ctx))
     return (
       `<details${open} class="bp-callout bp-callout--${toneMod}">` +
       `<summary class="bp-callout__summary">${summary}</summary>` +
@@ -712,7 +714,8 @@ const callout: Emit = (b, ctx) => {
   const title = str(b.title)
   const titleHtml = title !== '' ? `<strong>${escapeHtml(title)}</strong> ` : ''
   const rest = blocks === '' ? '' : `<div class="bp-callout__body">${blocks}</div>`
-  return `<div class="bp-callout bp-callout--${toneMod}">${titleHtml}${body}${rest}</div>`
+  const tag = ctx.look === 'next-starter' ? 'aside' : 'div'
+  return `<${tag} class="bp-callout bp-callout--${toneMod}">${titleHtml}${body}${rest}</${tag}>`
 }
 
 /* code / divider / image (figures.ex + walk.ex) */
@@ -793,9 +796,13 @@ function codeBodyHtml(value: string, emphasis: EmphasisRange[]): string {
 // source renders NOTHING (no empty `<pre>` slab), matching compose.ex's
 // `blank_code_source?/1` arm and pdrender's blank guard; the `image` emitter
 // below takes the same "sourceless block is editor scaffolding" exit.
-const code: Emit = (b) => {
+const code: Emit = (b, ctx) => {
   const source = codeSource(b)
-  return source.trim() === '' ? '' : codeBlockHtml(source, codeEmphasis(b))
+  if (source.trim() === '') return ''
+  if (ctx.look === 'next-starter') {
+    return `<pre class="bp-codeblock"><code>${codeBodyHtml(source, codeEmphasis(b))}</code></pre>`
+  }
+  return codeBlockHtml(source, codeEmphasis(b))
 }
 
 // The `bp-section-divider` classes are the handle the reader shell needs to say
@@ -804,10 +811,12 @@ const code: Emit = (b) => {
 // rule keeps its width and style inline, and paper-surface.css paints its
 // colour, the § mark's ground (the PAGE token, --paper-bg: it masks the
 // hairline) and its ink (task-2c5d3da1b7f7db25). The same bytes figures.ex emits.
-const divider: Emit = () =>
-  `<div class="bp-section-divider" style="position:relative;text-align:center;margin:2.4rem 0;border-top:1px solid">` +
-  `<span class="bp-section-divider__mark" style="position:relative;top:-0.7rem;display:inline-block;padding:0 0.8rem;` +
-  `font-size:1.1rem">§</span></div>`
+const divider: Emit = (_, ctx) => {
+  if (ctx.look === 'next-starter') return '<hr class="bp-section-divider">'
+  return `<div class="bp-section-divider" style="position:relative;text-align:center;margin:2.4rem 0;border-top:1px solid">` +
+    `<span class="bp-section-divider__mark" style="position:relative;top:-0.7rem;display:inline-block;padding:0 0.8rem;` +
+    `font-size:1.1rem">§</span></div>`
+}
 
 const image: Emit = (b, ctx) => {
   const rawSrc = str(b.src).trim()
@@ -1154,6 +1163,11 @@ const section: Emit = (b, ctx) => {
       HR +
       `</div>`
     )
+  }
+
+  if (ctx.look === 'next-starter') {
+    const title = b.title ? `<h2 class="bp-section__title">${escapeHtml(str(b.title))}</h2>` : ''
+    return `<section class="bp-section">${title}${renderBlocks(blocks, ctx)}</section>`
   }
 
   // Stack section: [PdHr], [bold title span], inner blocks, [PdHr] — the pair is

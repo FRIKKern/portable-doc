@@ -17,5 +17,6 @@ export default defineConfig({
   },
   async onSuccess() {
     await copyFile('paper-surface.css', 'dist/paper-surface.css')
+    await copyFile('next-starter.css', 'dist/next-starter.css')
   },
 })

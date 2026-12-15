@@ -25,6 +25,7 @@ const files = [
   'dist/index.d.ts',
   'dist/index.mjs',
   'dist/index.mjs.map',
+  'dist/next-starter.css',
   'dist/paper-surface.css',
   'package.json',
 ]

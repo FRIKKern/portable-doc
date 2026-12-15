@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Barkpark contributors
 //
-// The `lang` and `dir` a `<PortableDoc>` writes on its `bp-paper-surface` root,
+// The `lang` and `dir` a `<PortableDoc>` writes on its surface root,
 // so a screen reader picks the doc's voice and a right-to-left doc runs right.
+
+// Keep the two stylesheets independent, even when both are loaded on one page.
+export function surfaceClass(look: unknown, className?: string): string {
+  const root = look === 'next-starter' ? 'bp-next-starter' : 'bp-paper-surface'
+  return className ? `${root} ${className}` : root
+}
 
 export type Dir = 'ltr' | 'rtl' | 'auto'
 
