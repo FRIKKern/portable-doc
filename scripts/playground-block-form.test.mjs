@@ -23,11 +23,17 @@ const doc = () => ({
   ],
 });
 
-test('fields for an image block are src, alt, width, height, each with an input that fits', () => {
+test('fields for an image block are src, alt, width, height and bleed, each with an input that fits', () => {
   const fields = fieldsOf(image);
-  assert.deepEqual(fields.map((f) => f.key), ['src', 'alt', 'width', 'height']);
-  assert.deepEqual(fields.map((f) => f.kind), ['text', 'text', 'text', 'text']);
-  assert.deepEqual(fields.map((f) => f.value), [image.src, image.alt, image.width, image.height]);
+  assert.deepEqual(fields.map((f) => f.key), ['src', 'alt', 'width', 'height', 'bleed']);
+  assert.deepEqual(fields.map((f) => f.kind), ['text', 'text', 'text', 'text', 'checkbox']);
+  assert.deepEqual(fields.map((f) => f.value), [image.src, image.alt, image.width, image.height, image.bleed]);
+  const bleed = fields.find((f) => f.key === 'bleed');
+  for (const checked of [true, false]) {
+    const done = setField(JSON.stringify(doc()), '/blocks/1', 'bleed', valueOf(bleed, checked), checkOf);
+    assert.deepEqual(JSON.parse(done.text).blocks[1], { ...image, bleed: checked });
+  }
+  assert.match(setField(JSON.stringify(doc()), '/blocks/1', 'bleed', 'true', checkOf).error, /^bleed refused: .+/);
   assert.equal(fields.find((f) => f.key === 'width').numeric, true, 'width takes a number or a string');
   assert.equal(valueOf(fields.find((f) => f.key === 'width'), '800'), 800);
   assert.equal(valueOf(fields.find((f) => f.key === 'width'), '50%'), '50%');
