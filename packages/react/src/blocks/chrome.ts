@@ -36,6 +36,8 @@ export type BlockAttributes = (
 
 /** Per-render context threaded through every emitter. */
 export interface RenderCtx {
+  /** The selected surface, also used by nested blocks and renderDefault. */
+  look?: 'default' | 'next-starter'
   /** The chrome word `english` in this render's language (English when absent). */
   t: (english: string, vars?: Record<string, string | number>) => string
   /** Opt-in block emitters for types the core registry does not ship (e.g.

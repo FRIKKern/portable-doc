@@ -41,6 +41,7 @@
         "default": "./dist/embed.cjs"
       }
     },
+    "./next-starter.css": "./dist/next-starter.css",
     "./paper-surface.css": "./dist/paper-surface.css",
     "./package.json": "./package.json"
   },
@@ -51,7 +52,8 @@
     "SOURCE.json"
   ],
   "sideEffects": [
-    "./dist/paper-surface.css"
+    "./dist/paper-surface.css",
+    "./dist/next-starter.css"
   ],
   "engines": {
     "node": ">=22"

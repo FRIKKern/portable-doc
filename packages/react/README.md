@@ -20,7 +20,37 @@ Use `renderPage(value, { title, css, cssHref })` when a server with no React
 (Express, an Astro endpoint) serves a doc: it returns one whole `<!doctype html>`
 page, titled from `title`, else the doc's title, else `PortableDoc`, with the
 stylesheet inline (`css`) or linked (`cssHref`) and the render inside the
-`bp-paper-surface` div. It takes the render options below too.
+selected surface div. It takes the render options below too.
+
+## Next.js starter look
+
+For the barkpark-next-starter paper layout, import the starter stylesheet once
+and select the look on each document. No Tailwind setup is needed.
+
+```tsx
+import { PortableDoc } from '@portable-doc/react'
+import '@portable-doc/react/next-starter.css'
+
+export function Article() {
+  return <PortableDoc look="next-starter" value={[
+    { type: 'heading', level: 1, text: 'Release notes' },
+    { type: 'divider' },
+    { type: 'callout', content: ['New this week'] },
+  ]} />
+}
+```
+
+The `bp-next-starter` column uses a 1rem gap and keeps empty paragraphs in
+the flow. Dividers are plain horizontal rules, callouts without a tone use
+the blue info style, and wide tables scroll inside the column. The stylesheet
+follows the system light or dark preference. Both stylesheets can share a page.
+
+For a full page, use `renderPage(value, { look: 'next-starter', cssHref: '/next-starter.css' })`
+and serve the stylesheet at that URL. For a fragment, put the result of
+`renderPortableDocument(value, { look: 'next-starter' })` inside your own
+`<div class="bp-next-starter">`.
+
+## Render options
 
 `PortableDoc` takes these props; `renderPortableDocument` takes the same ones
 except `value` (its first argument), `className`, `lang` and `dir`:
@@ -28,7 +58,9 @@ except `value` (its first argument), `className`, `lang` and `dir`:
 - `value`: the type-keyed PortableDocument block array, or a whole `{ blocks }`
   document (the shape `validate`, the CLI and the playground use), which renders
   the same as its array.
-- `className`: extra class(es) appended to the `bp-paper-surface` root.
+- `look`: `'default'` (the `bp-paper-surface` root and `paper-surface.css`) or
+  `'next-starter'` (above). Omitted or unknown values keep the default output.
+- `className`: extra class(es) appended to the selected surface root.
 - `lang` and `dir`: written on the root, so a screen reader picks the doc's
   voice and a right-to-left doc runs right. Each comes from its prop, else from
   a `{ blocks, meta }` doc's `meta.lang` and `meta.dir`. A `lang` that is not a
