@@ -312,9 +312,14 @@ test('a cycle through blocks stops at MAX_DEPTH', () => {
   assert.deepEqual(validate({ blocks: [loop] }).errors.map((e) => e.code), ['too_deep']);
 });
 
-test('every type the schema names passes as a bare block', () => {
+const fieldRef = { type: 'field-ref', doc_id: 'article-1', doc_type: 'article', id: 'ref-1', path: '/title' };
+
+test('every type the schema names passes with just its required fields', () => {
   assert.ok(schema.properties.type.enum.length >= 80);
-  for (const type of schema.properties.type.enum) assert.deepEqual(validate({ blocks: [{ type }] }), { ok: true }, type);
+  for (const type of schema.properties.type.enum) {
+    const block = type === 'field-ref' ? fieldRef : { type };
+    assert.deepEqual(validate({ blocks: [block] }), { ok: true }, type);
+  }
 });
 
 const tiny = {
@@ -366,6 +371,77 @@ test('compile follows the schema it is given, keyword by keyword', () => {
   assert.deepEqual(codes({ blocks: [{ type: 'pair', left: { id: 'x', type: 'note' }, right: { id: 'x', type: 'note' } }] }), ['duplicate_block_id /blocks/0/right/id']);
   assert.deepEqual(codes({ blocks: [{ type: 'note', 'a/b~c': 1 }] }), []);
   assert.equal(check({ blocks: [{ type: 'note', tag: 'no' }] }).errors[0].message, 'matches a shape the schema forbids here, got "no"');
+});
+
+test('additionalProperties closes only the referenced field-ref shape and reports each extra key', () => {
+  const check = compile({
+    properties: { type: { type: 'string' }, bleed: { type: 'boolean' } },
+    allOf: [{
+      if: { properties: { type: { const: 'field-ref' } }, required: ['type'] },
+      then: { $ref: '#/definitions/references/field-ref' },
+    }],
+    definitions: {
+      references: {
+        'field-ref': {
+          type: 'object',
+          required: ['type', 'doc_id', 'doc_type', 'id', 'path'],
+          properties: {
+            type: { const: 'field-ref' }, doc_id: { type: 'string' }, doc_type: { type: 'string' },
+            id: { type: 'string' }, path: { type: 'string', pattern: '^/[^~]*(?:~[01][^~]*)*$' },
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+  });
+  const hidden = Object.defineProperty({ ...fieldRef, path: '/a~1b~0c' }, 'hidden', { value: 1 });
+  assert.deepEqual(check([hidden, { type: 'note', extra: true }]), { ok: true });
+  assert.deepEqual(errorsAt(check({ blocks: [{ ...fieldRef, bleed: true, 'a/b~c': 1, constructor: 2 }] })), [
+    ['value_not_allowed', '/blocks/0/bleed'],
+    ['value_not_allowed', '/blocks/0/a~1b~0c'],
+    ['value_not_allowed', '/blocks/0/constructor'],
+  ]);
+  assert.deepEqual(errorsAt(check([{ ...fieldRef, path: '/bad~2' }])), [['value_not_allowed', '/0/path']]);
+  assert.deepEqual(errorsAt(check([{ ...fieldRef, path: 42 }])), [['wrong_field_type', '/0/path']]);
+});
+
+test('additionalProperties allows open objects and applies a schema only to extra values', () => {
+  const properties = { count: { type: 'integer' } };
+  const open = compile({ properties, additionalProperties: true });
+  assert.deepEqual(open([{ count: 1, extra: { any: true } }]), { ok: true });
+  assert.deepEqual(errorsAt(open([{ count: 'one' }])), [['wrong_field_type', '/0/count']]);
+
+  const strings = compile({ properties, additionalProperties: { type: 'string' } });
+  assert.deepEqual(strings([{ count: 1, label: 'ok' }]), { ok: true });
+  const block = { count: 2, label: false, ['__proto__']: 3, get unreadable() { throw new Error('getter'); } };
+  assert.deepEqual(errorsAt(strings([block])), [
+    ['wrong_field_type', '/0/label'],
+    ['wrong_field_type', '/0/__proto__'],
+    ['wrong_field_type', '/0/unreadable'],
+  ]);
+  const closed = compile({ properties: { data: { additionalProperties: false } } });
+  assert.deepEqual(closed([{ data: {} }, { data: [1] }, { data: null }]), { ok: true });
+  assert.deepEqual(errorsAt(closed([{ data: { x: 1 } }])), [['value_not_allowed', '/0/data/x']]);
+});
+
+test('recursive additionalProperties stop at the JSON depth limit even without nested blocks', () => {
+  const check = compile({
+    properties: { data: { $ref: '#/definitions/map' } },
+    definitions: { map: { type: 'object', additionalProperties: { $ref: '#/definitions/map' } } },
+  });
+  let data = {};
+  for (let level = 3; level < MAX_VALUE_DEPTH; level++) data = { x: data };
+  assert.deepEqual(check([{ data }]), { ok: true });
+  assert.deepEqual(errorsAt(check({ blocks: [{ data }] })), [['too_deep', '/blocks/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 3)]]);
+  const cycle = {};
+  cycle.x = cycle;
+  assert.deepEqual(errorsAt(check([{ data: cycle }])), [['too_deep', '/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 2)]]);
+});
+
+test('pattern matches substrings of strings and ignores other JSON types', () => {
+  const check = compile({ properties: { text: { pattern: 'abc' } } });
+  assert.deepEqual(check([{ text: 'zabcd' }, { text: 1 }]), { ok: true });
+  assert.deepEqual(errorsAt(check([{ text: 'ABC' }])), [['value_not_allowed', '/0/text']]);
 });
 
 test('compile dispatches only exact root type branches and preserves custom allOf semantics', () => {
@@ -484,7 +560,12 @@ test('an anyOf null const fits only null, not an object', () => {
 
 test('compile refuses a schema it cannot follow', () => {
   const block = (extra) => ({ ...tiny, definitions: { ...tiny.definitions, blocks: { ...tiny.definitions.blocks, note: { ...tiny.definitions.blocks.note, ...extra } } } });
-  assert.throws(() => compile(block({ additionalProperties: false })), /unsupported schema keyword additionalProperties at #\/definitions\/blocks\/note/);
+  for (const additionalProperties of [0, 'false', null, [], undefined]) {
+    assert.throws(() => compile(block({ additionalProperties })), /schema at #\/definitions\/blocks\/note\/additionalProperties is not an object/);
+  }
+  for (const pattern of [42, '[']) {
+    assert.throws(() => compile(block({ pattern })), /pattern at #\/definitions\/blocks\/note/);
+  }
   assert.throws(() => compile(block({ else: {} })), /unsupported schema keyword else/);
   assert.throws(() => compile(block({ type: 'date' })), /unsupported schema type date/);
   assert.throws(() => compile(block({ 'nox-tier': 1 })), /unsupported schema keyword nox-tier/);
@@ -494,8 +575,8 @@ test('compile refuses a schema it cannot follow', () => {
   assert.throws(() => compile(block({ properties: { kind: { const: 'a', enum: ['a', { b: 1 }] } } })), /unsupported schema const or enum value \{"b":1\}/);
   assert.throws(() => compile(block({ properties: { kind: { enum: 'abc' } } })), /schema enum at #\/definitions\/blocks\/note\/properties\/kind is not an array/);
   assert.doesNotThrow(() => compile(block({ properties: { kind: { enum: ['a', 1, true, null] } } })));
-  assert.throws(() => compile(block({ properties: { text: { type: 'string', pattern: '^a' } } })), /unsupported schema keyword pattern at #\/definitions\/blocks\/note\/properties\/text/);
-  for (const key of ['items', 'not', 'if', 'then']) {
+  assert.throws(() => compile(block({ properties: { text: { type: 'string', minLength: 1 } } })), /unsupported schema keyword minLength at #\/definitions\/blocks\/note\/properties\/text/);
+  for (const key of ['items', 'not', 'if', 'then', 'additionalProperties']) {
     assert.throws(() => compile(block({ [key]: { format: 'uri' } })), new RegExp(`unsupported schema keyword format at #/definitions/blocks/note/${key}`));
   }
   assert.throws(() => compile(block({ anyOf: [{ type: 'string' }, { format: 'uri' }] })), /unsupported schema keyword format at #\/definitions\/blocks\/note\/anyOf\/1/);
