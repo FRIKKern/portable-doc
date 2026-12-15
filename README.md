@@ -33,15 +33,15 @@ process.stdout.write(renderPortableDocument(doc.blocks))
 ## News
 
 <!-- news:start -->
+**Monday 14 December.** Markdown import now follows the browser more closely when a tag or a quotation mark is left open. The first fix slowed imports enough to fail a speed test. It was removed and a faster version landed the same day. [The full day](docs/news/2026-12-14.md)
+- **Imported text:** The revised importer keeps text hidden by unfinished HTML out of the document. ([#3142](https://github.com/FRIKKern/portable-doc/pull/3142), [#3147](https://github.com/FRIKKern/portable-doc/pull/3147), [#3151](https://github.com/FRIKKern/portable-doc/pull/3151))
+- **Timing:** The speed tests compare seven pairs of short and long runs with the same limits as before. ([#3150](https://github.com/FRIKKern/portable-doc/pull/3150), [#3153](https://github.com/FRIKKern/portable-doc/pull/3153))
+- **Examples and tools:** A test reads at least 14 saved Markdown examples. The documentation and playground can now be published together. ([#3154](https://github.com/FRIKKern/portable-doc/pull/3154), [#3156](https://github.com/FRIKKern/portable-doc/pull/3156), [#3157](https://github.com/FRIKKern/portable-doc/pull/3157))
+
 **Sunday 13 December.** Six pull requests merged in Portable Doc. Barkpark’s five newer edit verbs (place, relate, unrelate, pin-frame and turn-into) now apply here as well. That let the next Barkpark sync land with 15 new files and 20 changed ones, after its check had failed on those verbs. CPU budgets now count in runs of a fixed reference task timed on the machine running the check, so the same tests pass on GitHub’s runners and on the project’s own runners with no budget or bar raised. Saturday’s recap and the housekeeping refresh came in through Saturday’s routine batch. [The full day](docs/news/2026-12-13.md)
 - **Barkpark’s edit verbs and sync:** Apply place, relate, unrelate, pin-frame and turn-into through Portable Doc’s ops, refused the way Barkpark refuses them, and work against the fixtures the sync brought in. ([#3140](https://github.com/FRIKKern/portable-doc/pull/3140), [#3131](https://github.com/FRIKKern/portable-doc/pull/3131))
 - **CPU budgets:** Run the full check on GitHub’s runners or the project’s own and get the same verdict, with every budget counted in runs of one fixed reference task and every bar unchanged. ([#3137](https://github.com/FRIKKern/portable-doc/pull/3137), [#3138](https://github.com/FRIKKern/portable-doc/pull/3138))
 - **Batch and news:** Read Saturday’s recap in the README, and see the README timeline and conformance picture refreshed through the routine batch. ([#3136](https://github.com/FRIKKern/portable-doc/pull/3136), [#3135](https://github.com/FRIKKern/portable-doc/pull/3135))
-
-**Saturday 12 December.** Three pull requests merged in Portable Doc, none in the import or export code. The hourly fixture sync from Barkpark landed again after two days stuck red, taking the copy from 17 Barkpark commits behind to 0, and a new npm run sync-lag shows that gap at any time. The roadmap now reads each milestone from its own issue, so it says 3 of 8 delivered where it wrongly said 6. Friday’s recap is in the README, and the housekeeping refresh came in through Friday’s routine batch. [The full day](docs/news/2026-12-12.md)
-- **Barkpark sync:** Get the Barkpark fixtures up to date again, count how far behind they are with npm run sync-lag, and run the sync’s own check where main’s check runs. ([#3133](https://github.com/FRIKKern/portable-doc/pull/3133))
-- **Roadmap:** Read each milestone’s status from its own issue on the board, so the roadmap shows R0 to R2 delivered and R3 to R7 still to do. ([#3133](https://github.com/FRIKKern/portable-doc/pull/3133))
-- **Batch and news:** Read Friday’s recap in the README, and see the README timeline, roadmap and conformance pictures refreshed through the routine batch. ([#3134](https://github.com/FRIKKern/portable-doc/pull/3134), [#3132](https://github.com/FRIKKern/portable-doc/pull/3132))
 <!-- news:end -->
 
 ## What happened
