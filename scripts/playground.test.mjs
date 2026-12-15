@@ -518,6 +518,24 @@ test('the README links to the docs and opens its editable callout in the playgro
   await page.until(() => markdown()?.includes('ten minutes'), () => 'the edit in Markdown');
 });
 
+test('the README five-line example opens the same JSON and renders edits in the playground', async () => {
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const doc = JSDOM.fragment(new MarkdownIt({ html: true }).render(readme));
+  const link = doc.querySelector(`a[href="${DOCS_SITE}playground.html#example=ten-lines"]`);
+  assert.ok(link, 'missing playground link to the five-line example');
+
+  const page = await mountPage({ cap: MAX_DOC_BYTES, hash: link.hash, examples: playgroundExamples() });
+  const example = JSON.parse(fs.readFileSync(path.join(root, 'examples/ten-lines/doc.json'), 'utf8'));
+  assert.deepEqual(JSON.parse(page.text()), example);
+  assert.deepEqual(validate(example), { ok: true });
+  const preview = page.window.document.querySelector('#pg-panel-render');
+  assert.equal(preview.querySelector('h1').textContent, example.blocks[0].text);
+  assert.equal(preview.querySelector('p').textContent, example.blocks[1].content[0].value);
+  example.blocks[0].text = 'Hello, reader!';
+  typeIn(page, JSON.stringify(example));
+  await page.until(() => preview.querySelector('h1')?.textContent === 'Hello, reader!', () => 'the edited heading');
+});
+
 test('a share link on load holds the cap too: a byte over opens the first example and says why; a doc at the cap opens', async () => {
   const over = await mountPage({ hash: linkTo(compact(docOf(SMALL + 1, compact))) });
   assert.equal(over.status(), `This link holds a doc too big to open (over ${MB(SMALL)} MB). Showing ${TINY.label} instead.`);

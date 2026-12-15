@@ -16,14 +16,14 @@
 
 ## Run it
 
-In a Node.js 22+ project, save [doc.json](examples/ten-lines/doc.json) and [render.mjs](examples/ten-lines/render.mjs) in the same folder. Run these commands there.
+For the [five-line example](examples/ten-lines/), save [doc.json](examples/ten-lines/doc.json) and [render.mjs](examples/ten-lines/render.mjs) in the same folder. Run these commands there with Node.js 22+.
 
 ```sh
 npm i @portable-doc/react
 node render.mjs > doc.html
 ```
 
-Open `doc.html` to see “Hello, PortableDoc”. [The example](examples/ten-lines/) uses five lines of JavaScript.
+Open `doc.html` to see “Hello, PortableDoc”. [Watch the terminal run (GIF)](docs/images/ten-lines.gif) or [edit the same document in the playground](https://frikkern.github.io/portable-doc/playground.html#example=ten-lines).
 
 ## Where we are
 

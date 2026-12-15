@@ -1,7 +1,8 @@
 # Ten lines example
 
-A doc rendered in a new app: one `npm i`, no build step, and `render.mjs` below prints
-`doc.json` as HTML.
+Render `doc.json` as HTML with one `npm i` and five lines of JavaScript. No build step.
+
+[Watch the terminal run (GIF)](../../docs/images/ten-lines.gif) or [edit the document in the playground](https://frikkern.github.io/portable-doc/playground.html#example=ten-lines).
 
 ```sh
 npm i @portable-doc/react

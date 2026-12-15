@@ -21,6 +21,7 @@ const PATHS = [
   'SPEC.md',
   'spec/**',
   'goldens/**',
+  'examples/ten-lines/doc.json',
   'packages/*/README.md',
   'scripts/generate-docs-site.mjs',
   'scripts/docs-search.mjs',

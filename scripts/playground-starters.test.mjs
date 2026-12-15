@@ -14,7 +14,7 @@ const labels = { guide: 'Guide', changelog: 'Changelog', meeting: 'Meeting notes
 test('Start here holds the starters, then one example per template, each as new --template writes it', () => {
   assert.deepEqual(Object.keys(TEMPLATES), ['guide', 'changelog', 'meeting']);
   const start = examples.filter((example) => example.group === 'Start here');
-  assert.deepEqual(start.map((example) => example.id), ['starter', 'onboarding', 'three-mistakes', 'template-guide', 'template-changelog', 'template-meeting']);
+  assert.deepEqual(start.map((example) => example.id), ['starter', 'onboarding', 'ten-lines', 'three-mistakes', 'template-guide', 'template-changelog', 'template-meeting']);
   assert.deepEqual(examples.slice(0, start.length), start, 'Start here comes first');
   for (const [name, label] of Object.entries(labels)) {
     const example = examples.find((one) => one.id === `template-${name}`);
