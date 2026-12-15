@@ -297,8 +297,8 @@ export function compile(root) {
     return [...types];
   };
 
-  const trial = (value, node, path, depth, level) => {
-    const out = { errors: capped(), ids: [], stopped: [] };
+  const trial = (parent, value, node, path, depth, level) => {
+    const out = { errors: capped(), ids: [], stopped: [], visiting: parent.visiting };
     check(value, node, path, out, depth, level);
     return out;
   };
@@ -331,8 +331,18 @@ export function compile(root) {
       return out.errors.push(error('too_deep', path, `blocks nest deeper than ${MAX_DEPTH}`));
     }
     if (value === UNREADABLE || type === UNREADABLE) return refuseUnreadable(out, path, target === root);
-    if (target === root) return checkBlock(value, path, out, depth, level);
-    checkNode(value, target, path, out, depth, level);
+    // Combinators can check the same container at the same level. Only a
+    // descent back to an active ancestor is a cycle. Siblings may share it.
+    const at = type === undefined ? undefined : out.visiting.get(value);
+    if (at !== undefined && at < level) {
+      out.stopped.push(path);
+      return out.errors.push(error('too_deep', path, 'value contains a cycle'));
+    }
+    const entering = type !== undefined && at === undefined;
+    if (entering) out.visiting.set(value, level);
+    if (target === root) checkBlock(value, path, out, depth, level);
+    else checkNode(value, target, path, out, depth, level);
+    if (entering) out.visiting.delete(value);
   }
 
   function refuseUnreadable(out, path, block) {
@@ -395,9 +405,9 @@ export function compile(root) {
       allOf = typeDispatch.get(type) ?? [];
     }
     for (const child of allOf) check(value, child, path, out, depth, level);
-    if (node.if && node.then && trial(value, node.if, path, depth, level).errors.length === 0) check(value, node.then, path, out, depth, level);
+    if (node.if && node.then && trial(out, value, node.if, path, depth, level).errors.length === 0) check(value, node.then, path, out, depth, level);
     if (node.anyOf) checkAnyOf(value, node.anyOf, path, out, depth, level);
-    if (node.not && trial(value, node.not, path, depth, level).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
+    if (node.not && trial(out, value, node.not, path, depth, level).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
   }
 
   function checkItems(value, node, path, out, depth, level) {
@@ -408,7 +418,7 @@ export function compile(root) {
     let missing;
     const checkHoles = (end) => {
       if (next === end) return;
-      missing ??= trial(undefined, node, '', depth, level + 1).errors;
+      missing ??= trial(out, undefined, node, '', depth, level + 1).errors;
       if (!missing.length) return;
       // A gap can have billions of holes. Count errors after the list is full.
       for (; next < end && out.errors.length < MAX_ERRORS; next++) {
@@ -428,7 +438,7 @@ export function compile(root) {
   }
 
   function checkAnyOf(value, branches, path, out, depth, level) {
-    const trials = branches.map((branch) => ({ branch, result: trial(value, branch, path, depth, level) }));
+    const trials = branches.map((branch) => ({ branch, result: trial(out, value, branch, path, depth, level) }));
     const pass = trials.find((t) => t.result.errors.length === 0);
     if (pass) return merge(out, pass.result);
     const fit = trials.find((t) => accepts(t.branch, value));
@@ -443,8 +453,11 @@ export function compile(root) {
     const property = type === 'object' ? ownProperty(doc, 'blocks') : undefined;
     const blocks = type === 'array' ? doc : dataValue(property);
     if (containerType(blocks) !== 'array') return { ok: false, errors: [error('not_a_doc', base, `blocks must be an array, got ${property === undefined ? 'none' : show(blocks)}`)] };
-    const out = { errors: capped(), ids: [], stopped: [] };
-    checkItems(blocks, root, base, out, 0, type === 'array' ? 1 : 2);
+    const out = { errors: capped(), ids: [], stopped: [], visiting: new Map() };
+    const blocksLevel = type === 'array' ? 1 : 2;
+    if (type === 'object') out.visiting.set(doc, 1);
+    out.visiting.set(blocks, blocksLevel);
+    checkItems(blocks, root, base, out, 0, blocksLevel);
     scanDepth(doc, { onTooDeep: (path) => out.errors.push(error('too_deep', path, TOO_DEEP_VALUE)) },
       (path) => out.errors.push(unreadableError(path, false)), new Set(out.stopped));
     const first = new Map();

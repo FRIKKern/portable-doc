@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { underBudget, withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { threadCpu, threadMicrosSince } from '../../scripts/lib/thread-cpu.mjs';
 import { MIN_BLOCK_GOLDENS } from '../../scripts/lib/pack.mjs';
 import { CODES, MAX_DEPTH, MAX_ERRORS, MAX_VALUE_DEPTH, compile, validate, walkDepth } from './index.js';
@@ -306,10 +306,10 @@ test('validate returns a well-formed result for 2000 seeded random docs that rea
   assert.ok(deepest >= 5, `deepest doc is ${deepest}`);
 });
 
-test('a cycle through blocks stops at MAX_DEPTH', () => {
+test('a cycle through blocks stops at the first repeated block', () => {
   const loop = { type: 'section', blocks: [] };
   loop.blocks.push(loop);
-  assert.deepEqual(validate({ blocks: [loop] }).errors.map((e) => e.code), ['too_deep']);
+  assert.deepEqual(errorsAt(validate({ blocks: [loop] })), [['too_deep', '/blocks/0/blocks/0']]);
 });
 
 const fieldRef = { type: 'field-ref', doc_id: 'article-1', doc_type: 'article', id: 'ref-1', path: '/title' };
@@ -424,18 +424,55 @@ test('additionalProperties allows open objects and applies a schema only to extr
   assert.deepEqual(errorsAt(closed([{ data: { x: 1 } }])), [['value_not_allowed', '/0/data/x']]);
 });
 
+const checkMap = compile({
+  properties: { data: { $ref: '#/definitions/map' } },
+  definitions: { map: { type: 'object', additionalProperties: { $ref: '#/definitions/map' } } },
+});
+
 test('recursive additionalProperties stop at the JSON depth limit even without nested blocks', () => {
-  const check = compile({
-    properties: { data: { $ref: '#/definitions/map' } },
-    definitions: { map: { type: 'object', additionalProperties: { $ref: '#/definitions/map' } } },
-  });
   let data = {};
   for (let level = 3; level < MAX_VALUE_DEPTH; level++) data = { x: data };
-  assert.deepEqual(check([{ data }]), { ok: true });
-  assert.deepEqual(errorsAt(check({ blocks: [{ data }] })), [['too_deep', '/blocks/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 3)]]);
+  assert.deepEqual(checkMap([{ data }]), { ok: true });
+  assert.deepEqual(errorsAt(checkMap({ blocks: [{ data }] })), [['too_deep', '/blocks/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 3)]]);
+});
+
+test('recursive additionalProperties stop immediately on both branches of a cycle', () => {
   const cycle = {};
   cycle.x = cycle;
-  assert.deepEqual(errorsAt(check([{ data: cycle }])), [['too_deep', '/0/data' + '/x'.repeat(MAX_VALUE_DEPTH - 2)]]);
+  cycle.y = cycle;
+  const result = underBudget(100, () => checkMap([{ data: cycle }]));
+  assert.deepEqual(errorsAt(result), [['too_deep', '/0/data/x'], ['too_deep', '/0/data/y']]);
+});
+
+const inlineList = { type: 'array', items: { $ref: '#/definitions/inline' } };
+const checkInline = compile({
+  properties: { content: inlineList },
+  definitions: { inline: { type: 'object', required: ['type'], properties: { children: inlineList } } },
+});
+
+test('recursive inline children stop immediately on both branches of a cycle', () => {
+  const child = { type: 'em' };
+  child.children = [child, child];
+  const result = underBudget(100, () => checkInline([{ content: [child] }]));
+  assert.deepEqual(errorsAt(result), [
+    ['too_deep', '/0/content/0/children/0'],
+    ['too_deep', '/0/content/0/children/1'],
+  ]);
+});
+
+test('recursive schemas allow shared children outside the active path', () => {
+  const shared = { type: 'text' };
+  assert.deepEqual(checkInline([{ content: [shared, { type: 'em', children: [shared] }] }]), { ok: true });
+  const leaf = {};
+  assert.deepEqual(checkMap([{ data: { x: leaf, y: leaf } }]), { ok: true });
+});
+
+test('anyOf can recheck the current array but still detects an item pointing back to it', () => {
+  const check = compile({ properties: { data: { anyOf: [{ type: 'array', items: {} }, { type: 'string' }] } } });
+  const data = [];
+  assert.deepEqual(check([{ data }]), { ok: true });
+  data.push(data);
+  assert.deepEqual(errorsAt(check([{ data }])), [['too_deep', '/0/data/0']]);
 });
 
 test('pattern matches substrings of strings and ignores other JSON types', () => {
