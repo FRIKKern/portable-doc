@@ -352,9 +352,10 @@ test('a backtick in a raw text, paired past its close or not, scales with the so
       const source = shape(n);
       return threadMicros(() => fromMarkdown(source));
     };
-    measure(500);
+    measure(1000);
     // Linear is 4x; quadratic would be 16x. growthRatio reads it from paired runs (decision 0020).
-    const ratio = growthRatio(measure, 1000, 4000);
+    // 2000 vs 8000 keeps the 4x ratio and < 6x bar while avoiding 0-CPU tick readings on fast Linux runners.
+    const ratio = growthRatio(measure, 2000, 8000);
     assert.ok(ratio < 6, `4x input used ${ratio.toFixed(2)}x CPU: ${shape(1).slice(0, 40)}`);
   }
 });
