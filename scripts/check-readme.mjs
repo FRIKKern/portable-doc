@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom';
 import MarkdownIt from 'markdown-it';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
-const forbidden = /\b(?:TBD|TODO|FIXME|Claude|GPT|Gemini|Astra|Opus|Fable|Neon)\b|\/Users\//i;
+const forbidden = /\b(?:TBD|TODO|FIXME|Claude|GPT|Gemini|Astra|Opus|Fable|Neon)\b/i;
 const svgNS = 'http://www.w3.org/2000/svg';
 
 export function checkSVG(xml) {
@@ -44,7 +44,10 @@ export function checkSVG(xml) {
 }
 
 export function checkReadme(markdown, dir = root) {
-  assert.doesNotMatch(markdown, forbidden, 'placeholder, model name or local path');
+  // Generated history quotes PR titles. Still check paths and links in the full README.
+  const copy = markdown.replace(/<!-- (news|timeline):start -->[\s\S]*?<!-- \1:end -->/g, '');
+  assert.doesNotMatch(copy, forbidden, 'placeholder or model name');
+  assert.doesNotMatch(markdown, /\/Users\//i, 'local path');
   const doc = JSDOM.fragment(new MarkdownIt({ html: true }).render(markdown));
   const assets = new Set();
   const pictures = doc.querySelectorAll('picture');

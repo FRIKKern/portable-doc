@@ -13,9 +13,12 @@ test('the README edit matches its golden and all three outputs keep the same 30 
   const { before, op, after } = JSON.parse(read('goldens/ops/insert-after.json'));
   const result = applyOp(before, op);
   assert.deepEqual(result, { ok: true, value: after });
+  const hero = new JSDOM(read('docs/images/hero.svg'), { contentType: 'image/svg+xml' }).window.document;
+  const labels = Array.from(hero.querySelectorAll('text'), el => el.textContent);
   const body = Buffer.from(op.block.content[0].value);
   assert.equal(body.length, 30);
   for (const [look, tag] of [['default', 'div'], ['next-starter', 'aside']]) {
+    assert.ok(labels.includes(`(${look})`));
     const html = renderPortableDocument(result.value, { look });
     const callout = JSDOM.fragment(html).querySelector(`${tag}.bp-callout`);
     assert.equal(callout.querySelector('strong').textContent, op.block.title);
@@ -25,6 +28,29 @@ test('the README edit matches its golden and all three outputs keep the same 30 
   const quote = markdown.match(/^> \*\*Info — Heads up:\*\* (.+)$/m);
   assert.ok(quote, markdown);
   assert.deepEqual(Buffer.from(quote[1]), body);
+  // The narrow card wraps one Markdown line across two quoted lines.
+  const lines = labels.filter(label => label.startsWith('> '));
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join('\n').replace('\n> ', ' '), quote[0]);
+});
+
+test('all base wires paint before lit routes and all pulses paint last', () => {
+  const hero = new JSDOM(read('docs/images/hero.svg'), { contentType: 'image/svg+xml' }).window.document;
+  const layers = Array.from(hero.querySelectorAll('path[stroke], rect[x="-4"][y="-4"]'), el => {
+    if (el.localName === 'rect') return 'pulse';
+    return el.getAttribute('stroke') === 'var(--edge)' ? 'base' : 'lit';
+  });
+  assert.deepEqual(layers, ['base', 'lit', 'pulse'].flatMap(layer => Array(4).fill(layer)));
+});
+
+test('generated PR titles are exempt only from the copy scan', () => {
+  const readme = read('README.md')
+    .replace('<!-- news:start -->', '<!-- news:start -->\nFix TODO in example')
+    .replace('<!-- timeline:start -->', '<!-- timeline:start -->\nUpdate GPT-5 docs');
+  assert.ok(checkReadme(readme));
+  assert.throws(() => checkReadme(readme.replace('<!-- news:end -->', '<!-- news:end -->\nTODO')), /placeholder/);
+  assert.throws(() => checkReadme(readme.replace('GPT-5', '/Users/reader')), /local path/);
+  assert.throws(() => checkReadme(readme.replace('GPT-5', '[broken](missing.md)')), /missing\.md/);
 });
 
 test('reject unsafe or unreadable artwork even with escaped URLs and nested tags', () => {

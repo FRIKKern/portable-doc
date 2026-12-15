@@ -132,7 +132,8 @@ function editor() {
   page += check(274, 400, 5.2, clear);
   const pointer = path('M0 0h4v2h2v2h2v2h2v2h2v2h2v2h2v2h2v2h-6v4h2v4H8v-4H6v-4H4v2H2v2H0Z', 'paper')
     + path('M2 4h2v2h2v2h2v2h2v2h2v2H8v4h2v4H8v-4H6v-4H4v2H2Z', 'ink');
-  page += show(1.46, 2.54, track([[0,shift(278,144)],[1.46,shift(278,144),ease],[1.74,shift(260,110)],[2.3,shift(260,110),ease],[2.54,shift(278,144)]],pointer));
+  const edge = shift(292, -24), buttonTip = shift(260, 110);
+  page += track([[0, edge], [1.46, edge, 'ease-out'], [1.94, buttonTip], [add, buttonTip, 'ease-in'], [2.64, edge]], pointer);
   return page;
 }
 
@@ -153,8 +154,11 @@ function route(points, start, end, ink) {
   }
   positions.push([time, shift(...points.at(-1))]);
   const thread = shade => `<path d="${wire}" fill="none" stroke="${color(shade)}" stroke-width="2"/>`;
-  return thread('edge') + show(time, end, thread(ink)) +
-    show(start, time, track(positions, rect(-6,-6,12,12,'bg') + rect(-4,-4,8,8,ink)));
+  return {
+    base: thread('edge'),
+    lit: show(time, end, thread(ink)),
+    pulse: show(start, time, track(positions, rect(-4,-4,8,8,ink))),
+  };
 }
 
 function parcel() {
@@ -169,11 +173,13 @@ function parcel() {
 }
 
 function compare() {
-  let body = route([[310,266],[368,266]], 5.3, 20.32, 'rose');
+  const routes = [route([[310,266],[368,266]], 5.3, 20.32, 'rose')];
   targets.forEach((time, i) => {
     const y = 142 + 134*i;
-    body += route([[432,266],[480,266],[480,y],[498,y]], time-.86, 19.94, 'ok');
+    routes.push(route([[432,266],[480,266],[480,y],[498,y]], time-.86, 19.94, 'ok'));
   });
+  // The outputs share a trunk. Paint by layer so no idle wire covers a lit wire or pulse.
+  let body = ['base', 'lit', 'pulse'].map(layer => routes.map(r => r[layer]).join('')).join('');
   body += parcel();
   // One column per byte of the callout body. Compare the edit with its
   // frozen example, then send only the matching text to the three surfaces.
@@ -195,11 +201,11 @@ function compare() {
 
 function surface(i) {
   const start = targets[i], end = 19.9 + (2-i)*.12;
-  const names = ['Web HTML', '@portable-doc/react', 'Markdown'];
+  const look = ['default', 'next-starter'][i];
   let card = knit(0, 0, 306, 120, 'paper', 'edge') + rect(1, 38, 304, 1, 'rule');
   card += at(16, 12, path([icon.web, icon.react, icon.md][i], 'ink'));
-  card += text(44, 25, names[i], i === 1 ? 14 : 16, 630);
-  if (i === 1) card += text(266, 24, '(next-starter)', 12, 500, 'muted', 'end');
+  card += text(44, 25, look ? '@portable-doc/react' : 'Markdown', look ? 14 : 16, 630);
+  if (look) card += text(192, 24, `(${look})`, 12, 500, 'muted');
   card += check(276, 12, start+.52, end);
   const original = i === 2
     ? mono(18, 69, intro.content[0].value, 'muted', 'start', 14) + mono(18, 96, `1. ${list.items[0][0].value}`, 'muted', 'start', 14)
@@ -210,7 +216,7 @@ function surface(i) {
   let callout;
   if (i === 2) {
     callout = mono(18, 70, `> **Info — ${note.title}:**`, 'mark', 'start', 14)
-      + mono(18, 96, message, 'ink', 'start', 14);
+      + mono(18, 96, `> ${message}`, 'ink', 'start', 14);
   } else {
     callout = i === 0 ? rect(16, 52, 4, 54, 'rose') : knit(12, 48, 282, 62, 'tint');
     callout += at(28,58,path(icon.info, 'mark')) + text(52, 72, note.title, 16, 650) + text(30, 96, message);
@@ -228,7 +234,7 @@ const drawing = [
 function hero(mode) {
   const colors = mode === 'auto' ? `${vars('light')}\n@media (prefers-color-scheme:dark){${vars('dark')}}` : vars(mode);
   return frame('PortableDoc inserts one callout into three views of Onboarding',
-    `An insert-after operation adds “${note.title}” after the introduction. The document matches its golden example. Web HTML, @portable-doc/react (next-starter) and Markdown carry the same ${bytes.length} bytes of text — “${message}”`,
+    `An insert-after operation adds “${note.title}” after the introduction. The document matches its golden example. Both React layouts (default and next-starter) and Markdown carry the same ${bytes.length} bytes of text — “${message}”`,
     500, [colors, type, ...css].join('\n'), drawing);
 }
 
