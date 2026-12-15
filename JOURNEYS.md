@@ -37,7 +37,7 @@ A non-builder verified this journey on `origin/main` at `d2808a517ee482e813af6a6
 |---|---|---|---|
 | F01 | R1 | Every renderer renders every block type that has a golden as the goldens say | [Conformance heatmap](docs/images/conformance.svg) with 480 of 480 rows passing |
 
-`node scripts/check-pack.mjs` verified the pack. Each of the six [renderer reports](conformance/CONFORMANCE.md) had one passing row for each of the 80 golden types. The editor canvas used host paint for 26 of them. `npm run heatmap` reproduced the committed SVG byte for byte with pack stamp `5cae0ca4a7f5`.
+`node scripts/check-pack.mjs` verified the pack. Each of the six [renderer reports](conformance/CONFORMANCE.md) had one passing row for each of the 80 golden types. The editor canvas used host paint for 26 of them. `npm run heatmap` reproduced the committed SVG byte for byte with pack stamp `5cae0ca4a7f5`. Verification used the synced reports. The upstream renderer jobs were not rerun.
 
 A non-builder verified these journeys on `origin/main` at `6b777507ba879c524d6505aef62ad725e2a048b6` on 2026-12-15 (macOS arm64, Node 22.23.5, npm 10.9.9).
 
