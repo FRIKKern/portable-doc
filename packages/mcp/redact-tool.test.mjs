@@ -62,9 +62,9 @@ function deepDoc(levels) {
 }
 
 test('redact refuses a doc nested past MAX_VALUE_DEPTH, never passing its deep text on', async () => {
-  await assert.rejects(callTool({}, 'redact', { doc: deepDoc(1001) }), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message) && !e.message.includes('ana@'));
+  await assert.rejects(callTool({}, 'redact', { doc: deepDoc(1001) }), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message) && !e.message.includes('ana@') && e.data?.code === 'too_deep');
   // The handler stays closed by itself, should the size check ever miss the depth.
-  await assert.rejects(async () => handler({ doc: deepDoc(1001) }, {}), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message));
+  await assert.rejects(async () => handler({ doc: deepDoc(1001) }, {}), (e) => e.code === ErrorCode.InvalidParams && /deeper than/.test(e.message) && e.data?.code === 'too_deep');
   const ok = handler({ doc: deepDoc(990) }, {});
   assert.ok(!JSON.stringify(ok).includes('ana@harbour.example'));
 });
