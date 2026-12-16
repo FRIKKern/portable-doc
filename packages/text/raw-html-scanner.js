@@ -10,6 +10,8 @@ const rawCloses = { script: /<\/script[\t\n\f\r ]*>/gi, style: /<\/style[\t\n\f\
 const markdownCloses = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
 const rawOpenStarts = /<(?:!--|(?:script|style)(?=[\t\n\f\r />]))/gi;
 const markdownRawTagStarts = /<(?:(?:script|style)(?=[\t\n\f\r />])|\/(?:script|style)(?=\s|>))/gi;
+// The opener of a comment, instruction, CDATA section or declaration (specialSyntax).
+const specialStarts = /<[!?]/g;
 const ASCII_RAW_CLOSE = /^<\/(?:script|style)[\t\n\f\r ]*>$/i;
 const bareRawTags = new Map(['script', 'style'].flatMap((name) => [
   [`<${name}>`, [`<${name}>`, '', name]],
@@ -320,11 +322,15 @@ export function installRawHtmlScanner(parser) {
   // Keep the effect of a rejected label with markdown-it's cached advance.
   // A retry uses a fresh cache, so it also gets fresh rejection markers.
   const literalSkips = Symbol('literalSkips');
+  // How many rejections this cache has taken: a walk remembered before one may
+  // have stepped differently over the rejected label (labelWalks).
+  const literalCount = Symbol('literalCount');
 
   function rejectLiteralLabel(state, label, end) {
     if (label.previous) {
       markLiteralLink(label.previous);
       (state.cache[literalSkips] ??= [])[label.start] = label.retry ? -1 : end;
+      state.cache[literalCount] = (state.cache[literalCount] ?? 0) + 1;
     }
     return -1;
   }
@@ -356,6 +362,16 @@ export function installRawHtmlScanner(parser) {
     return at;
   }
 
+  // Where each label's walk, from just past its '[', went in this cache, by
+  // posMax (#3095, #3099). A walk only follows cached advances and rejection
+  // markers, so an enclosing label that reaches the same '[' as a plain bracket
+  // steps the same way from there: to the same ']', to posMax with the bracket
+  // still open, or to the same nested link. A label that never closes is then
+  // crossed in one step, not walked again by every label around it up to
+  // markdown-it's nesting limit, which made each repeat of a never-closed shape
+  // cost a few hundred steps.
+  const labelWalks = Symbol('labelWalks');
+
   // As in markdown-it's label scan, an actual nested link rules out a link
   // label. Reuse cached advances here so a walk over literal brackets can also
   // replay their rejection without running the inline rules again.
@@ -365,6 +381,11 @@ export function installRawHtmlScanner(parser) {
     // Steps since the last bracket. Most walks are short, so look up a
     // remembered run only once a walk has gone some way without one.
     let plain = 0;
+    // Whether the walk crossed a rejected label; the same when it first met a
+    // nested link, if it did; whether a nested link ended it.
+    let literal = false;
+    let nestedLiteral;
+    let broke = false;
     state.pos = start + 1;
     while (state.pos < posMax) {
       const at = state.pos;
@@ -380,10 +401,14 @@ export function installRawHtmlScanner(parser) {
         }
       }
       const end = cache[at];
-      if (end === undefined) parser.inline.skipToken(state);
-      else {
+      if (end === undefined) {
+        parser.inline.skipToken(state);
+        // A label rejected just now is crossed as text here, as a later walk crosses it.
+        if (state.pos === at + 1 && cache[literalSkips]?.[at] !== undefined) literal = true;
+      } else {
         const literalEnd = end === at + 1 && (marker === 91 || marker === 33) ? cache[literalSkips]?.[at] : undefined;
         if (literalEnd !== undefined) {
+          literal = true;
           if (!label.literalLink) markLiteralLink(label);
           // This rejected link already scanned a balanced label in this cache.
           // Its two brackets cancel when the closing bracket's advance is cached.
@@ -401,11 +426,38 @@ export function installRawHtmlScanner(parser) {
         state.pos = end;
       }
       if (marker === 91) {
-        if (state.pos === at + 1) depth++;
-        else if (disableNested) break;
+        if (state.pos === at + 1) {
+          depth++;
+          const walk = cache[labelWalks]?.get(posMax)?.get(at + 1);
+          if (!walk || walk.count !== (cache[literalCount] ?? 0) || (walk.broke && !disableNested)) continue;
+          // As this walk would: up to the first nested link, where a link's label stops.
+          const met = disableNested && walk.nestedLiteral !== undefined ? walk.nestedLiteral : walk.literal;
+          if (met && !label.literalLink) markLiteralLink(label);
+          if (walk.nestedLiteral !== undefined) nestedLiteral ??= literal || walk.nestedLiteral;
+          literal ||= met;
+          if (disableNested && walk.nestedLiteral !== undefined) {
+            broke = true;
+            break;
+          }
+          // Still open at posMax: so is this label, one level further out.
+          if (walk.end < 0) {
+            state.pos = posMax;
+            break;
+          }
+          state.pos = walk.end;
+        } else {
+          nestedLiteral ??= literal;
+          if (disableNested) {
+            broke = true;
+            break;
+          }
+        }
       }
     }
     const end = depth === 0 ? state.pos : -1;
+    const walks = (cache[labelWalks] ??= new Map());
+    if (!walks.has(posMax)) walks.set(posMax, new Map());
+    walks.get(posMax).set(start + 1, { end, literal, nestedLiteral, broke, count: cache[literalCount] ?? 0 });
     state.pos = pos;
     return end;
   }
@@ -421,6 +473,8 @@ export function installRawHtmlScanner(parser) {
     const previous = state.rawLabel;
     const image = disableNested === false;
     const label = { start: image ? start - 1 : start, rule: image ? markdownImage : markdownLink, previous, retry: previous?.retry };
+    // A label an enclosing label's scan reached (#3099).
+    if (previous) (state.enclosedLabels ??= new Set()).add(start);
     state.rawLabel = disableNested === undefined ? undefined : label;
     try {
       if (disableNested === undefined) return parseLinkLabel(state, start, disableNested);
@@ -1099,7 +1153,16 @@ export function installRawHtmlScanner(parser) {
       scan.literalLabelOwners.set(literalClose.at, state.tokens.length - 1);
       const { positions, closes } = indexRawCloses(src, scan, markdownRawTagStarts);
       // A raw tag in a rejected destination or title is still part of its syntax.
-      const suffixTag = closes[positions[literalClose.end]].at < literalClose.suffixEnd;
+      let suffixTag = closes[positions[literalClose.end]].at < literalClose.suffixEnd;
+      if (!suffixTag && state.enclosedLabels?.has(pos - 1)) {
+        // So is a comment's opener there (#3099), where the label sits in an
+        // enclosing one: a browser reads that ']' as the enclosing label's and,
+        // where its link checks pass, the suffix as that link's. Alone, the
+        // suffix is text to a browser, where the comment hides what follows.
+        const special = indexRawCloses(src, scan, specialStarts);
+        suffixTag = special.closes[special.positions[literalClose.end]].at < literalClose.suffixEnd &&
+          browserLink(inlineDestination(state, literalClose.end));
+      }
       if (suffixTag) scan.literalSuffix = literalClose;
       state.pos = literalClose.at;
       return true;

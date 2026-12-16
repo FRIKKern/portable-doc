@@ -175,7 +175,6 @@ const pinnedSources = [
 // against an older import: a word an older import kept that a browser hides is
 // a leak fixed, not a loss.
 const expectedLosses = new Map([
-  [commentLikeDestination, ['w3x']],
   [wrappedRawLabel, ['w7x']],
   // #3107: a browser shows w1x, but the import keeps skipping the link whole
   // when a later raw tag ends unlike a browser's (at a mark, or at a close it
