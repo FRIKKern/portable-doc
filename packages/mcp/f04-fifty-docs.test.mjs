@@ -39,11 +39,11 @@ before(async () => {
 });
 after(() => client?.close());
 
-/** The tool reply, or { refused: 'invalid_params', message } for a call the server turned away as InvalidParams. */
+/** The tool reply with the tool's name, or { refused: 'invalid_params', message } for a call the server turned away as InvalidParams. */
 async function call(name, args) {
   try {
     calls += 1;
-    return await client.callTool({ name, arguments: args }, undefined, REQUEST);
+    return { ...(await client.callTool({ name, arguments: args }, undefined, REQUEST)), tool: name };
   } catch (error) {
     if (error?.code === ErrorCode.InvalidParams) return { refused: 'invalid_params', message: error.message };
     throw error;
@@ -56,8 +56,12 @@ function refusal(reply) {
   if (reply.isError) return reply.structuredContent?.error?.code ?? 'tool_error';
   const { check, doc } = reply.structuredContent;
   const local = validate(doc);
-  // apply_ops' own check must say what validate says, so the store's verdict never rests on this file alone.
-  if (check) assert.deepEqual(check, local, 'apply_ops check and validate disagree');
+  // Every apply_ops reply that is not refused carries its own check, and it must say what validate says,
+  // so the store's verdict never rests on this file alone.
+  if (reply.tool === 'apply_ops') {
+    assert.ok(Object.hasOwn(reply.structuredContent, 'check'), 'apply_ops gave no check');
+    assert.deepEqual(check, local, 'apply_ops check and validate disagree');
+  }
   return local.ok ? undefined : local.errors[0].code;
 }
 
