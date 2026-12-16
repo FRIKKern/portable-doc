@@ -76,9 +76,9 @@ for (const [name, args, option, message] of [
 test('the argument depth guard covers notebook objects and preserves validator diagnostics', async () => {
   let deep = {};
   for (let i = 0; i <= MAX_VALUE_DEPTH; i++) deep = { sample: deep };
-  await invalid('import_notebook', { notebook: deep }, /nest deeper/, 'too_large');
-  await invalid('import', { format: 'notebook', text: deep }, /nest deeper/, 'too_large');
-  await invalid('convert', { from: 'notebook', to: 'text', text: deep }, /nest deeper/, 'too_large');
+  await invalid('import_notebook', { notebook: deep }, /nest deeper/, 'too_deep');
+  await invalid('import', { format: 'notebook', text: deep }, /nest deeper/, 'too_deep');
+  await invalid('convert', { from: 'notebook', to: 'text', text: deep }, /nest deeper/, 'too_deep');
   const checked = await call('validate', { doc: { blocks: [deep] } });
   const errors = checked.structuredContent.errors;
   assert.ok(errors.some(({ code }) => code === 'too_deep'));

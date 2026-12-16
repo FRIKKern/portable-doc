@@ -21,7 +21,8 @@ export const VALIDATE_DOC = { description: 'Any JSON value. Invalid PortableDoc 
 // MCP README's error table is written from this one (readme.mjs).
 export const ERROR_CODES = Object.freeze({
   not_a_doc: 'a doc argument is not an object with a blocks array, or a blocks array',
-  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries, the JSON values or the nesting depth',
+  too_large: 'an argument or the reply is over a size limit: the bytes one MCP message carries or the JSON values',
+  too_deep: 'an argument nests deeper than MAX_VALUE_DEPTH (1000) JSON levels; for a doc, the reason validate gives too',
   too_many: 'a list holds more entries than the tool takes',
   time_limit: 'matching took longer than its time limit and was stopped',
   work_limit: 'the work meter stopped the call; today an import that runs out cuts its text instead and says so in notices',
@@ -73,7 +74,7 @@ export function checkDoc(doc, size, name = 'doc') {
 }
 
 export function checkDepth(size) {
-  if (size.over === 'depth') throw bad(`values nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`, 'too_large');
+  if (size.over === 'depth') throw bad(`values nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`, 'too_deep');
 }
 
 // The diff and apply_ops view: rows unless set; anything else is InvalidParams naming the four.
@@ -86,7 +87,7 @@ export function viewOf(args) {
 export function checkDecoded(args) {
   const over = measure(args, { strings: true }).over;
   if (over === 'nodes') throw bad(`a table edit reads the JSON inside strings, and with it the arguments hold more than ${MAX_NODES} JSON values`, 'too_large');
-  if (over === 'depth') throw bad(`a table edit reads the JSON inside strings, and with it the arguments nest deeper than ${MAX_ARGS_DEPTH} JSON levels`, 'too_large');
+  if (over === 'depth') throw bad(`a table edit reads the JSON inside strings, and with it the arguments nest deeper than ${MAX_ARGS_DEPTH} JSON levels`, 'too_deep');
 }
 
 // An MCP stdio client reads at most 10 MiB per message (the SDK's default buffer, which also
