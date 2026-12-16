@@ -244,16 +244,9 @@ function kildeHtml(refs: SourceRef[], ctx: RenderCtx): string {
   const word = refs.length > 1 ? ctx.t('Sources') : ctx.t('Source')
   const spans = refs
     .map((r) => {
-      const inner =
-        r.href === null
-          ? escapeHtml(r.label)
-          : // safeUrl is defense-in-depth over the parseSourceRef https-only gate:
-            // today href is non-null ONLY for `https://…` refs, for which safeUrl
-            // returns the same attr-escaped bytes escapeHtml did (goldens
-            // byte-identical). If that parse-gate is ever loosened, the canonical
-            // scheme-allowlister still neutralizes javascript:/data:/protocol-
-            // relative values to `#` at the sink.
-            `<a href="${safeUrl(r.href)}"${linkTarget(safeUrl(r.href))}>${escapeHtml(r.label)}</a>`
+      const href = r.href === null ? null : safeUrl(r.href)
+      const label = escapeHtml(r.label)
+      const inner = href === null ? label : `<a href="${href}"${linkTarget(href)}>${label}</a>`
       return `<span class="bp-kilde__ref">${inner}</span>`
     })
     .join('')

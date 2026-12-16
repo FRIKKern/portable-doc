@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
+import { SHARED_ORIGIN_LIMIT } from '../../scripts/lib/limit-goldens.mjs';
 import { WRITERS, excusedOf, readOf } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { unzip } from '../cli/zip.js';
@@ -103,6 +104,9 @@ const CARRIES = ['round-trip Markdown', 'editor source'];
 // Each writer's own, from its file: keeps['spans'].excused in its file's keeps.
 const EXCUSED = [...excusedOf('spans'), ['email', 'words', 'toEmailHtml reads no spans: a covered cell is written too'], ['email', 'merged', 'toEmailHtml reads no spans: no colspan or rowspan']];
 
+const sharedOriginPath = `goldens/limits/${SHARED_ORIGIN_LIMIT}.golden.json`;
+const sharedOriginGolden = JSON.parse(fs.readFileSync(new URL(`../../${sharedOriginPath}`, import.meta.url), 'utf8'));
+
 /** A table's body rows of cells and the index in `rows` where the body starts, as the writers find them. */
 function bodyOf(b) {
   const rows = Array.isArray(b.rows) ? b.rows : [];
@@ -132,8 +136,7 @@ function covered(b) {
   return out;
 }
 /** The table with each covered cell emptied; `spans: false` takes the spans out too. */
-function emptied(b, { spans = true } = {}) {
-  const hide = covered(b);
+function emptied(b, hide, { spans = true } = {}) {
   const { at } = bodyOf(b);
   const rows = (Array.isArray(b.rows) ? b.rows : []).map((row, i) => {
     const cells = isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : null;
@@ -146,16 +149,16 @@ function emptied(b, { spans = true } = {}) {
 }
 
 /** What `writer` loses of `table`'s merged cells: 'merged', 'spread', 'words' or 'carried'. */
-function losses(writer, table, want) {
+function losses(writer, table, want, hide) {
   const { output, readBack } = writer.write([table]);
   if (CARRIES.includes(writer.name)) return JSON.stringify(readBack) === JSON.stringify([table]) ? [] : ['carried'];
   const out = [];
-  if (output !== writer.write([emptied(table)]).output) out.push('words');
+  if (output !== writer.write([emptied(table, hide)]).output) out.push('words');
   if (Object.hasOwn(SPREADS, writer.name)) {
-    if (output !== writer.write([emptied(table, { spans: false })]).output) out.push('spread');
+    if (output !== writer.write([emptied(table, hide, { spans: false })]).output) out.push('spread');
   } else {
     const read = MERGES[writer.name];
-    if (read === null ? covered(table).size > 0 : JSON.stringify(read(output)) !== JSON.stringify(want)) out.push('merged');
+    if (read === null ? hide.size > 0 : JSON.stringify(read(output)) !== JSON.stringify(want)) out.push('merged');
   }
   return out;
 }
@@ -200,10 +203,17 @@ test('every writer keeps a table\'s merged cells where its format can and spread
   const wrong = [];
   let merging = 0;
   for (const { where, table } of tables) {
-    if (covered(table).size) merging++;
+    const hide = covered(table);
+    if (hide.size) merging++;
     const want = htmlCells(renderPortableDocument([table]));
+    // React keeps only the first span at a shared origin. The other writers
+    // still match the synced fixture for that input.
+    const sharedOrigin = where === sharedOriginPath;
+    const reactHide = sharedOrigin ? covered({ ...table, spans: table.spans.slice(0, 1) }) : hide;
+    const legacyWant = sharedOrigin ? htmlCells(sharedOriginGolden.expectedHtml) : want;
     for (const writer of ALL) {
-      for (const what of losses(writer, table, want)) {
+      const isReact = writer.package === '@portable-doc/react';
+      for (const what of losses(writer, table, isReact ? want : legacyWant, isReact ? reactHide : hide)) {
         const row = EXCUSED.find(([w, a]) => w === writer.name && a === what);
         if (row) used.add(row);
         else wrong.push(`${writer.name} ${what}: the table at ${where}`);
